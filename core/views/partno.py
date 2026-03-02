@@ -1,0 +1,141 @@
+# pylint: disable=R0801
+"""Module for part number management and related views."""
+
+import traceback
+from django.http import JsonResponse
+from django.shortcuts import render, redirect
+from bson import ObjectId
+from core.mongo_connection import get_db_connection_machine
+from core.views.mainviews import mongo_login_required
+from core.utils import log_event
+from django.contrib import messages
+
+
+@mongo_login_required
+def partno_list(request, project_id):
+    """
+    Renders a list of part numbers for a given project.
+    Checks if cell data exists for each part number and adds a flag accordingly.
+    """
+    plant_code = ""
+    if not plant_code:
+        plant_code = request.session.get("plant_code")
+
+    if not plant_code:
+        # Cannot log without knowing which DB to use
+        messages.error(request, "Your session has expired. Please log in again.")
+        return redirect("signin")
+    db = get_db_connection_machine(plant_code)
+    project_collection = db["PMS_project"]
+    partnos_collection = db["PMS_partno"]
+    sapplant_collection = db["sapplant"]
+    cells_collection = db["PMS_oee_cell"]  # <-- Add this
+
+    try:
+        project = project_collection.find_one({"_id": ObjectId(project_id)})
+        if not project:
+            return JsonResponse({"error": "Project not found"}, status=404)
+
+        project["id"] = str(project.pop("_id"))
+        plant_name = ""
+        if "sap_plant_code" in project:
+            plant = sapplant_collection.find_one(
+                {"sap_plant_code": int(project["sap_plant_code"])}
+            )
+            if plant and "plant_name" in plant:
+                plant_name = plant["plant_name"]
+
+        partnos = list(partnos_collection.find({"project_id": ObjectId(project_id)}))
+        for part in partnos:
+            part_id = str(part["_id"])
+            part["id"] = part_id
+            # Check if any cells exist for this part number
+            has_cells = cells_collection.find_one({"partno_id": part_id}) is not None
+            part["has_cells"] = has_cells  # Add the flag
+
+        return render(
+            request,
+            "Partno/partlist.html",
+            {"project": project, "partnos": partnos, "plant_name": plant_name},
+        )
+    except:
+        log_event(request, 3, traceback.format_exc())
+        return JsonResponse({"error": "Internal server error"}, status=500)
+
+
+@mongo_login_required
+def add_partno(request, project_id):
+    """
+    Handles the addition of a new part number to a project.
+    On POST: Validates and inserts the part number if it does not already exist.
+    Returns a JSON response indicating success or failure.
+    """
+    plant_code = ""
+    if not plant_code:
+        plant_code = request.session.get("plant_code")
+
+    if not plant_code:
+        # Cannot log without knowing which DB to use
+        messages.error(request, "Your session has expired. Please log in again.")
+        return redirect("signin")
+    db = get_db_connection_machine(plant_code)
+    project_collection = db["PMS_project"]
+    partnos_collection = db["PMS_partno"]
+
+    try:
+        project = project_collection.find_one({"_id": ObjectId(project_id)})
+        if not project:
+            return JsonResponse(
+                {"success": False, "message": "Project not found"}, status=404
+            )
+
+        if request.method == "POST":
+            part_number = request.POST.get("part_number")
+            part_name = request.POST.get("part_name")
+            project_name = project.get("project_name")
+
+            existing_part = partnos_collection.find_one(
+                {
+                    "part_number": part_number,
+                    "part_name": part_name,
+                    "project_id": ObjectId(project_id),
+                }
+            )
+            plant_code = project_collection.find_one({"project_name": project_name})
+            if plant_code and "sap_plant_code" in plant_code:
+                sap_plant_code = plant_code["sap_plant_code"]
+            else:
+                sap_plant_code = None
+            if existing_part:
+                log_event(
+                    request,
+                    2,
+                    f"Duplicate part '{part_number} - {part_name}' in project '{project_name}'.",
+                )
+                return JsonResponse(
+                    {"success": False, "message": "Part number already exist"}
+                )
+
+            partnos_collection.insert_one(
+                {
+                    "part_number": part_number,
+                    "part_name": part_name,
+                    "sap_plant_code": sap_plant_code,
+                    "project_name": project_name,
+                    "project_id": ObjectId(project_id),
+                }
+            )
+            log_event(
+                request,
+                1,
+                f"Added part '{part_number} - {part_name}' to project '{project_name}'.",
+            )
+            return JsonResponse(
+                {"success": True, "message": "Part number added successfully!"}
+            )
+
+        return JsonResponse({"success": False, "message": "Invalid request method."})
+
+    except Exception as e:
+        log_event(request, 3, traceback.format_exc())
+        return JsonResponse({"success": False, "message": str(e)}, status=500)

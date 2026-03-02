@@ -1,0 +1,61 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+
+<style>
+    .center-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+        gap: 20px;
+        margin-top: 30px;
+    }
+
+    .center-card {
+        background: #ffffff;
+        border-radius: 12px;
+        padding: 20px;
+        box-shadow: 0 3px 8px rgba(0, 0, 0, 0.08);
+        cursor: pointer;
+        border-left: 6px solid #4B888C;
+        transition: 0.3s;
+    }
+
+    .center-card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 6px 14px rgba(0, 0, 0, 0.15);
+    }
+
+    .center-name {
+        font-size: 18px;
+        font-weight: 700;
+        color: #333;
+    }
+
+    .center-subtext {
+        font-size: 13px;
+        color: #666;
+        margin-top: 5px;
+    }
+</style>
+<div class="container">
+    <div class="row justify-content-center">
+        <div class="col-md-12">
+            <h3 class="mb-4">Select Work Center</h3>
+
+            <div class="center-list">
+                {% for wc in work_centers %}
+                <a href="{% url 'workcenter_detail' wc %}" style="text-decoration:none;">
+                    <div class="center-card">
+                        <div class="center-name">{{ wc }}</div>
+                        <div class="center-subtext">Click to view Power details</div>
+                    </div>
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+
+{% endblock %}

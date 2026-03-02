@@ -1,0 +1,292 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'assets/vendor/sweetalert/sweetalert2.css' %}">
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+
+<style>
+    h3 {
+        color: rgb(86, 145, 194);
+        font-weight: 600;
+        margin-bottom: 20px;
+        font-size: 1.1rem;
+    }
+
+    .form-label {
+        font-size: 0.85rem;
+    }
+
+    .form-control {
+        font-size: 0.85rem;
+        padding: 0.25rem 0.5rem;
+        height: auto;
+    }
+
+    .btn {
+        font-size: 0.8rem;
+        padding: 0.3rem 0.6rem;
+    }
+
+    .card {
+        padding: 0.8rem;
+    }
+
+    .row {
+        margin-bottom: 0.5rem;
+    }
+
+    .container-fluid {
+        padding: 1rem;
+    }
+
+    .is-invalid {
+        border: 1px solid #dc3545 !important;
+    }
+</style>
+
+<div class="container-fluid content-inner mt-3 p-3">
+
+    <!-- Header -->
+    <div class="row align-items-center">
+        <div class="col-md-6 text-center">
+            <h3 class="mb-0 text-uppercase fw-bold">Tool / Fixture Master</h3>
+        </div>
+        <div class="col-md-6 text-center text-md-end mt-2 mt-md-0">
+            <a href="{% url 'service_master' %}" class="btn btn-sm btn-primary">Add User</a>
+            <a href="{% url 'comments_master' %}" class="btn btn-sm btn-secondary">Add Comments</a>
+            <a href="{% url 'vendor_master' %}" class="btn btn-sm btn-warning">Add Vendor</a>
+            <a href="{% url 'process_master' %}" class="btn btn-sm btn-info">Add Process</a>
+        </div>
+    </div>
+
+    <!-- Card -->
+    <div class="row justify-content-center mt-3">
+        <div class="col-md-12">
+            <div class="card shadow-sm">
+                <div class="card-body">
+
+                    {% if error %}
+                    <div class="alert alert-danger">{{ error }}</div>
+                    {% endif %}
+
+                    <form method="POST" enctype="multipart/form-data" novalidate>
+                        {% csrf_token %}
+
+                        <div class="row component-row">
+
+                            <!-- Type -->
+                            <div class="col-lg-2">
+                                <label class="fw-bold">Type</label>
+                                <select name="type" class="form-control form-control-sm">
+                                    <option value="">Select</option>
+                                    <option value="Fixture">Fixture</option>
+                                    <option value="Tool">Tool</option>
+                                </select>
+                            </div>
+
+                            <!-- Tool Number -->
+                            <div class="col-lg-2">
+                                <label class="fw-bold">Fix / Tool Number</label>
+                                <input type="text" name="tool_number" class="form-control form-control-sm"
+                                    autocomplete="off">
+                            </div>
+
+                            <!-- Part No -->
+                            <div class="col-lg-2">
+                                <label class="fw-bold">Part No</label>
+                                <input type="text" name="part_no" class="form-control form-control-sm"
+                                    autocomplete="off">
+                            </div>
+
+                            <!-- Process -->
+                            <div class="col-lg-2">
+                                <label class="fw-bold">Process</label>
+                                <select name="process" class="form-control form-control-sm">
+                                    <option value="">Select</option>
+                                    {% for p in process_list %}
+                                    <option value="{{ p }}">{{ p }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+
+                            <!-- Purchase Date -->
+                            <div class="col-lg-2">
+                                <label class="fw-bold">Purchase Date</label>
+                                <input type="date" name="purchase_date" class="form-control form-control-sm">
+                            </div>
+
+                            <!-- Last Calibration -->
+                            <div class="col-lg-2">
+                                <label class="fw-bold">Last Calibration Date</label>
+                                <input type="date" name="last_calibration_date" class="form-control form-control-sm">
+                            </div>
+
+                            <!-- Calibration Months -->
+                            <div class="col-lg-2">
+                                <label class="fw-bold">Calibration Months</label>
+                                <input type="number" name="calibration_months" id="calibrationMonths"
+                                    class="form-control form-control-sm">
+                            </div>
+
+                            <!-- Calibration Qty -->
+                            <div class="col-lg-2">
+                                <label class="fw-bold">Tool Life Calibration Qty</label>
+                                <input type="number" name="calibration_qty" id="calibrationQty"
+                                    class="form-control form-control-sm">
+                            </div>
+
+                            <!-- Issued To -->
+                            <div class="col-lg-2">
+                                <label class="fw-bold">Issued To</label>
+                                <select name="issued_to" id="issuedTo" class="form-control form-control-sm">
+                                    <option value="">Select</option>
+                                    <option value="Inhouse">Inhouse</option>
+                                    <option value="Vendor">Vendor</option>
+                                </select>
+                            </div>
+
+                            <!-- Vendor -->
+                            <div class="col-lg-2 d-none" id="vendorDiv">
+                                <label class="fw-bold">Vendor</label>
+                                <select name="vendor_name" id="vendorSelect" class="form-control form-control-sm">
+                                    <option value="">Select Vendor</option>
+                                    {% for v in vendors %}
+                                    <option value="{{ v.vendor_name }}">{{ v.vendor_name }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+
+                            <!-- Photo -->
+                            <div class="col-lg-2">
+                                <label class="fw-bold">Tool / Fixture Photo</label>
+                                <input type="file" name="photo" class="form-control form-control-sm" accept="image/*">
+                            </div>
+
+                            <!-- Checklist -->
+                            <div class="col-lg-2">
+                                <label class="fw-bold">Checklist File</label>
+                                <input type="file" name="checklist_file" class="form-control form-control-sm">
+                            </div>
+
+                            <!-- Submit -->
+                            <div class="col-12 text-center mt-4">
+                                <button type="submit" class="btn btn-success btn-sm">Save Master</button>
+                                <button type="reset" class="btn btn-danger btn-sm px-4 ms-2">
+                                    Cancel
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+
+<script>
+    // Success Alert
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("saved") === "1") {
+        Swal.fire({
+            icon: "success",
+            title: "Saved Successfully",
+            text: "Tool / Fixture Master saved",
+            confirmButtonColor: "#28a745"
+        });
+        window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
+    // SlimSelect Init
+    document.querySelectorAll("select").forEach(select => {
+        new SlimSelect({
+            select: select,
+            settings: { allowDeselect: true }
+        });
+    });
+
+    // Vendor Toggle
+    const issuedTo = document.getElementById("issuedTo");
+    const vendorDiv = document.getElementById("vendorDiv");
+
+    issuedTo.addEventListener("change", function () {
+        vendorDiv.classList.toggle("d-none", this.value !== "Vendor");
+    });
+
+    // Disable Future Dates for Last Calibration Date
+    const todayDate = new Date().toISOString().split('T')[0];
+    document.querySelector('input[name="last_calibration_date"]').setAttribute('max', todayDate);
+
+    // Allow Only Numbers, Remove Leading Zeros, and Prevent Zero Values
+    ["calibrationMonths", "calibrationQty"].forEach(id => {
+        document.getElementById(id).addEventListener("input", function () {
+            // Remove non-numeric characters
+            this.value = this.value.replace(/[^0-9]/g, "");
+
+            // Remove leading zeros by converting to integer
+            if (this.value.length > 0) {
+                this.value = String(parseInt(this.value, 10));
+            }
+
+            // Prevent zero value - clear if it becomes 0
+            if (this.value === "0") {
+                this.value = "";
+            }
+        });
+    });
+
+    // Form Validation
+    document.querySelector("form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        const missing = [];
+
+        function check(name, label) {
+            const el = document.querySelector(`[name="${name}"]`);
+            if (!el || !el.value) missing.push(label);
+        }
+
+        check("type", "Type");
+        check("tool_number", "Fix / Tool Number");
+        check("part_no", "Part No");
+        check("process", "Process");
+        check("purchase_date", "Purchase Date");
+        check("last_calibration_date", "Last Calibration Date");
+        check("calibration_months", "Calibration Months");
+        check("calibration_qty", "Calibration Qty");
+        check("issued_to", "Issued To");
+
+        if (issuedTo.value === "VENDOR") check("vendor_name", "Vendor");
+        if (!document.querySelector('[name="photo"]').files.length)
+            missing.push("Tool / Fixture Photo");
+
+        if (!document.querySelector('[name="checklist_file"]').files.length)
+            missing.push("Checklist File");
+
+        if (missing.length) {
+            Swal.fire({
+                icon: "error",
+                title: "Missing Required Fields",
+                html: `<ul style="text-align:left">${missing.map(m => `<li>${m}</li>`).join("")}</ul>`
+            });
+            return;
+        }
+
+        this.submit();
+    });
+    // Convert TEXT inputs to UPPERCASE while typing
+    document.querySelectorAll(
+        'input[type="text"], textarea'
+    ).forEach(el => {
+        el.addEventListener("input", function () {
+            this.value = this.value.toUpperCase();
+        });
+    });
+
+</script>
+
+{% endblock body %}

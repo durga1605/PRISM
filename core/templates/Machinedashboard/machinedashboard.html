@@ -1,0 +1,313 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'internal/css/Dashboard/machinedashboard.css' %}">
+<div class="container-fluid px-3">
+    <div class="dashboard-header text-center mb-2">
+        <h3>Machine Overall Dashboard</h3>
+    </div>
+
+    <!-- Button HTML -->
+    <div class="mb-1 text-end">
+        <button type="button" id="toggle-filters-btn" class="btn btn-outline-primary btn-sm">
+            <i class="fas fa-filter me-2"></i> <span id="filter-btn-text">Show Filters</span>
+        </button>
+    </div>
+
+    <!-- Filter Section -->
+    <form id="machineFilterForm" method="get" action="">
+        <div id="date-filters" class="row g-2 align-items-end hidden">
+
+            <div class="col-12 col-md-4">
+                <label class="form-label small mb-1">Cell</label>
+                <select name="cell" class="form-select form-select-sm" id="cell-select">
+                    <option value="">All Cells</option>
+                    {% for cell in all_cells %}
+                    <option value="{{ cell }}" {% if cell == selected_cell %}selected{% endif %}>
+                        {{ cell }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="col-12 col-md-5">
+                <label class="form-label small mb-1">Machine</label>
+                <select name="machine" class="form-select form-select-sm" id="machine-select">
+                    <option value="">All Machines</option>
+                    {% for machine in all_machines %}
+                    <option value="{{ machine }}" {% if machine == selected_machine %}selected{% endif %}>
+                        {{ machine }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="col-12 col-md-3 d-flex gap-1">
+                <button type="submit" class="btn btn-sm btn-primary flex-fill">Apply</button>
+                <a href="{% url 'machine_dashboard' %}" class="btn btn-sm btn-outline-secondary flex-fill">Clear</a>
+            </div>
+
+        </div>
+    </form>
+
+
+    <!-- Overall Summary Cards -->
+    <div class="row mt-1 g-4">
+        {% if overall_summary %}
+        <div class="col-12 col-sm-6 col-lg-3">
+            <div class="card shadow-lg border-0">
+                <div class="card-body">
+                    <i class="fas fa-chart-pie fa-3x text-danger float-end"></i>
+                    <div class="fw-bold text-danger fs-5">Overall OEE</div>
+                    <h2 class="counter mt-3"><span id="overall_oee_value">{{ overall_summary.overall_oee }}%</span></h2>
+                    <div class="progress mt-3" style="height: 6px;">
+                        <div id="overall_oee_progress" class="progress-bar bg-danger" style="width: {{ overall_summary.overall_oee }}%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-lg-3">
+            <div class="card shadow-lg border-0">
+                <div class="card-body">
+                    <i class="fas fa-clock fa-3x text-primary float-end"></i>
+                    <div class="fw-bold text-primary fs-5">Availability</div>
+                    <h2 class="counter mt-3"><span id="availability_value">{{ overall_summary.availability }}%</span></h2>
+                    <div class="progress mt-3" style="height: 6px;">
+                        <div id="availability_progress" class="progress-bar bg-primary" style="width: {{ overall_summary.availability }}%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-lg-3">
+            <div class="card shadow-lg border-0">
+                <div class="card-body">
+                    <i class="fas fa-tachometer-alt fa-3x text-success float-end"></i>
+                    <div class="fw-bold text-success fs-5">Performance</div>
+                    <h2 class="counter mt-3"><span id="performance_value">{{ overall_summary.performance }}%</span></h2>
+                    <div class="progress mt-3" style="height: 6px;">
+                        <div id="performance_progress" class="progress-bar bg-success" style="width: {{ overall_summary.performance }}%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-lg-3">
+            <div class="card shadow-lg border-0">
+                <div class="card-body">
+                    <i class="fas fa-check-circle fa-3x text-warning float-end"></i>
+                    <div class="fw-bold text-warning fs-5">Quality</div>
+                    <h2 class="counter mt-3"><span id="quality_value">{{ overall_summary.quality }}%</span></h2>
+                    <div class="progress mt-3" style="height: 6px;">
+                        <div id="quality_progress" class="progress-bar bg-warning" style="width: {{ overall_summary.quality }}%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% else %}
+        <div class="col-12">
+            <p class="text-center">No data available</p>
+        </div>
+        {% endif %}
+    </div>
+
+<!-- Machine Cards Section - Hover Details -->
+    <div class="mb-1 text-end">
+        <button type="button" id="toggle-machines-btn" class="btn btn-outline-success btn-sm">
+            <i class="fas fa-server me-2"></i>
+            <span id="machines-btn-text">Show Machines</span>
+        </button>
+    </div>
+
+<div id="machine-cards-container" class="hidden row mt-1 g-2">
+    {% for result in oee_results %}
+    <div class="col-6 col-sm-4 col-md-3 col-lg-2">
+        <div class="card machine-card shadow-sm border-0 h-100 position-relative"
+             data-machine="{{ result.machine }}"
+             role="button"
+             tabindex="0">
+            <div class="card-header bg-white border-0 pb-1 px-2 pt-2 d-flex justify-content-between align-items-center">
+                <h6 class="card-title mb-0 text-primary small">{{ result.machine|truncatechars:10 }}</h6>
+                <span class="badge {% if result.data_source != 'No Data' %}bg-success{% else %}bg-danger{% endif %} small-badge">
+                    <i class="fas fa-power-off me-1"></i>
+                    {% if result.data_source != 'No Data' %}ON{% else %}OFF{% endif %}
+                </span>
+            </div>
+
+            <!-- Hidden metrics (show on hover) -->
+            <div class="hover-metrics p-2">
+                <div class="metric small d-flex justify-content-between">
+                    <span>Availability</span>
+                    <span class="{% if result.availability >= 90 %}text-success{% elif result.availability >= 80 %}text-warning{% else %}text-danger{% endif %}">
+                        {{ result.availability }}%
+                    </span>
+                </div>
+                <div class="metric small d-flex justify-content-between">
+                    <span>Performance</span>
+                    <span class="{% if result.performance >= 95 %}text-success{% elif result.performance >= 85 %}text-warning{% else %}text-danger{% endif %}">
+                        {{ result.performance }}%
+                    </span>
+                </div>
+                <div class="metric small d-flex justify-content-between">
+                    <span>Quality</span>
+                    <span class="{% if result.quality >= 99 %}text-success{% elif result.quality >= 95 %}text-warning{% else %}text-danger{% endif %}">
+                        {{ result.quality }}%
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% empty %}
+    <div class="col-12">
+        <div class="card text-center py-5">
+            <div class="card-body">
+                <i class="fas fa-industry fa-3x text-muted mb-3"></i>
+                <h5 class="text-muted">No machine data available</h5>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+    <!-- Charts Section -->
+    <div class="row g-4 mt-1">
+        <div class="col-lg-8 col-md-12">
+            <div class="position-relative mb-4">
+                <button id="refresh-chart" class="btn btn-outline-secondary btn-sm position-absolute"
+                    style="top: 0; right: 0; z-index: 1;">
+                    <i class="fas fa-sync-alt me-1"></i>
+                </button>
+                <div id="machine-oee-chart" style="min-height: 300px;"></div>
+            </div>
+        </div>
+        <div class="col-lg-4 col-md-12">
+            <div id="count-pie-chart" style="min-height: 300px;"></div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <!-- Unplanned Downtime Minutes/Hours Chart -->
+        <div class="col-lg-4 col-md-12">
+            <div class="card">
+                <div id="unplanned-downtime-chart" style="min-height: 300px;"></div>
+            </div>
+        </div>
+
+        <!-- Unplanned Downtime Reasons Chart -->
+        <div class="col-lg-4 col-md-12">
+            <div class="card">
+                <div id="unplanned-reasons-chart" style="min-height: 300px;"></div>
+            </div>
+        </div>
+
+        <!-- Revenue Loss Chart -->
+        <div class="col-lg-4 col-md-12">
+            <div class="card">
+                <div id="revenue-loss-column-chart" style="min-height: 300px;"></div>
+            </div>
+        </div>
+    </div>
+
+    {% if plant_code == '034' %}
+    <div class="row g-4">
+        <div class="col-6">
+            <div class="card">
+                <div class="card-body">
+                    <div id="planned-vs-actual-chart" style="height: 300px;"></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6">
+            <div class="card">
+                <div class="card-body">
+                    <div id="stroke-count-chart" style="height: 300px;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+</div>
+<script type="application/json" id="machine_cell_map_json">
+    {{ machine_cell_map|safe }}
+</script>
+
+<script type="application/json" id="planned_actual_data_json">{{ planned_actual_data_json|safe }}</script>
+<script type="application/json" id="chart_data_json">{{ chart_data|safe }}</script>
+<script type="application/json" id="count_data_json">{{ count_data|safe }}</script>
+<script type="application/json" id="downtime_data_json">{{ downtime_hours_data|safe }}</script>
+<script type="application/json" id="unplanned_reasons_data_json">{{ unplanned_reasons_data_json|safe }}</script>
+<script type="application/json" id="runtime_data_json">{{ runtime_downtime_data|safe }}</script>
+<script type="application/json" id="stroke_data_json">{{ stroke_data|safe }}</script>
+
+<!-- Scripts -->
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/js/highcharts.js' %}"></script>
+<script src="{% static 'assets/js/accessibility.js' %}"></script>
+<script src="{% static 'internal/js/Dashboard/machinedashboard.js' %}"></script>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+
+    const cellSelect = document.getElementById("cell-select");
+    const machineSelect = document.getElementById("machine-select");
+
+    const machineCellMap = JSON.parse(
+        document.getElementById("machine_cell_map_json").textContent
+    );
+
+    function updateMachines() {
+        if (!cellSelect || !machineSelect) return;
+
+        const selectedCell = cellSelect.value;
+        const prevSelection = machineSelect.value;
+
+        // Clear machines and add default
+        machineSelect.innerHTML = '<option value="">All Machines</option>';
+
+        const filtered = selectedCell
+            ? machineCellMap.filter(m => String(m.cell_id) === String(selectedCell))
+            : machineCellMap;
+
+        filtered.forEach(m => {
+            const opt = document.createElement("option");
+            opt.value = m.machine_name;
+            opt.textContent = m.machine_name;
+            machineSelect.appendChild(opt);
+        });
+
+        // Preserve previous selection if still present, otherwise clear it
+        if (prevSelection && [...machineSelect.options].some(o => o.value === prevSelection)) {
+            machineSelect.value = prevSelection;
+        } else {
+            machineSelect.value = ""; // show all machines for this cell
+        }
+
+        // Trigger the machine select change which causes the existing JS to refresh charts
+        machineSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    if (cellSelect) {
+        cellSelect.addEventListener("change", updateMachines);
+
+        // Run on page load if cell already selected (keeps charts in sync)
+        if (cellSelect.value) {
+            updateMachines();
+        }
+    }
+
+    // Machine Cards Toggle
+    const toggleMachinesBtn = document.getElementById("toggle-machines-btn");
+    const machineCardsContainer = document.getElementById("machine-cards-container");
+    const machinesBtnText = document.getElementById("machines-btn-text");
+
+    if (toggleMachinesBtn) {
+        toggleMachinesBtn.addEventListener("click", function () {
+            machineCardsContainer.classList.toggle("hidden");
+            machinesBtnText.textContent = machineCardsContainer.classList.contains("hidden")
+                ? "Show Machines"
+                : "Hide Machines";
+        });
+}
+
+});
+</script>
+
+{% endblock %}

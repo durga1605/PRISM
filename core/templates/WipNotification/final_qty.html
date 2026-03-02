@@ -1,0 +1,130 @@
+{% extends 'dashboard/layout.html' %}
+
+{% load static %}
+
+{% block body %}
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+
+<style>
+    h3 {
+        color: rgb(86, 145, 194);
+        font-weight: 700;
+        margin-bottom: 20px;
+    }
+  
+
+    .form-container {
+        max-width: 900px;
+        margin: 0 auto;
+    }
+
+    .form-group {
+        display: flex;
+        align-items: center;
+        margin-bottom: 20px;
+    }
+
+    .form-group label {
+        width: 40%;
+        font-weight: 600;
+        font-size: 14px;
+        color: #4b4b4b;
+        margin-right: 15px;
+        text-align: left;
+    }
+
+    .form-group .form-control {
+        flex: 1;
+        border-radius: 4px;
+    }
+
+    .btn {
+        font-size: 14px;
+        padding: 8px 16px;
+    }
+</style>
+
+<div class="container-fluid content-inner mt-n5 py-0">
+    <div class="container mt-5">
+        <div class="row justify-content-center">
+            <div class="col-md-8">
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <h3 class="text-center mb-4">Add Final Sales Qty</h3>
+
+                        <form method="POST">
+                            {% csrf_token %}
+                            <div class="form-group">
+                                <label for="partno">Select Component Name:</label>
+                                <select id="partno" name="partno_id" class="form-control" required>
+                                    <option value="" selected disabled>Select Component Name</option>
+                                    {% for part in partno %}
+                                        <option value="{{ part.id }}">{{ part.part_name }} - {{ part.part_number }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label for="total_qty">Total Quantity:</label>
+                                <input type="number" disabled id="total_qty_display" class="form-control" readonly>
+                                <input type="hidden" name="total_qty" id="total_qty">
+                            </div>
+                            
+                          
+
+                            <div class="form-group">
+                                <label for="planned_qty">Planned Quantity/Month:</label>
+                                <input type="number" readonly name="planned_qty" id="planned_qty" class="form-control">
+                            </div>
+                            
+
+                            <div class="form-group">
+                                <label for="sales_qty">Sales Quantity/Month:</label>
+                                <input type="number" name="sales_qty" id="sales_qty" class="form-control"  required>
+                            </div>    
+                            
+                            
+
+                            <button type="submit" class="btn btn-sm btn-primary w-100 mt-4">Save</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+<script>
+    new SlimSelect({
+        select: '#partno'
+    });
+    
+</script>
+<script>
+   document.getElementById('partno').addEventListener('change', function () {
+    const partId = this.value;
+
+    if (partId) {
+        fetch(`/get-part-details/?part_id=${partId}`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    alert(data.error);
+                } else {
+                    // Update the display field
+                    document.getElementById('total_qty_display').value = data.total_qty || 0;
+                    // Update the hidden input field
+                    document.getElementById('total_qty').value = data.total_qty || 0;
+
+                    document.getElementById('planned_qty').value = data.planned_qty || 0;
+                }
+            })
+            .catch(error => console.error('Error fetching part details:', error));
+    }
+});
+
+</script>
+
+
+{% endblock body %}

@@ -1,0 +1,96 @@
+{% extends 'dashboard/layout.html' %}
+
+{% load static %}
+
+{% block body %}
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+
+<style>
+    h3 {
+        color: rgb(86, 145, 194);
+        font-weight: 700;
+        margin-bottom: 20px;
+    }
+  
+
+    .form-container {
+        max-width: 900px;
+        margin: 0 auto;
+    }
+
+    .form-group {
+        display: flex;
+        align-items: center;
+        margin-bottom: 20px;
+    }
+
+    .form-group label {
+        width: 40%;
+        font-weight: 600;
+        font-size: 14px;
+        color: #4b4b4b;
+        margin-right: 15px;
+        text-align: left;
+    }
+
+    .form-group .form-control {
+        flex: 1;
+        border-radius: 4px;
+    }
+
+    .btn {
+        font-size: 14px;
+        padding: 8px 16px;
+    }
+</style>
+
+<div class="container-fluid content-inner mt-n5 py-0">
+    <div class="container mt-5">
+        <div class="row justify-content-center">
+            <div class="col-md-8">
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <h3 class="text-center mb-4">Add Planned Production Qty</h3>
+
+                        <form method="POST">
+                            {% csrf_token %}
+                            <div class="form-group">
+                                <label for="partno">Select Component Name:</label>
+                                <select id="partno" name="partno_id" class="form-control" required>
+                                    <option value="" selected disabled>Select Component Name</option>
+                                    {% for part in partno %}
+                                    <option value="{{ part.id }}">{{ part.part_name }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+        
+                            <!-- Total Quantity -->
+                            <div class="form-group">
+                                <label for="total_qty">Purchase order:</label>
+                                <input type="number" name="total_qty" id="total_qty" class="form-control"  required>
+                            </div>
+        
+                            <!-- Planned Quantity Per Month -->
+                            <div class="form-group">
+                                <label for="planned_qty">Demand Planned Quantity/Month/Week:</label>
+                                <input type="number" name="planned_qty" id="planned_qty" class="form-control"  required>
+                            </div>                        
+
+                            <button type="submit" class="btn btn-sm btn-outline-primary w-100 mt-4">Save</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+<script>
+    new SlimSelect({
+        select: '#partno'
+    });
+    
+</script>
+
+{% endblock body %}

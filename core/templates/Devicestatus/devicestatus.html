@@ -1,0 +1,182 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+
+<style>
+    /* Page heading */
+    .page-title {
+        font-size: 1.3rem;
+        font-weight: 600;
+        color: #27376f;
+        margin-bottom: 1rem;
+    }
+
+    /* Device cards */
+    .device-card {
+        border-radius: 12px;
+        padding: 0;
+        transition: all 0.25s ease;
+        background: #fff;
+    }
+
+    .device-card:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12);
+    }
+
+    .border-online {
+        border-left: 5px solid #28a745;
+    }
+
+    .border-offline {
+        border-left: 5px solid #dc3545;
+    }
+
+    .deviceName {
+        font-size: 0.9rem;
+        font-weight: 600;
+        margin-bottom: 8px;
+    }
+
+    /* Form card */
+    .form-card {
+        border-radius: 14px;
+        background: #ffffff;
+        box-shadow: 0 8px 25px rgba(0, 0, 0, .08);
+    }
+
+    .form-label {
+        font-size: 0.8rem;
+        font-weight: 500;
+        margin-bottom: 4px;
+    }
+
+    .form-control {
+        font-size: 0.85rem;
+        padding: 0.45rem 0.6rem;
+        border-radius: 8px;
+    }
+
+    .btn-primary {
+        border-radius: 10px;
+        font-size: 0.85rem;
+        font-weight: 500;
+    }
+</style>
+
+
+<div class="container-fluid content-inner p-4">
+    <div class="row">
+
+        <!-- ================= DEVICE LIST ================= -->
+        <div class="col-lg-9 col-md-12">
+            <h3 class="page-title text-center">Device Status</h3>
+
+            <div class="row g-3">
+                {% if devices %}
+                {% for device in devices %}
+                <div class="col-6 col-sm-4 col-md-3 col-lg-2">
+                    <div class="card device-card position-relative
+                        {% if device.status == 'Online' %}border-online{% else %}border-offline{% endif %}">
+
+                        <!-- STATUS (Top Right) -->
+                        <div class="position-absolute top-0 end-0 m-2">
+                            {% if device.status == 'Online' %}
+                            <span class="badge bg-success px-2 py-1">Online</span>
+                            {% else %}
+                            <span class="badge bg-danger px-2 py-1">Offline</span>
+                            {% endif %}
+                        </div>
+
+                        <div class="card-body d-flex flex-column text-start">
+
+                            <!-- Device Name -->
+                            <div class="fw-bold text-dark mb-1" style="font-size: 0.9rem;">
+                                {{ device.device_name|default:"Device" }}
+                            </div>
+
+                            <!-- Hostname -->
+                            <div style="font-size: 0.8rem;">
+                                <span class="text-muted">Host :</span>
+                                <span class="fw-semibold">{{ device.hostname }}</span>
+                            </div>
+
+                            <!-- Plant -->
+                            <div style="font-size: 0.75rem;" class="text-muted">
+                                Plant : {{ device.plant }}
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+
+
+                {% endfor %}
+                {% else %}
+                <div class="col-12 text-center text-muted mt-4">
+                    No devices found
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- ================= ADD DEVICE ================= -->
+        <div class="col-lg-3 col-md-12 mt-4 mt-lg-0">
+            <div class="card form-card p-4">
+                <h5 class="text-center mb-3">Add New Device</h5>
+
+                <form method="POST" action="{% url 'add_device' %}">
+                    {% csrf_token %}
+
+                    <div class="mb-2">
+                        <label class="form-label">Plant</label>
+                        <select class="form-control" name="SelectPlant" required>
+                            <option disabled selected>Select Plant</option>
+                            {% for plant in plants %}
+                            <option value="{{ plant.sap_plant_code }}">
+                                {{ plant.sap_plant_code }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label">Hostname</label>
+                        <input type="text" class="form-control" name="hostname" required>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label">Device Name</label>
+                        <input type="text" class="form-control" name="device_name" required>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label">Username</label>
+                        <input type="text" class="form-control" name="username" required>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label">Password</label>
+                        <input type="password" class="form-control" name="password" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Command</label>
+                        <textarea class="form-control" name="command" rows="2" required></textarea>
+                    </div>
+
+                    <div class="d-grid">
+                        <button type="submit" class="btn btn-primary">
+                            Save Device
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+
+{% endblock %}

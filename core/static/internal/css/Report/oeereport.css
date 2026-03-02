@@ -1,0 +1,80 @@
+.form-label,
+.form-control,
+.btn,
+.table {
+    font-size: 0.85rem;
+}
+
+.form-control {
+    padding: 0.25rem 0.5rem;
+    height: auto;
+}
+
+.btn {
+    padding: 0.3rem 0.6rem;
+}
+
+.card,
+.container {
+    padding: 0.8rem;
+    background: #ffffff;
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+}
+
+.row {
+    margin-bottom: 0.5rem;
+}
+
+.container-fluid {
+    padding: 1rem;
+}
+
+h3,
+h2 {
+    font-size: 1.1rem;
+    color: rgb(86, 145, 194);
+    font-weight: 600;
+}
+
+.dataTables_wrapper .dataTables_filter,
+.dataTables_wrapper .dataTables_paginate {
+    float: right;
+}
+
+.dataTables_wrapper .dataTables_info,
+.dataTables_wrapper .dataTables_length {
+    margin-top: 10px;
+    font-size: 13px;
+    color: #555;
+}
+
+.table th,
+.table td {
+    padding: 0.5rem;
+    text-align: left;
+}
+
+.tooltip-inner {
+    background-color: #4B888C;
+    color: white;
+    font-size: 0.75rem;
+    padding: 6px 10px;
+    border-radius: 5px;
+}
+
+.tooltip.bs-tooltip-top .arrow::before {
+    border-top-color: #4B888C;
+}
+
+.tooltip.bs-tooltip-bottom .arrow::before {
+    border-bottom-color: #4B888C;
+}
+
+.tooltip.bs-tooltip-left .arrow::before {
+    border-left-color: #4B888C;
+}
+
+.tooltip.bs-tooltip-right .arrow::before {
+    border-right-color: #4B888C;
+}

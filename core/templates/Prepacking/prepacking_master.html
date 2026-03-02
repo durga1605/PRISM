@@ -1,0 +1,271 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'internal/css/prepacking/prepacking_master.css' %}">
+<!-- SweetAlert2 -->
+
+<div class="container-fluid">
+  <div class="row justify-content-center">
+    <div class="col-md-9">
+      <div class="card mt-3 bg-gray-100">
+        <div class="card-header d-flex justify-content-center align-items-center">
+          <h4 class="fw-bold text-primary">Pre-Packing Master</h4>
+          <hr>
+        </div>
+        <div class="card-body">
+
+          <div class="card mb-4">
+            <div class="card-header text-black fw-bolder">Select Process</div>
+            <div class="card-body row g-3">
+              <div class="col-md-4">
+                <label>Process</label>
+                <select id="process_select" class="form-control form-control-sm">
+                  <option value="">Select Process</option>
+                  {% for p in processes %}
+                  <option value="{{ p.project_name }}">{{ p.project_name }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+
+              <div class="col-md-4">
+                <label>Material Code</label>
+                <input id="material_code" class="form-control form-control-sm" placeholder="Enter Material Code">
+              </div>
+
+              <div class="col-md-2 d-flex align-items-end">
+                <button id="fetch_sap" class="btn btn-primary btn-sm">Fetch</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Existing Processes Table -->
+          <div class="card mb-4">
+            <div class="card-header text-black fw-bolder">All Pre-Packing Processes</div>
+            <div class="card-body">
+              <table class="table table-bordered" id="process_table">
+                <thead>
+                  <tr>
+                    <th>S.No</th>
+                    <th>Process Name</th>
+                    <th>Materials Nos</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for seq in all_sequences %}
+                  <tr>
+                    <td>{{ forloop.counter }}</td>
+                    <td class="process-name">{{ seq.process_name }}</td>
+                    <td class="process-count">{{ seq.processseq|length }}</td>
+                    <td>
+                      <button class="btn btn-info btn-sm view-sequence" data-process="{{ seq.process_name }}">
+                        View Sequence
+                      </button>
+                    </td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Pre-Packing Sequence -->
+          <div class="card">
+            <div class="card-header text-black fw-bolder">Pre-Packing Sequence</div>
+            <div class="card-body">
+
+              <div id="bapi_table_container" style="display:none;">
+                <table class="table table-bordered">
+                  <thead>
+                    <tr>
+                      <th>S.No</th>
+                      <th>Material</th>
+                      <th>Work Center</th>
+                      <th>Description</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bapi_table_body"></tbody>
+                </table>
+
+                <div class="text-end">
+                  <button id="submit_sequence" class="btn btn-success">
+                    Save Pre-Packing
+                  </button>
+                </div>
+              </div>
+
+              <div id="empty_msg" class="text-center text-muted">
+                Select process & material to view sequence
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Process Dropdown & Fetch -->
+    </div>
+
+  </div>
+</div>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/js/sweetalert2@11.js' %}"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+
+    const tbody = document.getElementById("bapi_table_body");
+    const processTableBody = document.querySelector("#process_table tbody");
+    const saveBtn = document.getElementById("submit_sequence");
+
+    let viewMode = false;
+    let currentSequence = [];
+
+    function populateSequenceTable(data) {
+      tbody.innerHTML = "";
+
+      if (!data || data.length === 0) {
+        document.getElementById("bapi_table_container").style.display = "none";
+        document.getElementById("empty_msg").style.display = "block";
+        return;
+      }
+
+      currentSequence = data;
+
+      data.forEach((r, i) => {
+        tbody.innerHTML += `
+        <tr>
+          <td>${i + 1}</td>
+          <td>${r.MATERIAL}</td>
+          <td>${r.WORK_CENTER}</td>
+          <td>${r.DESCRIPTION}</td>
+        </tr>`;
+      });
+
+      document.getElementById("bapi_table_container").style.display = "block";
+      document.getElementById("empty_msg").style.display = "none";
+      saveBtn.style.display = viewMode ? "none" : "inline-block";
+    }
+
+    // FETCH (SAP)
+    document.getElementById("fetch_sap").onclick = function () {
+      const process = document.getElementById("process_select").value;
+      const material = document.getElementById("material_code").value;
+
+      if (!process || !material) {
+        Swal.fire({
+          icon: 'warning',
+          title: 'Missing Data',
+          text: 'Please select process and enter material code'
+        });
+        return;
+      }
+
+      viewMode = false;
+
+      fetch("{% url 'get_prepacking_processes' %}", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": "{{ csrf_token }}"
+        },
+        body: JSON.stringify({
+          process_name: process,
+          material_code: material
+        })
+      })
+        .then(r => r.json())
+        .then(data => populateSequenceTable(data.bapi_result));
+    };
+
+    // SAVE
+    saveBtn.onclick = function () {
+      const process = document.getElementById("process_select").value;
+      if (!currentSequence.length) return;
+
+      fetch("{% url 'save_prepacking_sequence' %}", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": "{{ csrf_token }}"
+        },
+        body: JSON.stringify({
+          process_name: process,
+          processseq: currentSequence
+        })
+      })
+        .then(r => r.json())
+        .then(res => {
+          if (res.success) {
+
+            Swal.fire({
+              icon: 'success',
+              title: 'Saved',
+              text: 'Pre-packing process saved successfully'
+            });
+
+            document.getElementById("bapi_table_container").style.display = "none";
+            saveBtn.style.display = "none";
+            document.getElementById("empty_msg").style.display = "block";
+
+            let row = Array.from(processTableBody.rows)
+              .find(r => r.querySelector(".process-name").innerText === process);
+
+            if (row) {
+              row.querySelector(".process-count").innerText = currentSequence.length;
+            } else {
+              const newRow = document.createElement("tr");
+              newRow.innerHTML = `
+            <td>${processTableBody.rows.length + 1}</td>
+            <td class="process-name">${process}</td>
+            <td class="process-count">${currentSequence.length}</td>
+            <td>
+              <button class="btn btn-info btn-sm view-sequence"
+                      data-process="${process}">
+                View Sequence
+              </button>
+            </td>`;
+              processTableBody.appendChild(newRow);
+              attachViewButtons();
+            }
+          } else {
+            Swal.fire({
+              icon: 'error',
+              title: 'Error',
+              text: res.error
+            });
+          }
+        });
+    };
+
+    // VIEW MODE
+    function attachViewButtons() {
+      document.querySelectorAll(".view-sequence").forEach(btn => {
+        btn.onclick = function () {
+          const processName = this.dataset.process;
+          document.getElementById("process_select").value = processName;
+          viewMode = true;
+
+          fetch("{% url 'get_prepacking_processes' %}", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRFToken": "{{ csrf_token }}"
+            },
+            body: JSON.stringify({
+              process_name: processName,
+              material_code: ""
+            })
+          })
+            .then(r => r.json())
+            .then(data => populateSequenceTable(data.bapi_result));
+        };
+      });
+    }
+
+    attachViewButtons();
+
+  });
+</script>
+
+{% endblock %}

@@ -1,0 +1,111 @@
+{% extends "Tool/tool_mainlayout.html" %}
+{% block tool_content %}
+
+<div class="card shadow-sm">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h6 class="mb-0">Parent Tool Master</h6>
+        <button class="btn btn-dark btn-sm" data-bs-toggle="modal" data-bs-target="#addParentModal">
+            + Add Parent Tool
+        </button>
+    </div>
+
+    <div class="card-body table-responsive">
+        <table class="table table-bordered table-hover align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>#</th>
+                    <th>Name</th>
+                    <th>Code</th>
+                    <th>Child Tools</th>
+                    <th>Count</th>
+                    <th>Status</th>
+                    <th width="180">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for tool in parents %}
+                <tr>
+                    <td>{{ forloop.counter }}</td>
+                    <td>{{ tool.name }}</td>
+                    <td>{{ tool.code }}</td>
+                    <td>
+                        {% for child in tool.child_tools %}
+                        <span class="badge bg-secondary">
+                            {{ child.name }}
+                        </span>
+                        {% empty %}
+                        -
+                        {% endfor %}
+                    </td>
+                    <td>{{ tool.tool_count }}</td>
+                    <td>
+                        {% if tool.status == "assembled" %}
+                        <span class="badge bg-success">Assembled</span>
+                        {% else %}
+                        <span class="badge bg-warning text-dark">Not Assembled</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <a href="{% url 'assemble_parent' tool.id %}" class="btn btn-success btn-sm">
+                            Assemble
+                        </a>
+                        <a href="{% url 'delete_parent' tool.id %}" class="btn btn-danger btn-sm">
+                            Delete
+                        </a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="text-center text-muted">
+                        No Parent Tools Available
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Parent Modal -->
+<div class="modal fade" id="addParentModal">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <form method="POST" action="{% url 'add_parent' %}">
+                {% csrf_token %}
+                <div class="modal-header">
+                    <h6>Add Parent Tool</h6>
+                </div>
+                <div class="modal-body">
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label>Name</label>
+                            <input type="text" name="name" class="form-control" required>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label>Code</label>
+                            <input type="text" name="code" class="form-control" required>
+                        </div>
+                    </div>
+
+                    <label>Select Child Tools</label>
+                    <select name="child_ids" class="form-select" multiple>
+                        {% for child in all_children %}
+                        <option value="{{ child.id }}">
+                            {{ child.name }} ({{ child.code }})
+                        </option>
+                        {% endfor %}
+                    </select>
+
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        Save
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{% endblock %}

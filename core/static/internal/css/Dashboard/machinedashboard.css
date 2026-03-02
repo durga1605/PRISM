@@ -1,0 +1,55 @@
+    h3 {
+        color: #2b3aa3;
+        font-weight: bolder;
+        margin-bottom: 20px;
+    }
+
+    #date-filters.hidden {
+        display: none;
+    }
+
+    #machine-cards-container.hidden {
+        display: none;
+    }
+
+
+    .machine-card {
+        transition: all 0.3s ease;
+        cursor: pointer;
+        overflow: hidden;
+        text-align: center;
+    }
+
+    .machine-card .hover-metrics {
+        opacity: 0;
+        transform: translateY(10px);
+        transition: all 0.3s ease;
+        visibility: hidden;
+        position: absolute;
+        bottom: 10px;
+        left: 10px;
+        right: 10px;
+        background: rgba(255, 255, 255, 0.95);
+        border-radius: 0.5rem;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+        padding: 8px;
+        font-size: 10px
+    }
+
+    .machine-card:hover .hover-metrics {
+        opacity: 1;
+        transform: translateY(0);
+        visibility: visible;
+    }
+
+    .machine-card:hover {
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        transform: scale(1.03);
+    }
+
+    /* visual for selected card */
+    .machine-card.selected {
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+        transform: scale(1.04);
+        border: 2px solid rgba(13, 110, 253, 0.15);
+    }

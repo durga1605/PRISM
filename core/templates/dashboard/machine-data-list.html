@@ -1,0 +1,60 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #4B888C;
+            color: white;
+        }
+        a {
+            text-decoration: none;
+            color: #4B888C;
+        }
+    </style>
+
+
+    <h2>Machine Data List</h2>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Machine Name</th>
+                <th>Program Name</th>
+                <th>Available Hours</th>
+                <th>OEE</th>
+                <th>Details</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for machine in machines %}
+            <tr>
+                <td>{{ machine.machine_name }}</td>
+                <td>{{ machine.program_name }}</td>
+                <td>{{ machine.available_time_hours }}</td>
+                <td>{{ machine.overall_oee }}</td>
+                <td><a href="{% url 'machine_data_detail' machine.pk %}">View</a></td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+
+
+
+{% endblock body %}

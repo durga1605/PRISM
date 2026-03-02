@@ -1,0 +1,113 @@
+
+{% extends 'dashboard/layout.html' %}
+
+{% load static %}
+
+
+
+{% block body %}
+<div class="container mt-3">
+    <h3 class="text-center">WIP Dashboard</h3>
+    <div class="row text-center my-4">
+        <div class="form-group">
+            <select id="partno" name="partno_id" class="form-control" required>
+                <option value="" disabled selected>Select Part Name</option>
+                {% for part in partno %}
+                <option value="{{ part.id }}">{{ part.part_name }} - {{ part.part_number }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+
+    <div class="row text-center">
+        <div class="col-md-3">
+            <div class="card shadow-sm p-3">
+                <h5>Total Quantity</h5>
+                <p class="h4 text-primary mt-3" id="total_qty">{{ total_qty }}</p>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card shadow-sm p-3">
+                <h5>Montly Planned Quantity</h5>
+                <p class="h4 text-success mt-3" id="planned_qty">{{ planned_qty }}</p>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card shadow-sm p-3">
+                <h5>Total Balance</h5>
+                <p class="h4 text-warning mt-3" id="total_balance">{{ total_balance }}</p>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card shadow-sm p-3">
+                <h5>Montly Sales Balance</h5>
+                <p class="h4 text-danger mt-3" id="sales_balance">{{ sales_balance }}</p>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card shadow-sm p-3">
+                <h5>Montly Sales</h5>
+                <p class="h4 text-danger mt-3" id="montly_sales">{{ montly_sales }}</p>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card shadow-sm p-3">
+                <h5>WIP</h5>
+                <p class="h4 text-danger mt-3" id="wip">{{ 1050 }}</p>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+   document.getElementById('partno').addEventListener('change', function () {
+    const partnoId = this.value;
+
+    
+    if (partnoId) {
+        fetch('', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': '{{ csrf_token }}', 
+            },
+            body: JSON.stringify({ partno_id: partnoId }) 
+        })
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            
+            document.getElementById('total_qty').textContent = data.total_qty;
+            document.getElementById('planned_qty').textContent = data.planned_qty;
+            document.getElementById('total_balance').textContent = data.total_balance;
+            document.getElementById('sales_balance').textContent = data.sales_balance;
+            document.getElementById('montly_sales').textContent = data.sales_balance;
+
+            const tableBody = document.getElementById('data-table');
+            tableBody.innerHTML = '';
+            data.data.forEach(item => {
+                const row = `
+                    <tr>
+                        <td>${item.partno.part_name}</td>
+                        <td>${item.total_qty}</td>
+                        <td>${item.planned_qty_per_month}</td>
+                        <td>${item.sales_qty}</td>
+                        <td>${item.montly_sales}</td>
+                    </tr>
+                `;
+                tableBody.innerHTML += row;
+            });
+        })
+        .catch(error => {
+            console.error('Error:', error);
+        });
+    }
+});
+
+</script>
+{% endblock %}

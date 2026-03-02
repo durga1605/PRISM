@@ -1,0 +1,109 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+<link rel="stylesheet" href="{% static 'internal/css/Role/createrole.css' %}">
+
+<div class="container-fluid content-inner mt-n5 py-0">
+    <div class="container mt-5">
+        <div class="row">
+
+            <!-- CELL LIST TABLE -->
+            <div class="col-md-6">
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <h6 class="text-center mb-2">Cell Master List</h6>
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-sm table-hover text-center">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="text-center">Cell ID</th>
+                                        <th class="text-center">Cell Name</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for cell in cells %}
+                                    <tr>
+                                        <td>{{ cell.cell_id }}</td>
+                                        <td>{{ cell.cell_name }}</td>
+                                    </tr>
+                                    {% empty %}
+                                    <tr>
+                                        <td colspan="2">No cells found.</td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CREATE / EDIT FORM -->
+            <div class="col-md-6">
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <h6 class="text-center mb-2">
+                            {% if edit_cell %} Edit Cell {% else %} Create a New Cell {% endif %}
+                        </h6>
+
+                        <form method="POST">
+                            {% csrf_token %}
+
+                            {% if edit_cell %}
+                            <input type="hidden" name="edit_mode" value="1">
+                            {% endif %}
+
+                            <div class="form-group">
+                                <label class="form-label">Cell ID</label>
+                                <input type="number" name="cell_id" class="form-control form-control-sm"
+                                    value="{{ edit_cell.cell_id }}" {% if edit_cell %}readonly{% endif %} required>
+                            </div>
+
+                            <div class="form-group mt-2">
+                                <label class="form-label">Cell Name</label>
+                                <input type="text" name="cell_name" id="cell_name" class="form-control form-control-sm"
+                                    value="{{ edit_cell.cell_name }}" required>
+                            </div>
+
+                            <button type="submit" class="btn btn-success btn-sm w-100 mt-3">
+                                Save Cell
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const cellIdInput = document.querySelector('input[name="cell_id"]');
+        const cellNameInput = document.querySelector('#cell_name');
+
+        if (!cellIdInput || !cellNameInput) return;
+
+        cellIdInput.addEventListener('input', () => {
+            const cellId = cellIdInput.value.trim();
+
+            if (!cellId) {
+                cellNameInput.value = '';
+                return;
+            }
+
+            fetch(`/get_cell_name/?cell_id=${cellId}`)
+                .then(res => res.json())
+                .then(data => {
+                    cellNameInput.value = data.cell_name || '';
+                })
+                .catch(() => {
+                    cellNameInput.value = '';
+                });
+        });
+    });
+
+</script>
+
+{% endblock %}

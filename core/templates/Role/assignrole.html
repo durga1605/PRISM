@@ -1,0 +1,83 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Role/assignrole.css' %}">
+
+<div class="container-fluid content-inner mt-n5 py-0">
+    <div class="container mt-5">
+        <div class="row">
+           <div class="col-md-6">
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <h6 class="text-center mb-2">User List</h6>
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-sm table-hover text-center">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="text-center">Emp ID</th>
+                                        <th class="text-center">Role Name</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for assigneroles in assignerole %}
+                                        <tr>
+                                            <td class="text-center">{{ assigneroles.employee_code }}</td>
+                                            <td class="text-center">{{ assigneroles.role_name }}</td>
+                                        </tr>
+                                    {% empty %}
+                                        <tr>
+                                            <td colspan="2" class="text-center">No roles found.</td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+
+            <!-- Right side: Create Role Form -->
+            <div class="col-md-6">
+                <div class="card shadow-sm">
+                <div class="card-body">
+                    <h6 class="text-center mb-2">
+                        Assign Role
+                    </h6>
+                    <form method="POST">
+                        {% csrf_token %}
+                          <div class="form-group">
+                                <label for="employee_code" class="form-label">Select a Employee Id</label>
+                                <select id="employee_code" name="employee_code" class="" required>
+                                    <option value="" selected disabled>Select a Employee Id</option>
+                                    {% for employees in employee %}
+                                    <option value="{{ employees.employee_code }}">{{ employees.employee_name }} - {{ employees.employee_code }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                         <div class="form-group">
+                                <label for="role_name" class="form-label">Select a Role</label>
+                                <select id="role_name" name="role_name" class="" required>
+                                    <option value="" selected disabled>Select a Role</option>
+                                    {% for roles in role %}
+                                    <option value="{{ roles.role_name }}">{{ roles.role_name }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                        <button type="submit" class="btn btn-sm btn-success w-100 mt-3">
+                        Save Role
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+<script src="{% static 'internal/js/Role/assignrole.js' %}"></script>
+
+{% endblock body %}

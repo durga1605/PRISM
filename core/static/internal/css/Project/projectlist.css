@@ -1,0 +1,91 @@
+
+.container {
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+    padding: 15px;
+}
+
+h3 {
+    color: rgb(86, 145, 194);
+    font-weight: 600;
+    margin-bottom: 20px;
+    font-size: larger;
+}
+
+.card {
+    --card-color: rgb(86, 145, 194);
+    --blub-color: #52d4eb;
+    position: relative;
+    user-select: none;
+    border: none;
+    border-radius: 8px;
+    background: #f8f9fa;
+    padding: 15px;
+    transition: transform 0.3s ease;
+}
+
+.card:hover {
+    transform: scale(1.02);
+}
+
+.card span {
+    width: 50px;
+    height: 50px;
+    position: absolute;
+    background: linear-gradient(0deg, transparent, var(--blub-color));
+    border-radius: 100%;
+    opacity: 0.5;
+    animation: keyframes-rotate-blubs 4s infinite linear;
+}
+
+@keyframes keyframes-rotate-blubs {
+    0% {
+        transform: translate(10px) rotate(360deg);
+    }
+    50% {
+        transform: translate(-5px, 10px) rotate(180deg);
+    }
+    100% {
+        transform: translate(10px) rotate(0deg);
+    }
+}
+
+.card div {
+    backdrop-filter: blur(15px);
+    outline: 1px solid var(--card-color);
+    color: var(--card-color);
+    width: 100%;
+    height: 100%;
+    border-radius: 8px;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    text-align: center;
+}
+
+.card div strong {
+    font-size: 1rem;
+    font-weight: 900;
+    text-transform: uppercase;
+}
+
+.card div button {
+    background-color: transparent;
+    color: var(--card-color);
+    border: none;
+    outline: 1px solid var(--card-color);
+    border-radius: 1rem;
+    padding: .5rem 1rem;
+    font-size: 0.8rem;
+    font-weight: 900;
+    transition: .3s;
+    text-transform: uppercase;
+    margin-top: 10px;
+}
+
+.card div button:hover {
+    background-color: var(--card-color);
+    color: var(--blub-color);
+    cursor: pointer;
+}

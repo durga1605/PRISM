@@ -1,0 +1,479 @@
+"""URL configuration for the core app."""
+
+from django import views
+from django.conf import settings
+from django.urls import path
+from PMS import settings
+from django.conf import settings
+from django.conf.urls.static import static
+from core.views import demandmaster, revtracereport
+from core.views.powerconsumption import power_consumption
+
+
+from .views import (
+    asspack,
+    wipdashboard,
+    mainviews,
+    cell,
+    partno,
+    project,
+    downtime,
+    machinecost,
+    addmachine,
+    toolmanagement,
+    dailyplan,
+    machinedashboard,
+    partcost,
+    role,
+    wipreport,
+    home,
+    heattreatment,
+    qualityfeeder,
+    setup_inspection,
+    oeereport,
+    oeedailyreport,
+    reportdashboard,
+    cellmaster,
+    powerconsumption,
+    asspack,
+    devicestatus,
+    packing,
+    prepacking,
+    finalassembly,
+    tool_calibration,
+    toolmanagement,
+)
+from core.views.downtime import (
+    Planneddowntime,
+    Plannedlist,
+    add_planned_downtime,
+    Unplanneddowtime,
+    get_short_text,
+    add_unplanned_downtime,
+    Unplannedlist,
+    get_unplanned_downtime_data,
+)
+
+extraUrls = [
+    # path("fileimport", mainviews.fileimport, name="fileimport"),
+]
+
+Dashboard_OEEproject = [
+    path("", mainviews.SignIn, name="signin"),
+    path("auth/", mainviews.Authpage, name="auth"),
+    path("logout", mainviews.SignOut, name="logout"),
+    path(
+        "machine_dashboard/",
+        machinedashboard.machine_dashboard,
+        name="machine_dashboard",
+    ),
+    path("project/", project.ProjectCreation, name="project"),
+    path("projectlist/", project.Project_list, name="projectlist"),
+    path("add_partno/<str:project_id>/", partno.add_partno, name="add_partno"),
+    path("partnos/<str:project_id>/", partno.partno_list, name="partno_list"),
+    path("add_process/<str:partno_id>/", cell.add_process, name="add_process"),
+    path("station/<str:partno_id>/", cell.Station, name="station"),
+    path("editstation/<str:partno_id>/", cell.editstation, name="editstation"),
+    path("update_process/<str:partno_id>/", cell.update_process, name="update_process"),
+    # path("celllist/<str:cell_id>/", cell.Celllist, name="celllist"),
+    path("get_machine_names/", cell.machine_dropdown, name="get_machine_names"),
+    path(
+        "get_machine_status/<str:machine_name>/",
+        cell.machine_status,
+        name="get_machine_status",
+    ),
+    path("plannedlist/", downtime.Plannedlist, name="plannedlist"),
+    path("planned_downtime", downtime.Planneddowntime, name="planned_downtime"),
+    path(
+        "add_planned_downtime/",
+        downtime.add_planned_downtime,
+        name="add_planned_downtime",
+    ),
+    path("unplanned_downtime", downtime.Unplanneddowtime, name="unplanned_downtime"),
+    path(
+        "add-unplanned-downtime/",
+        downtime.add_unplanned_downtime,
+        name="add_unplanned_downtime",
+    ),
+    path("unplannedlist/", downtime.Unplannedlist, name="unplannedlist"),
+    path("get_short_text/", downtime.get_short_text, name="get_short_text"),
+    # path("downtimelist/", downtime.TotalDowntime, name="downtimelist"),
+    path("add_cost/", machinecost.add_cost, name="add_cost"),
+    path(
+        "machinecostreport/", machinecost.machinecost_report, name="machinecostreport"
+    ),
+    path(
+        "calculate_running_hours/",
+        machinecost.calculate_running_hours,
+        name="calculate_running_hours",
+    ),
+    path("dailyplan/", dailyplan.Dailyplanproduction, name="dailyplan"),
+    path("daily_planlist/", dailyplan.daily_planlist, name="daily_planlist"),
+    path("policy/", dailyplan.policy, name="policy"),
+    path("add_machine/", addmachine.add_machine, name="add_machine"),
+    path("machinelist/", addmachine.Machinelist, name="machinelist"),
+    path(
+        "update-plan-status/", dailyplan.update_plan_status, name="update_plan_status"
+    ),
+    path("addpartcost/", partcost.add_part_cost, name="addpartcost"),
+    path("partcostreport/", partcost.partcost_report, name="partcostreport"),
+    path("createrole/", role.createrole, name="createrole"),
+    path("assignrole/", role.assignrole, name="assignrole"),
+    path("get-role-name/", role.get_role_name, name="get_role_name"),
+    path("wipdashboard/", wipdashboard.wipdasboard, name="wipdashboard"),
+    path("logs/", mainviews.view_logs, name="view_logs"),
+    path("get-processes/", dailyplan.get_processes_by_part, name="get_processes"),
+    path("get-machines/", dailyplan.get_machines_by_process, name="get_machines"),
+    # Quality Feeder URLs
+    path("qualityfeeder/", qualityfeeder.quality_feeder, name="qualityfeeder"),
+    path(
+        "qualityfeeder/filter/",
+        qualityfeeder.qualityfeeder_filter,
+        name="qualityfeeder_filter",
+    ),
+    path(
+        "qualityfeeder/approve/",
+        qualityfeeder.approve_workorder,
+        name="approve_workorder",
+    ),
+    path(
+        "setup-inspection-report/",
+        setup_inspection.setup_inspection_report,
+        name="setup_inspection_report",
+    ),
+    path(
+        "setup-inspection/filter/",
+        setup_inspection.setup_inspection_filter,
+        name="setup_inspection_filter",
+    ),
+    path(
+        "approve-setup-workorder/",
+        setup_inspection.approve_setup_workorder,
+        name="approve_setup_workorder",
+    ),
+    # WIP Report URLs
+    path("wipreport/", wipreport.wipreport, name="wipreport"),
+    path(
+        "wipreport_filter/filter/",
+        wipreport.wipreport_filter,
+        name="wipreport_filter",
+    ),
+    path("parttrace/", wipreport.parttrace, name="parttrace"),
+    path(
+        "get_machines_by_partname/",
+        dailyplan.get_machines_by_partname,
+        name="get_machines_by_partname",
+    ),
+    path("home/", home.plant_data_screen, name="plant_data_screen"),
+    path("get_plant_data/", home.get_plant_data, name="get_plant_data"),
+    path("set_plant_code/", home.set_plant_code, name="set_plant_code"),
+    path("heat_treatment/", heattreatment.heattreatment, name="heat_treatment"),
+    path(
+        "heat_treatment/report/filter/",
+        heattreatment.heat_treatment_report_filter,
+        name="heat_treatment_report_filter",
+    ),
+    path(
+        "heat_treatment/add/", heattreatment.add_heattreatment, name="add_heattreatment"
+    ),
+    path(
+        "listheattreatment/",
+        heattreatment.list_heattreatment,
+        name="listheattreatment",
+    ),
+    # urls.py
+    path(
+        "getProcessMachineDataURL/",
+        cell.get_process_machine_data,
+        name="getProcessMachineDataURL",
+    ),
+    path("oeereport/", oeereport.oeereport, name="oeereport"),
+    path("oeedailyreport/", oeedailyreport.oeedailyreport, name="oeedailyreport"),
+    path("dbnotconned/", mainviews.Dbnotconned, name="dbnotconned"),
+    path("reportdashboard/", reportdashboard.reportdashboard, name="reportdashboard"),
+    path(
+        "get-sap-workcenters/",
+        addmachine.get_sap_workcenters,
+        name="get_sap_workcenters",
+    ),
+    path("cellmaster/", cellmaster.cellmaster, name="cellmaster"),
+    path("get_cell_name/", cellmaster.get_cell_name, name="get_cell_name"),
+    path("planneddowntime/", Planneddowntime, name="planneddowntime"),
+    path("plannedlist/", Plannedlist, name="plannedlist"),
+    path("add_planned_downtime/", add_planned_downtime, name="add_planned_downtime"),
+    path("unplanneddowntime/", Unplanneddowtime, name="unplanneddowntime"),
+    path("get_short_text/", get_short_text, name="get_short_text"),
+    path(
+        "add_unplanned_downtime/", add_unplanned_downtime, name="add_unplanned_downtime"
+    ),
+    path("unplannedlist/", Unplannedlist, name="unplannedlist"),
+    path(
+        "heattreatmentreport/",
+        heattreatment.heat_treatment_report,
+        name="heattreatmentreport",
+    ),
+    path(
+        "get_unplanned_downtime_data/",
+        get_unplanned_downtime_data,
+        name="get_unplanned_downtime_data",
+    ),
+    path(
+        "power_consumption/",
+        powerconsumption.power_consumption,
+        name="power_consumption",
+    ),
+    path(
+        "power/ajax/machine/",
+        powerconsumption.power_ajax_machine,
+        name="power_ajax_machine",
+    ),
+    path(
+        "power/ajax/hourly/",
+        powerconsumption.power_ajax_hourly,
+        name="power_ajax_hourly",
+    ),
+    path(
+        "power/ajax/daily/", powerconsumption.power_ajax_daily, name="power_ajax_daily"
+    ),
+    path("power/live/", powerconsumption.power_ajax_seconds, name="power_ajax_seconds"),
+    path("kpi-data/", powerconsumption.power_kpi_data, name="power_kpi_data"),
+    path(
+        "assemblyreport/filter/",
+        asspack.assemblyreport_filter,
+        name="assemblyreport_filter",
+    ),
+    path(
+        "prepackingreport_filter/filter/",
+        asspack.prepackingreport_filter,
+        name="prepackingreport_filter",
+    ),
+    path(
+        "asspack/",
+        asspack.asspack,
+        name="asspack",
+    ),
+    path(
+        "packing_report_filter/filter/",
+        asspack.packing_report_filter,
+        name="packing_report_filter",
+    ),
+    path("demandmaster/", demandmaster.demand_master, name="demandmaster"),
+    path(
+        "packing_report_page/", asspack.packing_report_page, name="packing_report_page"
+    ),
+    path(
+        "get_demand_master_data/",
+        demandmaster.get_demand_master_data,
+        name="get_demand_master_data",
+    ),
+    path("devices/", devicestatus.DeviceList, name="devices"),
+    path("devices/add/", devicestatus.add_device, name="add_device"),
+    path(
+        "save_demand_master_data/",
+        demandmaster.save_demand_master_data,
+        name="save_demand_master_data",
+    ),
+    path("revtrace/", revtracereport.reverse_traceability_view, name="revtrace"),
+    path("ppcdemand/", demandmaster.ppcdemand, name="ppcdemand"),
+    path("rmdemand/", demandmaster.rmdemand, name="rmdemand"),
+    path("ppc-blankreq/<str:id>/", demandmaster.ppc_blankreq, name="ppc_blankreq"),
+    path("packing", packing.packing, name="packing"),
+    path("add_packing/", packing.add_packing, name="add_packing"),
+    path("prepacking_list/", prepacking.prepacking_list, name="prepackinglist"),
+    path(
+        "view_prepacking/<str:project_id>/",
+        prepacking.view_prepacking_process,
+        name="view_prepacking",
+    ),
+    path("packing_list/", packing.packing_list, name="packing_list"),
+    path(
+        "packing/view/<str:project_id>/",
+        packing.view_packing_process,
+        name="view_packing_process",
+    ),
+    path("pre_packing", prepacking.pre_packing, name="pre_packing"),
+    path(
+        "get_prepacking_processes/",
+        prepacking.get_prepacking_processes,
+        name="get_prepacking_processes",
+    ),
+    path(
+        "save_prepacking_sequence/",
+        prepacking.add_prepacking_sequence,
+        name="save_prepacking_sequence",
+    ),
+    path("subprocesses/", finalassembly.sub_process_list, name="sub_process_list"),
+    path(
+        "subprocess/edit/<str:project_id>/", finalassembly.processseq, name="processseq"
+    ),
+    path(
+        "subprocess/view/<str:project_id>/",
+        finalassembly.view_process,
+        name="edit_process",
+    ),
+    path(
+        "subprocess/delete/<str:project_id>/",
+        finalassembly.delete_process,
+        name="delete_process",
+    ),
+    path(
+        "traceability_logs",
+        finalassembly.view_logs,
+        name="traceability_logs",
+    ),
+    path("add_process", finalassembly.add_process, name="add_process"),
+    # path("main_processlist/", finalassembly.Process_list, name="main_processlist"),
+    path("processseq/<str:project_id>/", finalassembly.processseq, name="processseq"),
+    path("addprocesslist/", finalassembly.add_process_list, name="addprocesslist"),
+    path(
+        "add_process_sequence",
+        finalassembly.add_process_sequence,
+        name="add_process_sequence",
+    ),
+    path(
+        "get_sap_data_subprocess/<str:object_id>/",
+        finalassembly.get_sap_data_subprocess,
+        name="get_sap_data_subprocess",
+    ),
+    path(
+        "master/tool-fixture/add/",
+        tool_calibration.tool_fixture_master_add,
+        name="tool_fixture_master_add",
+    ),
+    path(
+        "master/tool-fixture/list/",
+        tool_calibration.tool_fixture_master_list,
+        name="tool_fixture_master_list",
+    ),
+    path(
+        "master/tool-entry/<tool_number>/",
+        tool_calibration.tool_entry_page,
+        name="tool_entry_page",
+    ),
+    path(
+        "master/tool-history/<tool_number>/",
+        tool_calibration.tool_history_page,
+        name="tool_history_page",
+    ),
+    path(
+        "master/tool-calibrate/<str:tool_number>/",
+        tool_calibration.tool_calibration_page,
+        name="tool_calibration_page",
+    ),
+    path("master/service/", tool_calibration.service_master, name="service_master"),
+    path("master/comments/", tool_calibration.comments_master, name="comments_master"),
+    path(
+        "master/service/update/", tool_calibration.update_service, name="update_service"
+    ),
+    path(
+        "master/service/delete/", tool_calibration.delete_service, name="delete_service"
+    ),
+    path(
+        "master/comments/update/",
+        tool_calibration.update_comment,
+        name="update_comment",
+    ),
+    path(
+        "master/comments/delete/",
+        tool_calibration.delete_comment,
+        name="delete_comment",
+    ),
+    # calibration list pages (GLOBAL)
+    path(
+        "master/tool-calibration/pass/",
+        tool_calibration.calibration_list_by_status,
+        {"status": "Pass"},
+        name="pass_calibrations",
+    ),
+    path(
+        "master/tool-calibration/service/",
+        tool_calibration.calibration_list_by_status,
+        {"status": "Service"},
+        name="service_calibrations",
+    ),
+    path(
+        "master/tool-calibration/rejection/",
+        tool_calibration.calibration_list_by_status,
+        {"status": "Rejection"},
+        name="reject_calibrations",
+    ),
+    path(
+        "master/vendors/",
+        tool_calibration.vendor_master,
+        name="vendor_master",
+    ),
+    path(
+        "master/vendors/update/",
+        tool_calibration.update_vendor,
+        name="update_vendor",
+    ),
+    path(
+        "master/vendors/delete/",
+        tool_calibration.delete_vendor,
+        name="delete_vendor",
+    ),
+    path("master/process/", tool_calibration.process_master, name="process_master"),
+    path(
+        "master/process/update/", tool_calibration.update_process, name="update_process"
+    ),
+    path(
+        "master/process/delete/", tool_calibration.delete_process, name="delete_process"
+    ),
+    path(
+        "master/calibrations/completed/",
+        tool_calibration.completed_calibration_list,
+        name="completed_calibration_list",
+    ),
+    # ✅ View all calibrations for one tool (latest first)
+    path(
+        "master/calibration-history/<str:tool_number>/",
+        tool_calibration.calibration_history_by_tool,
+        name="calibration_history_by_tool",
+    ),
+    path(
+        "master/calibration/approve/",
+        tool_calibration.approve_calibration,
+        name="approve_calibration",
+    ),
+    path(
+        "master/tool-fixture/edit/<str:id>/",
+        tool_calibration.tool_fixture_master_edit,
+        name="tool_fixture_master_edit",
+    ),
+    path("tool-dashboard/", tool_calibration.tool_dashboard, name="tool_dashboard"),
+    path("parent/table/", toolmanagement.parent_table_view, name="parent_table"),
+    path("parent/add/", toolmanagement.add_parent_tool, name="add_parent"),
+    path(
+        "parent/assemble/<str:parent_id>/",
+        toolmanagement.assemble_parent,
+        name="assemble_parent",
+    ),
+    path(
+        "parent/delete/<str:parent_id>/",
+        toolmanagement.delete_parent_tool,
+        name="delete_parent",
+    ),
+    path("child/table/", toolmanagement.child_table_view, name="child_table"),
+    path("child/add/", toolmanagement.add_child_tool, name="add_child"),
+    path(
+        "child/delete/<str:child_id>/",
+        toolmanagement.delete_child_tool,
+        name="delete_child",
+    ),
+    path("coil/table/", toolmanagement.coil_table_view, name="coil_table"),
+    path("coil/add/", toolmanagement.add_coil, name="add_coil"),
+    path("coil/delete/<str:coil_id>/", toolmanagement.delete_coil, name="delete_coil"),
+    path(
+        "tool-management/",
+        toolmanagement.tool_management_home,
+        name="tool_management_home",
+    ),
+]
+
+urlpatterns = [
+    *Dashboard_OEEproject,
+    *extraUrls,
+]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

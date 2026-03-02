@@ -1,0 +1,171 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+
+<div class="container-fluid content-inner py-0">
+    <div class="container mt-4">
+
+        <div class="card shadow-sm">
+            <div class="card-header">
+                <h5 class="text-center fw-bolder mb-0">
+                    Tool / Fixture Production Entry
+                </h5>
+            </div>
+
+            <div class="card-body">
+
+                <form method="POST">
+                    {% csrf_token %}
+
+                    <!-- ===== MASTER INFO (READONLY) ===== -->
+
+                    <div class="row">
+
+                        <div class="col-md-4 mb-3">
+                            <label class="fw-bold">Tool Number</label>
+                            <input class="form-control form-control-sm" value="{{ tool.tool_number }}" readonly>
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="fw-bold">Type</label>
+                            <input class="form-control form-control-sm" value="{{ tool.type }}" readonly>
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="fw-bold">Process</label>
+                            <input class="form-control form-control-sm" value="{{ tool.process }}" readonly>
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="fw-bold">Part No</label>
+                            <input class="form-control form-control-sm" value="{{ tool.part_no }}" readonly>
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="fw-bold">Calibration Months</label>
+                            <input class="form-control form-control-sm" value="{{ tool.calibration_months }}" readonly>
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="fw-bold">Calibration Qty</label>
+                            <input class="form-control form-control-sm" value="{{ tool.calibration_qty }}" readonly>
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="fw-bold">Last Calibration</label>
+                            <input class="form-control form-control-sm" value="{{ tool.last_calibration_date|date:'Y-m-d' }}" readonly>
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="fw-bold">Next Calibration</label>
+                            <input class="form-control form-control-sm" value="{{ tool.next_calibration_date|date:'Y-m-d' }}" readonly>
+                        </div>
+
+                    </div>
+
+                    <hr>
+
+                    <!-- ===== ENTRY INPUT ===== -->
+
+                    <div class="row">
+
+                        <div class="col-md-6 mb-3">
+                            <label class="fw-bold">Production Qty</label>
+                            <input type="number" name="production_qty" id="productionQty" class="form-control form-control-sm" placeholder="Enter production quantity" required>
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label class="fw-bold">Production Date</label>
+                            <input type="date" id="productionDate" name="production_date" class="form-control form-control-sm" required>
+                        </div>
+
+                    </div>
+
+                    <div class="text-center mt-4">
+                        <button class="btn btn-success btn-sm px-4">
+                            Save Entry
+                        </button>
+
+                        <a href="{% url 'tool_fixture_master_list' %}" class="btn btn-secondary btn-sm px-4 ms-2">
+                            Back
+                        </a>
+                    </div>
+                </form>
+
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<!-- ✅ SweetAlert -->
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script>
+    const params = new URLSearchParams(window.location.search);
+
+    if (params.get("saved") === "1") {
+        Swal.fire({
+            icon: "success",
+            title: "Saved",
+            text: "Production entry added successfully",
+            confirmButtonColor: "#198754"
+        });
+
+        window.history.replaceState({}, document.title, window.location.pathname);
+    }
+    const productionQty = document.getElementById("productionQty");
+
+    productionQty.addEventListener("input", function () {
+        // Remove non-numeric characters
+        this.value = this.value.replace(/[^0-9]/g, "");
+        
+        // Remove leading zeros by converting to integer
+        if (this.value.length > 0) {
+            this.value = String(parseInt(this.value, 10));
+        }
+        
+        // Prevent zero value - clear if it becomes 0
+        if (this.value === "0") {
+            this.value = "";
+        }
+    });
+    const productionDate = document.getElementById("productionDate");
+
+    // Get today's date
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, "0");
+    const dd = String(today.getDate()).padStart(2, "0");
+
+    const todayStr = `${yyyy}-${mm}-${dd}`;
+
+    // Get date 3 days before today
+    const pastDate = new Date(today);
+    pastDate.setDate(today.getDate() - 3);
+
+    const pyyyy = pastDate.getFullYear();
+    const pmm = String(pastDate.getMonth() + 1).padStart(2, "0");
+    const pdd = String(pastDate.getDate()).padStart(2, "0");
+
+    const pastDateStr = `${pyyyy}-${pmm}-${pdd}`;
+
+    // Set limits
+    productionDate.max = todayStr;
+    productionDate.min = pastDateStr;
+
+    // Extra safety: alert if user bypasses
+    productionDate.addEventListener("change", function () {
+        if (this.value < pastDateStr || this.value > todayStr) {
+            Swal.fire({
+                icon: "error",
+                title: "Invalid Date",
+                text: "Production date must be within the last 3 days and not a future date.",
+                confirmButtonColor: "#dc3545"
+            });
+            this.value = "";
+        }
+    });
+</script>
+
+{% endblock body %}

@@ -1,0 +1,717 @@
+from celery import shared_task
+from core.mongo_connection import get_db_connection_machine
+import time
+from django.core.cache import cache
+import requests
+from requests.auth import HTTPBasicAuth
+from datetime import datetime, timedelta, timezone, time as dtime
+from django.conf import settings
+from zoneinfo import ZoneInfo
+from core.views.machinedashboard import calculate_bulk_oee_metrics_day
+
+
+def get_shift_from_ist_time(current_dt: datetime):
+    current_time = current_dt.time()
+
+    # Define shift timings
+    shift_1_start = dtime(7, 55)  # 8:00 AM
+    shift_1_end = dtime(16, 30)  # 4:30 PM
+
+    shift_2_start = dtime(16, 30)  # 4:30 PM
+    shift_2_end = dtime(23, 59)  # 1:00 AM
+
+    shift_3_start = dtime(23, 59)  # 1:00 AM
+    shift_3_end = dtime(7, 55)  # 8:00 AM
+
+    # Check which shift
+    if shift_1_start <= current_time < shift_1_end:
+        return "Shift 1", current_dt.date()
+
+    elif shift_2_start <= current_time < shift_2_end:
+        # For Shift 2, if time is after midnight, use next day's date
+        if current_time >= time(0, 0):  # After midnight (00:00)
+            next_day = current_dt.date() + timedelta(days=1)
+            return "Shift 2", next_day
+        else:
+            return "Shift 2", current_dt.date()
+
+    elif shift_3_start <= current_time < shift_3_end:
+        return "Shift 3", current_dt.date()
+
+    else:
+        return "Unknown", current_dt.date()
+
+
+def calculate_bulk_oee_metrics(
+    db, machines, start_date_obj, end_date_obj, total_time_minutes
+):
+
+    plant_production_hour = 22.5
+    IST = timezone(timedelta(hours=5, minutes=30))
+    kolkata_time = datetime.now(ZoneInfo("Asia/Kolkata"))
+    start_all = kolkata_time
+    today = datetime.now(timezone.utc).date()
+
+    shift_start = start_date_obj.replace(
+        hour=8, minute=0, second=0, microsecond=0, tzinfo=timezone.utc
+    )
+    shift_end = shift_start + timedelta(days=1)
+
+    cost_data = cache.get_or_set(
+        "cost_data",
+        lambda: {
+            doc["machine_name"]: float(doc["cost"]) for doc in db["PMS_costing"].find()
+        },
+        60,
+    )
+    part_cost_data = cache.get_or_set(
+        "part_cost_data",
+        lambda: {
+            doc["machine_name"]: float(doc.get("partcost", 0))
+            for doc in db["PMS_partcosting"].find()
+        },
+        60,
+    )
+
+    unplanned_pipeline = [
+        {
+            "$match": {
+                "process_name": {"$in": machines},
+                "createdat": {"$gte": start_date_obj, "$lt": end_date_obj},
+            }
+        },
+        {"$unwind": "$unplanned_downtime"},
+        {
+            "$group": {
+                "_id": {
+                    "process": "$process_name",
+                    "date": {
+                        "$dateToString": {"format": "%Y-%m-%d", "date": "$createdat"}
+                    },
+                },
+                "total": {"$sum": {"$toInt": "$unplanned_downtime.minutes"}},
+            }
+        },
+    ]
+
+    unplanned_data_by_date = {}
+    for d in db["PMS_unplanneddowntime"].aggregate(unplanned_pipeline):
+        process = d["_id"]["process"]
+        date_str = d["_id"]["date"]
+        unplanned_data_by_date.setdefault(process, {})[date_str] = d["total"]
+
+    rejected_pipeline = [
+        {
+            "$match": {
+                "timestamp": {"$gte": start_date_obj, "$lt": end_date_obj},
+                "machine_id": {"$in": machines},
+            }
+        },
+        {
+            "$group": {
+                "_id": "$machine_id",
+                "total_rejected": {"$sum": "$rejected_count"},
+            }
+        },
+    ]
+    rejected_data = {
+        d["_id"]: d["total_rejected"]
+        for d in db["PCB_Trace"].aggregate(rejected_pipeline)
+    }
+
+    trace_pipeline = [
+        {
+            "$match": {
+                "timestamp": {"$gte": start_date_obj, "$lt": end_date_obj},
+                "flag": 0,
+                "machine_id": {"$in": machines},
+            }
+        },
+        {"$group": {"_id": "$machine_id", "total": {"$sum": "$work_order_count"}}},
+    ]
+    trace_data = {
+        d["_id"]: d["total"] for d in db["PCB_Trace"].aggregate(trace_pipeline)
+    }
+
+    mbd_pipeline = [
+        {
+            "$match": {
+                "timestamp": {"$gte": shift_start, "$lt": shift_end},
+                "source": {"$in": machines},
+                "tag": {
+                    "$in": [
+                        "TOTAL PART COUNT",
+                        "MACHINE CYCLE TIME",
+                        "MACHINE CYCLE TIME STATION 1",
+                        "MACHINE CYCLE TIME STATION 2",
+                        "MACHINE CYCLE TIME STATION 3",
+                    ]
+                },
+            }
+        },
+        {"$sort": {"timestamp": -1}},
+        {
+            "$group": {
+                "_id": {"source": "$source", "tag": "$tag"},
+                "value": {"$first": "$value"},
+                "timestamp": {"$first": "$timestamp"},
+            }
+        },
+    ]
+    mbd_part_count_map = {}
+
+    for d in db["Mbd"].aggregate(mbd_pipeline):
+        source = d["_id"]["source"]
+        tag = d["_id"]["tag"]
+        value = d.get("value")
+
+        if source not in mbd_part_count_map:
+            mbd_part_count_map[source] = {"station_cycle_times": []}
+
+        if tag == "TOTAL PART COUNT":
+            try:
+                mbd_part_count_map[source]["part_count"] = int(value) if value else 0
+            except (ValueError, TypeError):
+                mbd_part_count_map[source]["part_count"] = 0
+
+        elif tag == "MACHINE CYCLE TIME":
+            try:
+                raw_ms = float(value) if value else 0
+                print(raw_ms, "ssssssssssssssssss")
+                cycle_time_min = (raw_ms / 1000) / 60  # ms → sec → min
+                part_count = mbd_part_count_map[source].get("part_count", 0)
+
+                if part_count > 0:
+                    avg_cycle_time_min = cycle_time_min / part_count
+                else:
+                    avg_cycle_time_min = cycle_time_min  # fallback if no parts yet
+
+                # Store seconds form (since rest of code expects seconds)
+                mbd_part_count_map[source]["cycle_time"] = round(
+                    avg_cycle_time_min * 60, 2
+                )
+            except (ValueError, TypeError):
+                mbd_part_count_map[source]["cycle_time"] = 0
+
+        elif tag.startswith("MACHINE CYCLE TIME STATION"):
+            try:
+                trimmed_val = int(str(value)[:3]) if value else 0
+                mbd_part_count_map[source]["station_cycle_times"].append(trimmed_val)
+            except (ValueError, TypeError):
+                pass
+
+    # Finalize station-based cycle time if direct one is missing
+    for source, data in mbd_part_count_map.items():
+        if "cycle_time" not in data:
+            station_times = data.get("station_cycle_times", [])
+            if station_times:
+                avg_cycle = sum(station_times) // len(station_times)
+                mbd_part_count_map[source]["cycle_time"] = avg_cycle
+            else:
+                mbd_part_count_map[source]["cycle_time"] = 0
+
+    cell_docs = cache.get_or_set(
+        "cell_docs",
+        lambda: list(
+            db["PMS_oee_cell"].find(
+                {"processes.process.createdAt": {"$gte": shift_start, "$lt": shift_end}}
+            )
+        ),
+        60,
+    )
+
+    result = []
+
+    # Determine local "today" in IST for live-data decision
+    local_now = datetime.now(IST)
+    local_today = local_now.date()
+
+    for machine in machines:
+        start_loop = kolkata_time.now()
+        unplanned_minutes = sum(unplanned_data_by_date.get(machine, {}).values())
+        rejected_count = rejected_data.get(machine, 0)
+        total_part_count = 0
+
+        ct_minutes = 0.0
+        ct_seconds = 0
+        api_data_used = False
+        logs = []
+
+        mbd_machine_data = mbd_part_count_map.get(machine, {})
+
+        if "part_count" in mbd_machine_data:
+            total_part_count = mbd_machine_data["part_count"]
+            print(f"📊 Using MBD part count for {machine}: {total_part_count}")
+
+        if "cycle_time" in mbd_machine_data:
+            ct_seconds = mbd_machine_data["cycle_time"]
+            ct_minutes = round(ct_seconds / 60, 2)
+            print(f"⏱ Using MBD cycle time for {machine}: {ct_seconds} seconds")
+
+        # **NEW: Fetch API data if daywise flag is True**
+        if start_date_obj.astimezone(IST).date() == local_today:
+            # Compute IST shift window (8:00 to next day 8:00)
+            start_ist = local_now.replace(hour=8, minute=0, second=0, microsecond=0)
+            if local_now.hour < 8:
+                start_ist -= timedelta(days=1)
+            end_ist = start_ist + timedelta(days=1)
+
+            # Convert IST window to UTC for API query
+            shift_start_utc = start_ist.astimezone(timezone.utc)
+            shift_end_utc = end_ist.astimezone(timezone.utc)
+
+            api_url = f"http://10.100.5.2:3000/api/v1/equipment/{machine}/monitorings/PartsNum_path1_{machine}/logs"
+            params = {
+                "start": shift_start_utc.isoformat().replace("+00:00", "Z"),
+                "end": shift_end_utc.isoformat().replace("+00:00", "Z"),
+            }
+
+            try:
+                response = requests.get(
+                    api_url,
+                    auth=HTTPBasicAuth("OTadmin", "OTadmin@2025"),
+                    params=params,
+                    timeout=1,
+                )
+                response.raise_for_status()
+                logs_json = response.json()
+                logs = logs_json if isinstance(logs_json, list) else []
+            except Exception as e:
+                print(f"API error for {machine}: {e}")
+                logs = []
+
+            # Calculate part count from API logs with baseline tracking
+            if logs and not total_part_count:
+                processed = []
+                for log in logs:
+                    ts = log.get("end") or log.get("timestamp") or log.get("start")
+                    if not ts:
+                        continue
+                    try:
+                        ts_dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                    except Exception:
+                        continue
+
+                    ts_local = ts_dt.astimezone(IST)
+                    if not (start_ist <= ts_local < end_ist):
+                        continue
+
+                    processed.append(
+                        {
+                            "timestamp": ts_dt.isoformat(),
+                            "value": log.get("value", None),
+                        }
+                    )
+
+                if processed:
+                    sorted_logs = sorted(
+                        processed, key=lambda x: x.get("timestamp", "")
+                    )
+                    total_count = 0
+                    baseline = None
+                    prev_value = None
+
+                    for log in sorted_logs:
+                        raw = log.get("value", None)
+                        if raw is None:
+                            continue
+
+                        try:
+                            if isinstance(raw, (int, float)):
+                                current_value = int(raw)
+                            else:
+                                s = str(raw).strip()
+                                if s == "":
+                                    continue
+                                if "." in s:
+                                    current_value = int(float(s))
+                                else:
+                                    current_value = int(s)
+                        except (ValueError, TypeError):
+                            continue
+
+                        if baseline is None:
+                            baseline = current_value
+                            prev_value = current_value
+                            continue
+
+                        if current_value < prev_value:
+                            # Reset detected: add increment from baseline to reset point
+                            total_count += prev_value - baseline
+                            baseline = 0
+                            prev_value = current_value
+                        else:
+                            prev_value = current_value
+
+                    if baseline is not None and prev_value is not None:
+                        total_count += prev_value - baseline
+
+                    total_part_count = total_count
+                    api_data_used = True
+                    print(
+                        f"📊 Calculated API part count for {machine}: {total_part_count}"
+                    )
+
+            # Calculate cycle time from API logs if needed
+            if not ct_seconds and logs:
+                valid_logs = []
+                for log in logs:
+                    ts = log.get("end") or log.get("timestamp")
+                    if not ts:
+                        continue
+                    try:
+                        ts_dt = datetime.fromisoformat(
+                            ts.replace("Z", "+00:00")
+                        ).astimezone(IST)
+                    except Exception:
+                        continue
+                    if start_ist <= ts_dt < end_ist:
+                        valid_logs.append(log)
+
+                valid_logs_sorted = sorted(
+                    valid_logs, key=lambda x: x.get("timestamp", "")
+                )
+
+                cycle_times = []
+                for log in valid_logs_sorted:
+                    start_ts = log.get("start")
+                    end_ts = log.get("end")
+                    if not start_ts or not end_ts:
+                        continue
+                    try:
+                        start_dt = datetime.fromisoformat(
+                            start_ts.replace("Z", "+00:00")
+                        )
+                        end_dt = datetime.fromisoformat(end_ts.replace("Z", "+00:00"))
+                        cycle_time_sec = (end_dt - start_dt).total_seconds()
+                        if cycle_time_sec <= 3:
+                            cycle_time_sec *= 60
+                        if 1 <= cycle_time_sec <= 3600:
+                            cycle_times.append(cycle_time_sec)
+                    except Exception as e:
+                        print(f"Error parsing timestamps for {machine}: {e}")
+                        continue
+
+                if cycle_times:
+                    avg_cycle_time = sum(cycle_times) / len(cycle_times)
+                    ct_seconds = int(avg_cycle_time)
+                    ct_minutes = round(ct_seconds / 60, 2)
+                    api_data_used = True
+                    print(
+                        f"⏱ Calculated API cycle time for {machine}: {ct_seconds} seconds"
+                    )
+
+        # **END NEW API FETCH BLOCK**
+
+        if not total_part_count:
+            # Get the part count from mbd_part_count_map if available
+            mbd_machine_data = mbd_part_count_map.get(machine, {})
+            mbd_part_count = (
+                mbd_machine_data.get("part_count", 0)
+                if isinstance(mbd_machine_data, dict)
+                else 0
+            )
+            total_part_count = mbd_part_count or trace_data.get(machine, 0)
+
+        if not ct_seconds:
+            for doc in cell_docs:
+                for cell in doc.get("processes", []):
+                    for p in cell.get("process", []):
+                        if p.get("processName") == machine:
+                            ct_str = p.get("cycleTime")
+                            if ct_str:
+                                try:
+                                    m, s = map(int, ct_str.split(":"))
+                                    ct_seconds = m * 60 + s
+                                    ct_minutes = round(ct_seconds / 60, 2)
+                                    break
+                                except Exception:
+                                    pass
+                    if ct_seconds:
+                        break
+                if ct_seconds:
+                    break
+
+        if ct_seconds <= 0:
+            ct_seconds = 1
+            ct_minutes = round(ct_seconds / 60, 2)
+
+        good_count = max(0, total_part_count - rejected_count)
+        total_downtime = unplanned_minutes
+        total_runtime = max(0, total_time_minutes - total_downtime)
+        planned_machine_time = total_time_minutes
+
+        one_hour = 60 * 60
+        output_qty_perhr = (one_hour / ct_seconds) if ct_seconds > 0 else 0
+
+        perday_plannedqty = plant_production_hour * output_qty_perhr
+
+        availability = (
+            round((total_runtime / planned_machine_time) * 100, 2)
+            if planned_machine_time
+            else 0
+        )
+
+        performance = (
+            round((total_part_count / perday_plannedqty) * 100, 2)
+            if perday_plannedqty and total_part_count
+            else 0
+        )
+        quality = (
+            round((good_count / total_part_count) * 100, 2) if total_part_count else 0
+        )
+        overall_oee = round((availability * performance * quality) / 10000, 2)
+
+        downtime_cost = round((total_downtime / 60) * cost_data.get(machine, 0), 2)
+        rejection_loss = round(rejected_count * part_cost_data.get(machine, 0), 2)
+
+        result.append(
+            {
+                "machine": machine,
+                "unplanned_downtime": unplanned_minutes,
+                "availability": availability,
+                "performance": performance,
+                "quality": quality,
+                "overall_oee": overall_oee,
+                "total_count": total_part_count,
+                "rejected_count": rejected_count,
+                "ideal_runtime": ct_seconds * total_part_count,
+                "runtime_minutes": total_runtime,
+                "downtime_cost": downtime_cost,
+                "revenue_loss_rejection": rejection_loss,
+                "cycle_time_minutes": ct_minutes,
+                "cycle_time_seconds": ct_seconds,
+                "output_qty_perhr": output_qty_perhr,
+                "data_source": "API" if api_data_used else "MBD/Trace",
+            }
+        )
+
+    return result
+
+
+@shared_task(name="shiftwiseoee", bind=True)
+def save_shiftwise_oee(self, shift=None):
+    """
+    Background task: Save OEE data shiftwise for ALL configured plants automatically.
+    """
+    kolkata_time = datetime.now(ZoneInfo("Asia/Kolkata"))
+    now = kolkata_time.now()
+
+    # If shift is provided, use it; otherwise auto-detect
+    if shift:
+        current_shift = shift
+        # For Shift 2, if it's after midnight, adjust the date
+        if shift == "Shift 2" and now.time() >= time(0, 0) and now.time() < time(1, 0):
+            today_date = (now - timedelta(days=1)).date()
+        else:
+            today_date = now.date()
+    else:
+        # Auto-detect shift if not provided
+        current_shift, today_date = get_shift_from_ist_time(kolkata_time)
+
+    # Convert today_date to datetime for time operations
+    today_datetime = datetime.combine(today_date, datetime.min.time()).replace(
+        tzinfo=timezone.utc
+    )
+
+    # Loop through plant codes from settings
+    for plant_code in settings.PLANT_CODES:
+        try:
+            db = get_db_connection_machine(plant_code)
+
+            # Set shift start and end times based on the shift
+            if current_shift == "Shift 1":
+                start_date_obj = today_datetime.replace(
+                    hour=7, minute=55, second=0, microsecond=0
+                )
+                end_date_obj = today_datetime.replace(
+                    hour=16, minute=30, second=0, microsecond=0
+                )
+
+                total_time_minutes = 8.5 * 60  # 8.5 hours
+
+            elif current_shift == "Shift 2":
+                start_date_obj = today_datetime.replace(
+                    hour=16, minute=30, second=0, microsecond=0
+                )
+                end_date_obj = start_date_obj + timedelta(hours=7, minutes=55)
+                total_time_minutes = 8.5 * 60  # 8.5 hours
+
+            elif current_shift == "Shift 3":
+                start_date_obj = today_datetime.replace(
+                    hour=1, minute=0, second=0, microsecond=0
+                )
+                end_date_obj = today_datetime.replace(
+                    hour=7, minute=55, second=0, microsecond=0
+                )
+                total_time_minutes = 7 * 60  # 7 hours
+            else:
+                print(f"Unknown shift: {current_shift}")
+                continue
+
+            all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
+
+            # Fetch last shift's part count
+            previous_shift_part_count = {machine: 0 for machine in all_machines}
+
+            # Get part count from previous shift
+            previous_shift_start = start_date_obj - timedelta(days=1)
+            previous_shift_end = start_date_obj
+            shiftwise_collection = db["PMS_shiftwise_oee"]
+
+            for machine in all_machines:
+                previous_shift_data = shiftwise_collection.find_one(
+                    {
+                        "machine": machine,
+                        "date": {
+                            "$gte": previous_shift_start,
+                            "$lt": previous_shift_end,
+                        },
+                        "shift": {"$ne": current_shift},
+                    }
+                )
+
+                if previous_shift_data:
+                    previous_shift_part_count[machine] = previous_shift_data.get(
+                        "total_parts", 0
+                    )
+
+            # Process the current shift OEE data
+            oee_results = calculate_bulk_oee_metrics(
+                db, all_machines, start_date_obj, end_date_obj, total_time_minutes
+            )
+
+            shift_collection = db["PMS_shiftwise_oee"]
+
+            for result in oee_results:
+                machine = result["machine"]
+                current_part_count = result["total_count"]
+
+                # Check if a reset occurred and if so, add the previous shift's count
+                if (
+                    current_part_count == 0
+                    and previous_shift_part_count.get(machine, 0) > 0
+                ):
+                    # If current shift part count is reset, add the previous part count
+                    result["total_count"] = (
+                        previous_shift_part_count[machine] + 1
+                    )  # Add 1 for the current shift's count
+
+                shift_doc = {
+                    "machine": machine,
+                    "date": today_datetime,
+                    "shift": current_shift,
+                    "availability": result["availability"],
+                    "performance": result["performance"],
+                    "quality": result["quality"],
+                    "overall_oee": result["overall_oee"],
+                    "total_parts": result["total_count"],
+                    "downtime": result["unplanned_downtime"],
+                    "created_at": datetime.now(),
+                    "cycle_time_minutes": result["cycle_time_minutes"],
+                    "cycle_time_seconds": result["cycle_time_seconds"],
+                }
+
+                shift_collection.update_one(
+                    {
+                        "machine": machine,
+                        "date": today_datetime,
+                        "shift": current_shift,
+                    },
+                    {"$set": shift_doc},
+                    upsert=True,
+                )
+
+                # Reset part count and cycle time at shift end for all machines
+                db["PMS_machine_info"].update_one(
+                    {"machine_name": machine},
+                    {"$set": {"part_count": 0, "cycle_time": 0}},
+                )
+
+        except Exception as e:
+            print(f"❌ Failed for plant {plant_code}: {e}")
+
+    return f"Shiftwise OEE saved for all plants - Shift: {current_shift}"
+
+
+@shared_task(name="daywise_oee", bind=True)
+def save_daywise_oee(self):
+    kolkata_now = datetime.now(ZoneInfo("Asia/Kolkata"))
+    current_time = kolkata_now.time()
+
+    if current_time >= dtime(8, 0):
+        business_day = kolkata_now.date()
+    else:
+        business_day = (kolkata_now - timedelta(days=1)).date()
+
+    start_ist = datetime.combine(
+        business_day,
+        dtime(8, 0),
+        tzinfo=ZoneInfo("Asia/Kolkata"),
+    )
+
+    end_ist = datetime.combine(
+        business_day + timedelta(days=1),
+        dtime(7, 57),
+        tzinfo=ZoneInfo("Asia/Kolkata"),
+    )
+
+    save_date = datetime.combine(
+        business_day,
+        dtime(0, 0),
+        tzinfo=ZoneInfo("Asia/Kolkata"),
+    )
+
+    start_date_obj = start_ist.astimezone(timezone.utc)
+    end_date_obj = end_ist.astimezone(timezone.utc)
+
+    total_time_minutes = int((end_ist - start_ist).total_seconds() / 60)
+
+    for plant_code in settings.PLANT_CODES:
+        try:
+            db = get_db_connection_machine(plant_code)
+            all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
+
+            oee_results = calculate_bulk_oee_metrics_day(
+                db=db,
+                machines=all_machines,
+                start_date_obj=start_date_obj,
+                end_date_obj=end_date_obj,
+                total_time_minutes=total_time_minutes,
+            )
+
+            day_collection = db["daily_oee_report"]
+
+            for result in oee_results:
+                machine = result["machine"]
+
+                day_doc = {
+                    "machine": machine,
+                    "date": save_date,
+                    "availability": result["availability"],
+                    "performance": result["performance"],
+                    "quality": result["quality"],
+                    "overall_oee": result["overall_oee"],
+                    "total_parts": result["total_count"],
+                    "downtime": result["unplanned_downtime"],
+                    "created_at": datetime.now(ZoneInfo("Asia/Kolkata")),
+                    "cycle_time_minutes": result["cycle_time_minutes"],
+                    "cycle_time_seconds": result["cycle_time_seconds"],
+                    "data_source": result.get("data_source", "Unknown"),
+                }
+
+                day_collection.update_one(
+                    {
+                        "machine": machine,
+                        "date": save_date,  # ⚠ FIXED (you had business_date before)
+                    },
+                    {"$set": day_doc},
+                    upsert=True,
+                )
+
+            print(f"✔ Daywise OEE saved for plant {plant_code}")
+
+        except Exception as e:
+            print(f"❌ Failed Daywise save for plant {plant_code}: {e}")
+
+    return f"Daywise OEE saved for date: {save_date}"

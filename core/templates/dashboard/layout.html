@@ -1,0 +1,34 @@
+{% load static %}
+
+<!DOCTYPE html>
+<html lang="en-GB">
+
+<head>
+  {% include "layouts/head.html" %}
+</head>
+
+<body>
+{% comment %} <div id="global-loading" class="global-loading" style="display:none;">
+  <div class="dot-loader" aria-label="Loading"></div>
+</div> {% endcomment %}
+
+  {% include 'layouts/navbar.html' %}
+
+
+  <main class="main-content background-curve">
+
+    {% include 'layouts/header.html' %}
+    {% block body %}
+
+    {% endblock body %}
+
+
+  </main>
+
+  {% include "layouts/canvas.html" %}
+
+  {% include "layouts/scripts.html" %}
+
+</body>
+
+</html>

@@ -1,0 +1,190 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'assets/vendor/sweetalert/sweetalert2.css' %}">
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+
+<style>
+    h3 {
+        color: rgb(86, 145, 194);
+        font-weight: 600;
+        margin-bottom: 20px;
+        font-size: 1.1rem;
+    }
+    .form-control { font-size: 0.85rem; }
+</style>
+
+<div class="container-fluid content-inner mt-3 p-3">
+
+    <!-- Header -->
+    <div class="row align-items-center mb-3">
+        <div class="col-md-6">
+            <h3 class="text-uppercase fw-bold">Edit Tool / Fixture Master</h3>
+        </div>
+        <div class="col-md-6 text-end">
+            <a href="{% url 'tool_fixture_master_list' %}" class="btn btn-secondary btn-sm">Back</a>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-body">
+
+            <form method="POST" enctype="multipart/form-data" novalidate>
+                {% csrf_token %}
+
+                <div class="row">
+
+                    <!-- Type -->
+                    <div class="col-lg-2">
+                        <label class="fw-bold">Type</label>
+                        <select name="type" class="form-control form-control-sm">
+                            <option value="">Select</option>
+                            <option value="Fixture" {% if tool.type == "FIXTURE" %}selected{% endif %}>Fixture</option>
+                            <option value="Tool" {% if tool.type == "TOOL" %}selected{% endif %}>Tool</option>
+                        </select>
+                    </div>
+
+                    <!-- Tool Number -->
+                    <div class="col-lg-2">
+                        <label class="fw-bold">Fix / Tool Number</label>
+                        <input type="text" name="tool_number"
+                               class="form-control form-control-sm"
+                               value="{{ tool.tool_number }}" readonly>
+                    </div>
+
+                    <!-- Part No -->
+                    <div class="col-lg-2">
+                        <label class="fw-bold">Part No</label>
+                        <input type="text" name="part_no"
+                               class="form-control form-control-sm"
+                               value="{{ tool.part_no }}">
+                    </div>
+
+                    <!-- Process -->
+                    <div class="col-lg-2">
+                        <label class="fw-bold">Process</label>
+                        <select name="process" class="form-control form-control-sm">
+                            <option value="">Select</option>
+                            {% for p in process_list %}
+                            <option value="{{ p }}" {% if tool.process == p|upper %}selected{% endif %}>
+                                {{ p }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <!-- Purchase Date -->
+                    <div class="col-lg-2">
+                        <label class="fw-bold">Purchase Date</label>
+                        <input type="date" name="purchase_date"
+                               class="form-control form-control-sm"
+                               value="{{ tool.purchase_date|date:'Y-m-d' }}">
+                    </div>
+
+                    <!-- Last Calibration -->
+                    <div class="col-lg-2">
+                        <label class="fw-bold">Last Calibration Date</label>
+                        <input type="date" name="last_calibration_date"
+                               class="form-control form-control-sm"
+                               value="{{ tool.last_calibration_date|date:'Y-m-d' }}">
+                    </div>
+
+                    <!-- Calibration Months -->
+                    <div class="col-lg-2">
+                        <label class="fw-bold">Calibration Months</label>
+                        <input type="number" name="calibration_months"
+                               class="form-control form-control-sm"
+                               value="{{ tool.calibration_months }}">
+                    </div>
+
+                    <!-- Calibration Qty -->
+                    <div class="col-lg-2">
+                        <label class="fw-bold">Calibration Qty</label>
+                        <input type="number" name="calibration_qty"
+                               class="form-control form-control-sm"
+                               value="{{ tool.calibration_qty }}">
+                    </div>
+
+                    <!-- Issued To -->
+                    <div class="col-lg-2">
+                        <label class="fw-bold">Issued To</label>
+                        <select name="issued_to" id="issuedTo" class="form-control form-control-sm">
+                            <option value="">Select</option>
+                            <option value="INHOUSE" {% if tool.issued_to == "INHOUSE" %}selected{% endif %}>Inhouse</option>
+                            <option value="VENDOR" {% if tool.issued_to == "VENDOR" %}selected{% endif %}>Vendor</option>
+                        </select>
+                    </div>
+
+                    <!-- Vendor -->
+                    <div class="col-lg-2 {% if tool.issued_to != 'VENDOR' %}d-none{% endif %}" id="vendorDiv">
+                        <label class="fw-bold">Vendor</label>
+                        <select name="vendor_name" class="form-control form-control-sm">
+                            <option value="">Select</option>
+                            {% for v in vendors %}
+                            <option value="{{ v.vendor_name }}"
+                                {% if tool.vendor_name == v.vendor_name|upper %}selected{% endif %}>
+                                {{ v.vendor_name }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <!-- Photo -->
+                    <div class="col-lg-2">
+                        <label class="fw-bold">Photo (optional)</label>
+                        <input type="file" name="photo" class="form-control form-control-sm">
+                        {% if tool.photo %}
+                        <a href="{{ tool.photo }}" target="_blank" class="small">View</a>
+                        {% endif %}
+                    </div>
+
+                    <!-- Checklist -->
+                    <div class="col-lg-2">
+                        <label class="fw-bold">Checklist (optional)</label>
+                        <input type="file" name="checklist_file" class="form-control form-control-sm">
+                        {% if tool.checklist_file %}
+                        <a href="{{ tool.checklist_file }}" target="_blank" class="small">View</a>
+                        {% endif %}
+                    </div>
+
+                    <!-- Submit -->
+                    <div class="col-12 text-center mt-4">
+                        <button type="submit" class="btn btn-warning btn-sm px-4">Update</button>
+                        <a href="{% url 'tool_fixture_master_list' %}"
+                           class="btn btn-secondary btn-sm ms-2">Cancel</a>
+                    </div>
+
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+
+<script>
+    // SlimSelect
+    document.querySelectorAll("select").forEach(select => {
+        new SlimSelect({ select });
+    });
+
+    // Vendor Toggle
+    const issuedTo = document.getElementById("issuedTo");
+    const vendorDiv = document.getElementById("vendorDiv");
+
+    issuedTo.addEventListener("change", function () {
+        vendorDiv.classList.toggle("d-none", this.value !== "VENDOR");
+    });
+
+    // Uppercase TEXT inputs
+    document.addEventListener("input", function (e) {
+        if (e.target.matches('input[type="text"], textarea')) {
+            e.target.value = e.target.value.toUpperCase();
+        }
+    });
+</script>
+
+{% endblock %}

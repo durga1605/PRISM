@@ -1,0 +1,83 @@
+{% extends "Tool/tool_mainlayout.html" %}
+{% block tool_content %}
+
+<div class="card shadow-sm">
+    <div class="card-header d-flex justify-content-between">
+        <h6>Child Tool Master</h6>
+        <button class="btn btn-dark btn-sm" data-bs-toggle="modal" data-bs-target="#addChildModal">
+            + Add Child Tool
+        </button>
+    </div>
+
+    <div class="card-body table-responsive">
+        <table class="table table-bordered table-hover">
+            <thead class="table-light">
+                <tr>
+                    <th>#</th>
+                    <th>Name</th>
+                    <th>Code</th>
+                    <th>Parent</th>
+                    <th>Status</th>
+                    <th width="120">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for tool in children %}
+                <tr>
+                    <td>{{ forloop.counter }}</td>
+                    <td>{{ tool.name }}</td>
+                    <td>{{ tool.code }}</td>
+                    <td>
+                        {% if tool.parent_id %}
+                        <span class="badge bg-info">Assigned</span>
+                        {% else %}
+                        <span class="badge bg-secondary">Not Assigned</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ tool.status }}</td>
+                    <td>
+                        <a href="{% url 'delete_child' tool.id %}" class="btn btn-danger btn-sm">
+                            Delete
+                        </a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="text-center text-muted">
+                        No Child Tools Available
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Child Modal -->
+<div class="modal fade" id="addChildModal">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form method="POST" action="{% url 'add_child' %}">
+                {% csrf_token %}
+                <div class="modal-header">
+                    <h6>Add Child Tool</h6>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label>Name</label>
+                        <input type="text" name="name" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label>Code</label>
+                        <input type="text" name="code" class="form-control" required>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary btn-sm">Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends "dashboard/layout.html" %}
+{% load static %}
+{% block body %}
+<style>
+    h3 {
+        color: rgb(86, 145, 194);
+        font-weight: 600;
+        margin-bottom: 20px;
+        font-size: larger;
+    }
+</style>
+
+<div class="container-fluid content-inner py-0">
+
+    <div class="d-flex justify-content-center position-relative mb-3">
+        <h3 class="text-center w-100">Tool Management</h3>
+    </div>
+
+    <!-- Tabs -->
+    <ul class="nav nav-tabs mb-3">
+        <li class="nav-item">
+            <a class="nav-link {% if active_tab == 'parent' %}active{% endif %}" href="{% url 'parent_table' %}">
+                Parent Tools
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {% if active_tab == 'child' %}active{% endif %}" href="{% url 'child_table' %}">
+                Child Tools
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {% if active_tab == 'coil' %}active{% endif %}" href="{% url 'coil_table' %}">
+                Coil Master
+            </a>
+        </li>
+    </ul>
+
+    {% block tool_content %}{% endblock %}
+
+</div>
+
+{% endblock %}

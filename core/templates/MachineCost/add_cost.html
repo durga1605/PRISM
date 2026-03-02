@@ -1,0 +1,52 @@
+{% extends 'dashboard/layout.html' %}
+
+{% load static %}
+
+{% block body %}
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Machinecost/addcost.css' %}">
+
+
+<div class="container-fluid content-inner mt-n5 py-0">
+    <div class="container mt-5">
+        <div class="row justify-content-center">
+            <div class="col-md-8">
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <h3 class="text-center mb-4">Add Machine Cost Per Hr</h3>
+
+                        <form method="POST">
+                            {% csrf_token %}
+                            <div class="form-group">
+                                <label for="machine_name" class="form-label">Select Process Name</label>
+                                <select id="machine_name" name="machine_name" class="form-control" required>
+                                    <option value="" selected disabled>Select Machine Name</option>
+                                    {% for processs in machines %}
+                                        {{processs}}
+                                    <option value="{{ processs.machine_name }}">{{ processs.machine_name }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            
+
+                            <div class="form-group">
+                                <label for="cost" class="form-label">Add Cost</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">₹</span>
+                                    <input type="number" name="cost" id="cost" class="form-control" step="0.01" required>
+                                </div>
+                            </div>                            
+
+                            <button type="submit" class="btn btn-sm btn-primary w-100 mt-4">Save</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+<script src="{% static 'internal/js/Machinecost/addcost.js' %}"></script>
+
+{% endblock body %}

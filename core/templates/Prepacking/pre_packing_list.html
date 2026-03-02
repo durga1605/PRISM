@@ -1,0 +1,59 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+<link href="{% static 'assets/js/DataTables/bootstrap.min.css' %}" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'internal/css/prepacking/prepacking_list.css' %}">
+<div class="container mt-5">
+    <div class="card">
+        <div class="card-header d-flex justify-content-center bgcolor">
+            <h5 class="text-center fw-bolder mb-0">Pre-Packing List</h5>
+        </div>
+        <div class="card-body">
+            <table id="subprocessTable" class="table table-striped table-bordered">
+                <thead class="table-light">
+                    <tr>
+                        <th>S.No</th>
+                        <th>Process Name</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for process in processes %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td>{{ process.process_name }}</td>
+                        <td>
+                            {% if process.id %}
+                            <a href="{% url 'view_prepacking' project_id=process.id %}" class="btn btn-sm btn-success">
+                                <i class="bi bi-eye-fill"></i> View
+                            </a>
+                            {% else %}
+                            <span class="text-muted">Invalid ID</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'assets/js/DataTables/dataTables.bootstrap5.js' %}"></script>
+<script src="{% static 'bootstrap/jquery-3.7.0.min.js' %}"></script>
+<script src="{% static 'bootstrap/bootstrap.bundle.min.js' %}"></script>
+<script src="{% static 'plugins/datatable/datatables.min.js' %}"></script>
+<script src="{% static 'bootstrap/dataTables.bootstrap5.min.js' %}"></script>
+
+<script>
+    $(document).ready(function () {
+        $('#subprocessTable').DataTable({
+            responsive: true,
+            language: {
+                emptyTable: "No subprocesses found."
+            }
+        });
+    });
+</script>
+{% endblock %}

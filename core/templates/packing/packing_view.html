@@ -1,0 +1,44 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+<link rel="stylesheet" href="{% static 'internal/css/packing/packing_view.css' %}">
+<div class="container mt-5">
+    <div class="row justify-content-center">
+        <div class="col-md-10">
+            <div class="card">
+                <div class="card-header d-flex justify-content-center align-items-center">
+                    {% if process %}
+                    <h2 class="text-center fw-bolder mb-0">Process: <span>{{ process.process_name }}</span></h2>
+                    <br>
+                    <h3 class="text-center fw-bolder mb-0">&Inspection Type: <span>{{ process.inspection_type }}</span></h3>
+                </div>
+                <div class="card-body">
+                    <h5 class="fw-bolder">Packing Details:</h5>
+                    <div class="row justify-content-center">
+                        {% for detail in process.packing_details %}
+                        <div class="col-md-3 col-sm-4 col-6">
+                            <div class="packing-item">
+                                {{ detail.type }}
+                                <span class="badge badge-custom rounded-pill">Count: {{ detail.count }}</span>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <!-- Back Button -->
+                    <div class="text-center mt-4">
+                        <button onclick="history.back()" class="btn btn-sm btn-danger">
+                            Back
+                        </button>
+                    </div>
+                    {% else %}
+                    <div class="alert alert-danger mt-5" role="alert">
+                        Process not found or invalid ID.
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}

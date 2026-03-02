@@ -1,0 +1,54 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
+
+<div class="container-fluid content-inner py-0">
+    <div class="card">
+        <div class="card-header">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold text-warning mb-3"> Service Calibrations</h5>
+            </div>
+        </div>
+        <div class="card-body">
+            <div id="serviceTable"></div>
+        </div>
+    </div>
+</div>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
+
+<script>
+    console.log("Initializing Service Table...");
+
+    const serviceTable = new Tabulator("#serviceTable", {
+        layout: "fitColumns",
+        placeholder: "No Service Calibration Records",
+
+        columns: [
+            { title: "Date", field: "calibration_date" },
+            { title: "Service By", field: "service_by" },
+            { title: "Issued Location", field: "issued_location" },
+            { title: "Duration (min)", field: "duration" },
+            { title: "Approved By", field: "approved_by" },
+            {
+                title: "File",
+                field: "file",
+                formatter: cell => {
+                    const url = cell.getValue();
+                    return url
+                        ? `<a href="${url}" target="_blank" class="btn btn-sm btn-secondary">View</a>`
+                        : "-";
+                }
+            }
+        ]
+    });
+
+    $.get(window.location.pathname + "?ajax=1", function (resp) {
+        console.log("AJAX DATA:", resp);
+        serviceTable.setData(resp.rows);
+    });
+</script>
+
+{% endblock %}

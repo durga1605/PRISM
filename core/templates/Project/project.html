@@ -1,0 +1,47 @@
+{% extends 'dashboard/layout.html' %}
+
+{% load static %}
+
+{% block body %}
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Project/addproject.css' %}">
+
+<div class="container-fluid content-inner mt-n5 py-0">
+    <div class="container mt-5">
+        <div class="row justify-content-center">
+            <div class="col-md-8">
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <h3 class="text-center mb-4">Create a New Project</h3>
+
+                        <form method="POST">
+                            {% csrf_token %}
+                            <div class="form-group">
+                                <label for="plant" class="form-label">Select a Plant</label>
+                                <select id="plant" name="sap_plant_code" class="" required>
+                                    <option value="" selected disabled>Select a Plant</option>
+                                    {% for plant in plants %}
+                                    <option value="{{ plant.sap_plant_code }}">{{ plant.plant_name }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="project_name" class="form-label">Project Name</label>
+                                <input type="text" name="project_name" id="project_name" class="form-control" required>
+                            </div>
+
+                            <button type="submit" class="btn btn-sm btn-primary w-100 mt-4">Save Project</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+<script src="{% static 'internal/js/Project/addproject.js' %}"></script>
+
+
+{% endblock body %}

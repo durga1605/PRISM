@@ -1,0 +1,301 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+<style>
+    h3 {
+        color: #20356f;
+        font-weight: 700;
+        margin-bottom: 8px;
+        font-size: 1.25rem;
+    }
+
+    /* Timeline Container */
+    .timeline {
+        position: relative;
+        margin-left: 16px;
+        padding-left: 10px;
+        border-left: 2px solid #dee2e6;
+    }
+
+    /* Timeline Block */
+    .timeline-block {
+        position: relative;
+        padding-bottom: 14px;
+    }
+
+    /* Timeline Dot */
+    .timeline-dot {
+        position: absolute;
+        left: -26px;
+        top: 8px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        border: 2px solid #ffffff;
+        z-index: 1;
+    }
+
+    /* Status Colors */
+    .bg-success {
+        background-color: #28a745 !important;
+    }
+
+    .bg-warning {
+        background-color: #ffc107 !important;
+    }
+
+    .bg-info {
+        background-color: #17a2b8 !important;
+    }
+
+    .bg-secondary {
+        background-color: #6c757d !important;
+    }
+
+    /* Card Header */
+    .card-header h5 {
+        font-size: 0.95rem;
+        font-weight: 600;
+        margin-bottom: 0;
+    }
+
+    /* Timeline Content */
+    .timeline-content {
+        margin-left: 8px;
+    }
+
+    /* SINGLE LINE LAYOUT */
+    .timeline-line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        white-space: nowrap;
+        overflow: hidden;
+    }
+
+    /* Process + Machine Text */
+    .timeline-line .text-truncate {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* Process Name */
+    .process-name {
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: #212529;
+    }
+
+    /* Machine Name */
+    .machine-name {
+        font-size: 0.75rem;
+        color: #6c757d;
+    }
+
+    /* Status Badge */
+    .timeline-content .badge {
+        font-size: 0.65rem;
+        padding: 3px 6px;
+        font-weight: 600;
+    }
+
+    /* Date Text */
+    .timeline-content small {
+        font-size: 0.7rem;
+        color: #6c757d;
+    }
+
+    /* Current Step Animation */
+    .current-step {
+        animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+        0% {
+            box-shadow: 0 0 0 0 rgba(255, 193, 7, 0.6);
+        }
+
+        70% {
+            box-shadow: 0 0 0 8px rgba(255, 193, 7, 0);
+        }
+
+        100% {
+            box-shadow: 0 0 0 0 rgba(255, 193, 7, 0);
+        }
+    }
+
+    /* Legend Badges */
+    .badge {
+        font-size: 0.7rem;
+        padding: 4px 6px;
+    }
+
+    /* Responsive */
+    @media (max-width: 768px) {
+        h3 {
+            font-size: 1.1rem;
+        }
+
+        .timeline-dot {
+            left: -20px;
+            width: 10px;
+            height: 10px;
+        }
+
+        .process-name {
+            font-size: 0.8rem;
+        }
+
+        .machine-name {
+            font-size: 0.7rem;
+        }
+
+        .timeline-content .badge {
+            font-size: 0.6rem;
+        }
+    }
+</style>
+
+<div class="container-fluid px-3">
+    <input type="hidden" id="csrfToken" value="{{ csrf_token }}" />
+
+    <!-- Page Title -->
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h3 class="text-center w-100 mb-0">Workorder Status</h3>
+    </div>
+
+    <!-- FILTER FORM: date range + workorder -->
+    <form method="post" class="row g-2 justify-content-center align-items-end mb-3">
+        {% csrf_token %}
+
+        <!-- Start Date -->
+        <div class="col-md-2 col-sm-4">
+            <label class="form-label small mb-1">Start Date</label>
+            <input type="date" name="start_date" class="form-control form-control-sm" value="{{ start_date }}">
+        </div>
+
+        <!-- End Date -->
+        <div class="col-md-2 col-sm-4">
+            <label class="form-label small mb-1">End Date</label>
+            <input type="date" name="end_date" class="form-control form-control-sm" value="{{ end_date }}">
+        </div>
+
+        <!-- Work Order -->
+        <div class="col-md-3 col-sm-6">
+            <label class="form-label small mb-1">Work Order</label>
+            <input type="text" name="work_order" class="form-control form-control-sm" placeholder="Work Order"
+                value="{{ work_order }}">
+        </div>
+
+        <!-- Buttons -->
+        <div class="col-md-2 col-sm-6 text-center">
+            <button type="submit" class="btn btn-primary btn-sm px-3">
+                Filter
+            </button>
+            <a href="{% url request.resolver_match.url_name %}" class="btn btn-secondary btn-sm ms-1 px-3">
+                Clear
+            </a>
+        </div>
+    </form>
+
+
+    <!-- Status Legend -->
+    <div class="mb-3 text-center">
+        <span class="badge bg-success me-2">✅ Completed</span>
+        <span class="badge bg-warning me-2">🔄 In Progress</span>
+        <span class="badge bg-info me-2">⏳ Pending</span>
+    </div>
+
+    <!-- Workorder Cards -->
+    <div class="row">
+        {% if not timeline %}
+        <div class="col-12">
+            <div class="alert alert-info text-center">No records found for selected filters.</div>
+        </div>
+        {% endif %}
+        {% for item in timeline %}
+        <div class="col-lg-3 col-md-6 mb-4">
+            <div class="card h-100 shadow-sm">
+                <div class="card-header text-center text-primary">
+                    <h5 class="mb-0 text-primary">
+                        Workorder Number ➜
+                        <span class="badge bg-light text-primary fw-semibold px-2">
+                            {{ item.Wo }}
+                        </span>
+                    </h5>
+
+
+                </div>
+                <div class="card-body px-4">
+                    <div class="timeline">
+                        {% for machine in item.machines %}
+                        <div
+                            class="timeline-block position-relative pb-4 ps-4 {% if machine.status == 'in progress' %}current-step{% endif %}">
+                            <!-- Timeline Dot -->
+                            <div class="timeline-dot 
+                                {% if machine.status == 'completed' %}bg-success
+                                {% elif machine.status == 'in progress' %}bg-warning
+                                {% elif machine.status == 'pending' %}bg-info
+                                {% else %}bg-secondary
+                                {% endif %}">
+                            </div>
+
+                            <!-- Content -->
+                            <div class="timeline-content ms-3"
+                                title="Operator: {{ machine.operator|default:'N/A' }}&#10;Start Time: {{ machine.date|date:'Y-m-d H:i' }}">
+
+                                <div class="timeline-line d-flex align-items-center justify-content-between gap-2">
+
+                                    <!-- Process + Machine -->
+                                    <div class="text-truncate">
+                                        <strong class="process-name">{{ machine.process_name }}</strong>
+                                        <span class="text-muted machine-name"> | {{ machine.machine }}</span>
+                                    </div>
+
+                                    <!-- Status -->
+                                    <span class="badge d-inline-flex align-items-center gap-1
+                                    {% if machine.status == 'completed' %}bg-success
+                                    {% elif machine.status == 'in progress' %}bg-warning
+                                    {% elif machine.status == 'pending' %}bg-info
+                                    {% else %}bg-secondary
+                                    {% endif %}">
+                                        {% if machine.status == 'completed' %}
+                                        ✅
+                                        {% elif machine.status == 'in progress' %}
+                                        🔄
+                                        {% elif machine.status == 'pending' %}
+                                        ⏳
+                                        {% else %}
+                                        ❔
+                                        {% endif %}
+                                        {{ machine.status|upper }}
+                                    </span>
+
+                                </div>
+
+                                <!-- Date (optional second line – remove if not needed) -->
+                                {% if machine.start_time %}
+                                <small class="text-success d-block">
+                                    ▶ Start: {{ machine.start_time|date:"Y-m-d H:i" }}
+                                </small>
+                                {% endif %}
+
+                                {% if machine.completed_time %}
+                                <small class="text-danger d-block">
+                                    ✔ Completed: {{ machine.completed_time|date:"Y-m-d H:i" }}
+                                </small>
+                                {% endif %}
+                            </div>
+
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock body %}

@@ -1,0 +1,66 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+<link rel="stylesheet" href="{% static 'internal/css/logs/logs.css' %}">
+
+<div class="container">
+    <div class="d-flex justify-content-between align-items-center">
+        <h3 class="text-center w-100 mb-0">Log Report</h3>
+    </div>
+    <form method="post" class="row mb-3 p-3">
+        {% csrf_token %}
+        <div class="col-md-5">
+            <label for="start_date" class="form-label">Start Date</label>
+            <input type="date" class="form-control" name="start_date" id="start_date" value="{{ start_date }}">
+        </div>
+        <div class="col-md-5">
+            <label for="end_date" class="form-label">End Date</label>
+            <input type="date" class="form-control" name="end_date" id="end_date" value="{{ end_date }}">
+        </div>
+        <div class="col-md-2 d-flex align-items-end">
+            <button type="submit" class="btn btn-primary">Filter</button>
+        </div>
+    </form>
+
+
+    <div class="table-responsive mt-2">
+        <table class="table table-responsive" id="machineTable">
+            <thead class="table-primary">
+                <tr>
+                <th>Timestamp</th>
+                <th>Employee ID</th>
+                <th>Employee Name</th>
+                <th>IP</th>
+                <th>Level</th>
+                <th>Message</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for log in logs %}
+                <tr>
+                    <td>{{ log.timestamp|date:"Y-m-d H:i:s" }}</td>
+                    <td>{{ log.username }}</td>
+                    <td>{{ log.name }}</td>
+                    <td>{{ log.ip }}</td>
+                    <td>
+                        {% if log.level == 0 %}
+                            <span class="badge bg-info">INFO</span>
+                        {% elif log.level == 1 %}
+                            <span class="badge bg-success">SUCCESS</span>
+                        {% elif log.level == 2 %}
+                            <span class="badge bg-warning">WARNING</span>
+                        {% else %}
+                            <span class="badge bg-secondary">UNKNOWN</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ log.message }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+        </table>
+    </div>
+</div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'internal/js/Logs/logs.js' %}"></script>
+{% endblock body %}

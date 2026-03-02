@@ -1,0 +1,49 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
+
+<div class="container-fluid content-inner py-0">
+    <div class="card">
+        <div class="card-header">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold text-success mb-3">Pass Calibrated Tools</h5>
+            </div>
+        </div>
+        <div class="card-body">
+            <div id="passTable">
+            </div>
+        </div>
+    </div>
+</div>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
+
+<script>
+    const table = new Tabulator("#passTable", {
+        layout: "fitColumns",
+        placeholder: "No Pass Calibration Records",
+
+        columns: [
+            { title: "Tool No", field: "tool_number" },
+            { title: "Calibration Date", field: "calibration_date" },
+            { title: "Service By", field: "service_by" },
+            { title: "Issued Location", field: "issued_location" },
+            { title: "Duration (min)", field: "duration" },
+            { title: "Approved By", field: "approved_by" },
+            {
+                title: "File",
+                field: "file",
+                formatter: c =>
+                    c.getValue()
+                        ? `<a href="${c.getValue()}" target="_blank" class="btn btn-sm btn-secondary">View</a>`
+                        : "-"
+            }
+        ]
+    });
+
+    $.get(window.location.pathname + "?ajax=1", r => table.setData(r.rows));
+</script>
+
+{% endblock %}

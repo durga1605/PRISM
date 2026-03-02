@@ -1,0 +1,61 @@
+    {% load static %}
+
+    {% if messages %}
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            "{% for message in messages %}";
+            Swal.fire({
+                title: "{{message.tags.title}}",
+                text: "{{message|escapejs }}",
+                icon: "{{message.tags}}",
+                timer: 2000
+            });
+            ("{% endfor %}");
+        }); 
+    </script>
+    {% endif %}
+    <!-- Library Bundle Script -->
+    <script src="{% static 'assets/js/core/libs.min.js' %}"></script>
+
+    <!-- External Library Bundle Script -->
+    <script src="{% static 'assets/js/core/external.min.js' %}"></script>
+
+    <!-- Widgetchart Script -->
+    <script src="{% static 'assets/js/charts/widgetcharts.js' %}"></script>
+
+    <!-- mapchart Script -->
+    <script src="{% static 'assets/js/charts/vectore-chart.js' %}"></script>
+    <script src="{% static 'assets/js/charts/dashboard.js' %}"></script>
+
+    <!-- fslightbox Script -->
+    <script src="{% static 'assets/js/plugins/fslightbox.js' %}"></script>
+
+    <!-- Settings Script -->
+    <script src="{% static 'assets/js/plugins/setting.js' %}"></script>
+
+    <!-- Slider-tab Script -->
+    <script src="{% static 'assets/js/plugins/slider-tabs.js' %}"></script>
+
+    <!-- Form Wizard Script -->
+    <script src="{% static 'assets/js/plugins/form-wizard.js' %}"></script>
+
+    <!-- AOS Animation Plugin-->
+    <script src="{% static 'assets/vendor/aos/dist/aos.js' %}"></script>
+
+    <!-- App Script -->
+    <script src="{% static 'assets/js/hope-ui.js' %}" defer></script>
+    <script src="{% static 'assets/js/loading.js' %}"></script>
+    <script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+    <script src="{% static 'assets/js/jquerydatatable/dataTables.bootstrap5.min.js' %}"></script>
+
+<script>
+    window.addEventListener('pageshow', function (event) {
+        if (event.persisted) {
+            location.reload(true);
+        }
+    });
+
+    window.onpopstate = function (event) {
+        location.reload();
+    };
+</script>

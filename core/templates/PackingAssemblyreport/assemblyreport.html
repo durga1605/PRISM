@@ -1,0 +1,296 @@
+{% load static %}
+
+<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}">
+
+<style>
+    .btn-download {
+        border: solid 1px #e6e6e6;
+        border-radius: 2px;
+        display: inline-block;
+        height: 60px;
+        line-height: 60px;
+        margin-left: 10px;
+        position: relative;
+        text-align: center;
+        vertical-align: middle;
+        width: 80px;
+        text-decoration: none;
+    }
+
+    .btn-download span {
+        background: #27376f;
+        border-radius: 4px;
+        color: #ffffff;
+        display: inline-block;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: normal;
+        padding: 3px 8px;
+        position: relative;
+        text-transform: uppercase;
+        z-index: 1;
+    }
+
+    .btn-download span:last-child {
+        margin-left: -15px;
+    }
+
+    .btn-download::before,
+    .btn-download::after {
+        background: #ffffff;
+        border: solid 2px #9fb4cc;
+        border-radius: 4px;
+        content: '';
+        display: block;
+        height: 20px;
+        left: 50%;
+        margin: -10px 0 0 -10px;
+        position: absolute;
+        top: 50%;
+        width: 20px;
+    }
+
+    .btn-download:hover::before,
+    .btn-download:hover::after {
+        background: #e2e8f0;
+    }
+
+    .btn-download::before {
+        margin: -16px 0 0 -4px;
+    }
+
+    .btn-download:hover {
+        background: #e2e8f0;
+        border-color: #9fb4cc;
+    }
+
+    .btn-download:active {
+        background: #dae0e8;
+        box-shadow: inset 0 2px 2px rgba(0, 0, 0, .25);
+    }
+
+    .btn-download span:first-child {
+        display: none;
+    }
+
+    .btn-download:hover span:first-child {
+        display: inline-block;
+    }
+
+    .btn-download:hover span:last-child {
+        display: none;
+    }
+</style>
+<div class="container-fluid">
+    <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+    <div class="d-flex justify-content-end mb-2">
+        <a href="#" class="btn-download" id="generatePdf">
+            <span>Download</span>
+            <span>PDF</span>
+        </a>
+        <a href="#" class="btn-download" id="generateExcel">
+            <span>Download</span>
+            <span>Excel</span>
+        </a>
+
+    </div>
+
+    <!-- Filters -->
+    <form id="filterForm" class="row g-3 mb-3">
+        <div class="col-md-2">
+            <input type="date" name="startdate" class="form-control">
+        </div>
+        <div class="col-md-2">
+            <input type="date" name="enddate" class="form-control">
+        </div>
+        <div class="col-md-1">
+            <select name="shift" class="form-control">
+                <option value="">All Shifts</option>
+                <option value="Shift 1">Shift 1</option>
+                <option value="Shift 2">Shift 2</option>
+                <option value="Shift 3">Shift 3</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <input type="text" name="operator_id" class="form-control" placeholder="Operator ID">
+        </div>
+        <div class="col-md-2">
+            <input type="text" name="machine_id" class="form-control" placeholder="Machine ID">
+        </div>
+        <div class="col-md-2">
+            <input type="text" name="work_order" class="form-control" placeholder="Work Order">
+        </div>
+
+
+        <div class="col-md-1">
+            <button type="button" id="filterBtn" class="btn btn-outline-primary me-2">Filter</button>
+            <button type="button" id="clearBtn" class="btn btn-outline-danger">Clear</button>
+        </div>
+    </form>
+    <div id="loading" class="text-center fw-bold mb-3" style="display: none;">
+        Ass Report Loading...
+    </div>
+
+    <!-- Report Section -->
+    <div class="table-responsive mt-4" id="report-section">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="logo-normal">
+                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid"
+                    style="max-height: 30px;">
+            </div>
+            <h3 class="font-weight-bolder mb-2">ASSEMBLY REPORT</h3>
+            <div class="logo-normal">
+                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid"
+                    style="max-height: 30px;">
+            </div>
+        </div>
+
+
+        <!-- Table -->
+        <div class="table-responsive" id="wipreport">
+            <table class="table table-bordered">
+                <thead class="table-primary">
+                    <tr>
+                        <th>Date</th>
+                        <th>Shift</th>
+                        <th>Operator</th>
+                        <th>Machine</th>
+                        <th>Assembled Work Order</th>
+                        <th>Assembly Process</th>
+                        <th>Subprocess WO</th>
+                    </tr>
+                </thead>
+                <tbody id="reportBody">
+                    {% for row in report_data %}
+                    <tr>
+                        <td>{{ row.createddate }}</td>
+                        <td>{{ row.shift }}</td>
+                        <td>{{ row.operator_id }}</td>
+                        <td>{{ row.machine_id }}</td>
+                        <td>{{ row.work_order }}</td>
+                        <td>{{ row.process_name }}</td>
+
+                        <td>
+                            <ul class="mb-0">
+                                {% if row.subprocess_data %}
+                                {% for v in row.subprocess_data.values %}
+                                <li>{{ v }}</li>
+                                {% endfor %}
+                                {% else %}
+                                -
+                                {% endif %}
+                            </ul>
+                        </td>
+
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+    </div>
+
+
+
+    <script src="{% static 'assets/js/plugins/jquery-3.6.0.min1.js' %}"></script>
+    <script src="{% static 'internal/js/csrf.js' %}"></script>
+    <script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
+    <script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
+
+    <script>
+        function getCSRF() {
+            return document.getElementById("csrfToken").value;
+        }
+
+        $("#filterBtn").click(function () {
+            $.ajax({
+                url: "{% url 'assemblyreport_filter' %}",
+                type: "POST",
+                headers: { "X-CSRFToken": getCSRF() },
+                data: $("#filterForm").serialize(),
+                success: function (res) {
+                    let tbody = $("#reportBody");
+                    tbody.empty();
+
+                    if (res.report_data.length === 0) {
+                        tbody.append(`<tr><td colspan="7" class="text-center">No data found</td></tr>`);
+                        return;
+                    }
+
+                    res.report_data.forEach(row => {
+                        let subprocess = "";
+                        if (row.subprocess_data) {
+                            Object.values(row.subprocess_data).forEach(
+                                v => subprocess += `<li>${v}</li>`
+                            );
+
+                        }
+
+                        tbody.append(`
+                    <tr>
+                        <td>${row.createddate}</td>
+                        <td>${row.shift || ""}</td>
+                        <td>${row.operator_id || ""}</td>
+                        <td>${row.machine_id || ""}</td>
+                        <td>${row.work_order || ""}</td>
+                        <td>${row.process_name || ""}</td>
+                        <td><ul>${subprocess}</ul></td>
+                    </tr>
+                `);
+                    });
+                }
+            });
+        });
+
+        $("#clearBtn").click(function () {
+            $("#filterForm")[0].reset();
+            $("#filterBtn").click();
+        });
+        function getTodayFileName() {
+            let today = new Date().toISOString().split('T')[0];
+            return today + "_Assembly_Report";
+        }
+
+        $('#generateExcel').click(function (e) {
+            e.preventDefault();
+
+            let table = document.getElementById("wipreport");
+            if (!table) {
+                alert("No data to export");
+                return;
+            }
+            let backupHTML = table.innerHTML;
+
+            $('#wipreport tbody tr').each(function () {
+                let subprocessCell = $(this).find('td').eq(6);
+
+                let values = [];
+                subprocessCell.find('li').each(function () {
+                    values.push($(this).text().trim());
+                });
+
+                subprocessCell.text(values.length ? values.join(', ') : '-');
+            });
+
+            let wb = XLSX.utils.table_to_book(table, {
+                sheet: "Assembly Report"
+            });
+            XLSX.writeFile(wb, getTodayFileName() + ".xlsx");
+
+            table.innerHTML = backupHTML;
+        });
+
+        $('#generatePdf').click(function (e) {
+            e.preventDefault(); // 👈 Prevent <a> default behavior
+            var element = document.getElementById("report-section");
+            var opt = {
+                margin: 0.5,
+                filename: getTodayFileName() + ".pdf",
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2 },
+                jsPDF: { unit: 'in', format: 'a4', orientation: 'landscape' }
+            };
+            html2pdf().from(element).set(opt).save();
+        });
+    </script>

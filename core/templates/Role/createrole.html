@@ -1,0 +1,72 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+<link rel="stylesheet" href="{% static 'internal/css/Role/createrole.css' %}">
+
+<div class="container-fluid content-inner mt-n5 py-0">
+    <div class="container mt-5">
+        <div class="row">
+           <div class="col-md-6">
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <h6 class="text-center mb-2">Role List</h6>
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-sm table-hover text-center">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="text-center">Role ID</th>
+                                        <th class="text-center">Role Name</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for role in roles %}
+                                        <tr>
+                                            <td class="text-center">{{ role.role_id }}</td>
+                                            <td class="text-center">{{ role.role_name }}</td>
+                                        </tr>
+                                    {% empty %}
+                                        <tr>
+                                            <td colspan="2" class="text-center">No roles found.</td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right side: Create/Edit Role Form -->
+            <div class="col-md-6">
+                <div class="card shadow-sm">
+                <div class="card-body">
+                    <h6 class="text-center mb-2">
+                        {% if edit_role %} Edit Role {% else %} Create a New Role {% endif %}
+                    </h6>
+                    <form method="POST">
+                        {% csrf_token %}
+                        {% if edit_role %}
+                            <input type="hidden" name="edit_mode" value="1">
+                        {% endif %}
+                        <div class="form-group">
+                            <label for="role_id" class="form-label">Role ID</label>
+                            <input type="number" name="role_id" class="form-control form-control-sm" value="{{ edit_role.role_id }}" {% if edit_role %}readonly{% endif %}  required>
+                        </div>
+                        <div class="form-group mt-2">
+                            <label for="role_name" class="form-label">Role Name</label>
+                            <input type="text" name="role_name" id="role_name" class="form-control form-control-sm" value="{{ edit_role.role_name }}" required>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-success w-100 mt-3">
+                            Save Role
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'internal/js/Role/createrole.js' %}"></script>
+
+{% endblock body %}

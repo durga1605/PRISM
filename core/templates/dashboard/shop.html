@@ -1,0 +1,55 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+
+    <style>
+        table {
+            width: 80%;
+            margin: 20px auto;
+            border-collapse: collapse;
+            background: white;
+        }
+        th, td {
+            padding: 10px;
+            border: 1px solid #ccc;
+        }
+        th {
+            background: #1a397e;
+            color: white;
+        }
+        tr:nth-child(even) {
+            background: #f9f9f9;
+        }
+    </style>
+
+
+    <h2 class="text-center">Dashboard</h2>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Machine</th>
+                <th>Availability (%)</th>
+                <th>Performance (%)</th>
+                <th>Quality (%)</th>
+                <th>OEE (%)</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for machine in machines %}
+            <tr>
+                <td>{{ machine.machine }}</td>
+                <td>{{ machine.availability }}</td>
+                <td>{{ machine.performance }}</td>
+                <td>{{ machine.quality }}</td>
+                <td>{{ machine.oee }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+
+
+
+{% endblock body %}

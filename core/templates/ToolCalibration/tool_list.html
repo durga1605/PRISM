@@ -1,0 +1,197 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
+
+<div class="container-fluid content-inner py-0">
+    <div class="card">
+        <div class="card-header">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="mb-0 fw-bolder">Tool / Fixture Master List</h5>
+            </div>
+        </div>
+        <div class="card-body">
+            <div id="toolTable"></div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
+
+<script>
+
+    const table = new Tabulator("#toolTable", {
+        layout: "fitColumns",
+        pagination: "local",
+        paginationSize: 10,
+        placeholder: "No Tools Found",
+
+        columns: [
+            { title: "Type", field: "type" },
+            { title: "Process", field: "process" },
+            { title: "Tool No", field: "tool_number" },
+            { title: "Part No", field: "part_no" },
+            {
+                title: "Issued To",
+                field: "issued_to",
+                hozAlign: "center",
+                formatter: function (cell) {
+                    const row = cell.getRow().getData();
+
+                    const issuedTo = (row.issued_to || "").toUpperCase();
+                    const vendor = (row.vendor_name || "").trim();
+
+                    if (issuedTo === "VENDOR") {
+                        return vendor
+                            ? `<span class="badge bg-warning text-dark">VENDOR (${vendor})</span>`
+                            : `<span class="badge bg-warning text-dark">VENDOR</span>`;
+                    }
+
+                    return `<span class="badge bg-info">INHOUSE</span>`;
+                }
+            },
+            // {
+            //     title: "Purchase Date",
+            //     field: "purchase_date",
+            //     formatter: cell => {
+            //         const val = cell.getValue();
+            //         if (!val) return "-";
+            //         return new Date(val).toLocaleDateString("en-IN");
+            //     }
+            // },
+            {
+                title: "Last Calibration",
+                field: "last_calibration_date",
+                formatter: cell => {
+                    const val = cell.getValue();
+                    if (!val) return "-";
+                    return new Date(val).toLocaleDateString("en-IN");
+                }
+            },
+
+            { title: "Calib Months", field: "calibration_months" },
+            {
+                title: "Next Calibration",
+                field: "next_calibration_date",
+                formatter: cell => {
+                    const val = cell.getValue();
+                    if (!val) return "-";
+                    return new Date(val).toLocaleDateString("en-IN");
+                }
+            },
+            { title: "Calib Qty", field: "calibration_qty" },
+            {
+                title: "Balance Qty",
+                field: "balance_qty",
+                hozAlign: "center",
+                formatter: cell => {
+                    const val = cell.getValue();
+                    if (val === null || val === undefined) return "-";
+
+                    if (val <= 0) {
+                        return `<span class="badge bg-danger">0</span>`;
+                    }
+                    if (val <= 50) {
+                        return `<span class="badge bg-warning text-dark">${val}</span>`;
+                    }
+                    return `<span class="badge bg-success">${val}</span>`;
+                }
+            },
+
+            {
+                title: "Status",
+                field: "status",
+                hozAlign: "center",
+                formatter: cell => {
+                    const val = cell.getValue();
+
+                    if (val === "Overdue") {
+                        return `<span class="badge bg-danger">Overdue</span>`;
+                    }
+                    if (val === "Due Soon") {
+                        return `<span class="badge bg-warning text-dark">Due Soon</span>`;
+                    }
+                    return `<span class="badge bg-success">Scheduled</span>`;
+                }
+            },
+
+            {
+                title: "Photo",
+                field: "photo",
+                hozAlign: "center",
+                formatter: cell => {
+                    const url = cell.getValue();
+                    if (!url) return "-";
+                    return `<a href="${url}" target="_blank" class="btn btn-sm btn-secondary">View</a>`;
+                }
+            },
+
+            {
+                title: "Checklist",
+                field: "checklist_file",
+                hozAlign: "center",
+                formatter: cell => {
+                    const url = cell.getValue();
+                    if (!url) return "-";
+                    return `<a href="${url}" target="_blank" class="btn btn-sm btn-danger">View</a>`;
+                }
+            },
+            {
+                title: "Actions",
+                hozAlign: "center",
+                headerSort: false,
+                width: 320,
+                formatter: function () {
+                    return `
+            <div class="d-flex gap-1 justify-content-center">
+                <button class="btn btn-sm btn-warning action-edit">Edit</button>
+                <button class="btn btn-sm btn-primary action-entry">Entry</button>
+                <button class="btn btn-sm btn-success action-calibrate">Calibrate</button>
+                <button class="btn btn-sm btn-info action-history">History</button>
+            </div>
+        `;
+                },
+                cellClick: function (e, cell) {
+                    const row = cell.getRow().getData();
+
+                    if (e.target.classList.contains("action-edit")) {
+                        window.location.href = `/master/tool-fixture/edit/${row._id}/`;
+                    }
+                    if (e.target.classList.contains("action-entry")) {
+                        window.location.href = `/master/tool-entry/${row.tool_number}/`;
+                    }
+                    if (e.target.classList.contains("action-calibrate")) {
+                        window.location.href = `/master/tool-calibrate/${row.tool_number}/`;
+                    }
+                    if (e.target.classList.contains("action-history")) {
+                        window.location.href = `/master/tool-history/${row.tool_number}/`;
+                    }
+                }
+            }
+        ],
+    });
+
+
+    function loadData() {
+        $.ajax({
+            url: "{% url 'tool_fixture_master_list' %}?ajax=1",
+            type: "GET",
+            success: function (resp) {
+                console.log("TAB DATA:", resp.rows); // debug
+                table.setData(resp.rows);
+            },
+            error: function () {
+                alert("Failed to load tool master data");
+            }
+        });
+    }
+
+    loadData();
+
+</script>
+
+{% endblock %}

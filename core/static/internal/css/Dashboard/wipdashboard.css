@@ -1,0 +1,81 @@
+
+h3 {
+    color: #2b3aa3;
+    font-weight: bold;
+    font-size: 1.25rem;
+    margin-bottom: 10px;
+}
+
+.card {
+    border-left: 4px solid #423b70;
+    border-radius: 8px;
+    padding: 0.75rem;
+}
+
+.card-title {
+    font-weight: bold;
+    font-size: 0.9rem;
+}
+
+.counter {
+    font-size: 1.5rem;
+    margin: 0;
+}
+
+.card p {
+    font-size: 0.75rem;
+    margin: 0;
+}
+
+.icon-35 {
+    width: 24px;
+    height: 24px;
+}
+
+.bg-soft-primary,
+.bg-soft-success,
+.bg-soft-danger,
+.bg-soft-info,
+.bg-soft-warning {
+    padding: 0.5rem !important;
+}
+
+#parts_used_chart,
+#work_order_progress_chart,
+#revenue_loss_data {
+    height: 250px !important;
+}
+
+.dashboard-header {
+    margin-bottom: 0.5rem;
+}
+
+#date-filters .form-control-sm {
+    font-size: 0.75rem;
+    padding: 0.25rem 0.5rem;
+}
+
+.btn-sm {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+}
+
+.mb-4 {
+    margin-bottom: 1rem !important;
+}
+
+.mb-2 {
+    margin-bottom: 0.75rem !important;
+}
+
+.mt-4 {
+    margin-top: 1rem !important;
+}
+
+#date-filters.hidden {
+    display: none;
+}
+.card p {
+font-weight: bold;
+font-size: 0.9rem;
+}

@@ -1,0 +1,237 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+<link rel="stylesheet" href="{% static 'assets/vendor/sweetalert/sweetalert2.css' %}">
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+<style>
+    h4 {
+        color: rgb(86, 145, 194);
+        font-weight: 600;
+        margin-bottom: 20px;
+        font-size: larger;
+    }
+
+    .form-label {
+        font-size: 0.85rem;
+    }
+
+    .form-control {
+        font-size: 0.85rem;
+        padding: 0.25rem 0.5rem;
+        height: auto;
+    }
+
+    .btn {
+        font-size: 0.8rem;
+        padding: 0.3rem 0.6rem;
+    }
+
+    .card {
+        padding: 0.8rem;
+    }
+
+    .row {
+        margin-bottom: 0.5rem;
+    }
+
+    .container-fluid {
+        padding: 1rem;
+    }
+
+    h3 {
+        font-size: 1.1rem;
+    }
+</style>
+
+<div class="container-fluid content-inner mt-n5 p-3">
+    <div class="row mt-4 align-items-center">
+        <div class="col text-center">
+            <h4 class="mb-0 text-uppercase fw-bold">
+                Calibrate Tool - {{ tool.tool_number }}
+            </h4>
+        </div>
+        <div class="row justify-content-center">
+            <div class="col-md-12">
+                <div class="card shadow-sm">
+                    <div class="card-body mt-3">
+                        <form method="POST" enctype="multipart/form-data">
+                            {% csrf_token %}
+                            <div class="row component-row">
+                                <div class="col-lg-2 mb-3">
+
+                                    <label class="fw-bold">Service By</label>
+                                    <select name="service_by" class="form-control form-control-sm" required>
+                                        <option value="">Select</option>
+                                        {% for s in service_by_list %}
+                                        <option value="{{ s }}">{{ s }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+
+                                <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Issued Location</label>
+                                    <input type="text" class="form-control form-control-sm" value="{{ tool.issued_to }}"
+                                        readonly>
+
+                                    <!-- Hidden field for form submit -->
+                                    <input type="hidden" name="issued_location" value="{{ tool.issued_to }}">
+                                </div>
+
+                                <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Calibration Date</label>
+                                    <input type="date" id="calibrationDate" name="calibration_date"
+                                        class="form-control form-control-sm" required>
+                                </div>
+
+                                <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Status</label>
+                                    <select name="status" class="form-control form-control-sm" required>
+                                        <option>Pass</option>
+                                        <option>Service</option>
+                                        <option>Rejection</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Comments</label>
+                                    <select name="comments" class="form-control form-control-sm">
+                                        <option value="">Select</option>
+                                        {% for c in comments_master %}
+                                        <option value="{{ c }}">{{ c }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+
+                                {% comment %} <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Approved By</label>
+                                    <input type="text" name="approved_by" class="form-control form-control-sm" required>
+                                </div> {% endcomment %}
+
+                                <div class="col-lg-2">
+                                    <label class="fw-bold">Service Start Date / Time</label>
+                                    <input type="datetime-local" name="service_start"
+                                        class="form-control form-control-sm" required>
+                                </div>
+
+                                <div class="col-lg-2">
+                                    <label class="fw-bold">Service End Date / Time</label>
+                                    <input type="datetime-local" name="service_end" class="form-control form-control-sm"
+                                        required>
+                                </div>
+                                <div class="col-lg-2">
+                                    <label class="fw-bold">Duration</label>
+                                    <input type="text" id="duration" class="form-control form-control-sm" readonly>
+                                </div>
+
+                                <div class="col-lg-2">
+                                    <label class="fw-bold">Calibration File</label>
+                                    <input type="file" name="calibration_file" class="form-control form-control-sm"
+                                        required>
+                                </div>
+                                <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Remarks</label>
+                                    <textarea name="remarks" class="form-control form-control-sm" rows="1"
+                                        placeholder="Enter remarks"></textarea>
+                                </div>
+                            </div>
+                            <div class="text-center mt-4">
+                                <button class="btn btn-success">Save Calibration</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+
+<script>
+    const startInput = document.querySelector('input[name="service_start"]');
+    const endInput = document.querySelector('input[name="service_end"]');
+    const durationInput = document.getElementById('duration');
+
+    function calculateDuration() {
+        if (!startInput.value || !endInput.value) {
+            durationInput.value = "";
+            return;
+        }
+
+        const start = new Date(startInput.value);
+        const end = new Date(endInput.value);
+
+        if (end <= start) {
+            durationInput.value = "Invalid time range";
+            return;
+        }
+
+        let diffMs = end - start;
+
+        const minutes = Math.floor(diffMs / (1000 * 60)) % 60;
+        const hours = Math.floor(diffMs / (1000 * 60 * 60)) % 24;
+        const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+        let result = "";
+        if (days > 0) result += `${days} day${days > 1 ? "s" : ""} `;
+        if (hours > 0) result += `${hours} hr${hours > 1 ? "s" : ""} `;
+        if (minutes > 0) result += `${minutes} min`;
+
+        durationInput.value = result.trim();
+    }
+
+    startInput.addEventListener("change", calculateDuration);
+    endInput.addEventListener("change", calculateDuration);
+    document.querySelectorAll('select').forEach(select => {
+        new SlimSelect({
+            select: select,
+            settings: {
+                placeholderText: 'Select',
+                allowDeselect: true
+            }
+        });
+    });
+
+    const params = new URLSearchParams(window.location.search);
+
+    if (params.get("saved") === "1") {
+        Swal.fire({
+            icon: "success",
+            title: "Calibration Saved",
+            text: "Tool calibration details saved successfully",
+            confirmButtonColor: "#198754"
+        });
+
+        // Remove ?saved=1 from URL
+        window.history.replaceState({}, document.title, window.location.pathname);
+    }
+    const calibrationDate = document.getElementById("calibrationDate");
+
+    // Today's date in YYYY-MM-DD
+    const today = new Date();
+    const yyyy = today.getFullYear();
+    const mm = String(today.getMonth() + 1).padStart(2, "0");
+    const dd = String(today.getDate()).padStart(2, "0");
+
+    const todayStr = `${yyyy}-${mm}-${dd}`;
+
+    // ❌ Do not allow future dates
+    calibrationDate.max = todayStr;
+
+    // Extra validation (manual typing safety)
+    calibrationDate.addEventListener("change", function () {
+        if (this.value > todayStr) {
+            Swal.fire({
+                icon: "error",
+                title: "Invalid Date",
+                text: "Calibration date cannot be a future date.",
+                confirmButtonColor: "#dc3545"
+            });
+            this.value = "";
+        }
+    });
+</script>
+
+{% endblock body %}

@@ -1,0 +1,89 @@
+{% extends 'dashboard/layout.html' %}
+
+{% load static %}
+
+{% block body %}
+<style>
+    .container {
+        background: #ffffff;
+        border-radius: 8px;
+        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        padding: 20px;
+    }
+
+    h2 {
+        color: rgb(86, 145, 194);
+        font-weight: 700;
+        margin-bottom: 20px;
+    }
+
+    .dataTables_wrapper .dataTables_filter {
+        float: right;
+    }
+
+    .dataTables_wrapper .dataTables_paginate {
+        float: right;
+    }
+
+    .dataTables_wrapper .dataTables_info {
+        margin-top: 10px;
+        font-size: 13px;
+        color: #555;
+    }
+
+    .dataTables_wrapper .dataTables_length {
+        margin-top: 10px;
+    }
+</style>
+
+
+<div class="container mt-5">
+    <h2 class="text-center">Employee Data</h2>
+    <div class="table-responsive">
+        <table class="table" id="employeeTable">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Employee Code</th>
+                    <th>Employee Name</th>
+                    <th>Shift</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for employee in employee_table %}
+                <tr>
+                    <td>{{ forloop.counter }}</td>
+                    <td>{{ employee.emp_code }}</td>
+                    <td>{{ employee.emp_name }}</td>
+                    <td>{{ employee.shift }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="3" class="text-center">
+                        <span>No Employee data available.</span>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Include required libraries in the correct order -->
+
+
+
+
+
+<script>
+    $(document).ready(function () {
+        $('#employeeTable').DataTable({
+            paging: true,
+            searching: true,
+            ordering: true,
+            info: true,
+            responsive: true
+        });
+    });
+</script>
+{% endblock body %}

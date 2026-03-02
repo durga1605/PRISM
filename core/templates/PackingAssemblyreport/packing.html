@@ -1,0 +1,332 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}">
+
+
+<style>
+    .box-header {
+        background: #f0f6ff;
+        font-weight: 600;
+    }
+
+    .cover-header {
+        background: #f8f9fa;
+    }
+
+    .qr-badge {
+        font-size: 0.75rem;
+        background: #eef2ff;
+        border: 1px solid #c7d2fe;
+        padding: 4px 8px;
+        border-radius: 6px;
+        margin: 3px;
+        display: inline-block;
+    }
+</style>
+
+<div class="container-fluid">
+    <div class="card shadow-sm">
+        <div class="card-header text-center">
+            <h5 class="fw-bold mb-0">Packing Report</h5>
+        </div>
+
+        <div class="card-body">
+
+            <!-- ================= FILTER FORM ================= -->
+            <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+            <form id="packingFilterForm" class="row g-3 mb-4">
+                <div class="col-md-2">
+                    <label class="form-label fw-bold">Start Date</label>
+                    <input type="date" name="start_date" class="form-control" value="{{ filters.start_date }}">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-bold">End Date</label>
+                    <input type="date" name="end_date" class="form-control" value="{{ filters.end_date }}">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-bold">Operator ID</label>
+                    <input type="text" name="operator_id" class="form-control" value="{{ filters.operator_id }}">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-bold">Process</label>
+                    <input type="text" name="process_name" class="form-control" value="{{ filters.process_name }}">
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label fw-bold">QR Search</label>
+                    <input type="text" name="qr_search" class="form-control" value="{{ filters.qr_search }}">
+                </div>
+                <div class="col-md-2 d-flex align-items-end gap-2">
+                    <button type="button" id="packingFilterBtn" class="btn btn-outline-success">Search</button>
+                    <button type="button" id="packingClearBtn" class="btn btn-outline-danger">Clear</button>
+
+                </div>
+            </form>
+
+            <!-- <div class="d-flex justify-content-end mb-3 gap-2">
+                <button class="btn btn-outline-primary" id="generateExcel">Download Excel</button>
+                <button class="btn btn-outline-secondary" id="generatePdf">Download PDF</button>
+            </div> -->
+
+            <div id="packingLoading" class="text-center fw-bold mb-3" style="display: none;">Packing Report Loading...
+            </div>
+
+            <!-- ================= PACKING REPORT ================= -->
+            {% if nested_docs %}
+            <div class="accordion" id="boxAccordion">
+
+                {% for box in nested_docs %}
+                <!-- ================= BOX ================= -->
+                <div class="accordion-item mb-3">
+                    <h2 class="accordion-header">
+                        <button class="accordion-button collapsed box-header" data-bs-toggle="collapse"
+                            data-bs-target="#box-{{ forloop.counter }}">
+                            📦 <strong class="ms-2"> Box Label - {{ box.gen_label_qr }}</strong>
+                            <span class="badge bg-primary ms-3">{{ box.packing_type }}</span>
+                            <small class="text-muted ms-3">
+                                {{ box.created_date|date:"d-m-Y H:i" }}
+                            </small>
+                        </button>
+                    </h2>
+
+                    <div id="box-{{ forloop.counter }}" class="accordion-collapse collapse">
+                        <div class="accordion-body">
+
+                            <!-- BOX DETAILS -->
+                            <div class="row mb-3">
+                                <div class="col-md-3"><strong>Operator:</strong> {{ box.operator_id }}</div>
+                                <div class="col-md-3"><strong>Process:</strong> {{ box.process_name }}</div>
+                                <div class="col-md-3"><strong>Type:</strong> {{ box.packing_type }}</div>
+                                <div class="col-md-3">
+                                    <strong>Total Covers:</strong> {{ box.children|length }}
+                                </div>
+                            </div>
+
+                            <!-- ================= COVERS ================= -->
+                            <!-- ================= COVERS ================= -->
+                            <div class="row g-3 mt-2 ms-1">
+
+                                {% for cover in box.children %}
+                                <div class="col-lg-4 col-md-6 col-sm-12">
+
+                                    <div class="card shadow-sm">
+                                        <div class="card-header cover-header p-2">
+                                            <button class="btn w-100 text-start collapsed" data-bs-toggle="collapse"
+                                                data-bs-target="#cover-{{ forloop.parentloop.counter }}-{{ forloop.counter }}">
+
+                                                🧾 <strong>Cover Lable - {{ cover.gen_label_qr }}</strong><br>
+                                                <span class="badge bg-info">{{ cover.packing_type }}</span>
+                                                <span class="badge bg-secondary ms-1">
+                                                    Items: {{ cover.scanned_codes|length }}
+                                                </span>
+                                            </button>
+                                        </div>
+
+                                        <div id="cover-{{ forloop.parentloop.counter }}-{{ forloop.counter }}"
+                                            class="collapse">
+                                            <div class="card-body p-2">
+
+                                                <!-- ITEMS TABLE -->
+                                                <div class="table-responsive">
+                                                    <table class="table table-sm table-bordered mb-0">
+                                                        <thead class="table-light">
+                                                            <tr>
+                                                                <th style="width:60px;">S.NO</th>
+                                                                <th>Item QR Code</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {% for item in cover.scanned_codes %}
+                                                            <tr>
+                                                                <td>{{ forloop.counter }}</td>
+                                                                <td>{{ item }}</td>
+                                                            </tr>
+                                                            {% endfor %}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+
+                                            </div>
+                                        </div>
+
+                                    </div>
+                                </div>
+                                {% endfor %}
+
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+
+            </div>
+            {% else %}
+            <div class="alert alert-warning text-center">
+                No packing data found
+            </div>
+            {% endif %}
+
+
+
+        </div>
+    </div>
+</div>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script>
+    function getCSRF() {
+        return document.getElementById("csrfToken").value;
+    }
+
+    // Holds most recent loaded nested docs (used for exports)
+    var currentDocs = [];
+
+    function renderAccordion(docs) {
+        if (!docs || docs.length === 0) {
+            return '<div class="alert alert-warning text-center">No packing data found</div>';
+        }
+
+        let html = '<div class="accordion" id="boxAccordion">';
+
+        docs.forEach(function (box, boxIndex) {
+            let i = boxIndex + 1;
+            html += `
+            <div class="accordion-item mb-3">
+                <h2 class="accordion-header">
+                    <button class="accordion-button collapsed box-header" data-bs-toggle="collapse"
+                        data-bs-target="#box-${i}">
+                        📦 <strong class="ms-2"> Box Label - ${box.gen_label_qr}</strong>
+                        <span class="badge bg-primary ms-3">${box.packing_type || ''}</span>
+                        <small class="text-muted ms-3">${box.created_date || ''}</small>
+                    </button>
+                </h2>
+
+                <div id="box-${i}" class="accordion-collapse collapse">
+                    <div class="accordion-body">
+
+                        <div class="row mb-3">
+                            <div class="col-md-3"><strong>Operator:</strong> ${box.operator_id || ''}</div>
+                            <div class="col-md-3"><strong>Process:</strong> ${box.process_name || ''}</div>
+                            <div class="col-md-3"><strong>Type:</strong> ${box.packing_type || ''}</div>
+                            <div class="col-md-3"><strong>Total Covers:</strong> ${box.children ? box.children.length : 0}</div>
+                        </div>
+
+                        <div class="row g-3 mt-2 ms-1">
+            `;
+
+            (box.children || []).forEach(function (cover, coverIndex) {
+                let j = coverIndex + 1;
+                html += `
+                <div class="col-lg-4 col-md-6 col-sm-12">
+                    <div class="card shadow-sm">
+                        <div class="card-header cover-header p-2">
+                            <button class="btn w-100 text-start collapsed" data-bs-toggle="collapse"
+                                data-bs-target="#cover-${i}-${j}">
+
+                                🧾 <strong>Cover Lable - ${cover.gen_label_qr}</strong><br>
+                                <span class="badge bg-info">${cover.packing_type || ''}</span>
+                                <span class="badge bg-secondary ms-1">Items: ${cover.scanned_codes ? cover.scanned_codes.length : 0}</span>
+                            </button>
+                        </div>
+
+                        <div id="cover-${i}-${j}" class="collapse">
+                            <div class="card-body p-2">
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-bordered mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th style="width:60px;">S.NO</th>
+                                                <th>Item QR Code</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                `;
+
+                (cover.scanned_codes || []).forEach(function (item, idx) {
+                    html += `
+                        <tr>
+                            <td>${idx + 1}</td>
+                            <td>${item}</td>
+                        </tr>
+                    `;
+                });
+
+                html += `
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+                `;
+            });
+
+            html += `
+                        </div>
+                    </div>
+                </div>
+            </div>
+            `;
+        });
+
+        html += '</div>';
+        return html;
+    }
+
+    $(document).ready(function () {
+        function doFilter() {
+            $("#packingLoading").show();
+
+            $.ajax({
+                url: "{% url 'packing_report_filter' %}",
+                type: "POST",
+                headers: { "X-CSRFToken": getCSRF() },
+                data: $("#packingFilterForm").serialize(),
+                success: function (res) {
+                    $("#packingLoading").hide();
+
+                    if (res.error) {
+                        alert(res.error);
+                        return;
+                    }
+
+                    // store docs for export
+                    currentDocs = res.nested_docs || [];
+
+                    let html = renderAccordion(currentDocs);
+                    // Replace existing accordion or alert
+                    let container = $(".card-body");
+                    // Replace only the area that contains the accordion (find existing accordion or insert after filter form)
+                    let existing = container.find('#boxAccordion');
+                    if (existing.length) {
+                        existing.replaceWith(html);
+                    } else {
+                        // remove any No data alert
+                        container.find('.alert.alert-warning').remove();
+                        // append accordion after the filter form
+                        $("#packingFilterForm").after(html);
+                    }
+                },
+                error: function () {
+                    $("#packingLoading").hide();
+                    alert("Something went wrong while filtering");
+                }
+            });
+        }
+
+        // Attach events
+        $("#packingFilterBtn").click(function () {
+            doFilter();
+        });
+
+        $("#packingClearBtn").click(function () {
+            $("#packingFilterForm")[0].reset();
+            doFilter();
+        });
+
+        // Auto load today's data on page ready
+        $("#packingFilterBtn").click();
+    });
+</script>

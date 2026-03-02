@@ -1,0 +1,383 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}">
+<style>
+    .btn-download {
+        border: solid 1px #e6e6e6;
+        border-radius: 2px;
+        display: inline-block;
+        height: 40px;
+        line-height: 40px;
+        margin-left: 8px;
+        position: relative;
+        text-align: center;
+        vertical-align: middle;
+        width: 88px;
+        text-decoration: none;
+    }
+
+    .btn-download span {
+        background: #27376f;
+        border-radius: 4px;
+        color: #ffffff;
+        display: inline-block;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: normal;
+        padding: 3px 8px;
+        position: relative;
+        text-transform: uppercase;
+        z-index: 1;
+    }
+
+    .btn-download span:last-child {
+        margin-left: -15px;
+    }
+
+    .btn-download::before,
+    .btn-download::after {
+        background: #ffffff;
+        border: solid 2px #9fb4cc;
+        border-radius: 4px;
+        content: '';
+        display: block;
+        height: 20px;
+        left: 50%;
+        margin: -10px 0 0 -10px;
+        position: absolute;
+        top: 50%;
+        width: 20px;
+    }
+
+    .btn-download:hover::before,
+    .btn-download:hover::after {
+        background: #e2e8f0;
+    }
+
+    .btn-download::before {
+        margin: -16px 0 0 -4px;
+    }
+
+    .btn-download:hover {
+        background: #e2e8f0;
+        border-color: #9fb4cc;
+    }
+
+    .btn-download:active {
+        background: #dae0e8;
+        box-shadow: inset 0 2px 2px rgba(0, 0, 0, .25);
+    }
+
+    .btn-download span:first-child {
+        display: none;
+    }
+
+    .btn-download:hover span:first-child {
+        display: inline-block;
+    }
+
+    .btn-download:hover span:last-child {
+        display: none;
+    }
+
+    /* ===== Downtime Reason Styling ===== */
+    .reason-cell {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .reason-badge {
+        background: #eef2ff;
+        border: 1px solid #c7d2fe;
+        padding: 4px 8px;
+        border-radius: 6px;
+        font-size: 11px;
+        white-space: nowrap;
+    }
+
+    table th {
+        background: #1f2f5f;
+        color: #fff;
+        font-weight: 600;
+        text-align: center;
+        vertical-align: middle;
+    }
+
+    table td {
+        vertical-align: middle;
+    }
+
+    #loading {
+        display: none;
+        font-weight: bold;
+    }
+
+    #heattable {
+        font-size: 12px;
+    }
+
+    #heattable th {
+        font-size: 12px;
+        padding: 6px;
+    }
+
+    #heattable td {
+        font-size: 11px;
+        padding: 6px;
+    }
+
+    #heattable ul li {
+        font-size: 11px;
+        line-height: 1.3;
+    }
+
+    #report-section h3 {
+        font-size: 16px;
+    }
+
+    #filterForm input {
+        font-size: 12px;
+    }
+</style>
+
+<div class="container-fluid">
+    <div class="d-flex justify-content-end mb-1">
+        <a href="#" class="btn-download" id="generatePdf">
+            <span>Download</span><span>PDF</span>
+        </a>
+        <a href="#" class="btn-download" id="generateExcel">
+            <span>Download</span><span>Excel</span>
+        </a>
+    </div>
+
+    <form id="filterForm" class="row g-2 mb-2" method="post">
+        {% csrf_token %}
+
+        <div class="col-md-2">
+            <input type="date" name="start_date" class="form-control" value="{{ filters.start_date }}">
+        </div>
+
+        <div class="col-md-2">
+            <input type="date" name="end_date" class="form-control" value="{{ filters.end_date }}">
+        </div>
+
+        <div class="col-md-3">
+            <input type="text" name="scanned_machine" class="form-control" placeholder="Machine ID"
+                value="{{ filters.scanned_machine }}" oninput="this.value = this.value.replace(/\s+/g, '')">
+        </div>
+
+        <div class="col-md-2">
+            <input type="text" name="work_order" class="form-control" placeholder="Work Order"
+                value="{{ filters.work_order }}" oninput="this.value = this.value.replace(/\s+/g, '')">
+        </div>
+
+        <div class="col-md-2">
+            <input type="text" name="operator_id" class="form-control" placeholder="Operator ID"
+                value="{{ filters.operator_id }}" oninput="this.value = this.value.replace(/\s+/g, '')">
+        </div>
+
+        <div class="col-md-1 text-center">
+            <button type="button" id="filterBtn" class="btn btn-outline-primary mb-1">
+                Filter
+            </button>
+            <button type="button" id="clearBtn" class="btn btn-outline-danger">
+                Clear
+            </button>
+        </div>
+    </form>
+
+    <div class="table-responsive mt-3" id="report-section">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <img src="{% static 'assets/images/LGB_Logo.png' %}" height="30">
+            <h3 class="fw-bolder">HEAT TREATMENT REPORT</h3>
+            <img src="{% static 'assets/images/Rolon Logo.png' %}" height="30">
+        </div>
+        <table class="table table-bordered" id="heattable">
+            <thead class="table-primary">
+                <tr>
+                    <th>S.No</th>
+                    <th>Charge No</th>
+                    <th>Batch No</th>
+                    <th>Operator ID</th>
+                    <th>Machine</th>
+                    <th>Process Name</th>
+                    <th>Start Time</th>
+                    <th>End Time</th>
+                    <th>Work Orders</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for record in records %}
+                <tr>
+                    <td>{{ forloop.counter }}</td>
+                    <td>{{ record.chargeno }}</td>
+
+                    <td>
+                        <ul class="mb-0 ps-3">
+                            {% for b in record.batch_no %}
+                            <li>{{ b.batch_no }}</li>
+                            {% endfor %}
+                        </ul>
+                    </td>
+
+                    <td>{{ record.operator_id }}</td>
+                    <td>{{ record.scanned_machine }}</td>
+                    <td>{{ record.process_name }}</td>
+
+                    <td>{{ record.start_time|date:"Y-m-d H:i:s" }}</td>
+                    <td>{{ record.end_time|date:"Y-m-d H:i:s" }}</td>
+
+                    <td>
+                        <ul class="mb-0 ps-3">
+                            {% for wo in record.work_orders %}
+                            <li>{{ wo.workorder_no }}</li>
+                            {% endfor %}
+                        </ul>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <p id="no-records-msg" class="text-muted text-center" style="display:none;">No records found</p>
+    </div>
+</div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
+<script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
+<script>
+    $(document).ready(function () {
+        function setTodayDate() {
+            let today = new Date().toISOString().split('T')[0];
+            if (!$('input[name="start_date"]').val()) {
+                $('input[name="start_date"]').val(today);
+                $('input[name="end_date"]').val(today);
+            }
+        }
+
+        function getTodayFileName() {
+            let today = new Date().toISOString().split('T')[0];
+            return today + "_HeatTreatment_Report";
+        }
+
+        setTodayDate();
+
+        // AJAX filter
+        $('#filterBtn').click(function (e) {
+            e.preventDefault();
+            let formData = $('#filterForm').serialize();
+            $.ajax({
+                url: "{% url 'heat_treatment_report_filter' %}",
+                type: "POST",
+                data: formData,
+                headers: { 'X-CSRFToken': $('[name=csrfmiddlewaretoken]').val() },
+                dataType: "json",
+                beforeSend: function () {
+                    $('#heattable tbody').html('<tr><td colspan="9" class="text-center">Loading...</td></tr>');
+                    $('#no-records-msg').hide();
+                },
+                success: function (data) {
+                    let tbody = $('#heattable tbody');
+                    tbody.empty();
+                    if (!data.records || data.records.length === 0) {
+                        $('#no-records-msg').show();
+                        return;
+                    }
+                    $('#no-records-msg').hide();
+                    $.each(data.records, function (i, rec) {
+                        let batchList = rec.batch_no.map(b => `<li>${b}</li>`).join('');
+                        let woList = rec.work_orders.map(w => `<li>${w}</li>`).join('');
+                        let row = `<tr>
+                            <td>${i + 1}</td>
+                            <td>${rec.chargeno || ''}</td>
+                            <td><ul class="mb-0 ps-3">${batchList}</ul></td>
+                            <td>${rec.operator_id || ''}</td>
+                            <td>${rec.scanned_machine || ''}</td>
+                            <td>${rec.process_name || ''}</td>
+                            <td>${rec.start_time || ''}</td>
+                            <td>${rec.end_time || ''}</td>
+                            <td><ul class="mb-0 ps-3">${woList}</ul></td>
+                        </tr>`;
+                        tbody.append(row);
+                    });
+                },
+                error: function () {
+                    $('#heattable tbody').html('<tr><td colspan="9" class="text-center text-danger">Error loading data</td></tr>');
+                }
+            });
+        });
+
+        // CLEAR – clear all filters completely
+        $('#clearBtn').click(function () {
+            $('#filterForm')[0].reset();
+            $('input[name="start_date"]').val('');
+            $('input[name="end_date"]').val('');
+            $('#filterBtn').click();
+        });
+
+        // ================= EXCEL DOWNLOAD =================
+        $('#generateExcel').click(function (e) {
+            e.preventDefault();
+            let table = document.getElementById("heattable");
+            if (!table) {
+                alert("No data to export");
+                return;
+            }
+            let backupHTML = table.innerHTML;
+            $('#heattable tbody tr').each(function () {
+                let batchCell = $(this).find('td').eq(2);
+                let batchValues = [];
+                batchCell.find('li').each(function () {
+                    batchValues.push($(this).text().trim());
+                });
+                batchCell.text(batchValues.join(', '));
+                let woCell = $(this).find('td').eq(8);
+                let woValues = [];
+                woCell.find('li').each(function () {
+                    woValues.push($(this).text().trim());
+                });
+                woCell.text(woValues.join(', '));
+            });
+            let wb = XLSX.utils.table_to_book(table, {
+                sheet: "Heat Treatment Report"
+            });
+            XLSX.writeFile(wb, getTodayFileName() + ".xlsx");
+            table.innerHTML = backupHTML;
+        });
+
+        // ================= PDF DOWNLOAD =================
+        $('#generatePdf').click(function (e) {
+            e.preventDefault(); // Prevent default button/link behavior
+
+            let element = document.getElementById("report-section");
+            if (!element) {
+                alert("No data to export");
+                return;
+            }
+
+            var opt = {
+                margin: 0.1,
+                filename: getTodayFileName() + ".pdf",
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2 },
+                jsPDF: {
+                    unit: 'in',
+                    format: 'a4',
+                    orientation: 'landscape'
+                }
+            };
+
+            html2pdf().from(element).set(opt).save();
+        });
+
+
+    });
+</script>
+
+
+
+{% endblock %}

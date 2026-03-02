@@ -1,0 +1,57 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+
+<div class="tab">
+    <!-- TAB BUTTONS -->
+    <ul class="nav nav-pills justify-content-center mb-3" role="tablist">
+
+        <li class="nav-item mx-1">
+            <button class="nav-link  text-blue" data-bs-toggle="tab" data-bs-target="#assemblyreport" type="button"
+                role="tab">
+                Assembly Report
+            </button>
+
+
+        </li>
+
+        <li class="nav-item mx-1">
+
+
+            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#prepackingreport" type="button"
+                role="tab">
+                Prepacking Report
+            </button>
+        </li>
+
+        <li class="nav-item mx-1">
+            <button class="nav-link  text-blue" data-bs-toggle="tab" data-bs-target="#packingreport" type="button"
+                role="tab">
+                Packing Report
+            </button>
+        </li>
+
+    </ul>
+
+    <!-- TAB CONTENT -->
+    <div class="tab-content">
+
+        <!-- Assembly -->
+        <div class="tab-pane fade " id="assemblyreport" role="tabpanel">
+            {% include 'PackingAssemblyreport/assembly.html' %}
+        </div>
+
+        <!-- Packing -->
+        <div class="tab-pane fade " id="packingreport" role="tabpanel">
+            {% include 'PackingAssemblyreport/packing.html' %}
+        </div>
+
+        <!-- Prepacking (DEFAULT ACTIVE) -->
+        <div class="tab-pane fade show active" id="prepackingreport" role="tabpanel">
+            {% include 'PackingAssemblyreport/prepacking.html' %}
+        </div>
+    </div>
+</div>
+
+{% endblock %}

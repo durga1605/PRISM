@@ -1,0 +1,392 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+
+<style>
+    h3 {
+        color: #20356f;
+        font-weight: 700;
+        margin-bottom: 10px;
+        font-size: 1rem;
+    }
+
+
+    .reverse-traceability-report h5,
+    .reverse-traceability-report h6,
+    .reverse-traceability-report th,
+    .reverse-traceability-report td,
+    .reverse-traceability-report span,
+    .reverse-traceability-report div {
+        font-weight: 700;
+        color: #111;
+    }
+
+    .reverse-traceability-report .card {
+        border: 2px solid #000;
+    }
+
+    .reverse-traceability-report .card-header {
+        background: #20356f;
+        color: #fff;
+    }
+
+    .reverse-traceability-report .section-title {
+        background: #20356f;
+        color: #fff;
+        padding: 8px 12px;
+        margin: 20px 0 10px;
+        font-size: 14px;
+    }
+
+    .reverse-traceability-report .trace-section {
+        border: 2px solid #000;
+        padding: 15px;
+        margin-bottom: 25px;
+        background: #fff;
+        page-break-inside: avoid;
+    }
+
+    .reverse-traceability-report .table {
+        border: 2px solid #000;
+    }
+
+    .reverse-traceability-report .table th {
+        background: #20356f;
+        color: #fff;
+        border: 2px solid #000;
+        font-size: 10px;
+        text-align: center;
+    }
+
+    .reverse-traceability-report .table td {
+        border: 2px solid #000;
+        font-size: 8px;
+        text-align: center;
+    }
+
+    .reverse-traceability-report .assembly-box {
+        border: 2px solid #000;
+        padding: 10px;
+        margin-bottom: 15px;
+    }
+
+    .reverse-traceability-report .info-label {
+        font-size: 12px;
+    }
+
+    .reverse-traceability-report .info-value {
+        font-size: 10px;
+    }
+
+    .reverse-traceability-report .no-data {
+        color: #b30000;
+        padding: 10px 0;
+    }
+
+    /* PRINT */
+    @media print {
+
+        .reverse-traceability-report .btn,
+        .reverse-traceability-report form,
+        .reverse-traceability-report .report-header {
+            display: none !important;
+        }
+    }
+
+    /* ================= PDF SAFE STYLES ================= */
+    @media print {
+
+        .report-header,
+        #generatePDF,
+        form {
+            display: none !important;
+        }
+    }
+
+    .trace-section {
+        page-break-inside: avoid;
+    }
+
+    .table,
+    .assembly-box {
+        page-break-inside: avoid;
+    }
+
+    /* ================= PDF HEADER & OUTER BORDER ================= */
+
+    .pdf-report-header {
+        display: flex;
+        align-items: center;
+        margin-bottom: 20px;
+    }
+
+    .pdf-qr {
+        width: 30%;
+        font-size: 12px;
+    }
+
+    .pdf-label {
+        color: #20356f;
+        font-weight: 700;
+    }
+
+    .pdf-value {
+        font-size: 11px;
+    }
+
+    .pdf-title {
+        width: 40%;
+        text-align: center;
+        font-size: 16px;
+        font-weight: 800;
+        color: #20356f;
+    }
+
+    /* Outer report border */
+    .reverse-traceability-report .card {
+        border: 2px solid #000;
+    }
+
+    /* Prevent page breaking */
+    .trace-section,
+    .table,
+    .assembly-box {
+        page-break-inside: avoid;
+    }
+</style>
+
+<!-- ================= HEADER ================= -->
+<div class="card-header d-flex align-items-center gap-2 report-header">
+
+    <!-- SEARCH FORM (FULL WIDTH) -->
+    <form method="post" class="flex-grow-1">
+        {% csrf_token %}
+
+        <div class="input-group input-group-sm ">
+            <input type="text" class="form-control ml-2" name="qr" id="qrInput" placeholder="SCAN / ENTER QR CODE"
+                value="{{ qr|default_if_none:'' }}">
+
+            <button class="btn btn-outline-primary" type="submit">
+                SEARCH
+            </button>
+
+            <button class="btn btn-outline-secondary" type="button" onclick="clearInput()">
+                CLEAR
+            </button>
+        </div>
+    </form>
+
+    <!-- PDF BUTTON (RIGHT SIDE) -->
+    <button id="generatePDF" class="btn btn-outline-primary btn-sm">
+        DOWNLOAD PDF
+    </button>
+
+</div>
+
+
+
+
+<!-- ================= CONTENT ================= -->
+<div class="container-fluid mt-3 p-3 reverse-traceability-report" id="reportContent">
+    <div class="pdf-wrapper">
+
+        <!-- ================= PDF REPORT HEADER ================= -->
+        <div class="pdf-report-header">
+            <div class="pdf-qr">
+                <div class="pdf-label">QR CODE</div>
+                <div class="pdf-value">{{ gen_label_qr }}</div>
+            </div>
+
+            <div class="pdf-title">
+                REVERSE TRACEABILITY REPORT
+            </div>
+        </div>
+
+
+        {% if error %}
+        <div class="alert alert-danger">{{ error }}</div>
+        {% endif %}
+
+        {% for trace in traceability %}
+        <div class="trace-section">
+
+            <!-- ================= WIP / PCB ================= -->
+            <div class="section-title">WORK IN PROGRESS</div>
+
+            {% if trace.pcb_matches %}
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered">
+                    <thead>
+                        <tr>
+                            <th>DATE</th>
+                            <th>OPERATOR</th>
+                            <th>PART NAME</th>
+                            <th>SHIFT</th>
+                            <th>MACHINE</th>
+                            <th>Description</th>
+                            <th>WORK ORDER</th>
+                            <th>PRO QTY</th>
+                            <th>REJ QTY</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for pcb in trace.pcb_matches %}
+
+                        <tr>
+                            <td>{{ pcb.timestamp|date:"Y-m-d" }}</td>
+                            <td>{{ pcb.operator_id|default:"-" }}</td>
+                            <td>{{ pcb.part_name|default:"-" }}</td>
+                            <td>{{ pcb.shift|default:"-" }}</td>
+                            <td>{{ pcb.machine_id|default:"-" }}</td>
+                            <td>{{ pcb.machine_description|default:"-" }}</td>
+                            <td>{{ pcb.work_order|default:"-" }}</td>
+                            <td>{{ pcb.work_order_count|default:"-" }}</td>
+                            <td>{{ pcb.rejected_count|default:"-" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="no-data">NO WIP TRACE DATA FOUND</div>
+            {% endif %}
+
+
+            <!-- ================= ASSEMBLY ================= -->
+            <div class="section-title">ASSEMBLED WORK ORDER</div>
+            {% if trace.assembly_matches %}
+            {% for asm in trace.assembly_matches %}
+            <div class="assembly-box">
+                <div class="row mb-2">
+                    <div class="col-md-3">
+                        <span class="info-label text-primary">MACHINE</span>
+                        <div class="info-value">{{ asm.machine_id }}</div>
+                    </div>
+                    <div class="col-md-3">
+                        <span class="info-label text-primary">DESCRIPTION</span>
+                        <div class="info-value">{{ asm.process_name }}</div>
+                    </div>
+                    <div class="col-md-3">
+                        <span class="info-label text-primary">WORK ORDER</span>
+                        <div class="info-value">{{ asm.work_order }}</div>
+                    </div>
+                    {% if asm.operator_id %}
+                    <div class="col-md-3 text-primary info-value mt-2">
+                        OPERATOR ID : {{ asm.operator_id }}
+                    </div>
+                    {% endif %}
+
+
+                </div>
+
+                <table class="table table-sm table-bordered">
+                    <thead>
+                        <tr>
+                            <th>PROCESS</th>
+                            <th>WORK ORDER</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for k, v in asm.subprocess_data.items %}
+                        <tr>
+                            <td>{{ k }}</td>
+                            <td>{{ v }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+
+
+            </div>
+            {% endfor %}
+            {% else %}
+            <div class="no-data">NO ASSEMBLY DATA FOUND</div>
+            {% endif %}
+
+            <!-- ================= PRE PACKING ================= -->
+            <div class="section-title">PRE-PACKED LABEL</div>
+            {% if trace.pre_packing_subprocess_data %}
+            <table class="table table-sm table-bordered">
+                <thead>
+                    <tr>
+                        <th>PROCESS</th>
+                        <th>WORK ORDER</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for k, v in trace.pre_packing_subprocess_data.items %}
+                    <tr>
+                        <td>{{ k }}</td>
+                        <td>{{ v }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="no-data">NO PRE-PACKING DATA FOUND</div>
+            {% endif %}
+
+            <!-- ================= PACKING ================= -->
+            <div class="section-title">PACKED LABEL</div>
+            <div class="row">
+                <div class="col-md-4">
+                    <span class="info-label text-primary">PACKED QR</span>
+                    <div class="info-value">{{ trace.scanned_code }}</div>
+                </div>
+                <div class="col-md-4">
+                    <span class="info-label text-primary">OPERATOR</span>
+                    <div class="info-value">{{ trace.operator_id }}</div>
+                </div>
+                <div class="col-md-4">
+                    <span class="info-label text-primary">MACHINE</span>
+                    <div class="info-value">{{ trace.machine_id }}</div>
+                </div>
+            </div>
+
+        </div>
+        {% endfor %}
+
+    </div>
+</div>
+
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
+
+<script>
+    function clearInput() {
+        document.getElementById("qrInput").value = "";
+        window.location.href = window.location.pathname;
+    }
+
+    function getTodayFileName() {
+        const today = new Date().toISOString().split("T")[0];
+        return today + "_Reverse_Traceability_Report.pdf";
+    }
+
+    document.getElementById("generatePDF")?.addEventListener("click", function () {
+
+        const element = document.getElementById("reportContent");
+
+        const opt = {
+            margin: [0.2, 0.2, 0.2, 0.2],
+            filename: getTodayFileName(),
+            image: { type: "jpeg", quality: 0.98 },
+            html2canvas: {
+                scale: 2,
+            },
+            jsPDF: {
+                unit: "in",
+                format: "a4",
+                orientation: "portrait"
+            }
+        };
+
+        html2pdf().from(element).set(opt).save();
+    });
+</script>
+
+
+{% endblock %}

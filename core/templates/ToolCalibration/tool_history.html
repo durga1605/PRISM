@@ -1,0 +1,64 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
+
+<div class="container-fluid content-inner py-0">
+
+    <div class="card">
+        <div class="card-header d-flex justify-content-between">
+
+            <h5 class="fw-bolder mb-0">
+                Production History — {{ tool_number }}
+            </h5>
+
+            <a href="{% url 'tool_fixture_master_list' %}" class="btn btn-sm btn-secondary">
+                Back
+            </a>
+
+        </div>
+
+        <div class="card-body">
+            <div id="historyTable"></div>
+        </div>
+
+    </div>
+</div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
+
+<script>
+
+    const table = new Tabulator("#historyTable", {
+        layout: "fitColumns",
+        pagination: "local",
+        paginationSize: 10,
+        placeholder: "No history found",
+
+        columns: [
+            { title: "S.No", formatter: "rownum", width: 70 },
+            { title: "Tool No", field: "tool_number" },
+            { title: "Production Qty", field: "qty" },
+            { title: "Production Date", field: "date" },
+            { title: "Saved At", field: "created_at" },
+        ],
+    });
+
+
+    function loadHistory() {
+        $.get(
+            "{% url 'tool_history_page' tool_number %}?ajax=1",
+            function (resp) {
+                table.setData(resp.rows);
+            }
+        );
+    }
+
+    loadHistory();
+
+</script>
+
+{% endblock %}

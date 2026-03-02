@@ -1,0 +1,34 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+<link rel="stylesheet" href="{% static 'internal/css/packing/packing_view.css' %}">
+<div class="container mt-5">
+    <div class="card">
+        <div class="card-header d-flex justify-content-center bgcolor">
+            {% if process %}
+            <h5 class="text-center text-white fw-bolder mb-0">Process: {{ process.process_name }}</h5>
+        </div>
+        <div class="card-body">
+            <ul class="list-group mb-4">
+                {% for step in process.processseq %}
+                <li class="list-group-item">{{ step.DESCRIPTION }}</li>
+                {% endfor %}
+            </ul>
+
+            <!-- ✅ Back Button -->
+            <div class="text-center">
+                <button onclick="history.back()" class="btn btn-secondary">
+                    Back
+                </button>
+            </div>
+
+            {% else %}
+            <div class="alert alert-danger mt-5" role="alert">
+                Process not found or invalid ID.
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+{% endblock %}

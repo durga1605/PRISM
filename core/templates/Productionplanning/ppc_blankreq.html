@@ -1,0 +1,230 @@
+{% extends "dashboard/layout.html" %}
+{% load static %}
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'internal/css/Dailyplan/addtodayplan.css' %}">
+
+<style>
+    .calc-field {
+        border: 1px solid #15fd0d;
+        font-weight: 600;
+    }
+
+    .readonly-field {
+        background-color: #f8faf9;
+        font-weight: 600;
+    }
+</style>
+
+<div class="container-fluid mt-4">
+
+    <div class="card-header mb-3">
+        <h3 class="page-title text-center">PPC TRANSFER PLANNING</h3>
+    </div>
+
+    <!-- ================= BASIC DETAILS ================= -->
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="fw-bold">SAP Plant</label>
+                    <input class="form-control readonly-field" value="{{ data.sap_plant }}" readonly>
+                </div>
+                <div class="col-md-3">
+                    <label class="fw-bold">Material</label>
+                    <input class="form-control readonly-field" value="{{ data.material }}" readonly>
+                </div>
+                <div class="col-md-3">
+                    <label class="fw-bold">Material Description</label>
+                    <input class="form-control readonly-field" value="{{ data.material_desc }}" readonly>
+                </div>
+                <div class="col-md-3">
+                    <label class="fw-bold">Customer</label>
+                    <input class="form-control readonly-field" value="{{ data.customer }}" readonly>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= TRANSFER TABLE ================= -->
+    <div class="card">
+        <div class="table-responsive">
+            <table class="table table-bordered text-center align-middle mb-0">
+                <thead class="table-primary">
+                    <tr>
+                        <th>Demand</th>
+                        <th>Backlog Req by MKTG</th>
+                        <th>Total MKTG Req</th>
+                        <th>FG Safety Reqmt</th>
+                        <th>Opening FG Stock</th>
+                        <th>Transfer Plan</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><input id="planned_qty" class="form-control readonly-field" value="{{ data.planned_qty }}"
+                                readonly></td>
+                        <td><input id="backlog_mktg" class="form-control"></td>
+                        <td><input id="mkg_req" class="form-control calc-field" readonly></td>
+                        <td><input id="safety_stock" class="form-control readonly-field" value="{{ data.safety_stock }}"
+                                readonly></td>
+                        <td><input id="open_fg" class="form-control"></td>
+                        <td><input id="transfer_planning" class="form-control calc-field" readonly></td>
+                    </tr>
+                </tbody>
+            </table>
+
+
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label>Min WIP Req Norms</label>
+                        <input id="min_wip_req" class="form-control">
+                    </div>
+                    <div class="col-md-3">
+                        <label>Total Blanks Req</label>
+                        <input id="total_blanks_req" class="form-control calc-field" readonly>
+                    </div>
+                    <div class="col-md-3">
+                        <label>Opening WIP</label>
+                        <input id="open_wip" class="form-control">
+                    </div>
+                    <div class="col-md-3">
+                        <label>Blanks Req</label>
+                        <input id="blanks_req" class="form-control calc-field" readonly>
+                    </div>
+                </div>
+            </div>
+
+
+        </div>
+        <div class="card-body text-end">
+            <button class="btn btn-primary" onclick="showMonthPlan()">Month Wise Planning</button>
+        </div>
+    </div>
+</div>
+
+
+<div class="card d-none" id="planningCard">
+    <div class="card-header text-end">
+        <button class="btn btn-success btn-sm" onclick="addMonth()">+ Add Month</button>
+    </div>
+    <div class="card-body" id="planningBody"></div>
+</div>
+
+<!-- ================= CALCULATION SCRIPT ================= -->
+<script>
+    function calculateValues() {
+        let planned = +planned_qty.value || 0;
+        let backlog = +backlog_mktg.value || 0;
+        let safety = +safety_stock.value || 0;
+        let openFG = +open_fg.value || 0;
+        let minWip = +min_wip_req.value || 0;
+        let openWip = +open_wip.value || 0;
+
+        mkg_req.value = planned + backlog;
+        transfer_planning.value = mkg_req.value - openFG + safety;
+        total_blanks_req.value = +transfer_planning.value + minWip;
+        blanks_req.value = total_blanks_req.value - openWip;
+    }
+    ["backlog_mktg", "open_fg", "min_wip_req", "open_wip"].forEach(id => {
+        document.getElementById(id).addEventListener("input", calculateValues);
+    });
+</script>
+
+<!-- ================= MONTH + WEEK LOGIC ================= -->
+<script>
+    let totalBlanks = 0;
+    let currentMonth = 0;
+
+    function showMonthPlan() {
+        totalBlanks = +blanks_req.value || 0;
+        if (totalBlanks <= 0) {
+            alert("Calculate Blanks Req first");
+            return;
+        }
+        currentMonth = 0;
+        planningBody.innerHTML = "";
+        planningCard.classList.remove("d-none");
+        addMonth();
+    }
+
+    function getAllocated() {
+        let sum = 0;
+        document.querySelectorAll(".month-input").forEach(m => sum += +m.value || 0);
+        return sum;
+    }
+
+    function addMonth() {
+        let remaining = totalBlanks - getAllocated();
+        if (remaining <= 0) {
+            alert("Reduce Month Qty before adding new month");
+            return;
+        }
+
+        currentMonth++;
+        planningBody.insertAdjacentHTML("beforeend", `
+        <div class="card mb-3">
+                <div class="card-header">
+                    <div class="row align-items-center">
+                        <div class="col-md-2 fw-bold">
+                            Month ${currentMonth}
+                        </div>
+                        <div class="col-md-10">
+                            <label>Blanks Req</label>
+                            <input class="form-control month-input"
+                                data-month="${currentMonth}"
+                                value="${remaining}"
+                                oninput="showWeeks(${currentMonth})">
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body">
+
+                <div class="row g-3 d-none" id="weeks-${currentMonth}">
+                    ${createWeeks(currentMonth)}
+                </div>
+            </div>
+        </div>
+    `);
+        showWeeks(currentMonth);
+    }
+
+    function createWeeks(month) {
+        let html = "";
+        for (let w = 1; w <= 4; w++) {
+            html += `
+            <div class="col-md-3">
+                <label>Week ${w}</label>
+                <input class="form-control week-input"
+                       data-month="${month}"
+                       ${w === 4 ? "readonly" : ""}
+                       oninput="balanceWeeks(${month})">
+            </div>`;
+        }
+        return html;
+    }
+
+    function showWeeks(month) {
+        document.getElementById(`weeks-${month}`).classList.remove("d-none");
+        balanceWeeks(month);
+    }
+
+    function balanceWeeks(month) {
+        let monthQty = +document.querySelector(`.month-input[data-month="${month}"]`).value || 0;
+        let weeks = document.querySelectorAll(`.week-input[data-month="${month}"]`);
+        let used = 0;
+
+        weeks.forEach((w, i) => {
+            if (i < weeks.length - 1) {
+                let v = +w.value || 0;
+                let rem = monthQty - used;
+                if (v > rem) { w.value = rem; v = rem; }
+                used += v;
+            }
+        });
+        weeks[weeks.length - 1].value = Math.max(monthQty - used, 0);
+    }
+</script>
+
+{% endblock %}

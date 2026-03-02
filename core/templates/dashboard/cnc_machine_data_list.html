@@ -1,0 +1,313 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+<style>
+    h3 {
+        color: rgb(86, 145, 194);
+        font-weight: 600;
+        margin-bottom: 20px;
+        font-size: larger;
+    }
+</style>
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/slim-select/1.26.0/slimselect.min.css">
+
+<div class="container mt-2">
+    <h3>Machine Dashboard</h3>
+
+    <!-- Filter Form -->
+    <form id="filter-form" class="row g-3">
+        <div class="col-md-3">
+            <label for="project" class="form-label">Project</label>
+            <select id="project" class="slim-select">
+                <option value="">Select Project</option>
+                {% for project in projects %}
+                <option value="{{ project.id }}">{{ project.project_name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="col-md-2" style="display: none;">
+            <label for="partnumber" class="form-label">Part Number</label>
+            <select id="partnumber" class="slim-select">
+                <option value="">Select Part Number</option>
+            </select>
+        </div>
+
+        <div class="col-md-2" style="display: none;">
+            <label for="cell" class="form-label">Cell</label>
+            <select id="cell" class="slim-select">
+                <option value="">Select Cell</option>
+            </select>
+        </div>
+
+        <div class="col-md-2" style="display: none;">
+            <label for="machine" class="form-label">Process</label>
+            <select id="process" class="slim-select">
+                <option value="">Select Process</option>
+            </select>
+        </div>
+        <div class="col-md-3" style="display: none;">
+            <label for="shift" class="form-label">Shift</label>
+            <select id="shift" class="slim-select">
+                <option value="">All Shifts</option>
+                <option value="1">Shift I (8:00 AM - 16:30 PM)</option>
+                <option value="2">Shift II (16:30 PM - 1:00 AM)</option>
+                <option value="3">Shift III (1:00 AM - 8:00 AM)</option>
+                
+            </select>
+        </div>
+
+        <!-- <div class="col-md-2" style="display: none;">
+            <label for="date" class="form-label">Date</label>
+            <input type="date" id="date" class="form-control">
+        </div> -->
+        <div class="row text-center">
+            <div class="col-md-12 mt-3">
+                <button type="button" id="apply-filters" class="btn btn-primary btn-sm">Apply Filters</button>
+            </div>
+        </div>
+    </form>
+
+    <!-- Data Table -->
+    <div class="container" id="new">
+        <div class="table-responsive mt-2 ">
+            <table class="table table-responsive" id="machineTable">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Process</th>
+                        <th>SigOP</th>
+                        <th>SigAL</th>
+                        <th>Mode</th>
+                        <th>Shift</th>
+                        <th>PowONTime</th>
+                        <th>RunTime</th>
+                        <th>CutTime</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for entry in data %}
+                    <tr>
+                        <td>{{ entry.timestamp}}</td>
+                        <td>{{ entry.process.process_name }}</td>
+                        <td>{{ entry.SigOP }}</td>
+                        <td>{{ entry.SigAL }}</td>
+                        <td>{{ entry.Mode }}</td>
+                        <td>{{ entry.shift }}</td>
+                        <td>{{ entry.PowONTime }}</td>
+                        <td>{{ entry.RunTime }}</td>
+                        <td>{{ entry.CutTime }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+
+    <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/slim-select/1.26.0/slimselect.min.js"></script>
+
+    <script>
+        new SlimSelect({ select: '#project' });
+
+        new SlimSelect({ select: '#shift' });
+        let slimPartNumber, slimCell, slimProcess;
+
+
+        $('#project').change(function () {
+            let projectId = $(this).val();
+            $('#partnumber').html('<option value="">Loading...</option>').trigger('change');
+
+            if (projectId) {
+                $.ajax({
+                    url: "{% url 'get_partnumbers' %}",
+                    type: "POST",
+                    contentType: "application/json",
+                    data: JSON.stringify({ project_code: projectId }),
+                    headers: { "X-CSRFToken": "{{ csrf_token }}" },
+                    success: function (response) {
+                        $('#partnumber').html('<option value="">Select Part Number</option>');
+                        $.each(response.part_numbers, function (index, item) {
+                            $('#partnumber').append(`<option value="${item.value}">${item.text}</option>`);
+                        });
+
+                        if (slimPartNumber) slimPartNumber.destroy();
+                        slimPartNumber = new SlimSelect({ select: '#partnumber' });
+                    }
+                });
+            }
+        });
+
+        $('#partnumber').change(function () {
+            let partnumberId = $(this).val();
+            $('#cell').html('<option value="">Loading...</option>').trigger('change');
+
+            if (partnumberId) {
+                $.ajax({
+                    url: "{% url 'get_cells' %}",
+                    type: "POST",
+                    contentType: "application/json",
+                    data: JSON.stringify({ cell_id: partnumberId }),
+                    headers: { "X-CSRFToken": "{{ csrf_token }}" },
+                    success: function (response) {
+                        $('#cell').html('<option value="">Select Cell</option>');
+                        $.each(response.cells, function (index, item) {
+                            $('#cell').append(`<option value="${item.value}">${item.text}</option>`);
+                        });
+
+                        if (slimCell) slimCell.destroy();
+                        slimCell = new SlimSelect({ select: '#cell' });
+                    }
+                });
+            }
+        });
+
+        $('#cell').change(function () {
+            let cellId = $(this).val();
+            $('#process').html('<option value="">Loading...</option>').trigger('change');
+
+            if (cellId) {
+                $.ajax({
+                    url: "{% url 'get_machines' %}",
+                    type: "POST",
+                    contentType: "application/json",
+                    data: JSON.stringify({ cell_id: cellId }),
+                    headers: { "X-CSRFToken": "{{ csrf_token }}" },
+                    success: function (response) {
+                        $('#process').html('<option value="">Select Process</option>');
+                        $.each(response.processs, function (index, item) {
+                            $('#process').append(`<option value="${item.value}">${item.text}</option>`);
+                        });
+
+                        if (slimProcess) slimProcess.destroy();
+                        slimProcess = new SlimSelect({ select: '#process' });
+                    }
+                });
+            }
+        });
+
+    </script>
+    <script>
+        $(document).ready(function () {
+
+            $('#new').hide();
+
+            function applyFilters() {
+                let projectId = $('#project').val();
+                let partnumberId = $('#partnumber').val();
+                let cellId = $('#cell').val();
+                let processId = $('#process').val();
+                let shift = $('#shift').val();
+                // let date = $('#date').val();
+
+                $.ajax({
+                    url: "{% url 'apply_filters' %}",
+                    type: "POST",
+                    contentType: "application/json",
+                    data: JSON.stringify({
+                        project: projectId,
+                        partnumber: partnumberId,
+                        cell: cellId,
+                        process: processId,
+                        shift: shift,
+                        // date: date
+                    }),
+                    headers: { "X-CSRFToken": "{{ csrf_token }}" },
+                    success: function (response) {
+                        $('#machineTable tbody').empty();
+                        if (response.data.length > 0) {
+                            $.each(response.data, function (index, item) {
+                                $('#machineTable tbody').append(`
+                            <tr>
+                                <td>${item.timestamp}</td>
+                                <td>${item.process}</td>
+                                <td>${item.SigOP}</td>
+                                <td>${item.SigAL}</td>
+                                <td>${item.Mode}</td>
+                                <td>${item.shift}</td>
+                                <td>${item.PowONTime}</td>
+                                <td>${item.RunTime}</td>
+                                <td>${item.CutTime}</td>
+                            </tr>
+                        `);
+                            });
+                        } else {
+                            $('#machineTable tbody').append(`
+                        <tr>
+                            <td colspan="11" class="text-center">No data found</td>
+                        </tr>
+                    `);
+                        }
+                    }
+                });
+            }
+
+
+            $('#machineTable').DataTable({
+                paging: true,
+                searching: true,
+                ordering: true,
+                info: true,
+                responsive: true
+            });
+
+
+            $('#project').change(function () {
+                if ($(this).val()) {
+                    $('#new').show();
+                    $('#partnumber').closest('.col-md-2').show();
+                    applyFilters();
+                } else {
+                    $('#new').hide();
+                    $('#partnumber, #cell, #process, #shift, #date').closest('.col-md-2').hide();
+                }
+            });
+
+            $('#partnumber').change(function () {
+                if ($(this).val()) {
+                    $('#cell').closest('.col-md-2').show();
+                    applyFilters();
+                } else {
+                    $('#cell, #process, #shift, #date').closest('.col-md-2').hide();
+                }
+            });
+
+            $('#cell').change(function () {
+                if ($(this).val()) {
+                    $('#process').closest('.col-md-2').show();
+                    applyFilters();
+                } else {
+                    $('#process, #shift').closest('.col-md-3').hide();
+                }
+            });
+
+            $('#process').change(function () {
+                if ($(this).val()) {
+                    $('#shift').closest('.col-md-3').show();
+                    applyFilters();
+                } else {
+                    $('#shift').closest('.col-md-3').hide();
+                }
+            });
+
+            // $('#shift').change(function () {
+            //     if ($(this).val()) {
+            //         $('#date').closest('.col-md-2').show();
+            //         applyFilters();
+            //     } else {
+            //         $('#date').closest('.col-md-2').hide();
+            //     }
+            // });
+
+            $('#shift').change(function () {
+                applyFilters();
+            });
+        });
+
+
+    </script>
+    {% endblock %}

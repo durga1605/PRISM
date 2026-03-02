@@ -1,0 +1,70 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+<link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Cell/addcell.css' %}">
+
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+<input type="hidden" id="getMachineNamesURL" value="{% url 'get_machine_names' %}">
+<input type="hidden" id="getProcessMachineDataURL" value="{% url 'getProcessMachineDataURL' %}">
+
+<div class="container-fluid content-inner mt-n5 p-3">
+    <div class="row mt-4 align-items-center">
+        <div class="col text-center">
+            <h3 class="text-uppercase fw-bold">Part Name : {{ project.part_name }}</h3>
+        </div>
+
+    </div>
+
+
+    <div class="card-body mt-3">
+        <div class="row">
+            <div class="col-md-3">
+                <label class="form-label fw-bold">Sap Plant Code</label>
+                <input type="text" name="sap_plant_code" class="form-control" value="{{ sap_plant_code }}">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label fw-bold">Part Number</label>
+                <input type="text" name="partnumber" class="form-control" value="{{ part_number }}" readonly>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label fw-bold">Sap Material</label>
+                <div class="input-group">
+                    <input type="text" name="material" class="form-control" value="{{ material }}">
+                    <button type="button" class="btn btn-secondary" id="search-process">
+                        <i class="fa fa-search"></i> Search
+                    </button>
+
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <label class="form-label fw-bold">Control Plan No</label>
+                <input type="text" name="controlplanno" class="form-control" placeholder="Enter Control Plan No"
+                    required>
+            </div>
+            <div class="col-md-3"></div>
+        </div>
+    </div>
+
+    <form id="project-form" method="POST">
+        {% csrf_token %}
+        <input type="hidden" id="partno_id" value="{{ partno_id }}">
+        <div id="input-fields-container"></div>
+        <div class="text-center mt-4">
+            <button type="submit" class="btn btn-primary" id="submit-process">Submit</button>
+        </div>
+    </form>
+</div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+<script src="{% static 'assets/js/sweetalert2@11.js' %}"></script>
+<script src="{% static 'assets/js/flatpickr.js' %}"></script>
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'internal/js/Cell/addcell.js' %}"></script>
+
+
+{% endblock %}

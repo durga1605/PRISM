@@ -1,0 +1,358 @@
+{% extends 'dashboard/layout.html' %}
+
+{% load static %}
+
+{% block body %}
+
+
+
+<div class="conatiner-fluid content-inner mt-n5 py-0">
+    <div class="container mt-4">
+        <div class="row align-items-center g-3">
+            <div class="col-md-4">
+                <div class="filter-section">
+                    <label for="plant" class="form-label">Select Plant:</label>
+                    <select id="plant">
+                        <option value="" selected disabled>Select a Plant</option>
+                        {% for plants in plant %}
+                        <option value="{{ plants.plant_code }}">{{ plants.plant_name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+
+            <div class="col-md-4">
+                <div class="filter-section">
+                    <label for="cell" class="form-label">Select Cell:</label>
+                    <select id="cell">
+                        <option value="" selected disabled>Select a Cell</option>
+                        {% for cells in cell %}
+                        <option value="{{ cells.machine_code }}">{{ cells.station }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="filter-section">
+                    <label for="machineFilter" class="form-label">Select Machine:</label>
+                    <select id="machineFilter">
+                        <option value="" selected disabled>Select a Machine</option>
+                    </select>
+                </div>
+            </div>
+            {% for data in dashboard_data %}
+            <div class="row dashboard-card mt-5" data-machine="{{ data.machine_name }}" style="display: none;">
+                <div class="row">
+                    <div class="col-lg-3 col-md-6">
+                        <div class="card">
+                            <div class="card-body">
+                                <div class="text-center">OEE</div>
+                                <div class="d-flex align-items-center justify-content-between mt-3">
+                                    <div>
+                                        <h2 class="counter">{{ data.oee |floatformat:1}}%</h2>
+
+                                    </div>
+                                    <div class="border  bg-soft-danger rounded p-3">
+                                        <svg class="icon-20" xmlns="" width="20px" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
+                                        </svg>
+                                    </div>
+                                </div>
+
+                                <div class="progress bg-soft-danger shadow-none w-100 mt-4" style="height: 6px">
+                                    <div class="progress-bar bg-danger" data-toggle="progress-bar" role="progressbar" aria-valuenow="{{ data.oee }}" aria-valuemin="0" aria-valuemax="100" style="width: {{ data.oee }}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+
+                    <div class="col-lg-3 col-md-6">
+                        <div class="card">
+                            <div class="card-body">
+                                <div class="text-center">Availability</div>
+                                <div class="d-flex align-items-center justify-content-between mt-3">
+                                    <div>
+                                        <h2 class="counter"> {{ data.availability |floatformat:1}}%</h2>
+
+                                    </div>
+                                    <div class="border bg-soft-info rounded p-3">
+                                        <svg class="icon-20" xmlns="" width="20px" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18" />
+                                        </svg>
+                                    </div>
+                                </div>
+                                <div class="progress bg-soft-info shadow-none w-100 mt-4" style="height: 6px">
+                                    <div class="progress-bar bg-info" data-toggle="progress-bar" role="progressbar" aria-valuenow="{{ data.availability }}" aria-valuemin="0" aria-valuemax="100" style="width: {{ data.availability }}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-lg-3 col-md-6">
+                        <div class="card">
+                            <div class="card-body">
+                                <div class="text-center">Performance</div>
+                                <div class="d-flex align-items-center justify-content-between mt-3">
+                                    <div>
+                                        <h2 class="counter">{{ data.performance |floatformat:1}}%</h2>
+
+                                    </div>
+                                    <div class="border bg-soft-success rounded p-3">
+                                        <svg class="icon-20" xmlns="" width="20px" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18" />
+                                        </svg>
+                                    </div>
+                                </div>
+                                <div class="progress bg-soft-success shadow-none w-100 mt-4" style="height: 6px">
+                                    <div class="progress-bar bg-success" data-toggle="progress-bar" role="progressbar" aria-valuenow="{{ data.performance }}" aria-valuemin="0" aria-valuemax="100" style="width: {{ data.performance }}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-lg-3 col-md-6">
+                        <div class="card">
+                            <div class="card-body">
+                                <div class="text-center">Quality</div>
+                                <div class="d-flex align-items-center justify-content-between mt-3">
+                                    <div>
+                                        <h2 class="counter">{{ data.quality |floatformat:1}}%</h2>
+
+                                    </div>
+                                    <div class="border  bg-soft-primary rounded p-3">
+                                        <svg class="icon-20" xmlns="" width="20px" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18" />
+                                        </svg>
+                                    </div>
+                                </div>
+                                <div class="mt-4">
+                                    <div class="progress bg-soft-primary shadow-none w-100 mt-4" style="height: 6px">
+                                        <div class="progress-bar bg-primary" data-toggle="progress-bar" role="progressbar" aria-valuenow="{{ data.quality }}" aria-valuemin="0" aria-valuemax="100" style="width: {{ data.quality }}%"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-3 col-md-6">
+                    <div class="card border-bottom border-4 border-0 border-primary">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <span>Runtime</span>
+                                </div>
+                                <div>
+                                    <span class="counter text-danger">{{ data.runtime }} hours</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-3 col-md-6">
+                    <div class="card border-bottom border-4 border-0 border-info">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <span>Planned Downtime</span>
+                                </div>
+                                <div>
+                                    <span class="counter text-danger">{{ data.planned_downtime }} hours</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-3 col-md-6">
+                    <div class="card border-bottom border-4 border-0 border-warning">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <span>Avg Cycle Time</span>
+                                </div>
+                                <div>
+                                    <span class="counter text-danger">{{ data.avg_cycle_time }} seconds</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-3 col-md-6">
+                    <div class="card border-bottom border-4 border-0 border-warning">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <span>Rejected Count</span>
+                                </div>
+                                <div>
+                                    <span class="counter text-danger">{{ data.rejected_no }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-3 col-md-6">
+                    <div class="card border-bottom border-4 border-0 border-danger">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <span>Unplanned Downtime</span>
+                                </div>
+                                <div>
+                                    <span class="counter text-danger">{{ data.unplanned_downtime }} hours</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-3 col-md-6">
+                    <div class="card border-bottom border-4 border-0 border-primary">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <span>Production Target</span>
+                                </div>
+                                <div>
+                                    <span class="counter text-danger">{{ data.production_no }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-3 col-md-6">
+                    <div class="card border-bottom border-4 border-0 border-success">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <span>Production Achieved</span>
+                                </div>
+                                <div>
+                                    <span class="counter text-danger">{{ data.production_count }} </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {% endfor %}
+
+        </div>
+    </div>
+</div>
+
+
+
+
+<script>
+    $(document).ready(function () {
+        const plantSelect = $("#plant");
+        const machineSelect = $("#machineFilter");
+        let selectedMachines = {};
+        let machineSlimSelect = null;
+
+
+        new SlimSelect({
+            select: '#plant'
+        });
+        new SlimSelect({
+            select: '#cell'
+        });
+
+
+        machineSlimSelect = new SlimSelect({
+            select: '#machineFilter'
+        });
+
+
+        plantSelect.on("change", function () {
+            const selectedPlant = plantSelect.val();
+
+
+            machineSlimSelect.setData([
+                { text: "Select a Machine", value: "", disabled: true, selected: true }
+            ]);
+
+
+            $(".dashboard-card").hide();
+
+            $.ajax({
+                url: '/get-machines-by-plant/',
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    plant_code: selectedPlant
+                },
+                success: function (data) {
+                    if (data.machines && Array.isArray(data.machines)) {
+                        selectedMachines[selectedPlant] = data.machines;
+
+
+                        const machineOptions = data.machines.map(machine => ({
+                            text: machine.machine_name,
+                            value: machine.machine_name
+                        }));
+                        machineSlimSelect.setData([
+                            { text: "Select a Machine", value: "", disabled: true, selected: true },
+                            ...machineOptions
+                        ]);
+                    } else {
+                        alert("Error: Unable to fetch machine data.");
+                    }
+                },
+                error: function () {
+                    alert("An error occurred while fetching machines.");
+                }
+            });
+        });
+
+
+        machineSelect.on("change", function () {
+            const filterValue = machineSelect.val();
+
+            if (filterValue) {
+                filterMachine();
+                machineSlimSelect.set('');
+            }
+        });
+
+        function filterMachine() {
+            const filterValue = machineSelect.val();
+            const cards = $(".dashboard-card");
+            cards.each(function () {
+                $(this).hide();
+            });
+
+
+            if (filterValue) {
+                const selectedCard = $(".dashboard-card[data-machine='" + filterValue + "']");
+                if (selectedCard.length) {
+                    selectedCard.show();
+                }
+            }
+        }
+    });
+
+</script>
+<script>
+    $(document).ready(function () {
+
+        $(".progress-bar").each(function () {
+            const percentage = parseFloat($(this).attr("aria-valuenow"));
+            let progressBarWidth = "25%";
+
+            if (percentage >= 50) {
+                progressBarWidth = "50%";
+            } else if (percentage >= 100) {
+                progressBarWidth = "100%";
+            }
+
+            $(this).css("width", progressBarWidth);
+        });
+    });
+
+</script>
+
+{% endblock body %}
