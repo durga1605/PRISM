@@ -1,19 +1,20 @@
 {% extends "Tool/tool_mainlayout.html" %}
+{% load static %}
 {% block tool_content %}
 
 <div class="card shadow-sm">
     <div class="card-header d-flex justify-content-between align-items-center">
         <h6 class="mb-0">Parent Tool Master</h6>
         <button class="btn btn-dark btn-sm" data-bs-toggle="modal" data-bs-target="#addParentModal">
-            + Add Parent Tool
+            Add Parent Tool
         </button>
     </div>
 
     <div class="card-body table-responsive">
-        <table class="table table-bordered table-hover align-middle">
+        <table id="parenttooltable" class="table table-bordered table-hover align-middle">
             <thead class="table-light">
                 <tr>
-                    <th>#</th>
+                    <th>S.No</th>
                     <th>Name</th>
                     <th>Code</th>
                     <th>Child Tools</th>
@@ -30,11 +31,7 @@
                     <td>{{ tool.code }}</td>
                     <td>
                         {% for child in tool.child_tools %}
-                        <span class="badge bg-secondary">
-                            {{ child.name }}
-                        </span>
-                        {% empty %}
-                        -
+                            {{ child.name }}<br>
                         {% endfor %}
                     </td>
                     <td>{{ tool.tool_count }}</td>
@@ -46,18 +43,32 @@
                         {% endif %}
                     </td>
                     <td>
-                        <a href="{% url 'assemble_parent' tool.id %}" class="btn btn-success btn-sm">
-                            Assemble
-                        </a>
-                        <a href="{% url 'delete_parent' tool.id %}" class="btn btn-danger btn-sm">
-                            Delete
-                        </a>
-                    </td>
-                </tr>
-                {% empty %}
-                <tr>
-                    <td colspan="7" class="text-center text-muted">
-                        No Parent Tools Available
+                        <div class="d-flex gap-2">
+
+                            <a href="#"
+                                class="btn btn-sm btn-outline-primary editParentBtn"
+                                data-id="{{ tool.id }}"
+                                data-name="{{ tool.name }}"
+                                data-code="{{ tool.code }}"
+                                data-children="{{ tool.child_ids|join:',' }}">
+                                edit
+                            </a>
+
+                            <!-- Delete -->
+                            <a href="#"
+                                class="btn btn-sm btn-outline-danger deleteParentBtn"
+                                data-url="{% url 'delete_parent' tool.id %}">
+                                delete
+                            </a>
+
+                            <!-- Assemble -->
+                            <a href="{% url 'parent_assemble_view' tool.id %}"
+                            class="btn btn-sm btn-outline-success"
+                            title="Assemble">
+                                assemble
+                            </a>
+
+                        </div>
                     </td>
                 </tr>
                 {% endfor %}
@@ -107,5 +118,125 @@
         </div>
     </div>
 </div>
+<div class="modal fade" id="editParentModal">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
 
+            <form method="POST" id="editParentForm">
+                {% csrf_token %}
+
+                <div class="modal-header">
+                    <h6>Edit Parent Tool</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+
+                    <div class="mb-3">
+                        <label>Name</label>
+                        <input type="text" name="name" id="editParentName" class="form-control" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label>Code</label>
+                        <input type="text" name="code" id="editParentCode" class="form-control" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label>Select Child Tools</label>
+                        <select name="child_ids" id="editChildSelect" class="form-select" multiple>
+                            {% for child in all_children %}
+                            <option value="{{ child.id }}">
+                                {{ child.name }} ({{ child.code }})
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">
+                        Cancel
+                    </button>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        Update
+                    </button>
+                </div>
+
+            </form>
+
+        </div>
+    </div>
+</div>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+<script>
+
+    $(document).ready(function () {
+        $('#parenttooltable').DataTable({
+            paging: true,
+            searching: true,
+            ordering: true,
+            info: true,
+            responsive: true,
+        });
+    });
+    $(document).on("click", ".editParentBtn", function (e) {
+        e.preventDefault();
+
+        let id = $(this).data("id");
+        let children = $(this).data("children");
+
+        $("#editParentName").val($(this).data("name"));
+        $("#editParentCode").val($(this).data("code"));
+
+        // Clear previous selection
+        $("#editChildSelect option").prop("selected", false);
+
+        if (children) {
+            let selectedIds = children.toString().split(",");
+            selectedIds.forEach(function(childId) {
+                $("#editChildSelect option[value='" + childId + "']").prop("selected", true);
+            });
+        }
+
+        let urlTemplate = "{% url 'update_parent_tool' '0' %}";
+        let finalUrl = urlTemplate.replace("0", id);
+        $("#editParentForm").attr("action", finalUrl);
+
+        $("#editParentModal").modal("show");
+    });
+    $(document).on("click", ".deleteParentBtn", function (e) {
+
+        e.preventDefault();   // 🔥 THIS FIXES YOUR PROBLEM
+
+        let url = $(this).data("url");
+
+        Swal.fire({
+            title: 'Are you sure?',
+            text: "This parent tool will be deleted!",
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            confirmButtonText: 'Yes, delete it!'
+        }).then((result) => {
+            if (result.isConfirmed) {
+                window.location.href = url;
+            }
+        });
+    });
+</script>
+{% if messages %}
+<script>
+{% for message in messages %}
+Swal.fire({
+    icon: 'success',
+    title: '{{ message }}',
+    showConfirmButton: false,
+    timer: 2000
+});
+{% endfor %}
+</script>
+{% endif %}
 {% endblock %}

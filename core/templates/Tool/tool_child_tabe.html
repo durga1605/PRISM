@@ -1,24 +1,27 @@
 {% extends "Tool/tool_mainlayout.html" %}
+{% load static %}
 {% block tool_content %}
+<link href="{% static 'assets/bootstrap-icons/bootstrap-icons.css' %}" rel="stylesheet">
 
 <div class="card shadow-sm">
-    <div class="card-header d-flex justify-content-between">
-        <h6>Child Tool Master</h6>
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Sub Tools</h5>
         <button class="btn btn-dark btn-sm" data-bs-toggle="modal" data-bs-target="#addChildModal">
-            + Add Child Tool
+            Add Child Tool
         </button>
     </div>
 
     <div class="card-body table-responsive">
-        <table class="table table-bordered table-hover">
+        <table id="childToolTable" class="table table-bordered align-middle">
             <thead class="table-light">
                 <tr>
-                    <th>#</th>
-                    <th>Name</th>
-                    <th>Code</th>
-                    <th>Parent</th>
-                    <th>Status</th>
-                    <th width="120">Action</th>
+                    <th>S.No</th>
+                    <th>Child Tool Name</th>
+                    <th>Tool Code</th>
+                    <th>Tool Count</th>
+                    <th>Created at</th>
+                    <th>Updated at</th>
+                    <th width="130">Action</th>
                 </tr>
             </thead>
             <tbody>
@@ -27,26 +30,33 @@
                     <td>{{ forloop.counter }}</td>
                     <td>{{ tool.name }}</td>
                     <td>{{ tool.code }}</td>
+                    <td>{{ tool.tool_count }}</td>
+                    <td>{{ tool.created_at }}</td>
+                    <td>{{ tool.updated_at }}</td>
                     <td>
-                        {% if tool.parent_id %}
-                        <span class="badge bg-info">Assigned</span>
-                        {% else %}
-                        <span class="badge bg-secondary">Not Assigned</span>
-                        {% endif %}
-                    </td>
-                    <td>{{ tool.status }}</td>
-                    <td>
-                        <a href="{% url 'delete_child' tool.id %}" class="btn btn-danger btn-sm">
-                            Delete
-                        </a>
+                        <div class="d-flex gap-2">
+
+                            <!-- Edit -->
+                            <a href="#" class="btn btn-sm btn-outline-primary editChildBtn" data-id="{{ tool.id }}" data-name="{{ tool.name }}" data-code="{{ tool.code }}">
+                                Edit
+                            </a>
+
+                            <!-- Delete -->
+                            <a href="#"
+                                class="btn btn-sm btn-outline-danger deleteChildBtn"
+                                data-url="{% url 'delete_child' tool.id %}">
+                                delete
+                            </a>
+
+                            <!-- Item -->
+                            <a href="{% url 'child_items' tool.id %}" class="btn btn-sm btn-outline-dark" title="Items">
+                                Item
+                            </a>
+
+                        </div>
                     </td>
                 </tr>
-                {% empty %}
-                <tr>
-                    <td colspan="6" class="text-center text-muted">
-                        No Child Tools Available
-                    </td>
-                </tr>
+
                 {% endfor %}
             </tbody>
         </table>
@@ -79,5 +89,104 @@
         </div>
     </div>
 </div>
+<div class="modal fade" id="editChildModal">
+    <div class="modal-dialog">
+        <div class="modal-content">
 
+            <form method="POST" id="editChildForm">
+                {% csrf_token %}
+
+                <div class="modal-header">
+                    <h6>Edit Child Tool</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label>Name</label>
+                        <input type="text" name="name" id="editChildName" class="form-control" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label>Code</label>
+                        <input type="text" name="code" id="editChildCode" class="form-control" required>
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        Update
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">
+                        Cancel
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+<script>
+
+    $(document).ready(function () {
+        $('#childToolTable').DataTable({
+            paging: true,
+            searching: true,
+            ordering: true,
+            info: true,
+            responsive: true,
+        });
+    });
+    $(document).on("click", ".deleteChildBtn", function (e) {
+
+        e.preventDefault();   // 🔥 prevents page reload
+
+        let url = $(this).data("url");
+
+        Swal.fire({
+            title: 'Are you sure?',
+            text: "This child tool will be deleted!",
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            cancelButtonColor: '#6c757d',
+            confirmButtonText: 'Yes, delete it!'
+        }).then((result) => {
+            if (result.isConfirmed) {
+                window.location.href = url;
+            }
+        });
+
+    });
+    $(document).on("click", ".editChildBtn", function (e) {
+        e.preventDefault();
+
+        let id = $(this).data("id");
+
+        $("#editChildName").val($(this).data("name"));
+        $("#editChildCode").val($(this).data("code"));
+
+        let urlTemplate = "{% url 'update_child_tool' '0' %}";
+        let finalUrl = urlTemplate.replace("0", id);
+
+        $("#editChildForm").attr("action", finalUrl);
+
+        $("#editChildModal").modal("show");
+    });
+
+</script>
+
+{% if messages %}
+<script>
+    {% for message in messages %}
+    Swal.fire({
+        icon: 'success',
+        title: '{{ message }}',
+        showConfirmButton: false,
+        timer: 2000
+    });
+    {% endfor %}
+</script>
+{% endif %}
 {% endblock %}

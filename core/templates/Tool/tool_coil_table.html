@@ -1,23 +1,25 @@
 {% extends "Tool/tool_mainlayout.html" %}
+{% load static %}
 {% block tool_content %}
 
 <div class="card shadow-sm">
     <div class="card-header d-flex justify-content-between">
         <h6>Coil Master</h6>
         <button class="btn btn-dark btn-sm" data-bs-toggle="modal" data-bs-target="#addCoilModal">
-            + Add Coil
+            Add Coil
         </button>
     </div>
-
     <div class="card-body table-responsive">
-        <table class="table table-bordered table-hover">
+        <table id="coiltable" class="table table-bordered align-middle">
             <thead class="table-light">
                 <tr>
-                    <th>#</th>
-                    <th>Name</th>
-                    <th>Code</th>
-                    <th>Status</th>
-                    <th width="120">Action</th>
+                    <th>S.No</th>
+                    <th>Coil Name</th>
+                    <th>Coil Code</th>
+                    <th>Coil Count</th>
+                    <th>Created at</th>
+                    <th>Updated at</th>
+                    <th width="150">Action</th>
                 </tr>
             </thead>
             <tbody>
@@ -26,17 +28,30 @@
                     <td>{{ forloop.counter }}</td>
                     <td>{{ coil.name }}</td>
                     <td>{{ coil.code }}</td>
-                    <td>{{ coil.status }}</td>
+                    <td>{{ coil.coil_count }}</td>
+                    <td>{{ coil.created_at }}</td>
+                    <td>{{ coil.updated_at }}</td>
                     <td>
-                        <a href="{% url 'delete_coil' coil.id %}" class="btn btn-danger btn-sm">
-                            Delete
-                        </a>
-                    </td>
-                </tr>
-                {% empty %}
-                <tr>
-                    <td colspan="5" class="text-center text-muted">
-                        No Coil Data Available
+                        <div class="d-flex gap-2">
+
+                            <!-- Edit -->
+                            <button type="button" class="btn btn-sm btn-outline-primary editCoilBtn"
+                                data-id="{{ coil.id }}" data-name="{{ coil.name }}" data-code="{{ coil.code }}">
+                                edit
+                            </button>
+
+                            <!-- Delete -->
+                            <button type="button" class="btn btn-sm btn-outline-danger deleteCoilBtn"
+                                data-url="{% url 'delete_coil' coil.id %}">
+                                delete
+                            </button>
+
+                            <!-- Items -->
+                            <a href="{% url 'coil_items' coil.id %}" class="btn btn-sm btn-outline-dark">
+                                item
+                            </a>
+
+                        </div>
                     </td>
                 </tr>
                 {% endfor %}
@@ -44,8 +59,6 @@
         </table>
     </div>
 </div>
-
-<!-- Add Coil Modal -->
 <div class="modal fade" id="addCoilModal">
     <div class="modal-dialog">
         <div class="modal-content">
@@ -71,5 +84,91 @@
         </div>
     </div>
 </div>
+<div class="modal fade" id="editCoilModal">
+    <div class="modal-dialog">
+        <div class="modal-content">
 
+            <form method="POST" id="editCoilForm">
+                {% csrf_token %}
+
+                <div class="modal-header">
+                    <h6>Edit Coil</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label>Name</label>
+                        <input type="text" name="name" id="editCoilName" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label>Code</label>
+                        <input type="text" name="code" id="editCoilCode" class="form-control" required>
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary btn-sm">Update</button>
+                </div>
+            </form>
+
+        </div>
+    </div>
+</div>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script>
+    $(document).ready(function () {
+        $('#coiltable').DataTable({
+            paging: true,
+            searching: true,
+            ordering: true,
+            info: true,
+            responsive: true,
+        });
+    });
+    $(document).on("click", ".editCoilBtn", function () {
+
+        let id = $(this).data("id");
+
+        $("#editCoilName").val($(this).data("name"));
+        $("#editCoilCode").val($(this).data("code"));
+
+        let urlTemplate = "{% url 'update_coil' '0' %}";
+        let finalUrl = urlTemplate.replace("0", id);
+
+        $("#editCoilForm").attr("action", finalUrl);
+
+        new bootstrap.Modal(document.getElementById('editCoilModal')).show();
+    });
+
+    $(document).on("click", ".deleteCoilBtn", function () {
+
+        let url = $(this).data("url");
+
+        Swal.fire({
+            title: 'Are you sure?',
+            text: "This coil will be deleted!",
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            confirmButtonText: 'Yes, delete it!'
+        }).then((result) => {
+            if (result.isConfirmed) {
+                window.location.href = url;
+            }
+        });
+    });
+</script>
+{% if messages %}
+<script>
+    {% for message in messages %}
+    Swal.fire({
+        icon: 'success',
+        title: '{{ message }}',
+        timer: 2000,
+        showConfirmButton: false
+    });
+    {% endfor %}
+</script>
+{% endif %}
 {% endblock %}

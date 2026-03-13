@@ -10,7 +10,7 @@ import json
 import logging
 import sys
 import traceback  # Moved above third-party imports
-
+from django.urls import reverse
 from datetime import datetime
 from pymongo.errors import PyMongoError
 import pymongo
@@ -414,7 +414,7 @@ def add_process_sequence(request):
                 {"success": False, "error": "Missing process_name"}, status=400
             )
         existing_entry = collection.find_one(
-            {"sub_process_name": process_name}, {"_id": 0, "processseq": 1}
+            {"process_name": process_name}, {"_id": 0, "processseq": 1}
         )
         if existing_entry:
             log_traceability(
@@ -469,7 +469,7 @@ def add_process_sequence(request):
                 {
                     "success": True,
                     "message": "Planned Machines saved successfully",
-                    "redirect_url": "/subprocesses/",
+                    "redirect_url": reverse("add_process"),
                 }
             )
 
@@ -529,37 +529,35 @@ logger = logging.getLogger(__name__)
 
 @mongo_login_required
 def delete_process(request, project_id):
-    """
-    Delete a subprocess sequence by project ID.
-    Handles invalid ObjectId and database errors.
-    """
-    plant_code = ""
-    try:
-        if not plant_code:
-            plant_code = request.session.get("plant_code")
 
-        if not plant_code:
-            # Cannot log without knowing which DB to use
-            raise ValueError("Plant code is required for logging traceability")
-        db = get_db_connection_machine(plant_code)
-        collection = db["subprocess_sequence"]
-        collection.delete_one({"_id": ObjectId(project_id)})
-        return redirect("sub_process_list")
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        raise ValueError("Plant code is required")
+
+    db = get_db_connection_machine(plant_code)
+    collection = db["sub_process"]
+
+    try:
+        result = collection.delete_one({"_id": ObjectId(project_id)})
+
+        if result.deleted_count == 0:
+            messages.error(request, "Process not found.")
+        else:
+            messages.success(request, "Process deleted successfully.")
+
+        return redirect("add_process")
 
     except InvalidId:
-        # Raised if project_id is not a valid ObjectId
-        error_msg = "Invalid process ID provided."
-        return render(request, "process/error.html", {"error": error_msg})
+        return render(
+            request, "process/error.html", {"error": "Invalid process ID provided."}
+        )
 
     except pymongo.errors.PyMongoError:
-        # MongoDB related errors
-        error_msg = "Database error occurred while deleting the process."
-        return render(request, "process/error.html", {"error": error_msg})
-
-    except (ValueError, TypeError) as e:
-        # Catch likely conversion or type errors separately
-        error_msg = f"Invalid input: {str(e)}"
-        return render(request, "process/error.html", {"error": error_msg})
+        return render(
+            request,
+            "process/error.html",
+            {"error": "Database error occurred while deleting."},
+        )
 
 
 @mongo_login_required

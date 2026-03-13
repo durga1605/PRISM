@@ -303,6 +303,12 @@ def tool_calibration_page(request, tool_number):
                 "calibration_date": datetime.strptime(
                     request.POST["calibration_date"], "%Y-%m-%d"
                 ),
+                "breakdown_no": request.POST.get("breakdown_no"),
+                "breakdown_date": (
+                    datetime.strptime(request.POST["breakdown_date"], "%Y-%m-%d")
+                    if request.POST.get("breakdown_date")
+                    else None
+                ),
                 "status": request.POST["status"],
                 "comments": request.POST.get("comments"),
                 "remarks": request.POST.get("remarks"),

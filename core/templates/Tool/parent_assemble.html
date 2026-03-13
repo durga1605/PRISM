@@ -1,0 +1,140 @@
+{% extends "Tool/tool_mainlayout.html" %}
+{% load static %}
+{% block tool_content %}
+
+<div class="card shadow-sm">
+
+    <div class="card-header d-flex justify-content-between">
+        <h6>{{ parent.name }}</h6>
+        <div>
+            <button class="btn btn-success btn-sm me-2" data-bs-toggle="modal" data-bs-target="#assembleModal">
+                Add Assemble
+            </button>
+
+            <a href="{% url 'parent_table' %}" class="btn btn-primary btn-sm">
+                Back
+            </a>
+        </div>
+    </div>
+    <div class="card-body table-responsive">
+        <table id="parentAssembleTable" class="table table-bordered align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>S.No</th>
+                    <th>Parent Tool Name</th>
+                    <th>Parent Tool Code</th>
+                    <th>Child Parts</th>
+                    <th>Bar Code</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                <tr>
+                    <td>1</td>
+                    <td>{{ parent.name }}</td>
+                    <td>{{ parent.code }}</td>
+                    <td>
+                        {% for child in children %}
+                        ({{ child.name }})<br>
+                        {% endfor %}
+                    </td>
+                    <td>{{ parent.barcode }}</td>
+                    <td>
+                        <span class="badge bg-warning text-dark">
+                            Not Assembled
+                        </span>
+                    </td>
+                    <td>
+                        <a href="{% url 'assemble_parent_tool' parent.id %}" class="btn btn-success btn-sm">
+                            Assemble
+                        </a>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+</div>
+<div class="modal fade" id="assembleModal">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <form method="POST" action="{% url 'assemble_parent_tool' parent.id %}">
+                {% csrf_token %}
+                <div class="modal-header">
+                    <h5>Add Assemble Tool</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label>Barcode <span class="text-danger">*</span></label>
+                        <input type="text" name="barcode" class="form-control" placeholder="Enter barcode" required>
+                    </div>
+                    <table id="assembletool" class="table table-bordered align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Child Name</th>
+                                <th>QR Code</th>
+                                <th>DropDown</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for child in children %}
+                            <tr>
+                                <td>
+                                    {{ child.name }}
+                                    <input type="hidden" name="child_ids" value="{{ child.id }}">
+                                </td>
+
+                                <td>
+                                    <label>QR Code <span class="text-danger">*</span></label>
+                                    <input type="text" name="qr_code_{{ child.id }}" class="form-control" placeholder="Enter qr code" required>
+                                </td>
+
+                                <td>
+                                    <select name="item_{{ child.id }}" class="form-select" required>
+                                        <option value="">Select tool</option>
+
+                                        {% for item in child.items %}
+                                        <option value="{{ item.id }}">
+                                            {{ item.name }}
+                                        </option>
+                                        {% endfor %}
+
+                                    </select>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        Cancel
+                    </button>
+
+                    <button type="submit" class="btn btn-primary">
+                        Submit
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+<script>
+
+    $(document).ready(function () {
+        $('#parentAssembleTable,#assembletool').DataTable({
+            paging: true,
+            searching: true,
+            ordering: true,
+            info: true,
+            responsive: true,
+        });
+    });
+</script>
+{% endblock %}

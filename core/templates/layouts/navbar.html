@@ -36,8 +36,6 @@
         <div class="sidebar-list">
             <ul class="navbar-nav iq-main-menu" id="sidebar-menu">
 
-
-
                 <!--pms admin -->
                 {% if role_id == "4" %}
                 <!-- Project Section -->
@@ -342,6 +340,49 @@
                             <a class="nav-link" href="{% url 'revtrace' %}">
                                 <i class="fa fa-receipt text-info"></i>
                                 <span class="item-name">Reverse Traceability</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+
+                       <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-packing" role="button" aria-expanded="false" aria-controls="menu-packing">
+                        <i class="fa fa-calendar-check" style="font-size: 18px;"></i>
+                        <span class="item-name">Packing</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-packing" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'pre_packing' %}">
+                                <i class="fa fa-plus text-success"></i>
+                                <span class="item-name">Pre-packing</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'packing' %}">
+                                <i class="fa fa-file-alt text-warning"></i>
+                                <span class="item-name">Packing</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'packing_list' %}">
+                                <i class="fa fa-file-alt text-info"></i>
+                                <span class="item-name">Packing List</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-finalass" role="button" aria-expanded="false" aria-controls="menu-finalass">
+                        <i class="fa fa-calendar-check" style="font-size: 18px;"></i>
+                        <span class="item-name">Final Assembly</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-finalass" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'add_process' %}">
+                                <i class="fa fa-plus text-success"></i>
+                                <span class="item-name">Add Process</span>
                             </a>
                         </li>
                     </ul>
@@ -815,10 +856,7 @@
                         </li>
                     </ul>
                 </li>
-
                 {% endif %}
-
-
 
                 <!-- Heat Treatment Section for Heat Treatment Role -->
                 {% if role_id == "5" %}
@@ -1031,6 +1069,118 @@
                             <a class="nav-link" href="{% url 'revtrace' %}">
                                 <i class="fa fa-receipt text-info"></i>
                                 <span class="item-name">Reverse Traceability</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-packing" role="button" aria-expanded="false" aria-controls="menu-packing">
+                        <i class="fa fa-calendar-check" style="font-size: 18px;"></i>
+                        <span class="item-name">Packing</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-packing" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'pre_packing' %}">
+                                <i class="fa fa-plus text-success"></i>
+                                <span class="item-name">Pre-packing</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'packing' %}">
+                                <i class="fa fa-file-alt text-warning"></i>
+                                <span class="item-name">Packing</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'packing_list' %}">
+                                <i class="fa fa-file-alt text-info"></i>
+                                <span class="item-name">Packing List</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-finalass" role="button" aria-expanded="false" aria-controls="menu-finalass">
+                        <i class="fa fa-calendar-check" style="font-size: 18px;"></i>
+                        <span class="item-name">Final Assembly</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-finalass" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'add_process' %}">
+                                <i class="fa fa-plus text-success"></i>
+                                <span class="item-name">Add Process</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% endif %}
+
+
+                {% if role_id == "8" %}
+                <!-- Tool Management -->
+                <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-tool" role="button" aria-expanded="false" aria-controls="menu-tool">
+                        <i class="fa fa-wrench" style="font-size: 18px;"></i>
+                        <span class="item-name">Tool Management</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-tool" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'tool_management_home' %}">
+                                <i class="fa fa-plus text-success"></i>
+                                <span class="item-name">Tool Master</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#tool_calib" role="button" aria-expanded="false">
+                        <i class="fa fa-user-shield me-2" style="font-size:18px;"></i>
+                        <span class="item-name">Tool Calibration</span>
+                        <i class="fa fa-chevron-down right-icon ms-auto"></i>
+                    </a>
+
+                    <ul class="sub-nav collapse" id="tool_calib" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'tool_dashboard' %}">
+                                <i class="fa fa-plus-circle me-2 text-success"></i>
+                                <span class="item-name">Dashboard</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'tool_fixture_master_add' %}">
+                                <i class="fa fa-plus-circle me-2 text-success"></i>
+                                <span class="item-name">Add Tool</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'tool_fixture_master_list' %}">
+                                <i class="fa fa-list text-secondary me-2"></i>
+                                <span class="item-name">Tool List</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'completed_calibration_list' %}">
+                                <i class="fa fa-check-circle text-success me-2"></i>
+                                <span class="item-name">Completed Calibrations</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'service_calibrations' %}">
+                                <i class="fa fa-tools text-warning me-2"></i>
+                                <span class="item-name">Service Calibrations</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'reject_calibrations' %}">
+                                <i class="fa fa-times-circle text-danger me-2"></i>
+                                <span class="item-name">Rejected Calibrations</span>
                             </a>
                         </li>
                     </ul>

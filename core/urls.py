@@ -8,6 +8,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 from core.views import demandmaster, revtracereport
 from core.views.powerconsumption import power_consumption
+from core.views import planning
 
 
 from .views import (
@@ -424,7 +425,6 @@ Dashboard_OEEproject = [
         tool_calibration.completed_calibration_list,
         name="completed_calibration_list",
     ),
-    # ✅ View all calibrations for one tool (latest first)
     path(
         "master/calibration-history/<str:tool_number>/",
         tool_calibration.calibration_history_by_tool,
@@ -444,9 +444,19 @@ Dashboard_OEEproject = [
     path("parent/table/", toolmanagement.parent_table_view, name="parent_table"),
     path("parent/add/", toolmanagement.add_parent_tool, name="add_parent"),
     path(
-        "parent/assemble/<str:parent_id>/",
-        toolmanagement.assemble_parent,
-        name="assemble_parent",
+        "parent/update/<str:id>/",
+        toolmanagement.update_parent_tool,
+        name="update_parent_tool",
+    ),
+    path(
+        "parent/assemble/<str:id>/",
+        toolmanagement.parent_assemble_view,
+        name="parent_assemble_view",
+    ),
+    path(
+        "parent/assemble/save/<str:id>/",
+        toolmanagement.assemble_parent_tool,
+        name="assemble_parent_tool",
     ),
     path(
         "parent/delete/<str:parent_id>/",
@@ -456,17 +466,86 @@ Dashboard_OEEproject = [
     path("child/table/", toolmanagement.child_table_view, name="child_table"),
     path("child/add/", toolmanagement.add_child_tool, name="add_child"),
     path(
+        "child/update/<str:id>/",
+        toolmanagement.update_child_tool,
+        name="update_child_tool",
+    ),
+    path(
         "child/delete/<str:child_id>/",
         toolmanagement.delete_child_tool,
         name="delete_child",
     ),
     path("coil/table/", toolmanagement.coil_table_view, name="coil_table"),
     path("coil/add/", toolmanagement.add_coil, name="add_coil"),
+    path("coil/update/<str:id>/", toolmanagement.update_coil, name="update_coil"),
+    path("coil/items/<str:id>/", toolmanagement.coil_items_view, name="coil_items"),
+    path(
+        "coil/items/add/<str:id>/", toolmanagement.add_coil_item, name="add_coil_item"
+    ),
+    path(
+        "coil/items/update/<str:id>/",
+        toolmanagement.update_coil_item,
+        name="update_coil_item",
+    ),
+    path(
+        "coil/items/delete/<str:id>/",
+        toolmanagement.delete_coil_item,
+        name="delete_coil_item",
+    ),
     path("coil/delete/<str:coil_id>/", toolmanagement.delete_coil, name="delete_coil"),
     path(
         "tool-management/",
         toolmanagement.tool_management_home,
         name="tool_management_home",
+    ),
+    path("child/items/<str:id>/", toolmanagement.child_items_view, name="child_items"),
+    path(
+        "child/items/add/<str:id>/",
+        toolmanagement.add_child_item,
+        name="add_child_item",
+    ),
+    path(
+        "child/item/update/<str:id>/",
+        toolmanagement.update_child_item,
+        name="update_child_item",
+    ),
+    path(
+        "child/item/delete/<str:id>/",
+        toolmanagement.delete_child_item,
+        name="delete_child_item",
+    ),
+    # Planning Module URLs
+    path("planning/", planning.planning_view, name="planning_view"),
+    path(
+        "upload-planning-file/",
+        planning.upload_planning_file,
+        name="upload_planning_file",
+    ),
+    path(
+        "get-planning-data/<str:planning_id>/",
+        planning.get_planning_data,
+        name="get_planning_data",
+    ),
+    path(
+        "get-planning-summary/",
+        planning.get_planning_summary,
+        name="get_planning_summary",
+    ),
+    path(
+        "delete-planning-data/",
+        planning.delete_planning_data,
+        name="delete_planning_data",
+    ),
+    path(
+        "update-planning-row/", planning.update_planning_row, name="update_planning_row"
+    ),
+    path(
+        "get-planning-filter/", planning.get_planning_filter, name="get_planning_filter"
+    ),
+    path(
+        "download-planning-template/",
+        planning.download_planning_template,
+        name="download_planning_template",
     ),
 ]
 

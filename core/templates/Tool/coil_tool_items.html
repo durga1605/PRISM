@@ -1,0 +1,252 @@
+{% extends "Tool/tool_mainlayout.html" %}
+{% load static %}
+{% block tool_content %}
+
+<link rel="stylesheet" href="{% static 'assets/vendor/sweetalert/sweetalert2.css' %}">
+
+<div class="card shadow-sm">
+
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Items for Coil - {{ coil.name }}</h5>
+
+        <div>
+            <button class="btn btn-dark btn-sm" data-bs-toggle="modal" data-bs-target="#addItemModal">
+                Add Coil Item
+            </button>
+
+            <a href="{% url 'coil_table' %}" class="btn btn-secondary btn-sm ms-2">
+                Back
+            </a>
+        </div>
+    </div>
+
+    <div class="card-body table-responsive">
+        <table id="coilItemTable" class="table table-bordered align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>S.No</th>
+                    <th>Name</th>
+                    <th>Description</th>
+                    <th>Barcode</th>
+                    <th>Max life time</th>
+                    <th>Used life time</th>
+                    <th>Remaining life time</th>
+                    <th>Created at</th>
+                    <th>Updated at</th>
+                    <th width="140">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in items %}
+                <tr>
+                    <td>{{ forloop.counter }}</td>
+                    <td>{{ item.name }}</td>
+                    <td>{{ item.description }}</td>
+                    <td>{{ item.barcode }}</td>
+                    <td>{{ item.max_life_time }}</td>
+                    <td>{{ item.used_life_time }}</td>
+                    <td>
+                        {% if item.remaining_life_time <= 0 %} <span class="badge bg-danger">
+                            {{ item.remaining_life_time }}
+                            </span>
+                            {% else %}
+                            <span class="badge bg-success">
+                                {{ item.remaining_life_time }}
+                            </span>
+                            {% endif %}
+                    </td>
+                    <td>{{ item.created_at }}</td>
+                    <td>{{ item.updated_at }}</td>
+                    <td>
+                        <div class="d-flex gap-2">
+
+                            <!-- Edit -->
+                            <button type="button" class="btn btn-sm btn-outline-primary editBtn" data-id="{{ item.id }}"
+                                data-name="{{ item.name }}" data-description="{{ item.description }}"
+                                data-barcode="{{ item.barcode }}" data-lifetime="{{ item.max_life_time }}">
+                                edit
+                            </button>
+
+                            <!-- Delete -->
+                            <button type="button" class="btn btn-sm btn-outline-danger deleteBtn"
+                                data-url="{% url 'delete_coil_item' item.id %}">
+                                delete
+                            </button>
+
+                        </div>
+                    </td>
+                </tr>
+                
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- ================= ADD MODAL ================= -->
+
+<div class="modal fade" id="addItemModal">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+
+            <form method="POST" action="{% url 'add_coil_item' coil.id %}">
+                {% csrf_token %}
+
+                <div class="modal-header">
+                    <h5>Add Coil Item</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div class="row">
+
+                        <div class="col-md-6 mb-3">
+                            <label>Name *</label>
+                            <input type="text" name="name" class="form-control" required>
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label>Lifetime *</label>
+                            <input type="number" name="lifetime" class="form-control" required>
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label>Description</label>
+                            <input type="text" name="description" class="form-control">
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label>Barcode</label>
+                            <input type="text" name="barcode" class="form-control">
+                        </div>
+
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        Submit
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">
+                        Cancel
+                    </button>
+                </div>
+
+            </form>
+
+        </div>
+    </div>
+</div>
+
+
+<!-- ================= EDIT MODAL ================= -->
+
+<div class="modal fade" id="editItemModal">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+
+            <form method="POST" id="editForm">
+                {% csrf_token %}
+
+                <div class="modal-header">
+                    <h5>Edit Coil Item</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div class="row">
+
+                        <div class="col-md-6 mb-3">
+                            <label>Name *</label>
+                            <input type="text" name="name" id="editName" class="form-control" required>
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label>Lifetime *</label>
+                            <input type="number" name="lifetime" id="editLifetime" class="form-control" required>
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label>Description</label>
+                            <input type="text" name="description" id="editDescription" class="form-control">
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label>Barcode</label>
+                            <input type="text" name="barcode" id="editBarcode" class="form-control">
+                        </div>
+
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        Update
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">
+                        Cancel
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+
+<script>
+    $(document).ready(function () {
+        $('#coilItemTable').DataTable();
+    });
+
+    $(document).on("click", ".editBtn", function () {
+
+        let id = $(this).data("id");
+
+        $("#editName").val($(this).data("name"));
+        $("#editDescription").val($(this).data("description"));
+        $("#editBarcode").val($(this).data("barcode"));
+        $("#editLifetime").val($(this).data("lifetime"));
+
+        let urlTemplate = "{% url 'update_coil_item' '0' %}";
+        let finalUrl = urlTemplate.replace("0", id);
+
+        $("#editForm").attr("action", finalUrl);
+
+        new bootstrap.Modal(document.getElementById('editItemModal')).show();
+    });
+
+    $(document).on("click", ".deleteBtn", function () {
+        let url = $(this).data("url");
+
+        Swal.fire({
+            title: 'Are you sure?',
+            text: "This coil item will be deleted!",
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            confirmButtonText: 'Yes, delete it!'
+        }).then((result) => {
+            if (result.isConfirmed) {
+                window.location.href = url;
+            }
+        });
+    });
+</script>
+
+{% if messages %}
+<script>
+    {% for message in messages %}
+    Swal.fire({
+        icon: 'success',
+        title: '{{ message }}',
+        timer: 2000,
+        showConfirmButton: false
+    });
+    {% endfor %}
+</script>
+{% endif %}
+
+{% endblock %}
