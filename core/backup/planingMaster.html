@@ -1,0 +1,1459 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+
+<link rel="stylesheet" href="{% static 'assets/js/DataTables/datatables.min.css' %}">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+<style>
+    :root {
+        --primary-color: #4f46e5;
+        --secondary-color: #6366f1;
+        --success-color: #10b981;
+        --warning-color: #f59e0b;
+        --danger-color: #ef4444;
+        --info-color: #0ea5e9;
+        --dark-color: #1f2937;
+        --light-bg: #f9fafb;
+        --card-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
+    }
+
+    .planning-container {
+        padding: 20px;
+        background: var(--light-bg);
+        min-height: calc(100vh - 60px);
+    }
+
+    .page-header {
+        background: white;
+        padding: 18px 22px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+        border: 1px solid #e5e7eb;
+    }
+
+    .page-header h2 {
+        margin: 0;
+        font-weight: 600;
+        font-size: 1.75rem;
+    }
+
+    .page-header p {
+        margin: 5px 0 0 0;
+        opacity: 0.9;
+    }
+
+    .card {
+        border: none;
+        border-radius: 12px;
+        box-shadow: var(--card-shadow);
+        margin-bottom: 20px;
+        transition: transform 0.2s;
+    }
+
+    .card:hover {
+        transform: translateY(-2px);
+    }
+
+    .card-header {
+        background: white;
+        border-bottom: 2px solid #e5e7eb;
+        padding: 15px 20px;
+        font-weight: 600;
+        color: var(--dark-color);
+        border-radius: 12px 12px 0 0 !important;
+    }
+
+    .upload-zone {
+        border: 2px dashed #d1d5db;
+        border-radius: 12px;
+        padding: 40px;
+        text-align: center;
+        background: #fafafa;
+        transition: all 0.3s;
+        cursor: pointer;
+    }
+
+    .upload-zone:hover {
+        border-color: var(--primary-color);
+        background: #f0f9ff;
+    }
+
+    .upload-zone.dragover {
+        border-color: var(--primary-color);
+        background: #e0e7ff;
+    }
+
+    .upload-icon {
+        font-size: 48px;
+        color: var(--primary-color);
+        margin-bottom: 15px;
+    }
+
+    .btn-primary {
+        background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+        border: none;
+        padding: 10px 25px;
+        border-radius: 8px;
+        font-weight: 500;
+        transition: all 0.3s;
+    }
+
+    .btn-primary:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(79, 70, 229, 0.4);
+    }
+
+    .btn-success {
+        background: linear-gradient(135deg, var(--success-color), #059669);
+        border: none;
+    }
+
+    .btn-danger {
+        background: linear-gradient(135deg, var(--danger-color), #dc2626);
+        border: none;
+    }
+
+    .stat-card {
+        background: white;
+        border-radius: 12px;
+        padding: 20px;
+        text-align: center;
+        box-shadow: var(--card-shadow);
+        transition: transform 0.2s;
+    }
+
+    .stat-card:hover {
+        transform: translateY(-4px);
+    }
+
+    .stat-icon {
+        width: 50px;
+        height: 50px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto 10px;
+        font-size: 24px;
+    }
+
+    .stat-value {
+        font-size: 28px;
+        font-weight: 700;
+        color: var(--dark-color);
+    }
+
+    .stat-label {
+        color: #6b7280;
+        font-size: 14px;
+    }
+
+    .data-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+    }
+
+    .data-table thead th {
+        background: #f3f4f6;
+        padding: 12px;
+        font-weight: 600;
+        color: var(--dark-color);
+        text-align: left;
+        border-bottom: 2px solid #e5e7eb;
+    }
+
+    .data-table tbody tr {
+        transition: background 0.2s;
+    }
+
+    .data-table tbody tr:hover {
+        background: #f9fafb;
+    }
+
+    .data-table td {
+        padding: 12px;
+        border-bottom: 1px solid #e5e7eb;
+    }
+
+    .status-badge {
+        font-weight: 600;
+        padding: 5px 10px;
+        font-size: 12px;
+    }
+
+    .status-completed {
+        background: #d1fae5;
+        color: #065f46;
+    }
+
+    .status-progress {
+        background: #fef3c7;
+        color: #92400e;
+    }
+
+    .status-pending {
+        background: #fee2e2;
+        color: #991b1b;
+    }
+
+    .progress-bar {
+        height: 8px;
+        border-radius: 4px;
+        background: #e5e7eb;
+    }
+
+    .progress-fill {
+        height: 100%;
+        border-radius: 4px;
+        transition: width 0.5s ease;
+    }
+
+    .filter-section {
+        background: white;
+        padding: 20px;
+        border-radius: 12px;
+        margin-bottom: 20px;
+        box-shadow: var(--card-shadow);
+    }
+
+    .form-control,
+    .form-select {
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+        padding: 10px 15px;
+    }
+
+    .form-control:focus,
+    .form-select:focus {
+        border-color: var(--primary-color);
+        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+    }
+
+    .loading-spinner {
+        display: inline-block;
+        width: 20px;
+        height: 20px;
+        border: 3px solid #f3f3f3;
+        border-top: 3px solid var(--primary-color);
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+        0% {
+            transform: rotate(0deg);
+        }
+
+        100% {
+            transform: rotate(360deg);
+        }
+    }
+
+    .toast-container {
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        z-index: 9999;
+    }
+
+    .custom-toast {
+        padding: 15px 20px;
+        border-radius: 8px;
+        margin-bottom: 10px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        animation: slideIn 0.3s ease;
+    }
+
+    @keyframes slideIn {
+        from {
+            transform: translateX(400px);
+            opacity: 0;
+        }
+
+        to {
+            transform: translateX(0);
+            opacity: 1;
+        }
+    }
+
+    .chart-container {
+        height: 300px;
+        padding: 15px;
+    }
+
+    .recent-uploads {
+        max-height: 400px;
+        overflow-y: auto;
+    }
+
+    .upload-item {
+        padding: 15px;
+        border-bottom: 1px solid #e5e7eb;
+        transition: background 0.2s;
+    }
+
+    .upload-item:hover {
+        background: #f9fafb;
+    }
+
+    .upload-item:last-child {
+        border-bottom: none;
+    }
+
+    .action-buttons {
+        display: flex;
+        gap: 8px;
+    }
+
+    .btn-sm {
+        padding: 6px 12px;
+        font-size: 13px;
+    }
+
+    .tab-content {
+        padding: 20px 0;
+    }
+
+    .nav-tabs {
+        border-bottom: 2px solid #e5e7eb;
+    }
+
+    .nav-tabs .nav-link {
+        border: none;
+        color: #6b7280;
+        font-weight: 500;
+        padding: 12px 20px;
+    }
+
+    .nav-tabs .nav-link.active {
+        color: var(--primary-color);
+        border-bottom: 2px solid var(--primary-color);
+        background: transparent;
+    }
+
+    .nav-tabs .nav-link:hover {
+        border: none;
+        color: var(--primary-color);
+    }
+
+    .file-info {
+        background: #f0f9ff;
+        border-radius: 8px;
+        padding: 15px;
+        margin-top: 15px;
+    }
+
+    .file-info-item {
+        display: flex;
+        justify-content: space-between;
+        padding: 5px 0;
+    }
+
+    .empty-state {
+        text-align: center;
+        padding: 60px 20px;
+        color: #9ca3af;
+    }
+
+    .empty-state i {
+        font-size: 64px;
+        margin-bottom: 20px;
+    }
+
+    .data-table thead th {
+        background: #f9fafb;
+        font-size: 13px;
+        letter-spacing: .4px;
+        text-transform: uppercase;
+    }
+
+    .data-table tbody td {
+        font-size: 14px;
+    }
+
+    .data-table tbody tr:hover {
+        background: #f1f5f9;
+    }
+</style>
+
+<div class="planning-container">
+
+    <div class="toast-container" id="toastContainer"></div>
+
+    <form id="uploadForm" method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+
+        <div class="card mb-4">
+            <div class="card-body">
+                <div class="row align-items-end g-3">
+
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Month</label>
+                        <select class="form-select" name="planning_month" required>
+                            <option value="">Select Month</option>
+                            <option value="JAN">January</option>
+                            <option value="FEB">February</option>
+                            <option value="MAR">March</option>
+                            <option value="APR">April</option>
+                            <option value="MAY">May</option>
+                            <option value="JUN">June</option>
+                            <option value="JUL">July</option>
+                            <option value="AUG">August</option>
+                            <option value="SEP">September</option>
+                            <option value="OCT">October</option>
+                            <option value="NOV">November</option>
+                            <option value="DEC">December</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">Upload Excel</label>
+                        <input type="file" class="form-control" name="planning_file" id="planningFile" accept=".xlsx,.xls">
+                    </div>
+
+                    <div class="col-md-5">
+
+                        <button type="submit" class="btn btn-primary me-2" id="uploadBtn">
+                            <span id="uploadBtnText">
+                                <i class="bi bi-gear"></i> Generate
+                            </span>
+                            <span id="uploadBtnSpinner" style="display:none;">
+                                <span class="loading-spinner"></span> Processing
+                            </span>
+                        </button>
+
+                        <!-- <a href="{% url 'download_planning_template' %}" class="btn btn-outline-primary me-2">
+                            <i class="bi bi-download"></i> Template
+                        </a> -->
+
+                        <button type="reset" class="btn btn-outline-secondary">
+                            Cancel
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+        </div>
+
+    </form>
+
+    <ul class="nav nav-tabs" id="planningTabs" role="tablist">
+        <!-- <li class="nav-item">
+            <button class="nav-link active" id="upload-tab" data-bs-toggle="tab" data-bs-target="#uploadPane" type="button">
+                <i class="bi bi-upload me-2"></i>Upload Planning
+            </button>
+        </li> -->
+        <li class="nav-item">
+            <button class="nav-link active" id="data-tab" data-bs-toggle="tab" data-bs-target="#dataPane" type="button">
+                <i class="bi bi-table me-2"></i>View Data
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link" id="history-tab" data-bs-toggle="tab" data-bs-target="#historyPane" type="button">
+                <i class="bi bi-clock-history me-2"></i>Upload History
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content">
+        <!-- <div class="tab-pane fade show active" id="uploadPane">
+            <div class="card">
+                <div class="card-header">
+                    <i class="bi bi-cloud-upload me-2"></i>Upload Excel File
+                </div>
+                <div class="card-body">
+                    <form id="uploadForm" enctype="multipart/form-data">
+                        {% csrf_token %}
+                        <div class="upload-zone" id="dropZone">
+                            <input type="file" id="planningFile" name="planning_file" accept=".xlsx,.xls" style="display: none;">
+                            <div class="upload-icon">
+                                <i class="bi bi-file-earmark-excel"></i>
+                            </div>
+                            <h5>Drag & Drop your Excel file here</h5>
+                            <p class="text-muted">or click to browse</p>
+                            <p class="text-muted small">Supported formats: .xlsx, .xls</p>
+                        </div>
+
+                        <div class="row mt-4">
+                            <div class="col-md-4">
+                                <label class="form-label">Planning Month</label>
+                                <select class="form-select" name="planning_month" id="planningMonth">
+                                    <option value="">Auto-detect from file</option>
+                                    <option value="JAN">January</option>
+                                    <option value="FEB">February</option>
+                                    <option value="MAR">March</option>
+                                    <option value="APR">April</option>
+                                    <option value="MAY">May</option>
+                                    <option value="JUN">June</option>
+                                    <option value="JUL">July</option>
+                                    <option value="AUG">August</option>
+                                    <option value="SEP">September</option>
+                                    <option value="OCT">October</option>
+                                    <option value="NOV">November</option>
+                                    <option value="DEC">December</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Planning Year</label>
+                                <input type="number" class="form-control" name="planning_year" id="planningYear" placeholder="Auto-detect" value="">
+                            </div>
+                            <div class="col-md-4 d-flex align-items-end">
+                                <button type="submit" class="btn btn-primary w-100" id="uploadBtn">
+                                    <span id="uploadBtnText"><i class="bi bi-upload me-2"></i>Upload & Process</span>
+                                    <span id="uploadBtnSpinner" style="display: none;">
+                                        <span class="loading-spinner me-2"></span>Processing...
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+
+                    <div id="filePreview" class="file-info" style="display: none;">
+                        <h6><i class="bi bi-file-earmark-check me-2"></i>Selected File</h6>
+                        <div class="file-info-item">
+                            <span>File Name:</span>
+                            <strong id="fileName">-</strong>
+                        </div>
+                        <div class="file-info-item">
+                            <span>File Size:</span>
+                            <strong id="fileSize">-</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div> -->
+
+        <div class="tab-pane fade show active" id="dataPane">
+            <div class="filter-section mb-3">
+
+                <div class="row g-3 align-items-end">
+
+                    <div class="col-md-2">
+                        <label class="form-label fw-semibold">Month</label>
+                        <select class="form-select" id="filterMonth">
+                            <option value="">All</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-2">
+                        <label class="form-label fw-semibold">Year</label>
+                        <select class="form-select" id="filterYear">
+                            <option value="">All</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-2">
+                        <label class="form-label fw-semibold">Machine</label>
+                        <select class="form-select" id="filterMachine">
+                            <option value="">All</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-2">
+                        <label class="form-label fw-semibold">Part</label>
+                        <select class="form-select" id="filterPart">
+                            <option value="">All</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-3">
+
+                        <button class="btn btn-primary" id="applyFilters">
+                            <i class="bi bi-funnel"></i> Apply
+                        </button>
+
+                        <button class="btn btn-outline-secondary ms-2" id="resetFilters">
+                            Reset
+                        </button>
+
+                    </div>
+                </div>
+
+
+            </div>
+            <!-- Data Table -->
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-bar-chart-line me-2"></i>
+                        Production Planning Data</span>
+                    <div class="action-buttons">
+                        <button class="btn btn-sm btn-success" id="exportData">
+                            <i class="bi bi-download me-1"></i>Export
+                        </button>
+                        <button class="btn btn-sm btn-primary" id="refreshData">
+                            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="data-table" id="planningTable">
+                            <thead>
+                                <tr>
+                                    <!-- <th>Date</th> -->
+                                    <th>Machine No</th>
+                                    <th>Planned Part No</th>
+                                    <th>Schedule Qty</th>
+                                    <!-- <th>Planned Qty / Day</th> -->
+                                    <th>Total Qty</th>
+                                </tr>
+                            </thead>
+                            <tbody id="planningTableBody">
+                                <tr>
+                                    <td colspan="6" class="text-center text-muted py-5">
+                                        <i class="bi bi-inbox fs-1 d-block mb-3"></i>
+                                        No data available. Upload a planning file first.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Pagination -->
+                    <div class="d-flex justify-content-between align-items-center mt-3" id="paginationContainer" style="display: none;">
+                        <div class="text-muted">
+                            Showing <span id="showingStart">0</span> to <span id="showingEnd">0</span> of <span id="totalItems">0</span> entries
+                        </div>
+                        <nav>
+                            <ul class="pagination mb-0" id="pagination"></ul>
+                        </nav>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- History Tab -->
+        <div class="tab-pane fade" id="historyPane">
+            <div class="card">
+                <div class="card-header">
+                    <i class="bi bi-clock-history me-2"></i>Upload History
+                </div>
+                <div class="card-body recent-uploads">
+                    {% if recent_plans %}
+                    {% for plan in recent_plans %}
+                    <div class="upload-item" data-id="{{ plan.id }}">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <h6 class="mb-1">{{ plan.filename }}</h6>
+                                <p class="text-muted mb-1">
+                                    <i class="bi bi-calendar me-1"></i>
+                                    {{ plan.planning_month }} - {{ plan.planning_year }}
+                                </p>
+                                <p class="text-muted small mb-0">
+                                    <i class="bi bi-person me-1"></i>{{ plan.uploaded_by }} |
+                                    <i class="bi bi-clock me-1"></i>{{ plan.uploaded_at }}
+                                </p>
+                            </div>
+                            <div class="text-end">
+                                <span class="badge bg-primary mb-2">{{ plan.total_rows }} rows</span>
+                                <div class="action-buttons">
+                                    <button class="btn btn-sm btn-primary view-data" data-id="{{ plan.id }}">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-danger delete-data" data-id="{{ plan.id }}">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                    {% else %}
+                    <div class="empty-state">
+                        <i class="bi bi-folder2-open"></i>
+                        <h5>No uploads yet</h5>
+                        <p>Upload your first planning file to get started</p>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- View Data Modal -->
+<div class="modal fade" id="viewDataModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Planning Data Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="modalDataContent">
+                    <div class="text-center py-5">
+                        <span class="loading-spinner"></span>
+                        <p class="mt-2">Loading data...</p>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/js/DataTables/datatables.js' %}"></script>
+<script src="{% static 'assets/js/DataTables/jquery.dataTables.min.js' %}"></script>
+
+<script>
+    // Global variables
+    let currentPlanningData = [];
+    let filteredData = [];
+    let currentPage = 1;
+    let currentPlanningId = null;
+    let allMachines = [];
+    let machineStatuses = {};
+    const itemsPerPage = 10;
+
+    // Initialize
+    document.addEventListener('DOMContentLoaded', async function () {
+        await loadMachineList();
+        initializeUploadForm();
+        initializeFilters();
+        initializeHistoryButtons();
+        loadPlanningData();
+    });
+
+
+    // Load machine names for dropdowns
+    async function loadMachineList() {
+        try {
+            const response = await fetch('{% url "get_machine_names" %}');
+            const result = await response.json();
+            allMachines = result.machines || [];
+        } catch (error) {
+            console.error('Failed to load machine list:', error);
+            showToast('Unable to load machines. You can still update after saving.', 'warning');
+        }
+    }
+
+    // Get machine status for a row
+    async function fetchMachineStatus(machineName) {
+        if (!machineName) return 'Unknown';
+
+        if (machineStatuses[ machineName ]) {
+            return machineStatuses[ machineName ];
+        }
+
+        try {
+            const response = await fetch(`{% url "get_machine_status" "PLACEHOLDER" %}`.replace('PLACEHOLDER', encodeURIComponent(machineName)));
+            const result = await response.json();
+            const status = result.machine_status || 'Unknown';
+            machineStatuses[ machineName ] = status;
+            return status;
+        } catch (error) {
+            console.error('Failed to fetch machine status for', machineName, error);
+            return 'Unknown';
+        }
+    }
+
+    // Show file information
+    function showFileInfo(file) {
+        const filePreview = document.getElementById('filePreview');
+        const fileName = document.getElementById('fileName');
+        const fileSize = document.getElementById('fileSize');
+
+        fileName.textContent = file.name;
+        fileSize.textContent = formatFileSize(file.size);
+        filePreview.style.display = 'block';
+    }
+
+    // Format file size
+    function formatFileSize(bytes) {
+        if (bytes === 0) return '0 Bytes';
+        const k = 1024;
+        const sizes = [ 'Bytes', 'KB', 'MB', 'GB' ];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[ i ];
+    }
+
+    // Initialize upload form
+    function initializeUploadForm() {
+        const uploadForm = document.getElementById('uploadForm');
+
+        if (!uploadForm) {
+            console.error("Upload form not found");
+            return;
+        }
+
+        uploadForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const fileInput = document.getElementById('planningFile');
+            if (!fileInput.files.length) {
+                showToast('Please select a file to upload', 'warning');
+                return;
+            }
+
+            const formData = new FormData(uploadForm);
+
+            // Show loading state
+            const uploadBtn = document.getElementById('uploadBtn');
+            const uploadBtnText = document.getElementById('uploadBtnText');
+            const uploadBtnSpinner = document.getElementById('uploadBtnSpinner');
+
+            uploadBtn.disabled = true;
+            uploadBtnText.style.display = 'none';
+            uploadBtnSpinner.style.display = 'inline-block';
+
+            try {
+                const response = await fetch('{% url "upload_planning_file" %}', {
+                    method: 'POST',
+                    body: formData,
+                    headers: {
+                        'X-CSRFToken': getCSRFToken()
+                    }
+                });
+
+                const result = await response.json();
+
+                if (result.status) {
+                    showToast(result.message, 'success');
+                    // Switch to data tab and load data
+                    document.getElementById('data-tab').click();
+                    loadPlanningData(result.planning_id);
+                    // Reset form
+                    uploadForm.reset();
+                    document.getElementById('filePreview').style.display = 'none';
+                } else {
+                    showToast(result.message, 'danger');
+                }
+            } catch (error) {
+                showToast('Error uploading file: ' + error.message, 'danger');
+            } finally {
+                uploadBtn.disabled = false;
+                uploadBtnText.style.display = 'inline-block';
+                uploadBtnSpinner.style.display = 'none';
+            }
+        });
+    }
+
+    // Get CSRF token
+    function getCSRFToken() {
+        return document.querySelector('[name=csrfmiddlewaretoken]').value;
+    }
+
+    // Initialize filters
+    function initializeFilters() {
+        document.getElementById('applyFilters').addEventListener('click', applyFilters);
+        document.getElementById('resetFilters').addEventListener('click', resetFilters);
+        document.getElementById('refreshData').addEventListener('click', () => loadPlanningData());
+        document.getElementById('exportData').addEventListener('click', exportData);
+    }
+
+    // Apply filters
+    function applyFilters() {
+        const month = document.getElementById('filterMonth').value;
+        const year = document.getElementById('filterYear').value;
+        const machine = document.getElementById('filterMachine').value;
+        const part = document.getElementById('filterPart').value;
+
+        filteredData = currentPlanningData.filter(row => {
+            if (month && row.planning_month !== month) return false;
+            if (year && row.planning_year != year) return false;
+            if (machine && row.Machine_ID !== machine) return false;
+            if (part && row.Part_No !== part) return false;
+            return true;
+        });
+
+        currentPage = 1;
+        renderTable();
+        showToast(`Found ${filteredData.length} matching records`, 'info');
+    }
+
+    // Reset filters
+    function resetFilters() {
+        document.getElementById('filterMonth').value = '';
+        document.getElementById('filterYear').value = '';
+        document.getElementById('filterMachine').value = '';
+        document.getElementById('filterPart').value = '';
+
+        filteredData = [ ...currentPlanningData ];
+        currentPage = 1;
+        renderTable();
+    }
+    // Load planning data
+    async function loadPlanningData(planningId = null) {
+
+        currentPlanningId = planningId || null;
+
+        const tableBody = document.getElementById('planningTableBody');
+
+        tableBody.innerHTML = `
+<tr>
+<td colspan="6" class="text-center py-5">
+<span class="loading-spinner"></span>
+<p class="mt-2">Loading data...</p>
+</td>
+</tr>
+`;
+
+        try {
+
+            let url = '{% url "get_planning_filter" %}';
+            let params = new URLSearchParams();
+
+            if (planningId) {
+
+                // Get specific planning data
+
+                const response = await fetch(`{% url "get_planning_data" "PLACEHOLDER" %}`.replace('PLACEHOLDER', planningId));
+
+                const result = await response.json();
+
+                if (result.status) {
+
+                    currentPlanningData = (result.data.data || []).map(row => ({ ...row, planning_id: planningId }));
+                    filteredData = [ ...currentPlanningData ];
+
+                    await Promise.all(currentPlanningData.map(async (row) => {
+                        if (row.Machine_ID) {
+                            machineStatuses[ row.Machine_ID ] = await fetchMachineStatus(row.Machine_ID);
+                        }
+                    }));
+
+                    populateFilters();
+                    renderTable();
+                    updatePagination();
+
+                }
+
+            }
+
+            else {
+
+                // Get all filtered data
+
+                const month = document.getElementById('filterMonth').value;
+                const year = document.getElementById('filterYear').value;
+                const machine = document.getElementById('filterMachine').value;
+                const part = document.getElementById('filterPart').value;
+
+                if (month) params.append('month', month);
+                if (year) params.append('year', year);
+                if (machine) params.append('machine_id', machine);
+                if (part) params.append('part_no', part);
+
+                const response = await fetch(url + '?' + params.toString());
+                const result = await response.json();
+
+                if (result.status && result.data.length) {
+
+                    // Combine all data
+
+                    currentPlanningData = result.data.flatMap(doc =>
+                        (doc.data || []).map(row => ({ ...row, planning_id: doc._id }))
+                    );
+                    filteredData = [ ...currentPlanningData ];
+
+                    await Promise.all(currentPlanningData.map(async (row) => {
+                        if (row.Machine_ID) {
+                            machineStatuses[ row.Machine_ID ] = await fetchMachineStatus(row.Machine_ID);
+                        }
+                    }));
+
+                    populateFilters();
+                    renderTable();
+                    updatePagination();
+
+                }
+
+                else {
+
+                    tableBody.innerHTML = `
+<tr>
+<td colspan="6" class="text-center text-muted py-5">
+<i class="bi bi-inbox fs-1 d-block mb-3"></i>
+No data available
+</td>
+</tr>
+`;
+
+                }
+
+            }
+
+        }
+
+        catch (error) {
+
+            console.error('Error loading data:', error);
+
+            tableBody.innerHTML = `
+<tr>
+<td colspan="6" class="text-center text-danger py-5">
+Error loading data
+</td>
+</tr>
+`;
+
+        }
+
+    }
+
+
+    // Populate filter dropdowns
+    function populateFilters() {
+
+        const machines = [ ...new Set(currentPlanningData.map(r => r.Machine_ID).filter(Boolean)) ];
+        const parts = [ ...new Set(currentPlanningData.map(r => r.Part_No).filter(Boolean)) ];
+
+        const machineSelect = document.getElementById('filterMachine');
+        const partSelect = document.getElementById('filterPart');
+
+        machineSelect.innerHTML =
+            '<option value="">All Machines</option>' +
+            machines.map(m => `<option value="${m}">${m}</option>`).join('');
+
+        partSelect.innerHTML =
+            '<option value="">All Parts</option>' +
+            parts.map(p => `<option value="${p}">${p}</option>`).join('');
+
+    }
+
+
+    // Render table
+    function renderTable() {
+
+        const tableBody = document.getElementById('planningTableBody');
+
+        if (!filteredData.length) {
+
+            tableBody.innerHTML = `
+<tr>
+<td colspan="12" class="text-center text-muted py-5">
+<i class="bi bi-inbox fs-1 d-block mb-3"></i>
+No data available
+</td>
+</tr>
+`;
+
+            return;
+
+        }
+
+        const start = (currentPage - 1) * itemsPerPage;
+        const end = start + itemsPerPage;
+
+        const pageData = filteredData.slice(start, end);
+
+        tableBody.innerHTML = pageData.map(row => {
+
+            const achievement = row.achievement_percentage || 0;
+
+            let statusClass = 'status-pending';
+            let statusText = row.performance_status || 'Pending';
+
+            if (achievement >= 100) {
+                statusClass = 'status-completed';
+                statusText = 'Completed';
+            }
+
+            else if (achievement >= 80) {
+                statusClass = 'status-progress';
+                statusText = 'In Progress';
+            }
+
+            const machineId = row.Machine_ID || '';
+            const machineOptions = allMachines.map(machine => {
+                const selected = machine === machineId ? 'selected' : '';
+                return `<option value="${machine}" ${selected}>${machine}</option>`;
+            }).join('');
+
+            const dailyTarget = row.daily_target || row.Scheduled_Qty || row.Target_Qty || 0;
+
+            return `
+<tr>
+<!-- <td>${row.Date || '-'}</td> -->
+<td>${row.Machine_Number || row.Customer || '-'}</td>
+<td>${row.Planned_Part_No || row.Project || '-'}</td>
+<td>${row.Schedule_Qty || row.Scheduled_Qty || 0}</td>
+<!-- <td>${row.Output_Per_Day || row.planned_qty_per_day || 0}</td> -->
+<td>${row.Total_Qty || row.total_planned_qty || 0}</td>
+</tr>
+`;
+
+        }).join('');
+
+        document.getElementById('showingStart').textContent = filteredData.length ? start + 1 : 0;
+        document.getElementById('showingEnd').textContent = Math.min(end, filteredData.length);
+        document.getElementById('totalItems').textContent = filteredData.length;
+
+    }
+    // Get progress color
+    function getProgressColor(percentage) {
+
+        if (percentage >= 100) return '#10b981';
+        if (percentage >= 80) return '#f59e0b';
+
+        return '#ef4444';
+
+    }
+
+    async function onMachineChange(rowNumber) {
+        const select = document.getElementById(`machineSelect-${rowNumber}`);
+        if (!select) return;
+
+        const machineName = select.value;
+        const status = await fetchMachineStatus(machineName);
+        document.getElementById(`machineStatus-${rowNumber}`).textContent = status;
+    }
+
+    async function updateMachineForRow(rowNumber, planningId = null) {
+
+        planningId = planningId || currentPlanningId;
+
+        if (!planningId) {
+            showToast('Please select or upload a plan first', 'warning');
+            return;
+        }
+
+        const select = document.getElementById(`machineSelect-${rowNumber}`);
+        if (!select) return;
+
+        const selectedMachine = select.value;
+
+        if (!selectedMachine) {
+            showToast('Please select a machine before updating', 'warning');
+            return;
+        }
+
+        try {
+
+            const payload = new URLSearchParams();
+            payload.append('planning_id', planningId);
+            payload.append('row_number', rowNumber);
+            payload.append('field_name', 'Machine_ID');
+            payload.append('field_value', selectedMachine);
+
+            const response = await fetch('{% url "update_planning_row" %}', {
+                method: 'POST',
+                headers: {
+                    'X-CSRFToken': getCSRFToken(),
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                },
+                body: payload.toString(),
+            });
+
+            const result = await response.json();
+
+            if (result.status) {
+                showToast('Machine updated successfully', 'success');
+            } else {
+                showToast(result.message || 'Update failed', 'danger');
+            }
+
+        } catch (error) {
+            console.error(error);
+            showToast('Error updating row', 'danger');
+        }
+    }
+
+    // Update pagination
+    function updatePagination() {
+
+        const totalPages = Math.ceil(filteredData.length / itemsPerPage);
+
+        const pagination = document.getElementById('pagination');
+        const container = document.getElementById('paginationContainer');
+
+        if (filteredData.length <= itemsPerPage) {
+
+            container.style.display = 'none';
+            return;
+
+        }
+
+        container.style.display = 'flex';
+
+        let paginationHTML = '';
+
+        // Previous button
+        paginationHTML += `
+<li class="page-item ${currentPage === 1 ? 'disabled' : ''}">
+<a class="page-link" href="javascript:void(0)" onclick="changePage(${currentPage - 1})">Previous</a>
+</li>
+`;
+
+        // Page numbers
+        for (let i = 1; i <= totalPages; i++) {
+
+            if (i === 1 || i === totalPages || (i >= currentPage - 2 && i <= currentPage + 2)) {
+
+                paginationHTML += `
+<li class="page-item ${i === currentPage ? 'active' : ''}">
+<a class="page-link" href="javascript:void(0)" onclick="changePage(${i})">${i}</a>
+</li>
+`;
+
+            }
+
+            else if (i === currentPage - 3 || i === currentPage + 3) {
+
+                paginationHTML += `
+<li class="page-item disabled">
+<span class="page-link">...</span>
+</li>
+`;
+
+            }
+
+        }
+
+        // Next button
+        paginationHTML += `
+<li class="page-item ${currentPage === totalPages ? 'disabled' : ''}">
+<a class="page-link" href="javascript:void(0)" onclick="changePage(${currentPage + 1})">Next</a>
+</li>
+`;
+
+        pagination.innerHTML = paginationHTML;
+
+    }
+
+
+    // Change page
+    function changePage(page) {
+
+        const totalPages = Math.ceil(filteredData.length / itemsPerPage);
+
+        if (page < 1 || page > totalPages) return;
+
+        currentPage = page;
+
+        renderTable();
+        updatePagination();
+
+    }
+
+
+    // Initialize history buttons
+    function initializeHistoryButtons() {
+
+        document.querySelectorAll('.view-data').forEach(btn => {
+
+            btn.addEventListener('click', async (e) => {
+
+                const id = e.currentTarget.dataset.id;
+
+                const modal = new bootstrap.Modal(document.getElementById('viewDataModal'));
+                modal.show();
+
+                try {
+
+                    const response = await fetch(`{% url "get_planning_data" "PLACEHOLDER" %}`.replace('PLACEHOLDER', id));
+
+                    const result = await response.json();
+
+                    if (result.status) {
+
+                        const data = result.data.data || [];
+
+                        document.getElementById('modalDataContent').innerHTML = renderModalTable(data);
+
+                    }
+
+                }
+
+                catch (error) {
+
+                    document.getElementById('modalDataContent').innerHTML =
+                        '<p class="text-danger">Error loading data</p>';
+
+                }
+
+            });
+
+        });
+
+
+        document.querySelectorAll('.delete-data').forEach(btn => {
+
+            btn.addEventListener('click', async (e) => {
+
+                const id = e.currentTarget.dataset.id;
+
+                if (confirm('Are you sure you want to delete this planning data?')) {
+
+                    try {
+
+                        const formData = new FormData();
+
+                        formData.append('planning_id', id);
+
+                        const response = await fetch('{% url "delete_planning_data" %}', {
+                            method: 'POST',
+                            body: formData,
+                            headers: { 'X-CSRFToken': getCSRFToken() }
+                        });
+
+                        const result = await response.json();
+
+                        if (result.status) {
+
+                            showToast('Data deleted successfully', 'success');
+
+                            location.reload();
+
+                        }
+
+                        else {
+
+                            showToast(result.message, 'danger');
+
+                        }
+
+                    }
+
+                    catch (error) {
+
+                        showToast('Error deleting data', 'danger');
+
+                    }
+
+                }
+
+            });
+
+        });
+
+    }
+
+
+    // Render modal table
+    function renderModalTable(data) {
+
+        if (!data.length)
+            return '<p class="text-muted">No data available</p>';
+
+        let html = '<div class="table-responsive"><table class="table table-sm table-bordered">';
+
+        html += '<thead><tr>';
+
+        Object.keys(data[ 0 ]).forEach(key => {
+
+            if (![ 'row_number', 'planning_month', 'planning_year' ].includes(key)) {
+
+                html += `<th>${key}</th>`;
+
+            }
+
+        });
+
+        html += '</tr></thead><tbody>';
+
+        data.forEach(row => {
+
+            html += '<tr>';
+
+            Object.entries(row).forEach(([ key, value ]) => {
+
+                if (![ 'row_number', 'planning_month', 'planning_year' ].includes(key)) {
+
+                    html += `<td>${value}</td>`;
+
+                }
+
+            });
+
+            html += '</tr>';
+
+        });
+
+        html += '</tbody></table></div>';
+
+        return html;
+
+    }
+
+    function showToast(message, type = "info") {
+
+        const container = document.getElementById("toastContainer");
+
+        const colors = {
+            success: "#10b981",
+            danger: "#ef4444",
+            warning: "#f59e0b",
+            info: "#0ea5e9"
+        };
+
+        const toast = document.createElement("div");
+        toast.className = "custom-toast";
+        toast.style.background = colors[ type ] || "#333";
+        toast.style.color = "#fff";
+
+        toast.innerText = message;
+
+        container.appendChild(toast);
+
+        setTimeout(() => {
+            toast.remove();
+        }, 3000);
+    }
+    function exportData() {
+
+        if (!filteredData.length) {
+            showToast("No data to export", "warning");
+            return;
+        }
+
+        let csv = [];
+
+        // headers
+        const headers = [
+            "Date", "Day", "Shift", "Machine ID", "Machine Name",
+            "Part No", "Part Name", "Target Qty", "Actual Qty", "Achievement", "Status"
+        ];
+
+        csv.push(headers.join(","));
+
+        // rows
+        filteredData.forEach(row => {
+
+            const achievement = row.achievement_percentage || 0;
+
+            let status = "Pending";
+
+            if (achievement >= 100) {
+                status = "Completed";
+            }
+            else if (achievement >= 80) {
+                status = "In Progress";
+            }
+
+            csv.push([
+                row.Date || '',
+                row.Day || '',
+                row.Shift || '',
+                row.Machine_ID || '',
+                row.Machine_Name || '',
+                row.Part_No || '',
+                row.Part_Name || '',
+                row.Target_Qty || 0,
+                status
+            ].join(","));
+
+        });
+
+        // create download file
+        const csvFile = new Blob([ csv.join("\n") ], { type: "text/csv" });
+
+        const downloadLink = document.createElement("a");
+        downloadLink.href = URL.createObjectURL(csvFile);
+        downloadLink.download = "production_planning.csv";
+
+        document.body.appendChild(downloadLink);
+        downloadLink.click();
+        document.body.removeChild(downloadLink);
+
+    }
+</script>
+
+{% endblock %}

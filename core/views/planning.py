@@ -1,14 +1,10 @@
-"""
-Views for Timing Sprocket Capacity Planning module.
-Handles Excel upload, processing, and data visualization.
-"""
-
 import pandas as pd
 import json
 import traceback
+import calendar
 from datetime import datetime
 from bson import ObjectId
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.views.decorators.http import require_POST
@@ -16,9 +12,20 @@ from django.views.decorators.csrf import csrf_exempt
 from django.core.files.storage import FileSystemStorage
 from django.conf import settings
 import os
+import re
 
 from core.mongo_connection import get_db_connection_machine
 from core.utils import log_event
+
+from ..components.excel_parser import (
+    parse_planning_file,
+    read_excel_file,
+    parse_planning_data,
+    get_clean_datatable_data,
+)
+from ..components.planning_parser import (
+    parse_machine_planning_file,
+)
 
 
 def planning_view(request):
@@ -89,48 +96,76 @@ def upload_planning_file(request):
         filename = fs.save(uploaded_file.name, uploaded_file)
         file_path = os.path.join(settings.MEDIA_ROOT, "planning", filename)
 
-        # Read Excel file
-        try:
-            # Try to read all sheets from the Excel file
-            excel_file = pd.ExcelFile(file_path)
-            sheet_names = excel_file.sheet_names
+        # Get the planning month/year from the request or extract from filename
+        planning_month = request.POST.get("planning_month", "")
+        planning_year = request.POST.get("planning_year", "")
 
-            # Process the first sheet or the main planning sheet
-            df = pd.read_excel(
-                file_path, sheet_name=sheet_names[0] if sheet_names else 0
+        # Extract month and year from filename if not provided
+        if not planning_month or not planning_year:
+            # Try to extract from filename (e.g., "Timing sprocket capacity planning -JAN-2026")
+            match = re.search(r"([A-Za-z]+)-(\d{4})", uploaded_file.name)
+            if match:
+                planning_month = match.group(1).upper()
+                planning_year = match.group(2)
+            else:
+                planning_month = datetime.now().strftime("%b").upper()
+                planning_year = datetime.now().year
+
+        # Convert planning_year to int if it's a string
+        if planning_year:
+            try:
+                planning_year = int(planning_year)
+            except (ValueError, TypeError):
+                planning_year = datetime.now().year
+
+        # Read and parse Excel file using machine planning parser
+        try:
+            # Try machine planning parser first
+            planning_data, metadata = parse_machine_planning_file(
+                file_path, planning_month=planning_month, planning_year=planning_year
             )
 
-            # Clean column names (remove extra spaces)
-            df.columns = df.columns.str.strip()
+            # If machine parser fails, try the original parser
+            if not planning_data or metadata.get("status") == "error":
+                planning_data, metadata = parse_planning_file(
+                    file_path,
+                    planning_month=planning_month,
+                    planning_year=planning_year,
+                )
 
-            # Get the planning month/year from the request or extract from filename
-            planning_month = request.POST.get("planning_month", "")
-            planning_year = request.POST.get("planning_year", "")
+            sheet_names = metadata.get("sheets", [])
 
-            # Extract month and year from filename if not provided
-            if not planning_month or not planning_year:
-                # Try to extract from filename (e.g., "Timing sprocket capacity planning -JAN-2026")
-                import re
+            # Check if parsing was successful
+            if metadata.get("status") == "error":
+                return JsonResponse(
+                    {
+                        "status": False,
+                        "message": metadata.get("error", "Failed to parse Excel file"),
+                        "debug": {
+                            "sheets": sheet_names,
+                            "detected_sheet": metadata.get("detected_sheet"),
+                        },
+                    }
+                )
 
-                match = re.search(r"([A-Za-z]+)-(\d{4})", uploaded_file.name)
-                if match:
-                    planning_month = match.group(1).upper()
-                    planning_year = match.group(2)
-                else:
-                    planning_month = datetime.now().strftime("%b").upper()
-                    planning_year = datetime.now().year
+            if not planning_data:
+                return JsonResponse(
+                    {
+                        "status": False,
+                        "message": "No valid data found in the Excel file. Please check the file format.",
+                        "debug": {
+                            "sheets": sheet_names,
+                            "detected_sheet": metadata.get("detected_sheet"),
+                            "header_row": metadata.get("header_row"),
+                            "total_rows": metadata.get("total_rows", 0),
+                            "columns_found": metadata.get("columns_found", []),
+                        },
+                    }
+                )
 
         except Exception as e:
             return JsonResponse(
                 {"status": False, "message": f"Error reading Excel file: {str(e)}"}
-            )
-
-        # Process the data
-        planning_data = process_planning_data(df, planning_month, planning_year)
-
-        if not planning_data:
-            return JsonResponse(
-                {"status": False, "message": "No valid data found in the Excel file"}
             )
 
         # Store in MongoDB
@@ -139,14 +174,18 @@ def upload_planning_file(request):
         # Create document with metadata
         planning_document = {
             "filename": uploaded_file.name,
-            "planning_month": planning_month,
-            "planning_year": int(planning_year),
+            "planning_month": planning_month.upper() if planning_month else "JAN",
+            "planning_year": (
+                int(planning_year) if planning_year else datetime.now().year
+            ),
             "uploaded_at": datetime.now(),
             "uploaded_by": request.session.get("employee_name", "Unknown"),
             "total_rows": len(planning_data),
             "data": planning_data,
-            "sheet_names": sheet_names,
+            "sheet_names": metadata.get("sheets", []),
             "status": "processed",
+            "detected_sheet": metadata.get("detected_sheet"),
+            "header_row": metadata.get("header_row"),
         }
 
         # Insert into MongoDB
@@ -163,8 +202,13 @@ def upload_planning_file(request):
                 "message": "File uploaded and processed successfully",
                 "planning_id": planning_id,
                 "total_rows": len(planning_data),
-                "month": planning_month,
-                "year": planning_year,
+                "month": planning_month.upper() if planning_month else "JAN",
+                "year": int(planning_year) if planning_year else datetime.now().year,
+                "detected_sheet": metadata.get("detected_sheet"),
+                "debug": {
+                    "header_row": metadata.get("header_row"),
+                    "columns_found": metadata.get("columns_found", []),
+                },
             }
         )
 
@@ -176,96 +220,70 @@ def upload_planning_file(request):
 
 
 def process_planning_data(df, planning_month, planning_year):
-    """
-    Process and validate the planning data from DataFrame.
-    """
+
     processed_data = []
 
-    # Expected columns for timing sprocket capacity planning
-    # Adjust based on actual Excel structure
-    expected_columns = [
-        "Date",
-        "Day",
-        "Shift",
-        "Machine_ID",
-        "Machine_Name",
-        "Part_No",
-        "Part_Name",
-        "Target_Qty",
-        "Actual_Qty",
-        "Efficiency",
-        "Status",
-    ]
+    month_map = {
+        "JAN": 1,
+        "FEB": 2,
+        "MAR": 3,
+        "APR": 4,
+        "MAY": 5,
+        "JUN": 6,
+        "JUL": 7,
+        "AUG": 8,
+        "SEP": 9,
+        "OCT": 10,
+        "NOV": 11,
+        "DEC": 12,
+    }
 
-    # Try to match columns (case-insensitive)
-    column_mapping = {}
-    for col in df.columns:
-        col_lower = col.lower().strip()
-        for expected in expected_columns:
-            if expected.lower() in col_lower:
-                column_mapping[col] = expected
-                break
+    month_number = month_map.get(planning_month.upper())
+    year = int(planning_year)
 
-    # If no mapping found, use the columns as-is
-    if not column_mapping:
-        column_mapping = {col: col for col in df.columns}
+    row_counter = 1
 
-    # Process each row
-    for index, row in df.iterrows():
-        try:
-            # Skip empty rows
-            if row.isna().all():
-                continue
+    for _, row in df.iterrows():
 
-            # Create record
-            record = {
-                "row_number": index + 1,
-                "planning_month": planning_month,
-                "planning_year": planning_year,
-            }
+        customer = str(row.get("Customer", "")).strip()
+        project = str(row.get("Project", "")).strip()
 
-            # Map columns to expected fields
-            for original_col, expected_col in column_mapping.items():
-                value = row[original_col]
+        scheduled_qty = row.get("Mktg Schedule", 0)
+        planned_qty = row.get("Production Commit (No's)", 0)
 
-                # Handle NaN values
-                if pd.isna(value):
-                    value = None
-                elif isinstance(value, (int, float)):
-                    if expected_col in ["Target_Qty", "Actual_Qty"]:
-                        value = int(value) if not pd.isna(value) else 0
-                    elif expected_col == "Efficiency":
-                        value = round(float(value), 2) if not pd.isna(value) else 0.0
-                    else:
-                        value = value
-                else:
-                    value = str(value).strip() if value else ""
-
-                record[expected_col] = value
-
-            # Add computed fields
-            if record.get("Target_Qty") and record.get("Actual_Qty"):
-                if record["Target_Qty"] > 0:
-                    record["achievement_percentage"] = round(
-                        (record["Actual_Qty"] / record["Target_Qty"]) * 100, 2
-                    )
-                else:
-                    record["achievement_percentage"] = 0
-
-            # Determine status based on achievement
-            achievement = record.get("achievement_percentage", 0)
-            if achievement >= 100:
-                record["performance_status"] = "Completed"
-            elif achievement >= 80:
-                record["performance_status"] = "In Progress"
-            else:
-                record["performance_status"] = "Pending"
-
-            processed_data.append(record)
-
-        except Exception as e:
-            print(f"Error processing row {index}: {str(e)}")
+        if pd.isna(customer) or pd.isna(project):
             continue
+
+        try:
+            scheduled_qty = int(scheduled_qty)
+        except:
+            scheduled_qty = 0
+
+        try:
+            planned_qty = int(planned_qty)
+        except:
+            planned_qty = 0
+
+        if planned_qty <= 0:
+            continue
+
+        record = {
+            "row_number": row_counter,
+            "planning_month": planning_month,
+            "planning_year": planning_year,
+            "Date": f"{year}-{month_number:02d}-01",
+            "Customer": customer,
+            "Project": project,
+            "Scheduled_Qty": scheduled_qty,
+            "Planned_Qty": planned_qty,
+            "Mktg Schedule": scheduled_qty,
+            "Production Commit": planned_qty,
+            "planned_qty_per_day": planned_qty,
+            "total_planned_qty": planned_qty,
+        }
+
+        processed_data.append(record)
+        row_counter += 1
 
     return processed_data
 
@@ -490,50 +508,21 @@ def download_planning_template(request):
     """
     Download a blank planning template Excel file.
     """
-    from django.http import HttpResponse
 
     try:
-        # Create a DataFrame with the expected columns
+        # Excel columns exactly like the template
         columns = [
-            "Date",
-            "Day",
-            "Shift",
-            "Machine_ID",
-            "Machine_Name",
-            "Part_No",
-            "Part_Name",
-            "Target_Qty",
-            "Actual_Qty",
-            "Efficiency",
-            "Status",
+            "Part No",
+            "Customer",
+            "Scheduled qty",
+            "Machine",
+            "Target / Day",
         ]
 
-        # Create sample data
-        sample_data = []
-        for i in range(1, 6):  # 5 sample rows
-            sample_data.append(
-                {
-                    "Date": f"2026-01-{i:02d}",
-                    "Day": (
-                        ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"][i - 1]
-                        if i <= 5
-                        else "Monday"
-                    ),
-                    "Shift": "A",
-                    "Machine_ID": f"MC{100+i}",
-                    "Machine_Name": f"Machine {i}",
-                    "Part_No": f"P{i:03d}",
-                    "Part_Name": f"Part {i}",
-                    "Target_Qty": 100 * i,
-                    "Actual_Qty": 0,
-                    "Efficiency": 0.0,
-                    "Status": "Pending",
-                }
-            )
+        # Create empty dataframe (blank template)
+        df = pd.DataFrame(columns=columns)
 
-        df = pd.DataFrame(sample_data, columns=columns)
-
-        # Create Excel response
+        # Excel response
         response = HttpResponse(
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         )
@@ -541,7 +530,7 @@ def download_planning_template(request):
             'attachment; filename="planning_template.xlsx"'
         )
 
-        # Write to Excel
+        # Write Excel
         with pd.ExcelWriter(response, engine="openpyxl") as writer:
             df.to_excel(writer, index=False, sheet_name="Planning")
 
@@ -550,3 +539,510 @@ def download_planning_template(request):
     except Exception as e:
         messages.error(request, f"Error generating template: {str(e)}")
         return redirect("planning_view")
+
+
+def get_planned_part_nos(request):
+    """
+    Get unique Planned Part Nos from the uploaded planning data.
+    Used for Daily Plan tab filter.
+    """
+    db = plant_code = ""
+    if not plant_code:
+        plant_code = request.session.get("plant_code")
+
+    if not plant_code:
+        return JsonResponse({"status": False, "message": "Session expired"})
+
+    db = get_db_connection_machine(plant_code)
+
+    try:
+        planning_month = request.GET.get("month", "")
+        planning_year = request.GET.get("year", "")
+
+        query = {}
+        if planning_month:
+            query["planning_month"] = planning_month.upper()
+        if planning_year:
+            query["planning_year"] = int(planning_year)
+
+        planning_collection = db["PMS_timing_sprocket_planning"]
+
+        # Get the most recent planning data if no month/year specified
+        if not planning_month and not planning_year:
+            plan = planning_collection.find_one(sort=[("uploaded_at", -1)])
+        else:
+            plan = planning_collection.find_one(query, sort=[("uploaded_at", -1)])
+
+        if not plan:
+            return JsonResponse(
+                {"status": True, "part_nos": [], "debug": "No plan found"}
+            )
+
+        # Get first row to see field names
+        sample_data = plan.get("data", [])[:1]
+        field_names = list(sample_data[0].keys()) if sample_data else []
+
+        # Extract unique Planned Part Nos
+        part_nos = set()
+        for row in plan.get("data", []):
+            # Try multiple field names for compatibility
+            part_no = (
+                row.get("Planned_Part_No")
+                or row.get("Planned_Part_No")
+                or row.get("Part_No")
+                or row.get("Part_No")
+                or row.get("Project")
+                or row.get("planned_part_no")
+            )
+            if (
+                part_no
+                and str(part_no).strip()
+                and str(part_no).lower() not in ["nan", "none", ""]
+            ):
+                part_nos.add(str(part_no).strip())
+
+        return JsonResponse(
+            {
+                "status": True,
+                "part_nos": sorted(list(part_nos)),
+                "debug": {
+                    "sample_field_names": field_names,
+                    "total_rows": len(plan.get("data", [])),
+                    "sample_part_no": list(part_nos)[:3] if part_nos else [],
+                },
+            }
+        )
+
+    except Exception as e:
+        import traceback
+
+        traceback.print_exc()
+        return JsonResponse({"status": False, "message": str(e)})
+
+
+def get_machines_for_part(request):
+    """
+    Get machines planned for a specific Planned Part No.
+    Returns default machine and all other available machines.
+    """
+    db = plant_code = ""
+    if not plant_code:
+        plant_code = request.session.get("plant_code")
+
+    if not plant_code:
+        return JsonResponse({"status": False, "message": "Session expired"})
+
+    db = get_db_connection_machine(plant_code)
+
+    try:
+        part_no = request.GET.get("part_no", "")
+        planning_month = request.GET.get("month", "")
+        planning_year = request.GET.get("year", "")
+
+        if not part_no:
+            return JsonResponse({"status": False, "message": "Part No is required"})
+
+        query = {}
+        if planning_month:
+            query["planning_month"] = planning_month.upper()
+        if planning_year:
+            query["planning_year"] = int(planning_year)
+
+        planning_collection = db["PMS_timing_sprocket_planning"]
+
+        # Get the most recent planning data if no month/year specified
+        if not planning_month and not planning_year:
+            plan = planning_collection.find_one(sort=["uploaded_at", -1])
+        else:
+            plan = planning_collection.find_one(query, sort=["uploaded_at", -1])
+
+        if not plan:
+            return JsonResponse(
+                {
+                    "status": True,
+                    "default_machine": None,
+                    "all_machines": [],
+                    "schedule_qty": 0,
+                    "total_qty": 0,
+                }
+            )
+
+        # Find machines for the selected part
+        machines_data = []
+        for row in plan.get("data", []):
+            # Try both field names for compatibility
+            row_part_no = (
+                row.get("Planned_Part_No") or row.get("Part_No") or row.get("Project")
+            )
+
+            if str(row_part_no).strip() == part_no.strip():
+                machine = (
+                    row.get("Machine_Number")
+                    or row.get("Machine_ID")
+                    or row.get("Customer")
+                )
+                schedule_qty = row.get("Schedule_Qty") or row.get("Scheduled_Qty") or 0
+                total_qty = row.get("Total_Qty") or row.get("total_planned_qty") or 0
+                output_per_day = (
+                    row.get("Output_Per_Day") or row.get("planned_qty_per_day") or 0
+                )
+
+                machines_data.append(
+                    {
+                        "machine": str(machine).strip() if machine else "",
+                        "schedule_qty": int(schedule_qty) if schedule_qty else 0,
+                        "total_qty": int(total_qty) if total_qty else 0,
+                        "output_per_day": int(output_per_day) if output_per_day else 0,
+                    }
+                )
+
+        if not machines_data:
+            return JsonResponse(
+                {
+                    "status": True,
+                    "default_machine": None,
+                    "all_machines": [],
+                    "schedule_qty": 0,
+                    "total_qty": 0,
+                }
+            )
+
+        # Get all unique machines for dropdown
+        all_machines = [m["machine"] for m in machines_data if m["machine"]]
+
+        # Default machine is the one with highest total qty (most planned)
+        default_machine_data = max(machines_data, key=lambda x: x["total_qty"])
+        default_machine = default_machine_data["machine"]
+
+        return JsonResponse(
+            {
+                "status": True,
+                "default_machine": default_machine,
+                "all_machines": all_machines,
+                "schedule_qty": default_machine_data["schedule_qty"],
+                "total_qty": default_machine_data["total_qty"],
+                "output_per_day": default_machine_data["output_per_day"],
+                "machines_data": machines_data,
+            }
+        )
+
+    except Exception as e:
+        return JsonResponse({"status": False, "message": str(e)})
+
+
+def get_today_planned_parts(request):
+    """
+    Get planned part numbers for today's date.
+    Reads the Excel date columns (1,2,3...31) and finds parts planned for today.
+    """
+    db = plant_code = ""
+    if not plant_code:
+        plant_code = request.session.get("plant_code")
+
+    if not plant_code:
+        return JsonResponse({"status": False, "message": "Session expired"})
+
+    db = get_db_connection_machine(plant_code)
+
+    try:
+        # Get today's date
+        today = datetime.now()
+        today_day = today.day
+        planning_month = request.GET.get("month", "")
+        planning_year = request.GET.get("year", "")
+
+        query = {}
+        if planning_month:
+            query["planning_month"] = planning_month.upper()
+        if planning_year:
+            query["planning_year"] = int(planning_year)
+
+        planning_collection = db["PMS_timing_sprocket_planning"]
+
+        # Get the most recent planning data
+        plan = planning_collection.find_one(query, sort=[("uploaded_at", -1)])
+
+        if not plan:
+            return JsonResponse(
+                {
+                    "status": True,
+                    "today_parts": [],
+                    "today_date": today.strftime("%Y-%m-%d"),
+                    "today_day": today_day,
+                    "message": "No planning data found",
+                }
+            )
+
+        # Find parts planned for today
+        today_parts = []
+        seen_parts = set()
+
+        for row in plan.get("data", []):
+            part_no = (
+                row.get("Planned_Part_No") or row.get("Part_No") or row.get("Project")
+            )
+            machine = (
+                row.get("Machine_Number")
+                or row.get("Machine_ID")
+                or row.get("Customer", "")
+            )
+            schedule_qty = row.get("Schedule_Qty") or row.get("Scheduled_Qty") or 0
+            output_per_day = (
+                row.get("Output_Per_Day") or row.get("planned_qty_per_day") or 0
+            )
+            total_qty = row.get("Total_Qty") or row.get("total_planned_qty") or 0
+
+            # Get dates array - check if today is in the dates list
+            dates_list = row.get("Dates", [])
+
+            # Check if today is in the dates list (could be int or string)
+            today_in_dates = False
+            if dates_list:
+                today_in_dates = today_day in dates_list or str(today_day) in [
+                    str(d) for d in dates_list
+                ]
+
+            # Also check numeric columns in the row
+            if not today_in_dates:
+                date_cols = [
+                    int(c)
+                    for c in row.keys()
+                    if str(c).isdigit() and 1 <= int(str(c)) <= 31
+                ]
+                if today_day in date_cols:
+                    today_in_dates = True
+
+            if part_no and today_in_dates:
+                part_str = str(part_no).strip()
+                if part_str not in seen_parts:
+                    seen_parts.add(part_str)
+                    today_parts.append(
+                        {
+                            "part_no": part_str,
+                            "machine": str(machine).strip() if machine else "",
+                            "schedule_qty": int(schedule_qty) if schedule_qty else 0,
+                            "output_per_day": (
+                                int(output_per_day) if output_per_day else 0
+                            ),
+                            "total_qty": int(total_qty) if total_qty else 0,
+                        }
+                    )
+
+        return JsonResponse(
+            {
+                "status": True,
+                "today_parts": today_parts,
+                "today_date": today.strftime("%Y-%m-%d"),
+                "today_day": today_day,
+                "total_count": len(today_parts),
+            }
+        )
+
+    except Exception as e:
+        import traceback
+
+        traceback.print_exc()
+        return JsonResponse({"status": False, "message": str(e)})
+
+
+def get_machines_from_pms(request):
+    """
+    Get all machines from PMS_machine_info collection for the selected plant.
+    """
+    db = plant_code = ""
+    if not plant_code:
+        plant_code = request.session.get("plant_code")
+
+    if not plant_code:
+        return JsonResponse({"status": False, "message": "Session expired"})
+
+    db = get_db_connection_machine(plant_code)
+
+    try:
+        machine_collection = db["PMS_machine_info"]
+
+        # Get all machines - use distinct to get unique machine names
+        all_machines = machine_collection.distinct("machine_name")
+
+        # Also get full documents for additional info
+        machines = list(
+            machine_collection.find(
+                {}, {"_id": 0, "machine_name": 1, "cell_id": 1, "machine_type": 1}
+            ).sort("machine_name", 1)
+        )
+
+        machine_list = []
+        # Use machines from the full documents
+        for m in machines:
+            machine_name = m.get("machine_name", "")
+            cell_id = m.get("cell_id", "")
+            machine_type = m.get("machine_type", "")
+
+            if machine_name:
+                machine_list.append(
+                    {
+                        "machine_id": machine_name,
+                        "machine_name": machine_name,
+                        "cell_id": cell_id,
+                        "machine_type": machine_type,
+                        "display_name": machine_name,
+                    }
+                )
+
+        # If no machines found with full documents, use distinct
+        if not machine_list and all_machines:
+            for machine_name in all_machines:
+                if machine_name:
+                    machine_list.append(
+                        {
+                            "machine_id": machine_name,
+                            "machine_name": machine_name,
+                            "cell_id": "",
+                            "machine_type": "",
+                            "display_name": machine_name,
+                        }
+                    )
+
+        return JsonResponse(
+            {"status": True, "machines": machine_list, "total": len(machine_list)}
+        )
+
+    except Exception as e:
+        import traceback
+
+        traceback.print_exc()
+        return JsonResponse({"status": False, "message": str(e)})
+
+
+@require_POST
+def save_daily_plan(request):
+    """
+    Save the daily plan entry when user selects a machine and clicks Update.
+    """
+    db = plant_code = ""
+    if not plant_code:
+        plant_code = request.session.get("plant_code")
+
+    if not plant_code:
+        return JsonResponse({"status": False, "message": "Session expired"})
+
+    db = get_db_connection_machine(plant_code)
+
+    try:
+        import json
+
+        data = json.loads(request.body.decode("utf-8"))
+
+        part_no = data.get("part_no", "")
+        machine = data.get("machine", "")
+        schedule_qty = data.get("schedule_qty", 0)
+        output_per_day = data.get("output_per_day", 0)
+        total_qty = data.get("total_qty", 0)
+        planning_month = data.get("planning_month", "")
+        planning_year = data.get("planning_year", datetime.now().year)
+
+        if not part_no or not machine:
+            return JsonResponse(
+                {"status": False, "message": "Part No and Machine are required"}
+            )
+
+        # Get today's date
+        today = datetime.now()
+
+        # Create or update daily plan collection
+        daily_plan_collection = db["PMS_daily_planning"]
+
+        # Check if entry exists for today, part_no, machine
+        existing = daily_plan_collection.find_one(
+            {"date": today.strftime("%Y-%m-%d"), "part_no": part_no, "machine": machine}
+        )
+
+        if existing:
+            # Update existing entry
+            daily_plan_collection.update_one(
+                {"_id": existing["_id"]},
+                {
+                    "$set": {
+                        "schedule_qty": int(schedule_qty),
+                        "output_per_day": int(output_per_day),
+                        "total_qty": int(total_qty),
+                        "updated_at": datetime.now(),
+                        "updated_by": request.session.get("employee_name", "Unknown"),
+                    }
+                },
+            )
+            return JsonResponse(
+                {
+                    "status": True,
+                    "message": "Daily plan updated successfully",
+                    "id": str(existing["_id"]),
+                }
+            )
+        else:
+            # Create new entry
+            daily_plan_doc = {
+                "date": today.strftime("%Y-%m-%d"),
+                "planning_month": (
+                    planning_month.upper()
+                    if planning_month
+                    else today.strftime("%b").upper()
+                ),
+                "planning_year": int(planning_year) if planning_year else today.year,
+                "part_no": part_no,
+                "machine": machine,
+                "schedule_qty": int(schedule_qty) if schedule_qty else 0,
+                "output_per_day": int(output_per_day) if output_per_day else 0,
+                "total_qty": int(total_qty) if total_qty else 0,
+                "created_at": datetime.now(),
+                "created_by": request.session.get("employee_name", "Unknown"),
+                "plant_code": plant_code,
+            }
+
+            result = daily_plan_collection.insert_one(daily_plan_doc)
+            return JsonResponse(
+                {
+                    "status": True,
+                    "message": "Daily plan saved successfully",
+                    "id": str(result.inserted_id),
+                }
+            )
+
+    except Exception as e:
+        import traceback
+
+        traceback.print_exc()
+        return JsonResponse({"status": False, "message": str(e)})
+
+
+def get_daily_plan_entries(request):
+    """
+    Get all daily plan entries for today.
+    """
+    db = plant_code = ""
+    if not plant_code:
+        plant_code = request.session.get("plant_code")
+
+    if not plant_code:
+        return JsonResponse({"status": False, "message": "Session expired"})
+
+    db = get_db_connection_machine(plant_code)
+
+    try:
+        today = datetime.now().strftime("%Y-%m-%d")
+
+        daily_plan_collection = db["PMS_daily_planning"]
+
+        entries = list(
+            daily_plan_collection.find({"date": today}).sort("created_at", -1)
+        )
+
+        for entry in entries:
+            entry["_id"] = str(entry.pop("_id"))
+
+        return JsonResponse({"status": True, "entries": entries, "total": len(entries)})
+
+    except Exception as e:
+        import traceback
+
+        traceback.print_exc()
+        return JsonResponse({"status": False, "message": str(e)})

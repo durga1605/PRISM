@@ -56,40 +56,36 @@
         font-weight: 700;
     }
 
-    /* ===== Layout Matching Colors ===== */
-
-    /* ===== PROPER MATCHING COLORS ===== */
-
     .bg-total {
-        background: linear-gradient(135deg,#062E5C,#114B9B);
+        background: linear-gradient(135deg,#2563EB,#1E40AF); /* Blue */
     }
 
     .bg-due {
-        background: linear-gradient(135deg,#5E6C7A,#7A8794);
+        background: linear-gradient(135deg,#F59E0B,#D97706); /* Amber */
     }
 
     .bg-over {
-        background: linear-gradient(135deg,#B71C1C,#D32F2F);
+        background: linear-gradient(135deg,#EF4444,#B91C1C); /* Red */
     }
 
     .bg-scheduled {
-        background: linear-gradient(135deg,#1F7A8C,#2E8B8B);
+        background: linear-gradient(135deg,#14B8A6,#0F766E); /* Teal */
     }
 
     .bg-completed {
-        background: linear-gradient(135deg,#7FB77E,#9BCF9B);
+        background: linear-gradient(135deg,#22C55E,#15803D); /* Green */
     }
 
     .bg-approved {
-        background: linear-gradient(135deg,#0B3C8A,#345E8C);
+        background: linear-gradient(135deg,#6366F1,#4338CA); /* Indigo */
     }
 
     .bg-service {
-        background: linear-gradient(135deg,#1F7A8C,#3A86A8);
+        background: linear-gradient(135deg,#06B6D4,#0E7490); /* Cyan */
     }
 
     .bg-reject {
-        background: linear-gradient(135deg,#8B0000,#C62828);
+        background: linear-gradient(135deg,#F43F5E,#9F1239); /* Rose */
     }
 
     /* ================= SECTION BOX ================= */
@@ -101,6 +97,7 @@
         border-radius: 2px;
         box-shadow: 0 4px 18px rgba(0,0,0,0.05);
     }
+
 
     .section-box h5 {
         font-weight: 600;
@@ -116,43 +113,43 @@
     <div class="kpi-wrapper">
 
         <div class="dashboard-card bg-total">
-            <span>TOTAL</span>
-            <h3>{{ total }}</h3>
+            <span class='fw-bolder'>TOTAL</span>
+            <h3 class='text-white'>{{ total }}</h3>
         </div>
 
         <div class="dashboard-card bg-due">
-            <span>DUE SOON</span>
-            <h3>{{ due_soon }}</h3>
+            <span class='fw-bolder'>DUE SOON</span>
+            <h3 class='text-white'>{{ due_soon }}</h3>
         </div>
 
         <div class="dashboard-card bg-over">
-            <span>OVERDUE</span>
-            <h3>{{ overdue }}</h3>
+            <span class='fw-bolder'>OVERDUE</span>
+            <h3 class='text-white'>{{ overdue }}</h3>
         </div>
 
         <div class="dashboard-card bg-scheduled">
-            <span>SCHEDULED</span>
-            <h3>{{ scheduled }}</h3>
+            <span class='fw-bolder'>SCHEDULED</span>
+            <h3 class='text-white'>{{ scheduled }}</h3>
         </div>
 
         <div class="dashboard-card bg-completed">
-            <span>COMPLETED</span>
-            <h3>{{ completed }}</h3>
+            <span class='fw-bolder'>COMPLETED</span>
+            <h3 class='text-white'>{{ completed }}</h3>
         </div>
 
         <div class="dashboard-card bg-approved">
-            <span>APPROVED</span>
-            <h3>{{ approved }}</h3>
+            <span class='fw-bolder'>APPROVED</span>
+            <h3 class='text-white'>{{ approved }}</h3>
         </div>
 
         <div class="dashboard-card bg-service">
-            <span>SERVICE</span>
-            <h3>{{ service }}</h3>
+            <span class='fw-bolder'>SERVICE</span>
+            <h3 class='text-white'>{{ service }}</h3>
         </div>
 
         <div class="dashboard-card bg-reject">
-            <span>REJECTION</span>
-            <h3>{{ rejection }}</h3>
+            <span class='fw-bolder'>REJECTION</span>
+            <h3 class='text-white'>{{ rejection }}</h3>
         </div>
 
     </div>

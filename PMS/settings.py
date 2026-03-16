@@ -16,7 +16,7 @@ SECRET_KEY = config("SECRET_KEY")
 ALLOWED_HOSTS = ["*"]
 
 DEBUG = False
-if sys.argv[1] == "runserver":
+if len(sys.argv) > 1 and sys.argv[1] == "runserver":
     DEBUG = True
 
 INSTALLED_APPS = [

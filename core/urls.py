@@ -547,6 +547,36 @@ Dashboard_OEEproject = [
         planning.download_planning_template,
         name="download_planning_template",
     ),
+    path(
+        "get-planned-part-nos/",
+        planning.get_planned_part_nos,
+        name="get_planned_part_nos",
+    ),
+    path(
+        "get-machines-for-part/",
+        planning.get_machines_for_part,
+        name="get_machines_for_part",
+    ),
+    path(
+        "get-today-planned-parts/",
+        planning.get_today_planned_parts,
+        name="get_today_planned_parts",
+    ),
+    path(
+        "get-machines-from-pms/",
+        planning.get_machines_from_pms,
+        name="get_machines_from_pms",
+    ),
+    path(
+        "save-daily-plan/",
+        planning.save_daily_plan,
+        name="save_daily_plan",
+    ),
+    path(
+        "get-daily-plan-entries/",
+        planning.get_daily_plan_entries,
+        name="get_daily_plan_entries",
+    ),
 ]
 
 urlpatterns = [
