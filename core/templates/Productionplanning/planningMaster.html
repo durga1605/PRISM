@@ -441,6 +441,36 @@
         </div>
 
     </form>
+    <!-- Summary Cards for Planned Qty -->
+    <div class="row g-3 mb-3" id="viewDataSummary">
+        <div class="col-md-4">
+            <div class="stat-card" style="background: linear-gradient(135deg, #e0e7ff, #c7d2fe);">
+                <div class="stat-icon" style="background: #4f46e5; color: white;">
+                    <i class="bi bi-calendar-month"></i>
+                </div>
+                <div class="stat-value" id="viewDataMonthlyQty">0</div>
+                <div class="stat-label" id="viewDataMonthlyLabel">Monthly Planned Qty</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="stat-card" style="background: linear-gradient(135deg, #d1fae5, #a7f3d0);">
+                <div class="stat-icon" style="background: #10b981; color: white;">
+                    <i class="bi bi-calendar-date"></i>
+                </div>
+                <div class="stat-value" id="viewDataDailyQty">0</div>
+                <div class="stat-label" id="viewDataDailyLabel">Daily Planned Qty</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="stat-card" style="background: linear-gradient(135deg, #fef3c7, #fde68a);">
+                <div class="stat-icon" style="background: #f59e0b; color: white;">
+                    <i class="bi bi-boxes"></i>
+                </div>
+                <div class="stat-value" id="viewDataTotalParts">0</div>
+                <div class="stat-label">Total Parts</div>
+            </div>
+        </div>
+    </div>
 
     <ul class="nav nav-tabs" id="planningTabs" role="tablist">
         <!-- <li class="nav-item">
@@ -541,14 +571,31 @@
                     <div class="col-md-2">
                         <label class="form-label fw-semibold">Month</label>
                         <select class="form-select" id="filterMonth">
-                            <option value="">All</option>
+                            <option value="">All Months</option>
+                            <option value="JAN">January</option>
+                            <option value="FEB">February</option>
+                            <option value="MAR">March</option>
+                            <option value="APR">April</option>
+                            <option value="MAY">May</option>
+                            <option value="JUN">June</option>
+                            <option value="JUL">July</option>
+                            <option value="AUG">August</option>
+                            <option value="SEP">September</option>
+                            <option value="OCT">October</option>
+                            <option value="NOV">November</option>
+                            <option value="DEC">December</option>
                         </select>
                     </div>
 
                     <div class="col-md-2">
                         <label class="form-label fw-semibold">Year</label>
                         <select class="form-select" id="filterYear">
-                            <option value="">All</option>
+                            <option value="">All Years</option>
+                            <option value="2026">2026</option>
+                            <option value="2025">2025</option>
+                            <option value="2024">2024</option>
+                            <option value="2023">2023</option>
+                            <option value="2022">2022</option>
                         </select>
                     </div>
 
@@ -581,6 +628,8 @@
 
 
             </div>
+
+
             <!-- Data Table -->
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center">
@@ -639,10 +688,48 @@
                     <i class="bi bi-calendar-day me-2"></i>Daily Production Plan
                 </div>
                 <div class="card-body">
-                    <!-- Filters -->
+                    <!-- Section 1: Date and Month Filters -->
+                    <!-- <div class="filter-section">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-funnel me-2"></i>Filter by Date/Month</h6>
+                        <div class="row g-3 align-items-end">
+                            <div class="col-md-3">
+                                <label class="form-label fw-semibold">Month</label>
+                                <select class="form-select" id="dailyPlanMonth">
+                                    <option value="">All Months</option>
+                                    <option value="JAN">January</option>
+                                    <option value="FEB">February</option>
+                                    <option value="MAR">March</option>
+                                    <option value="APR">April</option>
+                                    <option value="MAY">May</option>
+                                    <option value="JUN">June</option>
+                                    <option value="JUL">July</option>
+                                    <option value="AUG">August</option>
+                                    <option value="SEP">September</option>
+                                    <option value="OCT">October</option>
+                                    <option value="NOV">November</option>
+                                    <option value="DEC">December</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-semibold">Date</label>
+                                <input type="date" class="form-control" id="dailyPlanDate">
+                            </div>
+                            <div class="col-md-3">
+                                <button class="btn btn-primary" id="loadPartsBtn">
+                                    <i class="bi bi-search me-1"></i> Load Parts
+                                </button>
+                                <button class="btn btn-outline-secondary ms-2" id="clearDailyPlanFiltersBtn">
+                                    <i class="bi bi-x-circle me-1"></i> Clear
+                                </button>
+                            </div>
+                        </div>
+                    </div> -->
+
+                    <!-- Section 2: Part Selection and Machine Update -->
                     <div class="filter-section">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-gear me-2"></i>Part Selection & Machine Update</h6>
                         <div class="row g-3">
-                            <div class="col-md-4">
+                            <div class="col-md-3">
                                 <label class="form-label fw-semibold">Planned Part No</label>
                                 <select class="form-select" id="plannedPartNoFilter">
                                     <option value="">Select Part No</option>
@@ -662,10 +749,10 @@
                                 <label class="form-label fw-semibold">Output/Day</label>
                                 <input type="text" class="form-control" id="outputPerDayDisplay" readonly placeholder="-">
                             </div>
-                            <div class="col-md-1">
+                            <div class="col-md-2">
                                 <label class="form-label fw-semibold">&nbsp;</label>
                                 <button class="btn btn-success w-100" id="updateDailyPlanBtn" disabled>
-                                    <i class="bi bi-check-circle"></i> Update
+                                    <i class="bi bi-check-circle me-1"></i> Update
                                 </button>
                             </div>
                         </div>
@@ -673,6 +760,7 @@
 
                     <!-- Daily Plan Summary -->
                     <div id="dailyPlanSummary" style="display: none;">
+                        <!-- Selected Part Summary -->
                         <div class="row g-3 mb-4">
                             <div class="col-md-2">
                                 <div class="stat-card">
@@ -847,6 +935,7 @@
         initializeUploadForm();
         initializeFilters();
         initializeHistoryButtons();
+        initializeDailyPlanTab();
         loadPlanningData();
     });
 
@@ -985,10 +1074,16 @@
         const part = document.getElementById('filterPart').value;
 
         filteredData = currentPlanningData.filter(row => {
+            // Month filter - check planning_month field
             if (month && row.planning_month !== month) return false;
+            // Year filter - check planning_year field
             if (year && row.planning_year != year) return false;
-            if (machine && row.Machine_ID !== machine) return false;
-            if (part && row.Part_No !== part) return false;
+            // Machine filter - check multiple possible field names
+            const rowMachine = row.Machine_ID || row.Machine_Number || row.Customer || '';
+            if (machine && rowMachine !== machine) return false;
+            // Part filter - check multiple possible field names
+            const rowPart = row.Planned_Part_No || row.Part_No || row.Project || '';
+            if (part && rowPart !== part) return false;
             return true;
         });
 
@@ -1039,7 +1134,12 @@
 
                 if (result.status) {
 
-                    currentPlanningData = (result.data.data || []).map(row => ({ ...row, planning_id: planningId }));
+                    currentPlanningData = (result.data.data || []).map(row => ({
+                        ...row,
+                        planning_id: planningId,
+                        planning_month: result.data.planning_month,
+                        planning_year: result.data.planning_year
+                    }));
                     filteredData = [ ...currentPlanningData ];
 
                     await Promise.all(currentPlanningData.map(async (row) => {
@@ -1078,7 +1178,12 @@
                     // Combine all data
 
                     currentPlanningData = result.data.flatMap(doc =>
-                        (doc.data || []).map(row => ({ ...row, planning_id: doc._id }))
+                        (doc.data || []).map(row => ({
+                            ...row,
+                            planning_id: doc._id,
+                            planning_month: doc.planning_month,
+                            planning_year: doc.planning_year
+                        }))
                     );
                     filteredData = [ ...currentPlanningData ];
 
@@ -1128,15 +1233,17 @@ Error loading data
     }
 
 
-    // Populate filter dropdowns
+    // Populate filter dropdowns (only Machine and Part - Month/Year are static)
     function populateFilters() {
 
-        const machines = [ ...new Set(currentPlanningData.map(r => r.Machine_ID).filter(Boolean)) ];
-        const parts = [ ...new Set(currentPlanningData.map(r => r.Part_No).filter(Boolean)) ];
+        // Get unique machines and parts from the data
+        const machines = [ ...new Set(currentPlanningData.map(r => r.Machine_ID || r.Machine_Number || r.Customer).filter(Boolean)) ];
+        const parts = [ ...new Set(currentPlanningData.map(r => r.Planned_Part_No || r.Part_No || r.Project).filter(Boolean)) ];
 
         const machineSelect = document.getElementById('filterMachine');
         const partSelect = document.getElementById('filterPart');
 
+        // Only populate Machine and Part dropdowns (Month and Year have static options)
         machineSelect.innerHTML =
             '<option value="">All Machines</option>' +
             machines.map(m => `<option value="${m}">${m}</option>`).join('');
@@ -1152,6 +1259,65 @@ Error loading data
     function renderTable() {
 
         const tableBody = document.getElementById('planningTableBody');
+
+        // Update summary cards
+        const viewDataMonthlyQty = document.getElementById('viewDataMonthlyQty');
+        const viewDataDailyQty = document.getElementById('viewDataDailyQty');
+        const viewDataTotalParts = document.getElementById('viewDataTotalParts');
+        const viewDataMonthlyLabel = document.getElementById('viewDataMonthlyLabel');
+        const viewDataDailyLabel = document.getElementById('viewDataDailyLabel');
+
+        // Get today's date for daily planned qty lookup
+        const today = new Date();
+        const todayDay = today.getDate();
+        const todayMonthName = today.toLocaleString('en-US', { month: 'short' }).toUpperCase();
+        const todayDateKey = todayDay + '-' + todayMonthName;  // e.g., "17-MAR"
+        const currentMonthName = today.toLocaleString('en-US', { month: 'long' }).toUpperCase();
+        const currentYear = today.getFullYear();
+
+        // Update labels to show current month and date
+        if (viewDataMonthlyLabel) {
+            viewDataMonthlyLabel.textContent = currentMonthName + ' ' + currentYear + ' Planned Qty';
+        }
+        if (viewDataDailyLabel) {
+            viewDataDailyLabel.textContent = todayDateKey + ' Planned Qty';
+        }
+
+        if (filteredData.length > 0) {
+            // Calculate totals from filtered data
+            let totalMonthlyQty = 0;  // Total Qty for the month
+            let totalDailyQty = 0;    // Today's specific planned qty from Date_Values
+            const uniqueParts = new Set();
+
+            filteredData.forEach(row => {
+                // Total Qty for the month - from Total_Qty field in Excel
+                const totalQty = row.Total_Qty || row.total_planned_qty || 0;
+                // Today's specific planned qty - look up from Date_Values
+                let todayQty = 0;
+                const dateValues = row.Date_Values || {};
+                // Try different date key formats
+                if (dateValues[ todayDateKey ]) {
+                    todayQty = dateValues[ todayDateKey ];
+                } else if (dateValues[ todayDay ]) {
+                    todayQty = dateValues[ todayDay ];
+                } else if (dateValues[ String(todayDay) ]) {
+                    todayQty = dateValues[ String(todayDay) ];
+                }
+                const partNo = row.Planned_Part_No || row.Part_No || row.Project || '';
+
+                totalMonthlyQty += parseInt(totalQty) || 0;
+                totalDailyQty += parseInt(todayQty) || 0;
+                if (partNo) uniqueParts.add(partNo);
+            });
+
+            if (viewDataMonthlyQty) viewDataMonthlyQty.textContent = totalMonthlyQty.toLocaleString();
+            if (viewDataDailyQty) viewDataDailyQty.textContent = totalDailyQty.toLocaleString();
+            if (viewDataTotalParts) viewDataTotalParts.textContent = uniqueParts.size;
+        } else {
+            if (viewDataMonthlyQty) viewDataMonthlyQty.textContent = '0';
+            if (viewDataDailyQty) viewDataDailyQty.textContent = '0';
+            if (viewDataTotalParts) viewDataTotalParts.textContent = '0';
+        }
 
         if (!filteredData.length) {
 
@@ -1592,8 +1758,78 @@ No data available
     // Initialize Daily Plan tab
     function initializeDailyPlanTab() {
         const plannedPartNoFilter = document.getElementById('plannedPartNoFilter');
+        const dailyPlanMonth = document.getElementById('dailyPlanMonth');
+        const dailyPlanDate = document.getElementById('dailyPlanDate');
+        const loadPartsBtn = document.getElementById('loadPartsBtn');
 
         if (!plannedPartNoFilter) return;
+
+        // Handle Load Parts button click
+        if (loadPartsBtn) {
+            loadPartsBtn.addEventListener('click', async () => {
+                const month = dailyPlanMonth ? dailyPlanMonth.value : '';
+                const date = dailyPlanDate ? dailyPlanDate.value : '';
+                await loadPlannedPartNos(month, date);
+                await loadDailyPlanEntries(month, date);
+            });
+        }
+
+        // Handle Clear button click
+        const clearDailyPlanFiltersBtn = document.getElementById('clearDailyPlanFiltersBtn');
+        if (clearDailyPlanFiltersBtn) {
+            clearDailyPlanFiltersBtn.addEventListener('click', async () => {
+                // Reset filters
+                if (dailyPlanMonth) dailyPlanMonth.value = '';
+                if (dailyPlanDate) dailyPlanDate.value = '';
+
+                // Clear and reload part dropdown (re-enable all saved parts)
+                if (plannedPartNoFilter) {
+                    plannedPartNoFilter.innerHTML = '<option value="">Select Part No</option>';
+                    // Reload parts to get fresh list with all options enabled
+                    await loadPlannedPartNos('', '');
+                }
+
+                // Clear machine dropdown
+                const machineFilter = document.getElementById('machineFilter');
+                if (machineFilter) {
+                    machineFilter.innerHTML = '<option value="">Select Machine</option>';
+                    machineFilter.disabled = true;
+                }
+
+                // Clear quantity displays
+                const scheduleQtyDisplay = document.getElementById('scheduleQtyDisplay');
+                const outputPerDayDisplay = document.getElementById('outputPerDayDisplay');
+                if (scheduleQtyDisplay) scheduleQtyDisplay.value = '';
+                if (outputPerDayDisplay) outputPerDayDisplay.value = '';
+
+                // Disable update button
+                const updateDailyPlanBtn = document.getElementById('updateDailyPlanBtn');
+                if (updateDailyPlanBtn) updateDailyPlanBtn.disabled = true;
+
+                // Load all entries without filters
+                await loadDailyPlanEntries('', '');
+
+                showToast('Filters cleared', 'info');
+            });
+        }
+
+        // Handle month filter change
+        if (dailyPlanMonth) {
+            dailyPlanMonth.addEventListener('change', async () => {
+                const month = dailyPlanMonth.value;
+                const date = dailyPlanDate ? dailyPlanDate.value : '';
+                await loadPlannedPartNos(month, date);
+            });
+        }
+
+        // Handle date filter change
+        if (dailyPlanDate) {
+            dailyPlanDate.addEventListener('change', async () => {
+                const month = dailyPlanMonth ? dailyPlanMonth.value : '';
+                const date = dailyPlanDate.value;
+                await loadPlannedPartNos(month, date);
+            });
+        }
 
         // Load machines from PMS_machine_info and planned parts when tab is clicked
         const dailyPlanTab = document.getElementById('dailyplan-tab');
@@ -1746,19 +1982,30 @@ No data available
     }
 
     // Load Daily Plan Entries from DB
-    async function loadDailyPlanEntries() {
+    async function loadDailyPlanEntries(month = '', date = '') {
         const dailyPlanTableBody = document.getElementById('dailyPlanTableBody');
 
         if (!dailyPlanTableBody) return;
 
         try {
-            const response = await fetch('{% url "get_daily_plan_entries" %}');
+            // Build URL with query params
+            let url = '{% url "get_daily_plan_entries" %}';
+            const params = new URLSearchParams();
+            if (month) params.append('month', month);
+            if (date) params.append('date', date);
+
+            const queryString = params.toString();
+            if (queryString) {
+                url += '?' + queryString;
+            }
+
+            const response = await fetch(url);
             const result = await response.json();
 
             if (result.status && result.entries && result.entries.length > 0) {
                 renderDailyPlanTable(result.entries);
             } else {
-                dailyPlanTableBody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-5"><i class="bi bi-calendar-range fs-1 d-block mb-3"></i>Select a Part No and Machine to view daily plan</td></tr>';
+                dailyPlanTableBody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-5"><i class="bi bi-calendar-range fs-1 d-block mb-3"></i>No daily plans found</td></tr>';
             }
         } catch (error) {
             console.error('Error loading daily plan entries:', error);
@@ -1841,6 +2088,30 @@ No data available
                     if (result.status) {
                         showToast(result.message || 'Daily plan saved successfully', 'success');
 
+                        // Disable only the selected option (make it readonly) after saving
+                        const selectedPartNo = plannedPartNoFilter.value;
+                        if (selectedPartNo) {
+                            const selectedOption = plannedPartNoFilter.options[ plannedPartNoFilter.selectedIndex ];
+                            if (selectedOption) {
+                                selectedOption.disabled = true;
+                                selectedOption.textContent = selectedOption.textContent + ' (Saved)';
+                            }
+                        }
+
+                        // Reset the dropdown to default (allow selecting other parts)
+                        plannedPartNoFilter.value = '';
+
+                        // Reset machine dropdown
+                        machineFilter.innerHTML = '<option value="">Select Machine</option>';
+                        machineFilter.disabled = true;
+
+                        // Reset qty fields
+                        scheduleQtyDisplay.value = '';
+                        outputPerDayDisplay.value = '';
+
+                        // Disable update button
+                        updateDailyPlanBtn.disabled = true;
+
                         // Reload the table
                         await loadDailyPlanEntries();
 
@@ -1863,36 +2134,118 @@ No data available
         }
     }
 
-    // Load Planned Part Numbers for Today
-    async function loadPlannedPartNos() {
+    // Load Planned Part Numbers based on filters
+    async function loadPlannedPartNos(month = '', date = '') {
         const plannedPartNoFilter = document.getElementById('plannedPartNoFilter');
         const dailyPlanEmpty = document.getElementById('dailyPlanEmpty');
         const dailyPlanSummary = document.getElementById('dailyPlanSummary');
+        const dailyPlanTableBody = document.getElementById('dailyPlanTableBody');
 
         if (!plannedPartNoFilter) return;
 
         try {
-            console.log('Loading today\'s planned parts...');
-            const response = await fetch('{% url "get_today_planned_parts" %}');
+            console.log('Loading planned parts with filters - month:', month, 'date:', date);
+
+            // Build URL with query params
+            let url = '{% url "get_today_planned_parts" %}';
+            const params = new URLSearchParams();
+            if (month) params.append('month', month);
+            if (date) params.append('date', date);
+
+            const queryString = params.toString();
+            if (queryString) {
+                url += '?' + queryString;
+            }
+
+            const response = await fetch(url);
             const result = await response.json();
-            console.log('Today parts response:', result);
+            console.log('Parts response:', result);
 
-            if (result.status && result.today_parts && result.today_parts.length > 0) {
-                plannedPartNoFilter.innerHTML = '<option value="">Select Part No for Today (' + result.today_day + ')</option>';
-                result.today_parts.forEach(part => {
-                    const option = document.createElement('option');
-                    option.value = part.part_no;
-                    option.dataset.scheduleQty = part.schedule_qty;
-                    option.dataset.outputPerDay = part.output_per_day;
-                    option.dataset.totalQty = part.total_qty;
-                    option.dataset.machine = part.machine;
-                    option.textContent = part.part_no + ' (' + part.machine + ')';
-                    plannedPartNoFilter.appendChild(option);
-                });
-
+            if (result.status && result.parts && result.parts.length > 0) {
+                // Show summary section
                 dailyPlanEmpty.style.display = 'none';
+                dailyPlanSummary.style.display = 'block';
+
+                const dateLabel = date ? date : (month ? month : 'Today');
+
+                // Check if month_only (no specific date) - show table
+                if (result.month_only) {
+                    // Show all parts in table format for month
+                    plannedPartNoFilter.innerHTML = '<option value="">Select Part No</option>';
+
+                    // Build table with all parts
+                    let tableHtml = '';
+                    result.parts.forEach((part, index) => {
+                        tableHtml += `
+                            <tr>
+                                <td>${dateLabel}</td>
+                                <td>${part.machine || '-'}</td>
+                                <td>${part.part_no}</td>
+                                <td>${part.schedule_qty || 0}</td>
+                                <td>${part.output_per_day || 0}</td>
+                                <td>${part.total_qty || 0}</td>
+                            </tr>
+                        `;
+                    });
+                    dailyPlanTableBody.innerHTML = tableHtml;
+
+                    // Also populate dropdown for selection
+                    result.parts.forEach(part => {
+                        const option = document.createElement('option');
+                        option.value = part.part_no;
+                        option.dataset.scheduleQty = part.schedule_qty;
+                        option.dataset.outputPerDay = part.output_per_day;
+                        option.dataset.totalQty = part.total_qty;
+                        option.dataset.machine = part.machine;
+                        option.textContent = part.part_no + ' (' + part.machine + ')';
+
+                        // Disable if already saved
+                        if (result.saved_parts && result.saved_parts.includes(part.part_no)) {
+                            option.disabled = true;
+                            option.textContent = option.textContent + ' (Saved)';
+                        }
+
+                        plannedPartNoFilter.appendChild(option);
+                    });
+                } else {
+                    // Specific date selected - use dropdown
+                    plannedPartNoFilter.innerHTML = '<option value="">Select Part No for ' + dateLabel + '</option>';
+                    result.parts.forEach(part => {
+                        const option = document.createElement('option');
+                        option.value = part.part_no;
+                        option.dataset.scheduleQty = part.schedule_qty;
+                        option.dataset.outputPerDay = part.output_per_day;
+                        option.dataset.totalQty = part.total_qty;
+                        option.dataset.machine = part.machine;
+                        option.textContent = part.part_no + ' (' + part.machine + ')';
+
+                        // Disable if already saved
+                        if (result.saved_parts && result.saved_parts.includes(part.part_no)) {
+                            option.disabled = true;
+                            option.textContent = option.textContent + ' (Saved)';
+                        }
+
+                        plannedPartNoFilter.appendChild(option);
+                    });
+
+                    // Show table for specific date
+                    let tableHtml = '';
+                    result.parts.forEach(part => {
+                        tableHtml += `
+                            <tr>
+                                <td>${dateLabel}</td>
+                                <td>${part.machine || '-'}</td>
+                                <td>${part.part_no}</td>
+                                <td>${part.schedule_qty || 0}</td>
+                                <td>${part.output_per_day || 0}</td>
+                                <td>${part.total_qty || 0}</td>
+                            </tr>
+                        `;
+                    });
+                    dailyPlanTableBody.innerHTML = tableHtml;
+                }
             } else {
-                plannedPartNoFilter.innerHTML = '<option value="">No Parts Planned for Today</option>';
+                plannedPartNoFilter.innerHTML = '<option value="">No Parts Found</option>';
                 console.log('Debug info:', result);
                 dailyPlanEmpty.style.display = 'block';
                 dailyPlanSummary.style.display = 'none';
@@ -1996,25 +2349,6 @@ No data available
                 }
             });
         }
-
-        // Handle Update Button
-        const updateDailyPlanBtn = document.getElementById('updateDailyPlanBtn');
-        if (updateDailyPlanBtn) {
-            updateDailyPlanBtn.addEventListener('click', async () => {
-                const partNo = plannedPartNoFilter.value;
-                const machine = machineFilter.value;
-                const scheduleQty = scheduleQtyDisplay.value;
-                const outputPerDay = outputPerDayDisplay.value;
-
-                if (partNo && machine) {
-                    // Show success message
-                    showToast(`Daily plan updated for ${partNo} on machine ${machine}`, 'success');
-
-                    // Update the table with selected machine data
-                    loadDailyPlanData(partNo, machine);
-                }
-            });
-        }
     }
 
     // Load Daily Plan Data
@@ -2073,9 +2407,8 @@ No data available
     }
 
     // Initialize on DOM ready
-    document.addEventListener('DOMContentLoaded', function () {
-        initializeDailyPlanTab();
-    });
+    // Note: initializeDailyPlanTab is already called in the main DOMContentLoaded
+    // This is kept for compatibility but should not double-initialize;
 </script>
 
 {% endblock %}

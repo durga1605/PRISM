@@ -5,80 +5,94 @@
 
 <link rel="stylesheet" href="{% static 'internal/css/Dashboard/wipdashboard.css' %}">
 <style>
-    .machine-card {
-        height: 40px; /* Reduced from 70px */
-        cursor: pointer;
-        transition: transform 0.2s ease;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    /* Optional: reduce internal spacing */
-    }
-    .machine-card .card-header {
-        padding: 6px 8px; /* Reduce vertical and horizontal padding */
-    }
-
-    /* Wrapper must be relative to position popup correctly */
-    .machine-wrapper {
-        position: relative;
-    }
-
-    /* Popup box above card */
-    .machine-details-popup {
-        display: none;
-        position: absolute;
-        bottom: 100%;     /* Show ABOVE the card */
-        left: 0;
-        width: 260px;
-        background: #ffffff;
-        border: 1px solid #ddd;
-        border-radius: 6px;
-        padding: 5px 5px;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-        z-index: 9999;
-        margin-bottom: 8px; /* Space between card and popup */
-    }
-
-    /* Show popup on card hover */
-    .machine-card:hover + .machine-details-popup,
-    .machine-details-popup:hover {
-        display: block;
-    }
-
-    /* Reduce inside size */
-    .machine-details-popup p,
-    .machine-details-popup small {
-        font-size: 0.75rem !important;
-    }
-
-    .machine-details-popup .badge {
-        font-size: 0.65rem;
-        padding: 2px 4px;
-    }
-
-    .machine-details-popup hr {
-        margin: 4px 0 !important;
-    }
-
-    #loading-overlay {
-	position: fixed;
-	inset: 0;
-	background: rgba(0,0,0,0.35);
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	z-index: 10500;
+	.machine-card {
+		height: 40px;
+		/* Reduced from 70px */
+		cursor: pointer;
+		transition: transform 0.2s ease;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		/* Optional: reduce internal spacing */
 	}
+
+	.machine-card .card-header {
+		padding: 6px 8px;
+		/* Reduce vertical and horizontal padding */
+	}
+
+	/* Wrapper must be relative to position popup correctly */
+	.machine-wrapper {
+		position: relative;
+	}
+
+	/* Popup box above card */
+	.machine-details-popup {
+		display: none;
+		position: absolute;
+		bottom: 100%;
+		/* Show ABOVE the card */
+		left: 0;
+		width: 260px;
+		background: #ffffff;
+		border: 1px solid #ddd;
+		border-radius: 6px;
+		padding: 5px 5px;
+		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+		z-index: 9999;
+		margin-bottom: 8px;
+		/* Space between card and popup */
+	}
+
+	/* Show popup on card hover */
+	.machine-card:hover+.machine-details-popup,
+	.machine-details-popup:hover {
+		display: block;
+	}
+
+	/* Reduce inside size */
+	.machine-details-popup p,
+	.machine-details-popup small {
+		font-size: 0.75rem !important;
+	}
+
+	.machine-details-popup .badge {
+		font-size: 0.65rem;
+		padding: 2px 4px;
+	}
+
+	.machine-details-popup hr {
+		margin: 4px 0 !important;
+	}
+
+	#loading-overlay {
+		position: fixed;
+		inset: 0;
+		background: rgba(0, 0, 0, 0.35);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 10500;
+	}
+
 	#loading-overlay .spinner {
 		width: 72px;
 		height: 72px;
 		border-radius: 50%;
-		border: 8px solid rgba(255,255,255,0.15);
+		border: 8px solid rgba(255, 255, 255, 0.15);
 		border-top-color: #ffffff;
 		animation: spin 0.8s linear infinite;
 	}
-	@keyframes spin { to { transform: rotate(360deg); } }
-	.d-none { display: none !important; }
+
+	@keyframes spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+
+	.d-none {
+		display: none !important;
+	}
 </style>
 
 <div class="container-fluid px-3">
@@ -87,212 +101,260 @@
 		<div class="spinner" role="status" aria-label="Loading"></div>
 	</div>
 
-    <div class="dashboard-header text-center mb-2">
-        <h3>WIP DASHBOARD</h3>
-    </div>
+	<div class="dashboard-header text-center mb-2">
+		<h3>WIP DASHBOARD</h3>
+	</div>
 
-    <!-- Toggle Filters Button -->
-    <div class="mb-2 text-end">
-        <button type="button" id="toggle-filters-btn" class="btn btn-outline-primary btn-sm">
-            <i class="fas fa-filter me-2"></i> <span id="filter-btn-text">Show Filters</span>
-        </button>
-    </div>
+	<!-- Toggle Filters Button -->
+	<div class="mb-2 text-end">
+		<button type="button" id="toggle-filters-btn" class="btn btn-outline-primary btn-sm">
+			<i class="fas fa-filter me-2"></i> <span id="filter-btn-text">Show Filters</span>
+		</button>
+	</div>
 
-    <!-- Filter Form -->
-    <form id="partFilterForm" method="post" action="">
-        {% csrf_token %}
-        <div id="date-filters" class="row g-2 align-items-end hidden">
-            <div class="col-12 col-md-6 col-lg-3">
-                <label for="start-date" class="form-label small">Start Date:</label>
-                <input type="date" id="start-date" name="start_date" class="form-control form-control-sm"
-                    value="{{ start_date }}">
-            </div>
-            <div class="col-12 col-md-6 col-lg-3">
-                <label for="end-date" class="form-label small">End Date:</label>
-                <input type="date" id="end-date" name="end_date" class="form-control form-control-sm"
-                    value="{{ end_date }}">
-            </div>
-            <div class="col-12 col-md-6 col-lg-3">
-                <label for="part-select" class="form-label small">Filter by Part:</label>
-                <select name="part" class="form-select form-select-sm" id="part-select">
-                    <option value="">All parts</option>
-                    {% for part in all_parts %}
-                        {{part}}
-                    <option value="{{ part }}" {% if part == selected_part %}selected{% endif %}>{{ part }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="col-12 col-md-6 col-lg-3 d-flex gap-1">
-                <button type="submit" class="btn btn-sm btn-primary flex-fill">Apply</button>
-                <button type="button" id="clear-filters-btn" class="btn btn-sm btn-outline-secondary flex-fill">Clear</button>
-            </div>
-        </div>
-    </form>
+	<!-- Filter Form -->
+	<form id="partFilterForm" method="post" action="">
+		{% csrf_token %}
+		<div id="date-filters" class="row g-2 align-items-end hidden">
+			<div class="col-12 col-md-6 col-lg-3">
+				<label for="start-date" class="form-label small">Start Date:</label>
+				<input type="date" id="start-date" name="start_date" class="form-control form-control-sm" value="{{ start_date }}">
+			</div>
+			<div class="col-12 col-md-6 col-lg-3">
+				<label for="end-date" class="form-label small">End Date:</label>
+				<input type="date" id="end-date" name="end_date" class="form-control form-control-sm" value="{{ end_date }}">
+			</div>
+			<div class="col-12 col-md-6 col-lg-3">
+				<label for="part-select" class="form-label small">Filter by Part:</label>
+				<select name="part" class="form-select form-select-sm" id="part-select">
+					<option value="">All parts</option>
+					{% for part in all_parts %}
+					{{part}}
+					<option value="{{ part }}" '{% if part == selected_part %}' selected{% endif %}>{{ part }}</option>
+					{% endfor %}
+				</select>
+			</div>
+			<div class="col-12 col-md-6 col-lg-3 d-flex gap-1">
+				<button type="submit" class="btn btn-sm btn-primary flex-fill">Apply</button>
+				<button type="button" id="clear-filters-btn" class="btn btn-sm btn-outline-secondary flex-fill">Clear</button>
+			</div>
+		</div>
+	</form>
 
-    <hr class="my-2">
+	<hr class="my-2">
 
-    <!-- Summary Cards (2 rows of 3 cards) -->
-    <div class="row text-center ">
-	<div class="col-6 col-lg-3 mb-2">
-		<div class="card shadow-sm">
-			<div class="card-body p-2">
-				<div class="d-flex align-items-center justify-content-between">
-					<div class="bg-soft-success rounded">
+	<!-- Summary Cards (2 rows of 3 cards) -->
+	<div class="row text-center ">
+		<div class="col-6 col-lg-2 mb-2">
+			<div class="card shadow-sm">
+				<div class="card-body p-2">
+					<div class="d-flex align-items-center justify-content-between">
+						<div class="bg-soft-success rounded">
 							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M9 12l2 2l4 -4" />
-                            </svg>
-					</div>
-					<div class="text-end">
-						<h1 id="total_production" class="text-success counter">{{ total_production }}</h1>
-						<p class="text-success mb-0">Production Count</p>
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2l4 -4" />
+							</svg>
+						</div>
+						<div class="text-end">
+							<h1 id="total_production" class="text-success counter">{{ total_production }}</h1>
+							<p class="text-success mb-0">Production Count / Month</p>
+						</div>
 					</div>
 				</div>
 			</div>
 		</div>
-	</div>
 
-	<div class="col-6 col-lg-3 mb-2">
-		<div class="card shadow-sm">
-			<div class="card-body p-2">
-				<div class="d-flex align-items-center justify-content-between">
-					<div class="bg-soft-danger rounded">
+		<!-- New Card: Monthly Planned Qty -->
+		<div class="col-6 col-lg-2 mb-2">
+			<div class="card shadow-sm">
+				<div class="card-body p-2">
+					<div class="d-flex align-items-center justify-content-between">
+						<div class="bg-soft-purple rounded" style="background-color: #ede9fe;">
+							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="#8b5cf6">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+							</svg>
+						</div>
+						<div class="text-end">
+							<h1 id="monthly_planned_qty" class="counter" style="color: #6026e7;">{{ monthly_planned_qty }}</h1>
+							<p class="mb-0" style="color: #6026e7; font-size: 0.8rem;">{{ current_month }} Planned Qty</p>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<!-- New Card: Daily Planned Qty -->
+		<div class="col-6 col-lg-2 mb-2">
+			<div class="card shadow-sm">
+				<div class="card-body p-2">
+					<div class="d-flex align-items-center justify-content-between">
+						<div class="bg-soft-cyan rounded" style="background-color: #cffafe;">
+							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="#06b6d4">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+							</svg>
+						</div>
+						<div class="text-end">
+							<h1 id="daily_planned_qty" class="counter" style="color: #09aadb;">{{ daily_planned_qty }}</h1>
+							<p class="mb-0" style="color: #09aadb; font-size: 0.8rem;">{{ current_date }} Planned Qty</p>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<!-- New Card: Actual Qty Produced Today -->
+		<div class="col-6 col-lg-2 mb-2">
+			<div class="card shadow-sm">
+				<div class="card-body p-2">
+					<div class="d-flex align-items-center justify-content-between">
+						<div class="bg-soft-success rounded" style="background-color: #dcfce7;">
+							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="#16a34a">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+							</svg>
+						</div>
+						<div class="text-end">
+							<h1 id="today_actual_production" class="counter" style="color: #16a34a;">{{ today_actual_production }}</h1>
+							<p class="mb-0" style="color: #16a34a; font-size: 0.8rem;">{{ current_date }} Actual Qty</p>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="col-6 col-lg-2 mb-2">
+			<div class="card shadow-sm">
+				<div class="card-body p-2">
+					<div class="d-flex align-items-center justify-content-between">
+						<div class="bg-soft-danger rounded">
 							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-					</div>
-					<div class="text-end">
-						<h1 id="total_rejected" class="text-danger counter">{{ total_rejected }}</h1>
-						<p class="text-danger mb-0">Rejections Count</p>
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+							</svg>
+						</div>
+						<div class="text-end">
+							<h1 id="total_rejected" class="text-danger counter">{{ total_rejected }}</h1>
+							<p class="text-danger mb-0">Rejections Count / Month</p>
+						</div>
 					</div>
 				</div>
 			</div>
 		</div>
-	</div>
 
-	<div class="col-6 col-lg-2 mb-2">
-		<div class="card shadow-sm">
-			<div class="card-body p-2">
-				<div class="d-flex align-items-center justify-content-between">
-					<div class="bg-soft-primary rounded">
+		<div class="col-6 col-lg-2 mb-2">
+			<div class="card shadow-sm">
+				<div class="card-body p-2">
+					<div class="d-flex align-items-center justify-content-between">
+						<div class="bg-soft-primary rounded">
 							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M4 6h16M4 10h16M4 14h10" />
-                            </svg>
-					</div>
-					<div class="text-end">
-						<h1 id="total_work_order" class="text-primary counter">{{ total_work_order }}</h1>
-						<p class="text-primary mb-0 fw-bold">Total Count</p>
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10" />
+							</svg>
+						</div>
+						<div class="text-end">
+							<h1 id="total_work_order" class="text-primary counter">{{ total_work_order }}</h1>
+							<p class="text-primary mb-0 fw-bold">Total Count / Month</p>
+						</div>
 					</div>
 				</div>
 			</div>
 		</div>
-	</div>
-
-	<div class="col-6 col-lg-2 mb-2">
-		<div class="card shadow-sm">
-			<div class="card-body p-2">
-				<div class="d-flex align-items-center justify-content-between">
-					<div class="bg-soft-info rounded">
+		<div class="col-6 col-lg-2 mb-2">
+			<div class="card shadow-sm">
+				<div class="card-body p-2">
+					<div class="d-flex align-items-center justify-content-between">
+						<div class="bg-soft-info rounded">
 							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M9 17v-6h13M9 7v.01M17 7v.01M7 7v.01M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                            </svg>
-					</div>
-					<div class="text-end">
-						<h1 id="total_part_count" class="text-info counter">{{ total_part_count }}</h1>
-						<p class="text-info mb-0">Part Types</p>
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-6h13M9 7v.01M17 7v.01M7 7v.01M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />
+							</svg>
+						</div>
+						<div class="text-end">
+							<h1 id="total_part_count" class="text-info counter">{{ total_part_count }}</h1>
+							<p class="text-info mb-0">Part Types</p>
+						</div>
 					</div>
 				</div>
 			</div>
 		</div>
-	</div>
 
-	<div class="col-6 col-lg-2 mb-2">
-		<div class="card shadow-sm">
-			<div class="card-body p-2">
-				<div class="d-flex align-items-center justify-content-between">
-					<div class="bg-soft-warning rounded">
+		<div class="col-6 col-lg-2 mb-2">
+			<div class="card shadow-sm">
+				<div class="card-body p-2">
+					<div class="d-flex align-items-center justify-content-between">
+						<div class="bg-soft-warning rounded">
 							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M9 5h6m-3-3v6m-6 4h12M9 17h6M4 6h16v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6z" />
-                            </svg>
-					</div>
-					<div class="text-end">
-						<h1 id="total_work_order_count" class="text-warning counter">{{ total_work_order_count }}</h1>
-						<p class="text-warning mb-0">Work Orders</p>
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5h6m-3-3v6m-6 4h12M9 17h6M4 6h16v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6z" />
+							</svg>
+						</div>
+						<div class="text-end">
+							<h1 id="total_work_order_count" class="text-warning counter">{{ total_work_order_count }}</h1>
+							<p class="text-warning mb-0">Work Orders</p>
+						</div>
 					</div>
 				</div>
 			</div>
 		</div>
-	</div>
-</div>
 
-    <!-- Machines Section -->
-    <div class="row">
-	<div class="col-12">
-		<div id="machines-container" class="row">
-			{% for machine in machines_data %}
-			<div class="col-xl-2 col-lg-2 col-md-4 col-sm-6 position-relative machine-wrapper">
-				<div class="card machine-card text-center">
-					<div class="card-header">
-						<h6 class="text-primary mb-0">
-							<i class="fas fa-tools me-2 text-success"></i>{{ machine.machine_id }}
-						</h6>
+		<!-- Machines Section -->
+		<div class="row">
+			<div class="col-12">
+				<div id="machines-container" class="row">
+					{% for machine in machines_data %}
+					<div class="col-xl-2 col-lg-2 col-md-4 col-sm-6 position-relative machine-wrapper">
+						<div class="card machine-card text-center">
+							<div class="card-header">
+								<h6 class="text-primary mb-0">
+									<i class="fas fa-tools me-2 text-success"></i>{{ machine.machine_id }}
+								</h6>
+							</div>
+						</div>
+						<div class="machine-details-popup">
+							<p class="mb-1"><strong>Part Names ({{ machine.parts_count }}):</strong></p>
+							<div class="mb-1">
+								{% for part in machine.parts %}
+								<span class="badge bg-info me-1 mb-1">{{ part }}</span>
+								{% endfor %}
+							</div>
+							<p class="mb-1"><strong>Work Orders ({{ machine.work_orders_count }}):</strong></p>
+							<div class="mb-1">
+								{% for wo in machine.work_orders %}
+								<span class="badge bg-warning text-dark me-1 mb-1">{{ wo }}</span>
+								{% endfor %}
+							</div>
+						</div>
 					</div>
-				</div>
-				<div class="machine-details-popup">
-					<p class="mb-1"><strong>Part Names ({{ machine.parts_count }}):</strong></p>
-					<div class="mb-1">
-						{% for part in machine.parts %}
-						<span class="badge bg-info me-1 mb-1">{{ part }}</span>
-						{% endfor %}
+					{% empty %}
+					<div class="col-12 text-center py-4">
+						<i class="fas fa-industry fa-3x text-muted mb-3"></i>
+						<p class="text-muted">No machine data found.</p>
 					</div>
-					<p class="mb-1"><strong>Work Orders ({{ machine.work_orders_count }}):</strong></p>
-					<div class="mb-1">
-						{% for wo in machine.work_orders %}
-						<span class="badge bg-warning text-dark me-1 mb-1">{{ wo }}</span>
-						{% endfor %}
-					</div>
+					{% endfor %}
 				</div>
 			</div>
-			{% empty %}
-			<div class="col-12 text-center py-4">
-				<i class="fas fa-industry fa-3x text-muted mb-3"></i>
-				<p class="text-muted">No machine data found.</p>
-			</div>
-			{% endfor %}
 		</div>
+
+
+		<!-- Charts -->
+		<div class="row">
+			<div class="col-md-12 mb-3">
+				<div id="work_order_progress_chart"></div>
+			</div>
+		</div>
+		<div class="row">
+			<div class="col-md-6 mb-3">
+				<div id="parts_used_chart"></div>
+			</div>
+			<div class="col-md-6 mb-3">
+				<div id="revenue_loss_data"></div>
+			</div>
+		</div>
+
 	</div>
-</div>
+
+	<script type="application/json" id="revenue_loss_data_json">{{ revenue_loss_data|safe }}</script>
+	<script type="application/json" id="parts_used_data_json">{{ parts_used_data|safe }}</script>
+	<script type="application/json" id="work_order_progress_data_json">{{ work_order_progress_data|safe }}</script>
 
 
-    <!-- Charts -->
-    <div class="row">
-        <div class="col-md-12 mb-3">
-            <div id="work_order_progress_chart"></div>
-        </div>
-    </div>
-    <div class="row">
-        <div class="col-md-6 mb-3">
-            <div id="parts_used_chart"></div>
-        </div>
-        <div class="col-md-6 mb-3">
-            <div id="revenue_loss_data"></div>
-        </div>
-    </div>
-
-</div>
-
-<script type="application/json" id="revenue_loss_data_json">{{ revenue_loss_data|safe }}</script>
-<script type="application/json" id="parts_used_data_json">{{ parts_used_data|safe }}</script>
-<script type="application/json" id="work_order_progress_data_json">{{ work_order_progress_data|safe }}</script>
+	<script src="{% static 'assets/js/highcharts.js' %}"></script>
+	<script src="{% static 'assets/js/accessibility.js' %}"></script>
+	<script src="{% static 'internal/js/Dashboard/wipdashboard.js' %}"></script>
 
 
-<script src="{% static 'assets/js/highcharts.js' %}"></script>
-<script src="{% static 'assets/js/accessibility.js' %}"></script>
-<script src="{% static 'internal/js/Dashboard/wipdashboard.js' %}"></script>
-
-
-{% endblock %}
+	{% endblock %}

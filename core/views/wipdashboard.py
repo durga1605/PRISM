@@ -7,6 +7,8 @@ import json
 from django.contrib import messages
 from django.http import JsonResponse
 from django.utils import timezone
+from core.views.machinedashboard import calculate_bulk_oee_metrics_day
+from core.views.machinedashboard import get_shift_window_for_date
 
 
 def wipdasboard(request):
@@ -19,6 +21,68 @@ def wipdasboard(request):
     db = get_db_connection_machine(plant_code)
     trace_collection = db["PCB_Trace"]
     cost_collection = db["PMS_partcosting"]
+    planning_collection = db["PMS_timing_sprocket_planning"]
+
+    # Get current month and year
+    today = timezone.localdate()
+    current_month = today.strftime("%b").upper()  # e.g., "MAR"
+    current_year = today.year
+
+    # Get planning data for current month
+    planning_query = {"planning_month": current_month, "planning_year": current_year}
+    planning_data = planning_collection.find_one(planning_query)
+
+    # Calculate planned qty for month and today
+    monthly_planned_qty = 0
+    daily_planned_qty = 0
+
+    if planning_data and "data" in planning_data:
+        today_day = today.day
+        today_date_key = str(today_day)
+
+        for row in planning_data["data"]:
+            # Get Total Qty for month
+            total_qty = row.get("Total_Qty") or row.get("total_planned_qty") or 0
+            try:
+                monthly_planned_qty += int(total_qty)
+            except (ValueError, TypeError):
+                pass
+
+            # Get today's planned qty from Date_Values
+            date_values = row.get("Date_Values", {})
+            # Try different date key formats
+            if today_date_key in date_values:
+                daily_planned_qty += int(date_values[today_date_key])
+            elif str(today_day) in date_values:
+                daily_planned_qty += int(date_values[str(today_day)])
+
+    # Calculate today's actual production qty from PCB_Trace
+    today_start = datetime.combine(today, datetime.min.time())
+    today_end = datetime.combine(today, datetime.max.time())
+
+    today_str = today.strftime("%Y-%m-%d")
+
+    # ✅ USE SHIFT WINDOW (same as machine dashboard)
+    today_start, today_end = get_shift_window_for_date(today_str)
+
+    # ✅ Get all machines
+    all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
+
+    today_actual_production = 0
+
+    if all_machines:
+        try:
+            oee_today = calculate_bulk_oee_metrics_day(
+                db, all_machines, today_start, today_end, 22.5 * 60
+            )
+
+            # ✅ SAME AS MACHINE DASHBOARD
+            today_actual_production = sum(
+                m.get("total_count", 0) - m.get("rejected_count", 0) for m in oee_today
+            )
+
+        except Exception as e:
+            today_actual_production = 0
 
     # Determine incoming filter values (support GET default → current month)
     if request.method == "POST":
@@ -215,6 +279,34 @@ def wipdasboard(request):
     total_rejected = sum(item["rejected_count"] for item in production_data)
     total_production = sum(item["production_count"] for item in production_data)
 
+    # Get total count from machines (similar to machine_dashboard)
+    # Get all machines from PMS_machine_info collection
+    all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
+
+    # Calculate OEE metrics for all machines for the current month
+    machine_total_count = 0
+    machine_total_rejected = 0
+
+    if all_machines and start_date and end_date:
+        try:
+            start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+            end_dt = datetime.strptime(end_date, "%Y-%m-%d") + timedelta(
+                days=1
+            )  # Add 1 day to include end date
+
+            oee_results = calculate_bulk_oee_metrics_day(
+                db, all_machines, start_dt, end_dt, 22.5 * 60
+            )
+
+            machine_total_count = sum(m.get("total_count", 0) for m in oee_results)
+            machine_total_rejected = sum(
+                m.get("rejected_count", 0) for m in oee_results
+            )
+        except Exception as e:
+            # If calculation fails, fall back to 0
+            machine_total_count = 0
+            machine_total_rejected = 0
+
     context = {
         "revenue_loss_data": revenue_loss_data,
         "parts_used_data": parts_used_data,
@@ -230,6 +322,13 @@ def wipdasboard(request):
         "total_production": total_production,
         "total_part_count": total_part_count,
         "total_work_order_count": total_work_order_count,
+        "monthly_planned_qty": monthly_planned_qty,
+        "daily_planned_qty": daily_planned_qty,
+        "today_actual_production": today_actual_production,
+        "machine_total_count": machine_total_count,
+        "machine_total_rejected": machine_total_rejected,
+        "current_month": current_month,
+        "current_date": today.strftime("%d-%b").upper(),
     }
 
     # For AJAX call
@@ -252,6 +351,13 @@ def wipdasboard(request):
         "total_production": total_production,
         "total_part_count": total_part_count,
         "total_work_order_count": total_work_order_count,
+        "monthly_planned_qty": monthly_planned_qty,
+        "daily_planned_qty": daily_planned_qty,
+        "today_actual_production": today_actual_production,
+        "machine_total_count": machine_total_count,
+        "machine_total_rejected": machine_total_rejected,
+        "current_month": current_month,
+        "current_date": today.strftime("%d-%b").upper(),
     }
 
     return render(request, "Machinedashboard/wipdashboard.html", context_for_template)

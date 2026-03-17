@@ -291,11 +291,17 @@ def parse_machine_planning_file(
 
             # Extract date values if available
             dates_list = []
+            date_values = (
+                {}
+            )  # Store date-specific values like {"17-Mar": 100, "18-Mar": 150}
             for date_col in date_cols:
                 try:
                     val = row.get(date_col)
                     if pd.notna(val) and val > 0:
                         dates_list.append(str(date_col))
+                        date_values[str(date_col)] = (
+                            int(val) if isinstance(val, (int, float)) else 0
+                        )
                 except:
                     pass
 
@@ -314,6 +320,7 @@ def parse_machine_planning_file(
                 "Output_Per_Day": output_day,
                 "Total_Qty": total_qty,
                 "Dates": dates_list,
+                "Date_Values": date_values,  # Dictionary of date-specific values
             }
 
             parsed_data.append(record)
