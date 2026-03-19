@@ -1,25 +1,9 @@
-"""
-Robust Excel Parser for Production Planning Data.
-
-This module provides utilities to parse Excel files containing production planning data
-with flexible column matching and automatic header detection.
-
-Features:
-- Reads all sheets in the workbook
-- Detects the correct sheet containing planning data
-- Automatically detects header row (row 3 or 4)
-- Handles flexible column name variations
-- Supports both .xls and .xlsx files
-"""
-
 import re
 import pandas as pd
 import numpy as np
 from typing import Dict, List, Optional, Tuple, Any
 
 
-# Column name variations mapping
-# Maps canonical names to possible variations in Excel files
 COLUMN_MAPPINGS = {
     "customer": [
         "customer",
@@ -489,7 +473,8 @@ def parse_planning_file(
     # Extract month/year from filename if not provided
     if not planning_month or not planning_year:
         filename = file_path.split("/")[-1].split("\\")[-1]
-        match = re.search(r"([A-Za-z]+)-(\d{4})", filename)
+        # Support both space and hyphen between month and year (e.g., "MARCH 2026", "MARCH-2026")
+        match = re.search(r"([A-Za-z]+)\s*[-]?\s*(\d{4})", filename)
         if match:
             if not planning_month:
                 planning_month = match.group(1).upper()

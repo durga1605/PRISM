@@ -33,7 +33,14 @@ def wipreport(request):
         if isinstance(item.get("timestamp"), datetime):
             item["timestamp"] = item["timestamp"].strftime("%Y-%m-%d %H:%M:%S")
 
-    return render(request, "WipReport/wipreport.html", {"wipreport": data})
+    # Calculate total OK qty for initial load
+    total_count = sum(int(item.get("ok_qty") or 0) for item in data)
+
+    return render(
+        request,
+        "WipReport/wipreport.html",
+        {"wipreport": data, "total_count": total_count},
+    )
 
 
 def wipreport_filter(request):
@@ -93,7 +100,10 @@ def wipreport_filter(request):
         for item in data:
             if isinstance(item.get("timestamp"), datetime):
                 item["timestamp"] = item["timestamp"].strftime("%Y-%m-%d %H:%M:%S")
-        return JsonResponse({"wipreport": data})
+
+        # Calculate total OK qty count (ensure integer conversion)
+        total_count = sum(int(item.get("ok_qty") or 0) for item in data)
+        return JsonResponse({"wipreport": data, "total_count": total_count})
     else:
         return JsonResponse({"error": "Invalid request"}, status=400)
 

@@ -150,77 +150,77 @@ def get_stroke_count_8am_to_8am(db, machines):
     return stroke_count_map
 
 
-# def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
-#     pipeline = [
-#         {
-#             "$match": {
-#                 "timestamp": {"$gte": shift_start, "$lt": shift_end},
-#                 "source": {"$in": machines},
-#                 "$or": [
-#                     {"tag": "TOTAL PART COUNT"},
-#                     {"tag": "MACHINE CYCLE TIME"},
-#                     {"tag": "MACHINE CYCLE TIME STATION 1"},
-#                     {"tag": "MACHINE CYCLE TIME STATION 2"},
-#                     {"tag": "MACHINE CYCLE TIME STATION 3"},
-#                 ],
-#             }
-#         },
-#         {"$sort": {"timestamp": -1}},
-#         {
-#             "$group": {
-#                 "_id": {"source": "$source", "tag": "$tag"},
-#                 "value": {"$first": "$value"},
-#                 "timestamp": {"$first": "$timestamp"},
-#             }
-#         },
-#     ]
+def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
+    pipeline = [
+        {
+            "$match": {
+                "timestamp": {"$gte": shift_start, "$lt": shift_end},
+                "source": {"$in": machines},
+                "$or": [
+                    {"tag": "TOTAL PART COUNT"},
+                    {"tag": "MACHINE CYCLE TIME"},
+                    {"tag": "MACHINE CYCLE TIME STATION 1"},
+                    {"tag": "MACHINE CYCLE TIME STATION 2"},
+                    {"tag": "MACHINE CYCLE TIME STATION 3"},
+                ],
+            }
+        },
+        {"$sort": {"timestamp": -1}},
+        {
+            "$group": {
+                "_id": {"source": "$source", "tag": "$tag"},
+                "value": {"$first": "$value"},
+                "timestamp": {"$first": "$timestamp"},
+            }
+        },
+    ]
 
-#     mbd_map = {}
+    mbd_map = {}
 
-#     for d in db["Mbd"].aggregate(pipeline):
-#         source = d["_id"]["source"]
-#         tag = d["_id"]["tag"]
-#         value = d.get("value")
+    for d in db["Mbd"].aggregate(pipeline):
+        source = d["_id"]["source"]
+        tag = d["_id"]["tag"]
+        value = d.get("value")
 
-#         if source not in mbd_map:
-#             mbd_map[source] = {"station_cycle_times": []}
+        if source not in mbd_map:
+            mbd_map[source] = {"station_cycle_times": []}
 
-#         if tag == "TOTAL PART COUNT":
-#             try:
-#                 mbd_map[source]["part_count"] = int(value) if value else 0
-#             except Exception:
-#                 mbd_map[source]["part_count"] = 0
+        if tag == "TOTAL PART COUNT":
+            try:
+                mbd_map[source]["part_count"] = int(value) if value else 0
+            except Exception:
+                mbd_map[source]["part_count"] = 0
 
-#         elif tag == "MACHINE CYCLE TIME":
-#             try:
-#                 raw_ms = float(value) if value else 0
-#                 cycle_time_min = (raw_ms / 1000) / 60
-#                 part_count = mbd_map[source].get("part_count", 0)
+        elif tag == "MACHINE CYCLE TIME":
+            try:
+                raw_ms = float(value) if value else 0
+                cycle_time_min = (raw_ms / 1000) / 60
+                part_count = mbd_map[source].get("part_count", 0)
 
-#                 avg_cycle_time_min = (
-#                     cycle_time_min / part_count if part_count > 0 else cycle_time_min
-#                 )
+                avg_cycle_time_min = (
+                    cycle_time_min / part_count if part_count > 0 else cycle_time_min
+                )
 
-#                 ct_seconds = avg_cycle_time_min * 60
-#                 mbd_map[source]["cycle_time"] = int(round(ct_seconds * 10))
+                ct_seconds = avg_cycle_time_min * 60
+                mbd_map[source]["cycle_time"] = int(round(ct_seconds * 10))
 
-#             except Exception:
-#                 mbd_map[source]["cycle_time"] = 0
+            except Exception:
+                mbd_map[source]["cycle_time"] = 0
 
-#         elif tag.startswith("MACHINE CYCLE TIME STATION"):
-#             try:
-#                 trimmed_val = int(str(value)[:3]) if value else 0
-#                 mbd_map[source]["station_cycle_times"].append(trimmed_val)
-#             except Exception:
-#                 pass
+        elif tag.startswith("MACHINE CYCLE TIME STATION"):
+            try:
+                trimmed_val = int(str(value)[:3]) if value else 0
+                mbd_map[source]["station_cycle_times"].append(trimmed_val)
+            except Exception:
+                pass
 
-#     # finalize from station times if needed
-#     for source, data in mbd_map.items():
-#         if "cycle_time" not in data:
-#             stations = data.get("station_cycle_times", [])
-#             data["cycle_time"] = sum(stations) // len(stations) if stations else 0
+    # finalize from station times if needed
+    for source, data in mbd_map.items():
+        if "cycle_time" not in data:
+            stations = data.get("station_cycle_times", [])
+            data["cycle_time"] = sum(stations) // len(stations) if stations else 0
 
-#     return mbd_map
+    return mbd_map
 
 
 def get_trace_count_map(db, machines, start_date_obj, end_date_obj):
@@ -494,9 +494,9 @@ def calculate_bulk_oee_metrics_day(
     rejected_data = get_rejected_count_map(db, machines, start_date_obj, end_date_obj)
     trace_data = get_trace_count_map(db, machines, start_date_obj, end_date_obj)
 
-    # mbd_part_count_map = get_mbd_part_and_cycle_map(
-    #     db, machines, shift_start, shift_end
-    # )
+    mbd_part_count_map = get_mbd_part_and_cycle_map(
+        db, machines, shift_start, shift_end
+    )
 
     # =====================
     # Cell docs
@@ -533,15 +533,15 @@ def calculate_bulk_oee_metrics_day(
         cycle_time_available = False
         api_data_used = False
 
-        # mbd_data = mbd_part_count_map.get(machine, {})
+        mbd_data = mbd_part_count_map.get(machine, {})
 
-        # if "part_count" in mbd_data:
-        #     total_part_count = mbd_data["part_count"]
+        if "part_count" in mbd_data:
+            total_part_count = mbd_data["part_count"]
 
-        # if mbd_data.get("cycle_time", 0) > 0:
-        #     ct_seconds = mbd_data["cycle_time"]
-        #     ct_minutes = round(ct_seconds / 60, 2)
-        #     cycle_time_available = True
+        if mbd_data.get("cycle_time", 0) > 0:
+            ct_seconds = mbd_data["cycle_time"]
+            ct_minutes = round(ct_seconds / 60, 2)
+            cycle_time_available = True
 
         # ===== API fallback =====
         if not total_part_count or not cycle_time_available:
@@ -854,7 +854,7 @@ def machine_dashboard(request):
             result for result in oee_results if result["machine"] == machine_filter
         ]
     # ❌ Remove machines with no real data (previously MBD-only machines)
-    oee_results = [m for m in oee_results if m.get("has_data")]
+    # oee_results = [m for m in oee_results if m.get("has_data")]
     machine_cell_map = list(
         db["PMS_machine_info"].find({}, {"_id": 0, "machine_name": 1, "cell_id": 1})
     )
@@ -1028,17 +1028,17 @@ def machine_dashboard(request):
                 round((total_good / total_parts) * 100, 2) if total_parts else 0
             )
 
-            # plant_production_hour = 22.5
-            # one_hour = 60 * 60
-            # output_qty_perhr = sum(
-            #     (
-            #         (one_hour / m.get("cycle_time_seconds"))
-            #         if m.get("cycle_time_seconds")
-            #         else 0
-            #     )
-            #     for m in machines_with_data
-            # )
-            # perday_plannedqty = plant_production_hour * output_qty_perhr
+            plant_production_hour = 22.5
+            one_hour = 60 * 60
+            output_qty_perhr = sum(
+                (
+                    (one_hour / m.get("cycle_time_seconds"))
+                    if m.get("cycle_time_seconds")
+                    else 0
+                )
+                for m in machines_with_data
+            )
+            perday_plannedqty = plant_production_hour * output_qty_perhr
 
             # Consider only machines that have valid performance values (> 0)
             valid_performance_values = [

@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="{% static 'assets/js/DataTables/datatables.min.css' %}">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
+
 <style>
     :root {
         --primary-color: #4f46e5;
@@ -1134,6 +1135,11 @@
 
                 if (result.status) {
 
+                    // Extract summary_row if available
+                    if (result.data && result.data.summary_row) {
+                        window.currentSummaryRow = result.data.summary_row;
+                    }
+
                     currentPlanningData = (result.data.data || []).map(row => ({
                         ...row,
                         planning_id: planningId,
@@ -1175,7 +1181,14 @@
 
                 if (result.status && result.data.length) {
 
-                    // Combine all data
+                    // Combine all data and extract summary_row from first document
+                    let summaryRow = null;
+                    if (result.data[ 0 ] && result.data[ 0 ].summary_row) {
+                        summaryRow = result.data[ 0 ].summary_row;
+                    }
+
+                    // Store summary_row globally for use in renderTable
+                    window.currentSummaryRow = summaryRow;
 
                     currentPlanningData = result.data.flatMap(doc =>
                         (doc.data || []).map(row => ({
@@ -1284,31 +1297,58 @@ Error loading data
         }
 
         if (filteredData.length > 0) {
+            // Check if we have summary_row with correct totals (from Excel SUM row)
+            const summaryRow = window.currentSummaryRow || response.summary_row;
+
             // Calculate totals from filtered data
             let totalMonthlyQty = 0;  // Total Qty for the month
             let totalDailyQty = 0;    // Today's specific planned qty from Date_Values
             const uniqueParts = new Set();
 
-            filteredData.forEach(row => {
-                // Total Qty for the month - from Total_Qty field in Excel
-                const totalQty = row.Total_Qty || row.total_planned_qty || 0;
-                // Today's specific planned qty - look up from Date_Values
-                let todayQty = 0;
-                const dateValues = row.Date_Values || {};
-                // Try different date key formats
-                if (dateValues[ todayDateKey ]) {
-                    todayQty = dateValues[ todayDateKey ];
-                } else if (dateValues[ todayDay ]) {
-                    todayQty = dateValues[ todayDay ];
-                } else if (dateValues[ String(todayDay) ]) {
-                    todayQty = dateValues[ String(todayDay) ];
+            // If summary_row exists, use it for totals (it's the SUM from Excel)
+            if (summaryRow) {
+                totalMonthlyQty = summaryRow.Total_Qty || 0;
+                const summaryDateValues = summaryRow.Date_Values || {};
+                // Try different key formats for today
+                if (summaryDateValues[ todayDay ]) {
+                    totalDailyQty = summaryDateValues[ todayDay ];
+                } else if (summaryDateValues[ String(todayDay) ]) {
+                    totalDailyQty = summaryDateValues[ String(todayDay) ];
+                } else if (summaryDateValues[ todayDateKey ]) {
+                    totalDailyQty = summaryDateValues[ todayDateKey ];
                 }
-                const partNo = row.Planned_Part_No || row.Part_No || row.Project || '';
+                // Count unique parts from regular data
+                filteredData.forEach(row => {
+                    const partNo = row.Planned_Part_No || row.Part_No || row.Project || '';
+                    if (partNo) uniqueParts.add(partNo);
+                });
+            } else {
+                // Fallback: calculate from individual rows
+                filteredData.forEach(row => {
+                    // Total Qty for the month - from Total_Qty field in Excel
+                    const totalQty = row.Total_Qty || row.total_planned_qty || 0;
+                    // Today's specific planned qty - look up from Date_Values
+                    let todayQty = 0;
+                    const dateValues = row.Date_Values || {};
 
-                totalMonthlyQty += parseInt(totalQty) || 0;
-                totalDailyQty += parseInt(todayQty) || 0;
-                if (partNo) uniqueParts.add(partNo);
-            });
+                    // 🔥 Always use numeric key FIRST
+                    if (dateValues[ String(todayDay) ]) {
+                        todayQty = dateValues[ String(todayDay) ];
+                    }
+                    else if (dateValues[ todayDay ]) {
+                        todayQty = dateValues[ todayDay ];
+                    }
+                    // fallback (not really needed)
+                    else if (dateValues[ todayDateKey ]) {
+                        todayQty = dateValues[ todayDateKey ];
+                    }
+                    const partNo = row.Planned_Part_No || row.Part_No || row.Project || '';
+
+                    totalMonthlyQty += parseInt(totalQty) || 0;
+                    totalDailyQty += parseInt(todayQty) || 0;
+                    if (partNo) uniqueParts.add(partNo);
+                });
+            }
 
             if (viewDataMonthlyQty) viewDataMonthlyQty.textContent = totalMonthlyQty.toLocaleString();
             if (viewDataDailyQty) viewDataDailyQty.textContent = totalDailyQty.toLocaleString();
@@ -1981,22 +2021,19 @@ No data available
         }
     }
 
-    // Load Daily Plan Entries from DB
     async function loadDailyPlanEntries(month = '', date = '') {
         const dailyPlanTableBody = document.getElementById('dailyPlanTableBody');
-
         if (!dailyPlanTableBody) return;
 
         try {
-            // Build URL with query params
             let url = '{% url "get_daily_plan_entries" %}';
             const params = new URLSearchParams();
+
             if (month) params.append('month', month);
             if (date) params.append('date', date);
 
-            const queryString = params.toString();
-            if (queryString) {
-                url += '?' + queryString;
+            if (params.toString()) {
+                url += '?' + params.toString();
             }
 
             const response = await fetch(url);
@@ -2005,41 +2042,59 @@ No data available
             if (result.status && result.entries && result.entries.length > 0) {
                 renderDailyPlanTable(result.entries);
             } else {
-                dailyPlanTableBody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-5"><i class="bi bi-calendar-range fs-1 d-block mb-3"></i>No daily plans found</td></tr>';
+                dailyPlanTableBody.innerHTML = `
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-5">
+                        <i class="bi bi-calendar-range fs-1 d-block mb-3"></i>
+                        No daily plans found
+                    </td>
+                </tr>`;
             }
+
         } catch (error) {
             console.error('Error loading daily plan entries:', error);
         }
     }
 
-    // Render Daily Plan Table
+
+    // ==============================
+    // RENDER TABLE
+    // ==============================
     function renderDailyPlanTable(entries) {
         const dailyPlanTableBody = document.getElementById('dailyPlanTableBody');
         const today = new Date().toISOString().split('T')[ 0 ];
 
         if (!entries || entries.length === 0) {
-            dailyPlanTableBody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-5"><i class="bi bi-calendar-range fs-1 d-block mb-3"></i>No daily plans saved yet</td></tr>';
+            dailyPlanTableBody.innerHTML = `
+            <tr>
+                <td colspan="6" class="text-center text-muted py-5">
+                    <i class="bi bi-calendar-range fs-1 d-block mb-3"></i>
+                    No daily plans saved yet
+                </td>
+            </tr>`;
             return;
         }
 
         let html = '';
         entries.forEach(entry => {
             html += `
-                <tr>
-                    <td>${entry.date || today}</td>
-                    <td>${entry.machine || '-'}</td>
-                    <td>${entry.part_no || '-'}</td>
-                    <td>${entry.schedule_qty || 0}</td>
-                    <td>${entry.output_per_day || 0}</td>
-                    <td>${entry.total_qty || 0}</td>
-                </tr>
-            `;
+            <tr>
+                <td>${entry.plan_date || entry.date || today}</td>
+                <td>${entry.machine || '-'}</td>
+                <td>${entry.part_no || '-'}</td>
+                <td>${entry.schedule_qty || 0}</td>
+                <td>${entry.output_per_day || 0}</td>
+                <td>${entry.total_qty || 0}</td>
+            </tr>`;
         });
 
         dailyPlanTableBody.innerHTML = html;
     }
 
-    // Initialize Update Button Handler
+
+    // ==============================
+    // UPDATE BUTTON HANDLER
+    // ==============================
     function initializeUpdateButtonHandler() {
         const updateDailyPlanBtn = document.getElementById('updateDailyPlanBtn');
         const plannedPartNoFilter = document.getElementById('plannedPartNoFilter');
@@ -2049,16 +2104,18 @@ No data available
 
         if (updateDailyPlanBtn) {
             updateDailyPlanBtn.addEventListener('click', async () => {
+
                 const partNo = plannedPartNoFilter.value;
                 const machine = machineFilter.value;
                 const scheduleQty = scheduleQtyDisplay.value;
                 const outputPerDay = outputPerDayDisplay.value;
-                const totalQty = scheduleQty; // Use schedule qty as total for now
+                const totalQty = scheduleQty;
 
                 if (!partNo) {
                     showToast('Please select a Part No', 'warning');
                     return;
                 }
+
                 if (!machine) {
                     showToast('Please select a Machine', 'warning');
                     return;
@@ -2088,41 +2145,25 @@ No data available
                     if (result.status) {
                         showToast(result.message || 'Daily plan saved successfully', 'success');
 
-                        // Disable only the selected option (make it readonly) after saving
-                        const selectedPartNo = plannedPartNoFilter.value;
-                        if (selectedPartNo) {
-                            const selectedOption = plannedPartNoFilter.options[ plannedPartNoFilter.selectedIndex ];
-                            if (selectedOption) {
-                                selectedOption.disabled = true;
-                                selectedOption.textContent = selectedOption.textContent + ' (Saved)';
-                            }
-                        }
+                        // ✅ Reload parts (IMPORTANT FIX)
+                        const today = new Date().toISOString().split('T')[ 0 ];
+                        await loadPlannedPartNos('', today);
 
-                        // Reset the dropdown to default (allow selecting other parts)
+                        // Reset fields
                         plannedPartNoFilter.value = '';
-
-                        // Reset machine dropdown
                         machineFilter.innerHTML = '<option value="">Select Machine</option>';
                         machineFilter.disabled = true;
-
-                        // Reset qty fields
                         scheduleQtyDisplay.value = '';
                         outputPerDayDisplay.value = '';
-
-                        // Disable update button
                         updateDailyPlanBtn.disabled = true;
 
-                        // Reload the table
-                        await loadDailyPlanEntries();
+                        // Reload table
+                        await loadDailyPlanEntries('', today);
 
-                        // Update summary
-                        const summaryMachine = document.getElementById('summaryMachine');
-                        const summaryOutputPerDay = document.getElementById('summaryOutputPerDay');
-                        summaryMachine.textContent = machine;
-                        summaryOutputPerDay.textContent = outputPerDay;
                     } else {
                         showToast(result.message || 'Error saving daily plan', 'danger');
                     }
+
                 } catch (error) {
                     console.error('Error saving daily plan:', error);
                     showToast('Error saving daily plan', 'danger');
@@ -2134,8 +2175,12 @@ No data available
         }
     }
 
-    // Load Planned Part Numbers based on filters
+
+    // ==============================
+    // LOAD PLANNED PARTS (MAIN FIX)
+    // ==============================
     async function loadPlannedPartNos(month = '', date = '') {
+
         const plannedPartNoFilter = document.getElementById('plannedPartNoFilter');
         const dailyPlanEmpty = document.getElementById('dailyPlanEmpty');
         const dailyPlanSummary = document.getElementById('dailyPlanSummary');
@@ -2144,112 +2189,65 @@ No data available
         if (!plannedPartNoFilter) return;
 
         try {
-            console.log('Loading planned parts with filters - month:', month, 'date:', date);
-
-            // Build URL with query params
             let url = '{% url "get_today_planned_parts" %}';
             const params = new URLSearchParams();
+
             if (month) params.append('month', month);
             if (date) params.append('date', date);
 
-            const queryString = params.toString();
-            if (queryString) {
-                url += '?' + queryString;
+            if (params.toString()) {
+                url += '?' + params.toString();
             }
 
             const response = await fetch(url);
             const result = await response.json();
-            console.log('Parts response:', result);
 
             if (result.status && result.parts && result.parts.length > 0) {
-                // Show summary section
+
                 dailyPlanEmpty.style.display = 'none';
                 dailyPlanSummary.style.display = 'block';
 
-                const dateLabel = date ? date : (month ? month : 'Today');
+                const dateLabel = date ? date : 'Today';
 
-                // Check if month_only (no specific date) - show table
-                if (result.month_only) {
-                    // Show all parts in table format for month
-                    plannedPartNoFilter.innerHTML = '<option value="">Select Part No</option>';
+                // Clear dropdown
+                plannedPartNoFilter.innerHTML = `<option value="">Select Part No (${dateLabel})</option>`;
 
-                    // Build table with all parts
-                    let tableHtml = '';
-                    result.parts.forEach((part, index) => {
-                        tableHtml += `
-                            <tr>
-                                <td>${dateLabel}</td>
-                                <td>${part.machine || '-'}</td>
-                                <td>${part.part_no}</td>
-                                <td>${part.schedule_qty || 0}</td>
-                                <td>${part.output_per_day || 0}</td>
-                                <td>${part.total_qty || 0}</td>
-                            </tr>
-                        `;
-                    });
-                    dailyPlanTableBody.innerHTML = tableHtml;
+                // ✅ ONLY REMAINING PARTS (NO SAVED LOGIC)
+                result.parts.forEach(part => {
 
-                    // Also populate dropdown for selection
-                    result.parts.forEach(part => {
-                        const option = document.createElement('option');
-                        option.value = part.part_no;
-                        option.dataset.scheduleQty = part.schedule_qty;
-                        option.dataset.outputPerDay = part.output_per_day;
-                        option.dataset.totalQty = part.total_qty;
-                        option.dataset.machine = part.machine;
-                        option.textContent = part.part_no + ' (' + part.machine + ')';
+                    const option = document.createElement('option');
+                    option.value = part.part_no;
+                    option.dataset.scheduleQty = part.schedule_qty;
+                    option.dataset.outputPerDay = part.output_per_day;
+                    option.dataset.totalQty = part.total_qty;
+                    option.dataset.machine = part.machine;
+                    option.textContent = `${part.part_no} (${part.machine})`;
 
-                        // Disable if already saved
-                        if (result.saved_parts && result.saved_parts.includes(part.part_no)) {
-                            option.disabled = true;
-                            option.textContent = option.textContent + ' (Saved)';
-                        }
+                    plannedPartNoFilter.appendChild(option);
+                });
 
-                        plannedPartNoFilter.appendChild(option);
-                    });
-                } else {
-                    // Specific date selected - use dropdown
-                    plannedPartNoFilter.innerHTML = '<option value="">Select Part No for ' + dateLabel + '</option>';
-                    result.parts.forEach(part => {
-                        const option = document.createElement('option');
-                        option.value = part.part_no;
-                        option.dataset.scheduleQty = part.schedule_qty;
-                        option.dataset.outputPerDay = part.output_per_day;
-                        option.dataset.totalQty = part.total_qty;
-                        option.dataset.machine = part.machine;
-                        option.textContent = part.part_no + ' (' + part.machine + ')';
+                // Table render
+                let tableHtml = '';
+                result.parts.forEach(part => {
+                    tableHtml += `
+                    <tr>
+                        <td>${dateLabel}</td>
+                        <td>${part.machine || '-'}</td>
+                        <td>${part.part_no}</td>
+                        <td>${part.schedule_qty || 0}</td>
+                        <td>${part.output_per_day || 0}</td>
+                        <td>${part.total_qty || 0}</td>
+                    </tr>`;
+                });
 
-                        // Disable if already saved
-                        if (result.saved_parts && result.saved_parts.includes(part.part_no)) {
-                            option.disabled = true;
-                            option.textContent = option.textContent + ' (Saved)';
-                        }
+                dailyPlanTableBody.innerHTML = tableHtml;
 
-                        plannedPartNoFilter.appendChild(option);
-                    });
-
-                    // Show table for specific date
-                    let tableHtml = '';
-                    result.parts.forEach(part => {
-                        tableHtml += `
-                            <tr>
-                                <td>${dateLabel}</td>
-                                <td>${part.machine || '-'}</td>
-                                <td>${part.part_no}</td>
-                                <td>${part.schedule_qty || 0}</td>
-                                <td>${part.output_per_day || 0}</td>
-                                <td>${part.total_qty || 0}</td>
-                            </tr>
-                        `;
-                    });
-                    dailyPlanTableBody.innerHTML = tableHtml;
-                }
             } else {
                 plannedPartNoFilter.innerHTML = '<option value="">No Parts Found</option>';
-                console.log('Debug info:', result);
                 dailyPlanEmpty.style.display = 'block';
                 dailyPlanSummary.style.display = 'none';
             }
+
         } catch (error) {
             console.error('Error loading planned part nos:', error);
             showToast('Error loading part numbers', 'danger');

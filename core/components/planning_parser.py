@@ -97,7 +97,8 @@ def parse_machine_planning_file(
     # Extract month/year from filename
     if not planning_month or not planning_year:
         filename = file_path.split("/")[-1].split("\\")[-1]
-        match = re.search(r"([A-Za-z]+)-(\d{4})", filename)
+        # Support both space and hyphen between month and year (e.g., "MARCH 2026", "MARCH-2026")
+        match = re.search(r"([A-Za-z]+)\s*[-]?\s*(\d{4})", filename)
         if match:
             if not planning_month:
                 planning_month = match.group(1).upper()
@@ -203,6 +204,7 @@ def parse_machine_planning_file(
 
         # Parse the data
         parsed_data = []
+        summary_row = None  # Store the SUM/total row separately
 
         month_map = {
             "JAN": 1,
@@ -225,22 +227,50 @@ def parse_machine_planning_file(
             machine_col = col_map.get("machine")
             machine = str(row.get(machine_col, "")).strip() if machine_col else ""
 
-            # Skip empty rows
-            if not machine or machine.lower() in [
+            # Get Total Qty to check if this is the summary row (last row with totals)
+            total_col = col_map.get("total")
+            try:
+                total_qty_check = row.get(total_col, 0)
+                if pd.notna(total_qty_check):
+                    if isinstance(total_qty_check, str):
+                        total_qty_check = int(total_qty_check.replace(",", "").strip())
+                    else:
+                        total_qty_check = int(total_qty_check)
+                else:
+                    total_qty_check = 0
+            except:
+                total_qty_check = 0
+
+            # Check if this is the last row (summary/total row with no machine but has total)
+            is_last_row = idx == len(df) - 1
+            machine_lower = machine.lower() if machine else ""
+            is_summary = (
+                is_last_row
+                and total_qty_check > 0
+                and machine_lower in ["nan", "none", "", "NaN"]
+            )
+
+            # Skip empty rows (but capture summary row)
+            if machine_lower in [
                 "nan",
                 "none",
                 "",
-                "total",
-                "grand total",
+                "NaN",
             ]:
-                continue
+                # If this is the last row with totals, capture it
+                if is_summary and total_qty_check > 0:
+                    pass  # Continue processing to capture summary
+                else:
+                    continue
 
             # Get Planned Part No
             part_col = col_map.get("part")
             part_no = str(row.get(part_col, "")).strip() if part_col else ""
 
-            # Skip if no part number
-            if not part_no or part_no.lower() in ["nan", "none", ""]:
+            # Skip if no part number (but capture summary rows)
+            if not is_summary and (
+                not part_no or part_no.lower() in ["nan", "none", ""]
+            ):
                 continue
 
             # Get Schedule Qty
@@ -285,10 +315,6 @@ def parse_machine_planning_file(
             except:
                 total_qty = 0
 
-            # If total_qty is 0, calculate from schedule_qty
-            if total_qty == 0 and schedule_qty > 0:
-                total_qty = schedule_qty
-
             # Extract date values if available
             dates_list = []
             date_values = (
@@ -305,8 +331,28 @@ def parse_machine_planning_file(
                 except:
                     pass
 
-            # Skip rows with no valid data
-            if not machine or (schedule_qty <= 0 and total_qty <= 0):
+            # Calculate correct Output_Per_Day from Date_Values if available
+            # Otherwise, use the value from Excel column
+            if date_values:
+                # Get the actual daily value from Date_Values (use first date's value as reference)
+                first_date_val = next(iter(date_values.values()), None)
+                if first_date_val and first_date_val > 0:
+                    output_day = first_date_val
+
+            # If total_qty is 0, calculate from schedule_qty
+            if total_qty == 0 and schedule_qty > 0:
+                total_qty = schedule_qty
+
+            # Skip rows with no valid data (but capture summary row)
+            if not machine or (schedule_qty <= 0 and total_qty <= 0 and not is_summary):
+                continue
+
+            # For summary/total rows, store separately in metadata
+            if is_summary:
+                summary_row = {
+                    "Total_Qty": total_qty,
+                    "Date_Values": date_values,  # Contains daily totals
+                }
                 continue
 
             record = {
@@ -328,6 +374,10 @@ def parse_machine_planning_file(
         metadata["valid_rows"] = len(parsed_data)
         metadata["total_rows"] = len(df)
         metadata["status"] = "success"
+
+        # Store summary row data (totals from Excel)
+        if summary_row:
+            metadata["summary_row"] = summary_row
 
         print(f"[DEBUG MACHINE] Successfully parsed {len(parsed_data)} rows")
         return parsed_data, metadata

@@ -102,8 +102,9 @@ def upload_planning_file(request):
 
         # Extract month and year from filename if not provided
         if not planning_month or not planning_year:
-            # Try to extract from filename (e.g., "Timing sprocket capacity planning -JAN-2026")
-            match = re.search(r"([A-Za-z]+)-(\d{4})", uploaded_file.name)
+            # Try to extract from filename (e.g., "MARCH 2026", "MARCH-2026", "JAN-2026")
+            # Support both space and hyphen between month and year
+            match = re.search(r"([A-Za-z]+)\s*[-]?\s*(\d{4})", uploaded_file.name)
             if match:
                 planning_month = match.group(1).upper()
                 planning_year = match.group(2)
@@ -186,6 +187,7 @@ def upload_planning_file(request):
             "status": "processed",
             "detected_sheet": metadata.get("detected_sheet"),
             "header_row": metadata.get("header_row"),
+            "summary_row": metadata.get("summary_row"),  # Store summary totals
         }
 
         # Insert into MongoDB
@@ -732,28 +734,24 @@ def get_machines_for_part(request):
 
 def get_today_planned_parts(request):
     """
-    Get planned part numbers for a specific date or month (defaults to today).
-    Reads the Excel date columns (1,2,3...31) and finds parts planned for the given date/month.
+    Get planned part numbers for a specific date.
+    👉 Only show parts NOT saved for that specific day
+    👉 Next day same parts should appear again
     """
-    db = plant_code = ""
-    if not plant_code:
-        plant_code = request.session.get("plant_code")
 
+    plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"status": False, "message": "Session expired"})
 
     db = get_db_connection_machine(plant_code)
 
     try:
-        # Get date and month from request
+        # 🔹 Get params
         date_param = request.GET.get("date", "")
         planning_month = request.GET.get("month", "")
         planning_year = request.GET.get("year", "")
 
-        # Check if only month is provided (no specific date)
-        month_only = bool(planning_month and not date_param)
-
-        # Parse the date or use today
+        # 🔹 Parse date
         if date_param:
             try:
                 target_date = datetime.strptime(date_param, "%Y-%m-%d")
@@ -765,6 +763,7 @@ def get_today_planned_parts(request):
         target_day = target_date.day
         target_date_str = target_date.strftime("%Y-%m-%d")
 
+        # 🔹 Query latest plan
         query = {}
         if planning_month:
             query["planning_month"] = planning_month.upper()
@@ -772,8 +771,6 @@ def get_today_planned_parts(request):
             query["planning_year"] = int(planning_year)
 
         planning_collection = db["PMS_timing_sprocket_planning"]
-
-        # Get the most recent planning data
         plan = planning_collection.find_one(query, sort=[("uploaded_at", -1)])
 
         if not plan:
@@ -782,138 +779,115 @@ def get_today_planned_parts(request):
                     "status": True,
                     "parts": [],
                     "date": target_date_str,
-                    "day": target_day,
-                    "month_only": month_only,
                     "message": "No planning data found",
                 }
             )
 
-        # Find parts planned for target date or month
         parts = []
         seen_parts = set()
 
-        # Calculate totals
         total_qty_month = 0
         total_qty_date = 0
 
+        # 🔹 Loop plan data
         for row in plan.get("data", []):
+
             part_no = (
                 row.get("Planned_Part_No") or row.get("Part_No") or row.get("Project")
             )
+
             machine = (
                 row.get("Machine_Number")
                 or row.get("Machine_ID")
                 or row.get("Customer", "")
             )
+
             schedule_qty = row.get("Schedule_Qty") or row.get("Scheduled_Qty") or 0
             output_per_day = (
                 row.get("Output_Per_Day") or row.get("planned_qty_per_day") or 0
             )
             total_qty = row.get("Total_Qty") or row.get("total_planned_qty") or 0
 
-            # Add to monthly total (use output_per_day as daily planned qty)
+            # 🔹 Monthly total
             try:
-                output_val = int(output_per_day) if output_per_day else 0
-                total_qty_month += output_val
-            except (ValueError, TypeError):
+                total_qty_month += int(output_per_day or 0)
+            except:
                 pass
 
-            # For month-only filter, include all parts in that month
-            if month_only:
-                if part_no and str(part_no).strip():
-                    part_str = str(part_no).strip()
-                    if part_str not in seen_parts:
-                        seen_parts.add(part_str)
-                        parts.append(
-                            {
-                                "part_no": part_str,
-                                "machine": str(machine).strip() if machine else "",
-                                "schedule_qty": (
-                                    int(schedule_qty) if schedule_qty else 0
-                                ),
-                                "output_per_day": (
-                                    int(output_per_day) if output_per_day else 0
-                                ),
-                                "total_qty": int(total_qty) if total_qty else 0,
-                            }
-                        )
-            else:
-                # For specific date, check if that date is planned
-                # Get dates array - check if target date is in the dates list
-                dates_list = row.get("Dates", [])
+            # 🔹 Check if today planned
+            dates_list = row.get("Dates", [])
+            target_in_dates = False
 
-                # Check if target day is in the dates list (could be int or string)
-                target_in_dates = False
-                if dates_list:
-                    target_in_dates = target_day in dates_list or str(target_day) in [
-                        str(d) for d in dates_list
-                    ]
+            if dates_list:
+                target_in_dates = target_day in dates_list or str(target_day) in [
+                    str(d) for d in dates_list
+                ]
 
-                # Also check numeric columns in the row
-                if not target_in_dates:
-                    date_cols = [
-                        int(c)
-                        for c in row.keys()
-                        if str(c).isdigit() and 1 <= int(str(c)) <= 31
-                    ]
-                    if target_day in date_cols:
+            # Check numeric columns
+            if not target_in_dates:
+                for col in row.keys():
+                    if str(col).isdigit() and int(col) == target_day:
                         target_in_dates = True
+                        break
 
-                if part_no and target_in_dates:
-                    # Add to date-specific total
-                    try:
-                        output_val = int(output_per_day) if output_per_day else 0
-                        total_qty_date += output_val
-                    except (ValueError, TypeError):
-                        pass
+            # 🔹 Add if valid
+            if part_no and target_in_dates:
+                try:
+                    total_qty_date += int(output_per_day or 0)
+                except:
+                    pass
 
-                    part_str = str(part_no).strip()
-                    if part_str not in seen_parts:
-                        seen_parts.add(part_str)
-                        parts.append(
-                            {
-                                "part_no": part_str,
-                                "machine": str(machine).strip() if machine else "",
-                                "schedule_qty": (
-                                    int(schedule_qty) if schedule_qty else 0
-                                ),
-                                "output_per_day": (
-                                    int(output_per_day) if output_per_day else 0
-                                ),
-                                "total_qty": int(total_qty) if total_qty else 0,
-                            }
-                        )
+                part_str = str(part_no).strip()
 
-        # Get saved daily plans for the same month/date to know which parts are already saved
+                if part_str not in seen_parts:
+                    seen_parts.add(part_str)
+
+                    parts.append(
+                        {
+                            "part_no": part_str,
+                            "machine": str(machine).strip() if machine else "",
+                            "schedule_qty": int(schedule_qty or 0),
+                            "output_per_day": int(output_per_day or 0),
+                            "total_qty": int(total_qty or 0),
+                        }
+                    )
+
+        # =====================================================
+        # 🔥 IMPORTANT FIX → ONLY DAY BASED SAVED PARTS
+        # =====================================================
+
         saved_parts = []
+
         try:
             daily_planning_collection = db["PMS_daily_planning"]
-            saved_query = {}
-            if planning_month:
-                saved_query["planning_month"] = planning_month.upper()
-            if planning_year:
-                saved_query["planning_year"] = int(planning_year)
-            if date_param:
-                saved_query["plan_date"] = target_date_str
+
+            saved_query = {"plan_date": target_date_str}  # ✅ ONLY DATE BASED
 
             saved_plans = list(daily_planning_collection.find(saved_query))
+
             saved_parts = [
-                plan.get("part_no", "") for plan in saved_plans if plan.get("part_no")
+                str(p.get("part_no")).strip() for p in saved_plans if p.get("part_no")
             ]
+
         except Exception as e:
+            print("Saved parts error:", e)
             saved_parts = []
-            print(f"Error fetching saved parts: {e}")
+
+        # =====================================================
+        # 🔥 REMOVE ALREADY SAVED PARTS (FOR THAT DAY ONLY)
+        # =====================================================
+
+        filtered_parts = [p for p in parts if p["part_no"] not in saved_parts]
 
         return JsonResponse(
             {
                 "status": True,
-                "parts": parts,
+                "parts": filtered_parts,  # ✅ only remaining parts
                 "date": target_date_str,
                 "day": target_day,
                 "month": plan.get("planning_month", ""),
                 "year": plan.get("planning_year", ""),
-                "month_only": month_only,
-                "total_count": len(parts),
+                "total_count": len(filtered_parts),
                 "saved_parts": saved_parts,
                 "total_qty_month": total_qty_month,
                 "total_qty_date": total_qty_date,
@@ -998,13 +972,8 @@ def get_machines_from_pms(request):
 
 @require_POST
 def save_daily_plan(request):
-    """
-    Save the daily plan entry when user selects a machine and clicks Update.
-    """
-    db = plant_code = ""
-    if not plant_code:
-        plant_code = request.session.get("plant_code")
 
+    plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"status": False, "message": "Session expired"})
 
@@ -1020,27 +989,17 @@ def save_daily_plan(request):
         schedule_qty = data.get("schedule_qty", 0)
         output_per_day = data.get("output_per_day", 0)
         total_qty = data.get("total_qty", 0)
-        planning_month = data.get("planning_month", "")
-        planning_year = data.get("planning_year", datetime.now().year)
 
-        if not part_no or not machine:
-            return JsonResponse(
-                {"status": False, "message": "Part No and Machine are required"}
-            )
+        today_str = datetime.now().strftime("%Y-%m-%d")
 
-        # Get today's date
-        today = datetime.now()
-
-        # Create or update daily plan collection
         daily_plan_collection = db["PMS_daily_planning"]
 
-        # Check if entry exists for today, part_no, machine
+        # ✅ FIXED CHECK
         existing = daily_plan_collection.find_one(
-            {"date": today.strftime("%Y-%m-%d"), "part_no": part_no, "machine": machine}
+            {"plan_date": today_str, "part_no": part_no, "machine": machine}
         )
 
         if existing:
-            # Update existing entry
             daily_plan_collection.update_one(
                 {"_id": existing["_id"]},
                 {
@@ -1049,44 +1008,30 @@ def save_daily_plan(request):
                         "output_per_day": int(output_per_day),
                         "total_qty": int(total_qty),
                         "updated_at": datetime.now(),
-                        "updated_by": request.session.get("employee_name", "Unknown"),
                     }
                 },
             )
+
             return JsonResponse(
-                {
-                    "status": True,
-                    "message": "Daily plan updated successfully",
-                    "id": str(existing["_id"]),
-                }
+                {"status": True, "message": "Daily plan updated successfully"}
             )
+
         else:
-            # Create new entry
             daily_plan_doc = {
-                "date": today.strftime("%Y-%m-%d"),
-                "planning_month": (
-                    planning_month.upper()
-                    if planning_month
-                    else today.strftime("%b").upper()
-                ),
-                "planning_year": int(planning_year) if planning_year else today.year,
+                "plan_date": today_str,  # 🔥 MAIN FIX
                 "part_no": part_no,
                 "machine": machine,
-                "schedule_qty": int(schedule_qty) if schedule_qty else 0,
-                "output_per_day": int(output_per_day) if output_per_day else 0,
-                "total_qty": int(total_qty) if total_qty else 0,
+                "schedule_qty": int(schedule_qty),
+                "output_per_day": int(output_per_day),
+                "total_qty": int(total_qty),
                 "created_at": datetime.now(),
-                "created_by": request.session.get("employee_name", "Unknown"),
                 "plant_code": plant_code,
             }
 
-            result = daily_plan_collection.insert_one(daily_plan_doc)
+            daily_plan_collection.insert_one(daily_plan_doc)
+
             return JsonResponse(
-                {
-                    "status": True,
-                    "message": "Daily plan saved successfully",
-                    "id": str(result.inserted_id),
-                }
+                {"status": True, "message": "Daily plan saved successfully"}
             )
 
     except Exception as e:
@@ -1097,33 +1042,26 @@ def save_daily_plan(request):
 
 
 def get_daily_plan_entries(request):
-    """
-    Get daily plan entries with optional date and month filtering.
-    """
-    db = plant_code = ""
-    if not plant_code:
-        plant_code = request.session.get("plant_code")
 
+    plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"status": False, "message": "Session expired"})
 
     db = get_db_connection_machine(plant_code)
 
     try:
-        # Get filter parameters
         date_param = request.GET.get("date", "")
         month_param = request.GET.get("month", "")
 
         daily_plan_collection = db["PMS_daily_planning"]
 
-        # Build query based on filters
         query = {}
 
+        # ✅ FIXED FIELD NAME
         if date_param:
-            query["date"] = date_param
+            query["plan_date"] = date_param
         elif not month_param:
-            # Default to today if no filters
-            query["date"] = datetime.now().strftime("%Y-%m-%d")
+            query["plan_date"] = datetime.now().strftime("%Y-%m-%d")
 
         if month_param:
             query["planning_month"] = month_param.upper()
@@ -1132,6 +1070,7 @@ def get_daily_plan_entries(request):
 
         for entry in entries:
             entry["_id"] = str(entry.pop("_id"))
+            entry["date"] = entry.get("plan_date")  # 🔥 IMPORTANT
 
         return JsonResponse({"status": True, "entries": entries, "total": len(entries)})
 

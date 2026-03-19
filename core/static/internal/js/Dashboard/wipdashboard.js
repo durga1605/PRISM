@@ -12,11 +12,25 @@ document.addEventListener("DOMContentLoaded", function () {
     return [];
   }
 
+  // Helper: parse simple JSON object (not array)
+  function getJsonDataSimple(id) {
+    const el = document.getElementById(id);
+    if (el) {
+      try {
+        return JSON.parse(el.textContent);
+      } catch (e) {
+        console.error(`Error parsing JSON for ${id}`, e);
+      }
+    }
+    return null;
+  }
+
   // --- INITIAL DATA (from server-rendered JSON tags) ---
   const revenueLossDataRaw = getJsonData("revenue_loss_data_json") || [];
   const partsUsedDataRaw = getJsonData("parts_used_data_json") || [];
   const workOrderProgressDataRaw =
     getJsonData("work_order_progress_data_json") || [];
+  const planVsActualRaw = getJsonDataSimple("plan_vs_actual_json") || [];
 
   // keep mutable references used by theme switcher / re-renders
   let currentRevenueData = revenueLossDataRaw.slice();
@@ -25,7 +39,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   // Transform data for Highcharts
   const revenueLossCategories = revenueLossDataRaw.map(
-    (item) => `${item.work_order} - ${item.part}`
+    (item) => `${item.work_order} - ${item.part}`,
   );
   const revenueLossData = revenueLossDataRaw.map((item) => ({
     y: item.loss,
@@ -38,14 +52,86 @@ document.addEventListener("DOMContentLoaded", function () {
   }));
 
   const workOrderCategories = workOrderProgressDataRaw.map(
-    (item) => `${item.work_order} (${item.part})`
+    (item) => `${item.work_order} (${item.part})`,
   );
   const workOrderRejectedData = workOrderProgressDataRaw.map(
-    (item) => item.rejected_count
+    (item) => item.rejected_count,
   );
   const workOrderPassedData = workOrderProgressDataRaw.map(
-    (item) => item.passed_count
+    (item) => item.passed_count,
   );
+
+  // Render Plan vs Actual Chart (Machine-wise)
+  function renderPlanVsActualChart() {
+    const machineData = planVsActualRaw || [];
+
+    console.log("Machine Plan vs Actual Data:", machineData);
+
+    if (!machineData || machineData.length === 0) {
+      Highcharts.chart("plan_vs_actual_chart", {
+        chart: { type: "column", height: 350 },
+        title: { text: "Machine-wise Plan vs Actual - Today" },
+        xAxis: { categories: ["No Data"] },
+        yAxis: { min: 0, title: { text: "Quantity" } },
+        series: [
+          {
+            name: "Planned",
+            data: [0],
+            color: "#06b6d4",
+          },
+          {
+            name: "Actual",
+            data: [0],
+            color: "#10b981",
+          },
+        ],
+      });
+      return;
+    }
+
+    const categories = machineData.map((m) => m.machine || "Unknown");
+    const plannedData = machineData.map((m) => m.planned_qty || 0);
+    const actualData = machineData.map((m) => m.actual_qty || 0);
+
+    Highcharts.chart("plan_vs_actual_chart", {
+      chart: { type: "column", height: 350 },
+      title: { text: "Machine-wise Plan vs Actual - Today" },
+      xAxis: {
+        categories: categories,
+        title: { text: "Machine" },
+        labels: { rotation: -45, style: { fontSize: "11px" } },
+      },
+      yAxis: {
+        min: 0,
+        title: { text: "Quantity" },
+      },
+      tooltip: {
+        shared: true,
+        pointFormat:
+          '<span style="color:{series.color}">\u25CF</span> {series.name}: <b>{point.y}</b><br/>',
+      },
+      plotOptions: {
+        column: {
+          dataLabels: {
+            enabled: true,
+            style: { fontWeight: "bold", fontSize: "10px" },
+          },
+        },
+      },
+      series: [
+        {
+          name: "Planned",
+          data: plannedData,
+          color: "#06b6d4",
+        },
+        {
+          name: "Actual",
+          data: actualData,
+          color: "#b93e18",
+        },
+      ],
+    });
+  }
 
   // Define themes
   const darkTheme = {
@@ -80,7 +166,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
   // Render charts (use defaults that fall back to current datasets)
   function renderRevenueLossChart(dataRaw = currentRevenueData) {
-    const categories = (dataRaw || []).map((item) => `${item.work_order} - ${item.part}`);
+    const categories = (dataRaw || []).map(
+      (item) => `${item.work_order} - ${item.part}`,
+    );
     const data = (dataRaw || []).map((item) => ({
       y: item.loss,
       rejected_count: item.total_rejected,
@@ -145,7 +233,9 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function renderWorkOrderProgressChart(dataRaw = currentWorkOrderData) {
-    const categories = (dataRaw || []).map((item) => `${item.work_order} (${item.part})`);
+    const categories = (dataRaw || []).map(
+      (item) => `${item.work_order} (${item.part})`,
+    );
     const rejected = (dataRaw || []).map((item) => item.rejected_count || 0);
     const passed = (dataRaw || []).map((item) => item.passed_count || 0);
     Highcharts.chart("work_order_progress_chart", {
@@ -194,14 +284,21 @@ document.addEventListener("DOMContentLoaded", function () {
   renderRevenueLossChart(revenueLossDataRaw);
   renderPartsUsedChart(partsUsedDataRaw);
   renderWorkOrderProgressChart(workOrderProgressDataRaw);
+  renderPlanVsActualChart();
 
   // loader helpers
   const loader = document.getElementById("loading-overlay");
-  function showLoader() { if (loader) loader.classList.remove("d-none"); }
-  function hideLoader() { if (loader) loader.classList.add("d-none"); }
+  function showLoader() {
+    if (loader) loader.classList.remove("d-none");
+  }
+  function hideLoader() {
+    if (loader) loader.classList.add("d-none");
+  }
 
   // button helpers
-  const applyButton = document.querySelector('#partFilterForm button[type="submit"]');
+  const applyButton = document.querySelector(
+    '#partFilterForm button[type="submit"]',
+  );
   const clearButton = document.getElementById("clear-filters-btn");
   function setButtonsDisabled(state) {
     if (applyButton) applyButton.disabled = state;
@@ -236,6 +333,7 @@ document.addEventListener("DOMContentLoaded", function () {
             total_work_order: "total_work_order",
             total_part_count: "total_part_count",
             total_work_order_count: "total_work_order_count",
+            daily_planned_qty: "daily_planned_qty",
           };
           if (document.getElementById(ids.total_production))
             document.getElementById(ids.total_production).textContent =
@@ -252,14 +350,23 @@ document.addEventListener("DOMContentLoaded", function () {
           if (document.getElementById(ids.total_work_order_count))
             document.getElementById(ids.total_work_order_count).textContent =
               data.total_work_order_count || 0;
+          if (document.getElementById(ids.daily_planned_qty))
+            document.getElementById(ids.daily_planned_qty).textContent =
+              data.daily_planned_qty || 0;
 
           // update current datasets so theme toggles use latest data
           currentRevenueData = data.revenue_loss_data || [];
           currentPartsData = data.parts_used_data || [];
           currentWorkOrderData = data.work_order_progress_data || [];
 
+          // Update plan vs actual data from AJAX response
+          if (data.machine_plan_actual) {
+            planVsActualRaw = data.machine_plan_actual;
+          }
+
           // Rebuild machines HTML
-          const machinesContainer = document.getElementById("machines-container");
+          const machinesContainer =
+            document.getElementById("machines-container");
           if (machinesContainer) {
             let html = "";
             if (
@@ -275,9 +382,9 @@ document.addEventListener("DOMContentLoaded", function () {
 							</div>
 							<div class="machine-details-popup">
 								<p class="mb-1"><strong>Part Names (${m.parts_count || (m.parts && m.parts.length) || 0}):</strong></p>
-								<div class="mb-1">${(m.parts || []).map(p=>`<span class="badge bg-info me-1 mb-1">${p}</span>`).join("")}</div>
+								<div class="mb-1">${(m.parts || []).map((p) => `<span class="badge bg-info me-1 mb-1">${p}</span>`).join("")}</div>
 								<p class="mb-1"><strong>Work Orders (${m.work_orders_count || (m.work_orders && m.work_orders.length) || 0}):</strong></p>
-								<div class="mb-1">${(m.work_orders || []).map(w=>`<span class="badge bg-warning text-dark me-1 mb-1">${w}</span>`).join("")}</div>
+								<div class="mb-1">${(m.work_orders || []).map((w) => `<span class="badge bg-warning text-dark me-1 mb-1">${w}</span>`).join("")}</div>
 							</div>
 						</div>`;
               });
@@ -291,6 +398,7 @@ document.addEventListener("DOMContentLoaded", function () {
           renderRevenueLossChart();
           renderPartsUsedChart();
           renderWorkOrderProgressChart();
+          renderPlanVsActualChart();
         })
         .catch((err) => {
           console.error("Filter request failed", err);
@@ -317,26 +425,52 @@ document.addEventListener("DOMContentLoaded", function () {
         .then((resp) => resp.json())
         .then((data) => {
           // Update form inputs to reflect server defaults (if provided)
-          if (document.getElementById("start-date")) document.getElementById("start-date").value = data.start_date || "";
-          if (document.getElementById("end-date")) document.getElementById("end-date").value = data.end_date || "";
-          if (document.getElementById("part-select")) document.getElementById("part-select").value = data.selected_part || "";
+          if (document.getElementById("start-date"))
+            document.getElementById("start-date").value = data.start_date || "";
+          if (document.getElementById("end-date"))
+            document.getElementById("end-date").value = data.end_date || "";
+          if (document.getElementById("part-select"))
+            document.getElementById("part-select").value =
+              data.selected_part || "";
 
           // Update counters + datasets + machines similar to apply handler
-          if (document.getElementById("total_production")) document.getElementById("total_production").textContent = data.total_production || 0;
-          if (document.getElementById("total_rejected")) document.getElementById("total_rejected").textContent = data.total_rejected || 0;
-          if (document.getElementById("total_work_order")) document.getElementById("total_work_order").textContent = data.total_work_order || 0;
-          if (document.getElementById("total_part_count")) document.getElementById("total_part_count").textContent = data.total_part_count || 0;
-          if (document.getElementById("total_work_order_count")) document.getElementById("total_work_order_count").textContent = data.total_work_order_count || 0;
+          if (document.getElementById("total_production"))
+            document.getElementById("total_production").textContent =
+              data.total_production || 0;
+          if (document.getElementById("total_rejected"))
+            document.getElementById("total_rejected").textContent =
+              data.total_rejected || 0;
+          if (document.getElementById("total_work_order"))
+            document.getElementById("total_work_order").textContent =
+              data.total_work_order || 0;
+          if (document.getElementById("total_part_count"))
+            document.getElementById("total_part_count").textContent =
+              data.total_part_count || 0;
+          if (document.getElementById("total_work_order_count"))
+            document.getElementById("total_work_order_count").textContent =
+              data.total_work_order_count || 0;
+          if (document.getElementById("daily_planned_qty"))
+            document.getElementById("daily_planned_qty").textContent =
+              data.daily_planned_qty || 0;
 
           currentRevenueData = data.revenue_loss_data || [];
           currentPartsData = data.parts_used_data || [];
           currentWorkOrderData = data.work_order_progress_data || [];
 
+          // Update plan vs actual data from AJAX response
+          if (data.machine_plan_actual) {
+            planVsActualRaw = data.machine_plan_actual;
+          }
+
           // Rebuild machines
-          const machinesContainer = document.getElementById("machines-container");
+          const machinesContainer =
+            document.getElementById("machines-container");
           if (machinesContainer) {
             let html = "";
-            if (Array.isArray(data.machines_data) && data.machines_data.length) {
+            if (
+              Array.isArray(data.machines_data) &&
+              data.machines_data.length
+            ) {
               data.machines_data.forEach((m) => {
                 html += `<div class="col-xl-2 col-lg-2 col-md-4 col-sm-6 position-relative machine-wrapper">
 							<div class="card machine-card text-center">
@@ -346,9 +480,9 @@ document.addEventListener("DOMContentLoaded", function () {
 							</div>
 							<div class="machine-details-popup">
 								<p class="mb-1"><strong>Part Names (${m.parts_count || (m.parts && m.parts.length) || 0}):</strong></p>
-								<div class="mb-1">${(m.parts || []).map(p=>`<span class="badge bg-info me-1 mb-1">${p}</span>`).join("")}</div>
+								<div class="mb-1">${(m.parts || []).map((p) => `<span class="badge bg-info me-1 mb-1">${p}</span>`).join("")}</div>
 								<p class="mb-1"><strong>Work Orders (${m.work_orders_count || (m.work_orders && m.work_orders.length) || 0}):</strong></p>
-								<div class="mb-1">${(m.work_orders || []).map(w=>`<span class="badge bg-warning text-dark me-1 mb-1">${w}</span>`).join("")}</div>
+								<div class="mb-1">${(m.work_orders || []).map((w) => `<span class="badge bg-warning text-dark me-1 mb-1">${w}</span>`).join("")}</div>
 							</div>
 						</div>`;
               });
@@ -362,6 +496,7 @@ document.addEventListener("DOMContentLoaded", function () {
           renderRevenueLossChart();
           renderPartsUsedChart();
           renderWorkOrderProgressChart();
+          renderPlanVsActualChart();
         })
         .catch((err) => {
           console.error("Clear request failed", err);
@@ -401,6 +536,7 @@ document.addEventListener("DOMContentLoaded", function () {
       renderRevenueLossChart();
       renderPartsUsedChart();
       renderWorkOrderProgressChart();
+      renderPlanVsActualChart();
     });
   });
 });

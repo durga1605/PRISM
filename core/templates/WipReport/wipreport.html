@@ -90,6 +90,9 @@
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
     <div class="d-flex justify-content-end mb-2">
+        <div class="me-auto d-flex align-items-center">
+            <span id="total-count" class="badge bg-primary fs-6 me-2">Total Count: {{ total_count|default:0 }}</span>
+        </div>
         <a href="#" class="btn-download" id="generatePdf">
             <span>Download</span>
             <span>PDF</span>
@@ -130,13 +133,11 @@
     <div class="table-responsive mt-4" id="report-section">
         <div class="d-flex justify-content-between align-items-center mb-2">
             <div class="logo-normal">
-                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid"
-                    style="max-height: 30px;">
+                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid" style="max-height: 30px;">
             </div>
             <h3 class="font-weight-bolder mb-2">WORK ORDER REPORT</h3>
             <div class="logo-normal">
-                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid"
-                    style="max-height: 30px;">
+                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid" style="max-height: 30px;">
             </div>
         </div>
         <table class="table border" id="wipreport">
@@ -188,7 +189,7 @@
         }
 
         function getTodayFileName() {
-            let today = new Date().toISOString().split('T')[0];
+            let today = new Date().toISOString().split('T')[ 0 ];
             return today + "_Workorder_Report";
         }
 
@@ -226,6 +227,8 @@
                             tableBody.append(row);
                         });
                     }
+                    // Update total count
+                    $('#total-count').text('Total Count: ' + (data.total_count || 0));
                 },
                 complete: function () {
                     $('#loading').hide();
@@ -239,7 +242,7 @@
 
         $('#clearBtn').click(function () {
             // reset other fields and set dates back to today
-            $('#filterForm')[0].reset();
+            $('#filterForm')[ 0 ].reset();
             setTodayDates();
             $('#filterBtn').click();
         });

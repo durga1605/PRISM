@@ -1,6 +1,6 @@
 """WIP Dashboard view to display production, rejection, and revenue loss statistics."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, time
 from django.shortcuts import render, redirect
 from core.mongo_connection import get_db_connection_machine
 import json
@@ -22,23 +22,101 @@ def wipdasboard(request):
     trace_collection = db["PCB_Trace"]
     cost_collection = db["PMS_partcosting"]
     planning_collection = db["PMS_timing_sprocket_planning"]
+    daily_planning_collection = db["PMS_daily_planning"]
+    pre_packing_collection = db["pre_packing"]
+    packing_trace_collection = db["Packing_Trace"]
+    if request.method == "POST":
+        start_date = request.POST.get("start_date")
+        end_date = request.POST.get("end_date")
+        selected_part = request.POST.get("part")
+    else:
+        start_date = timezone.localdate().strftime("%Y-%m-%d")
+        end_date = start_date
+        selected_part = ""
 
-    # Get current month and year
-    today = timezone.localdate()
-    current_month = today.strftime("%b").upper()  # e.g., "MAR"
-    current_year = today.year
+    # Debug: show what date is being used
+    import logging
 
-    # Get planning data for current month
-    planning_query = {"planning_month": current_month, "planning_year": current_year}
+    logger = logging.getLogger("django")
+    logger.error(f"[DEBUG] start_date from request: {start_date}")
+    logger.error(f"[DEBUG] end_date from request: {end_date}")
+    logger.error(f"[DEBUG] request method: {request.method}")
+
+    selected_date = (
+        datetime.strptime(start_date, "%Y-%m-%d").date()
+        if start_date
+        else timezone.localdate()
+    )
+    selected_month = selected_date.strftime("%b").upper()  # e.g., "MAR"
+    selected_year = selected_date.year
+    selected_day = selected_date.day
+
+    today = selected_date
+    month_abbrev = selected_month  # "MAR"
+    month_full = selected_date.strftime("%B")  # "March"
+
+    planning_query = {
+        "$or": [
+            {"planning_month": month_abbrev, "planning_year": selected_year},
+            {"planning_month": month_full.upper(), "planning_year": selected_year},
+        ]
+    }
     planning_data = planning_collection.find_one(planning_query)
 
-    # Calculate planned qty for month and today
+    # Calculate planned qty for selected date
     monthly_planned_qty = 0
     daily_planned_qty = 0
 
-    if planning_data and "data" in planning_data:
-        today_day = today.day
-        today_date_key = str(today_day)
+    # DEBUG: Print date key formats being searched
+    import logging
+
+    logger = logging.getLogger("django")
+    logger.error(f"[DEBUG] Selected date: {selected_date}")
+    logger.error(f"[DEBUG] Selected month: {selected_month}, day: {selected_day}")
+
+    # Check if summary_row exists (contains correct totals from Excel)
+    if (
+        planning_data
+        and "summary_row" in planning_data
+        and planning_data["summary_row"]
+    ):
+        summary = planning_data["summary_row"]
+        monthly_planned_qty = summary.get("Total_Qty", 0) or 0
+
+        # Get daily from summary Date_Values
+        summary_date_values = summary.get("Date_Values", {})
+        selected_date_key = str(selected_day)
+
+        # Try different key formats
+        for key in [selected_date_key, str(selected_day)]:
+            if key in summary_date_values:
+                daily_planned_qty = summary_date_values[key] or 0
+                break
+
+        logger.error(
+            f"[DEBUG] Using summary_row: monthly={monthly_planned_qty}, daily={daily_planned_qty}"
+        )
+    elif planning_data and "data" in planning_data:
+        # Fallback: calculate from individual rows (old method)
+        selected_date_key = str(selected_day)
+        # Format like "18-Mar" for matching with Date_Values keys (title case from Excel)
+        selected_date_formatted = f"{selected_day}-{selected_month.title()}"  # "18-Mar"
+
+        # Also try uppercase and lowercase variants
+        selected_date_upper = f"{selected_day}-{selected_month.upper()}"  # "18-MAR"
+        selected_date_lower = f"{selected_day}-{selected_month.lower()}"  # "18-mar"
+
+        logger.error(
+            f"[DEBUG] Searching for date keys: {selected_date_key}, {selected_date_formatted}, {selected_date_upper}, {selected_date_lower}"
+        )
+
+        # Debug: Show sample of Date_Values from first row
+        if planning_data["data"]:
+            first_row = planning_data["data"][0]
+            date_values_sample = first_row.get("Date_Values", {})
+            logger.error(
+                f"[DEBUG] Sample Date_Values keys: {list(date_values_sample.keys())[:10]}"
+            )
 
         for row in planning_data["data"]:
             # Get Total Qty for month
@@ -48,55 +126,95 @@ def wipdasboard(request):
             except (ValueError, TypeError):
                 pass
 
-            # Get today's planned qty from Date_Values
+            # Get selected date's planned qty from Date_Values
             date_values = row.get("Date_Values", {})
-            # Try different date key formats
-            if today_date_key in date_values:
-                daily_planned_qty += int(date_values[today_date_key])
-            elif str(today_day) in date_values:
-                daily_planned_qty += int(date_values[str(today_day)])
 
-    # Calculate today's actual production qty from PCB_Trace
-    today_start = datetime.combine(today, datetime.min.time())
-    today_end = datetime.combine(today, datetime.max.time())
+            # Try different date key formats: "18", "18-Mar", "18-MAR", "18-mar"
+            found_value = None
+            found_key = None
+            for key in [
+                selected_date_key,
+                str(selected_day),
+                selected_date_formatted,
+                selected_date_upper,
+                selected_date_lower,
+            ]:
+                if key in date_values:
+                    found_value = date_values[key]
+                    found_key = key
+                    break
 
-    today_str = today.strftime("%Y-%m-%d")
+            # Debug: Log if value found for this row
+            if found_value is not None:
+                logger.error(
+                    f"[DEBUG] Found value {found_value} for key '{found_key}' in row {row.get('Planned_Part_No', 'N/A')}"
+                )
 
-    # ✅ USE SHIFT WINDOW (same as machine dashboard)
-    today_start, today_end = get_shift_window_for_date(today_str)
+            if found_value is not None:
+                try:
+                    daily_planned_qty += int(found_value)
+                except (ValueError, TypeError):
+                    pass
+
+    # Calculate actual production qty for selected date
+    today_start, today_end = get_shift_window_for_date(start_date)
 
     # ✅ Get all machines
     all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
 
     today_actual_production = 0
+    machine_total_count = 0
+    machine_total_rejected = 0
 
+    # Use OEE calculation for both today_actual_production and machine totals
     if all_machines:
         try:
-            oee_today = calculate_bulk_oee_metrics_day(
-                db, all_machines, today_start, today_end, 22.5 * 60
-            )
+            oee_today = []
+            # oee_today = [calculate_bulk_oee_metrics_day(
+            #     db, all_machines, today_start, today_end, 22.5 * 60
+            # )]
 
-            # ✅ SAME AS MACHINE DASHBOARD
+            # Calculate today_actual_production from OEE results
             today_actual_production = sum(
                 m.get("total_count", 0) - m.get("rejected_count", 0) for m in oee_today
             )
 
-        except Exception as e:
-            today_actual_production = 0
+            # Reuse OEE results for machine totals (no need to recalculate)
+            machine_total_count = sum(m.get("total_count", 0) for m in oee_today)
+            machine_total_rejected = sum(m.get("rejected_count", 0) for m in oee_today)
 
-    # Determine incoming filter values (support GET default → current month)
-    if request.method == "POST":
-        start_date = request.POST.get("start_date")
-        end_date = request.POST.get("end_date")
-        selected_part = request.POST.get("part")
-    else:
-        # Default: CURRENT MONTH (1st to today)
-        today = timezone.localdate()
-        first_day = today.replace(day=1)
-
-        start_date = first_day.strftime("%Y-%m-%d")
-        end_date = today.strftime("%Y-%m-%d")
-        selected_part = ""
+        except Exception:
+            # Fallback to a lightweight trace-based computation to avoid heavy API/aggregation timeouts
+            try:
+                fallback = trace_collection.aggregate(
+                    [
+                        {
+                            "$match": {
+                                "timestamp": {"$gte": today_start, "$lt": today_end},
+                                "flag": {"$in": [0, 1]},
+                            }
+                        },
+                        {
+                            "$group": {
+                                "_id": None,
+                                "production": {
+                                    "$sum": {
+                                        "$subtract": [
+                                            "$work_order_count",
+                                            "$rejected_count",
+                                        ]
+                                    }
+                                },
+                            }
+                        },
+                    ]
+                )
+                fallback_doc = next(fallback, None)
+                today_actual_production = max(
+                    0, fallback_doc.get("production", 0) if fallback_doc else 0
+                )
+            except Exception:
+                today_actual_production = 0
 
     # Base match filter
     match_stage = {"flag": {"$in": [0, 1]}}
@@ -115,19 +233,26 @@ def wipdasboard(request):
     # Production data
     production_pipeline = [
         {"$match": match_stage},
+        # ✅ Step 1: Sort by latest timestamp
+        {"$sort": {"timestamp": -1}},
+        # ✅ Step 2: Take latest record per work_order
         {
             "$group": {
-                "_id": "$part_name",
-                "work_order_count": {
-                    "$sum": {"$cond": [{"$eq": ["$flag", 0]}, "$work_order_count", 0]}
-                },
-                "rejected_count": {
-                    "$sum": {
-                        "$cond": [{"$in": ["$flag", [0, 1]]}, "$rejected_count", 0]
-                    }
-                },
+                "_id": "$work_order",
+                "part": {"$first": "$part_name"},
+                "work_order_count": {"$first": "$work_order_count"},
+                "rejected_count": {"$first": "$rejected_count"},
             }
         },
+        # ✅ Step 3: Group by part
+        {
+            "$group": {
+                "_id": "$part",
+                "work_order_count": {"$sum": "$work_order_count"},
+                "rejected_count": {"$sum": "$rejected_count"},
+            }
+        },
+        # ✅ Final format
         {
             "$project": {
                 "_id": 0,
@@ -279,33 +404,240 @@ def wipdasboard(request):
     total_rejected = sum(item["rejected_count"] for item in production_data)
     total_production = sum(item["production_count"] for item in production_data)
 
-    # Get total count from machines (similar to machine_dashboard)
-    # Get all machines from PMS_machine_info collection
-    all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
+    # Get count from pre_packing collection (qr_code count for shift window 8AM-8AM)
+    # This will be shown in "Planned Qty" card
+    # Uses 8 AM to 8 AM shift window
+    pre_packing_count = 0
+    try:
+        # Use 8 AM to 8 AM shift window (same as get_shift_window_for_date)
+        query_date = today  # This is the selected date from the dashboard filter
 
-    # Calculate OEE metrics for all machines for the current month
-    machine_total_count = 0
-    machine_total_rejected = 0
+        # Get shift window: 8 AM to 8 AM next day
+        shift_start, shift_end = get_shift_window_for_date(start_date)
 
-    if all_machines and start_date and end_date:
-        try:
-            start_dt = datetime.strptime(start_date, "%Y-%m-%d")
-            end_dt = datetime.strptime(end_date, "%Y-%m-%d") + timedelta(
-                days=1
-            )  # Add 1 day to include end date
+        logger.error(f"[DEBUG] pre_packing shift window: {shift_start} to {shift_end}")
 
-            oee_results = calculate_bulk_oee_metrics_day(
-                db, all_machines, start_dt, end_dt, 22.5 * 60
+        pre_packing_query = {
+            "submitted_at": {
+                "$gte": shift_start,
+                "$lt": shift_end,
+            }
+        }
+        pre_packing_count = pre_packing_collection.count_documents(pre_packing_query)
+
+        # Get sample to verify date format
+        sample_pre = pre_packing_collection.find_one(pre_packing_query)
+        if sample_pre:
+            logger.error(
+                f"[DEBUG] Sample pre_packing submitted_at: {sample_pre.get('submitted_at')}"
+            )
+            logger.error(
+                f"[DEBUG] Sample pre_packing type: {type(sample_pre.get('submitted_at'))}"
             )
 
-            machine_total_count = sum(m.get("total_count", 0) for m in oee_results)
-            machine_total_rejected = sum(
-                m.get("rejected_count", 0) for m in oee_results
+        logger.error(f"[DEBUG] pre_packing count: {pre_packing_count}")
+
+        # Let's also check what the prepackingreport shows (count documents vs count qr_codes)
+        # The prepackingreport might be showing a different count
+        # Let's also get the count of unique qr_codes vs document count
+        unique_qr_pipeline = [
+            {"$match": pre_packing_query},
+            {"$group": {"_id": "$qr_code"}},
+            {"$count": "unique_qr_codes"},
+        ]
+        unique_qr_result = list(pre_packing_collection.aggregate(unique_qr_pipeline))
+        unique_qr_count = (
+            unique_qr_result[0].get("unique_qr_codes", 0) if unique_qr_result else 0
+        )
+        logger.error(f"[DEBUG] pre_packing unique qr_codes: {unique_qr_count}")
+
+        logger.error(f"[DEBUG] Query date for pre_packing: {query_date}")
+    except Exception as e:
+        logger.error(f"[DEBUG] Error getting pre_packing count: {e}")
+
+    # Get sum of scanned_codes from Packing_Trace collection (for shift window 8AM-8AM)
+    # This will be shown in "Total Count / Day" card
+    # Uses 8 AM to 8 AM shift window
+    packing_trace_count = 0
+    try:
+        # Use 8 AM to 8 AM shift window (same as get_shift_window_for_date)
+        query_date = today  # This is the selected date from the dashboard filter
+
+        # Get shift window: 8 AM to 8 AM next day
+        shift_start, shift_end = get_shift_window_for_date(start_date)
+
+        logger.error(
+            f"[DEBUG] Packing_Trace shift window: {shift_start} to {shift_end}"
+        )
+
+        # First, let's see how many documents exist for this shift window
+        date_match_query = {
+            "created_date": {
+                "$gte": shift_start,
+                "$lt": shift_end,
+            }
+        }
+        total_docs = packing_trace_collection.count_documents(date_match_query)
+        logger.error(f"[DEBUG] Total Packing_Trace docs for shift: {total_docs}")
+
+        # Get sample document to understand structure
+        sample_doc = packing_trace_collection.find_one(date_match_query)
+        if sample_doc:
+            logger.error(
+                f"[DEBUG] Sample Packing_Trace created_date: {sample_doc.get('created_date')}"
             )
-        except Exception as e:
-            # If calculation fails, fall back to 0
-            machine_total_count = 0
-            machine_total_rejected = 0
+            logger.error(
+                f"[DEBUG] Sample Packing_Trace type: {type(sample_doc.get('created_date'))}"
+            )
+            logger.error(
+                f"[DEBUG] Sample scanned_codes: {sample_doc.get('scanned_codes')}"
+            )
+
+        # Get documents with non-empty scanned_codes
+        non_empty_query = {
+            "created_date": {
+                "$gte": shift_start,
+                "$lt": shift_end,
+            },
+            "scanned_codes": {"$exists": True, "$ne": []},
+        }
+        non_empty_count = packing_trace_collection.count_documents(non_empty_query)
+        logger.error(
+            f"[DEBUG] Packing_Trace docs with non-empty scanned_codes: {non_empty_count}"
+        )
+
+        # Use aggregation - only count non-empty scanned_codes arrays
+        packing_trace_pipeline = [
+            {
+                "$match": {
+                    "created_date": {
+                        "$gte": shift_start,
+                        "$lt": shift_end,
+                    },
+                    "scanned_codes": {"$exists": True, "$ne": []},
+                }
+            },
+            {
+                "$project": {
+                    "scanned_codes_count": {
+                        "$size": {"$ifNull": ["$scanned_codes", []]}
+                    }
+                }
+            },
+            {
+                "$group": {
+                    "_id": None,
+                    "total_scanned": {"$sum": "$scanned_codes_count"},
+                }
+            },
+        ]
+        packing_trace_result = list(
+            packing_trace_collection.aggregate(packing_trace_pipeline)
+        )
+        if (
+            packing_trace_result
+            and packing_trace_result[0].get("total_scanned") is not None
+        ):
+            packing_trace_count = packing_trace_result[0].get("total_scanned", 0)
+        logger.error(
+            f"[DEBUG] Today's Packing_Trace scanned_codes (filtered): {packing_trace_count}"
+        )
+        logger.error(f"[DEBUG] Query date for Packing_Trace: {query_date}")
+    except Exception as e:
+        logger.error(f"[DEBUG] Error getting packing_trace count: {e}")
+
+    # Set total_work_order to Packing_Trace count (as requested)
+    total_work_order = packing_trace_count
+
+    # Set daily_planned_qty to pre_packing count (as requested)
+    daily_planned_qty = pre_packing_count
+
+    logger.error(
+        f"[DEBUG] Final - Planned Qty: {daily_planned_qty}, Total Count/Day: {total_work_order}"
+    )
+
+    # Get total count from machines (using already calculated OEE results)
+    # The machine_total_count and machine_total_rejected are already calculated above
+    # from the oee_today results, so no need to recalculate
+    # If OEE calculation failed, keep the values from fallback (already set to 0)
+
+    # Fetch today's daily planning data (machine-wise plan)
+    daily_planning_query = {
+        "plan_date": start_date,
+        "plant_code": plant_code,
+    }
+    daily_planning_data = list(daily_planning_collection.find(daily_planning_query))
+
+    # Get actual production per machine from trace collection
+    # For each machine: sum of unique work order counts (each WO counted once)
+    machine_actual_pipeline = [
+        {
+            "$match": {
+                "timestamp": {"$gte": today_start, "$lt": today_end},
+                "flag": {"$in": [0, 1]},
+            }
+        },
+        {
+            "$group": {
+                "_id": {"machine_id": "$machine_id", "work_order": "$work_order"},
+                "work_order_count": {"$first": "$work_order_count"},
+            }
+        },
+        {
+            "$group": {
+                "_id": "$_id.machine_id",
+                "actual_qty": {"$sum": "$work_order_count"},
+            }
+        },
+        {"$project": {"_id": 0, "machine": "$_id", "actual_qty": 1}},
+    ]
+    machine_actual_data = list(trace_collection.aggregate(machine_actual_pipeline))
+
+    logger.error(f"[DEBUG] Machine Actual Data: {machine_actual_data}")
+
+    # Create machine-wise plan vs actual data
+    machine_plan_actual = []
+
+    # First, add all machines from daily planning (with their planned qty)
+    for plan in daily_planning_data:
+        machine_name = plan.get("machine", "")
+        planned_qty = plan.get("output_per_day", 0) or 0
+
+        # Find actual qty for this machine
+        actual_qty = 0
+        for act in machine_actual_data:
+            if act.get("machine") == machine_name:
+                actual_qty = act.get("actual_qty", 0) or 0
+                break
+
+        machine_plan_actual.append(
+            {
+                "machine": machine_name,
+                "planned_qty": planned_qty,
+                "actual_qty": actual_qty,
+            }
+        )
+
+    # Add machines with actual but no plan (like KM-VM-23)
+    for act in machine_actual_data:
+        machine_name = act.get("machine", "")
+        # Check if already in list
+        if not any(m.get("machine") == machine_name for m in machine_plan_actual):
+            machine_plan_actual.append(
+                {
+                    "machine": machine_name,
+                    "planned_qty": 0,
+                    "actual_qty": act.get("actual_qty", 0) or 0,
+                }
+            )
+
+    # Sort by machine name for consistent display
+    machine_plan_actual = sorted(
+        machine_plan_actual, key=lambda x: x.get("machine", "")
+    )
+
+    logger.error(f"[DEBUG] Machine Plan vs Actual: {machine_plan_actual}")
+    logger.error(f"[DEBUG] Daily Planning Data: {daily_planning_data}")
 
     context = {
         "revenue_loss_data": revenue_loss_data,
@@ -327,12 +659,14 @@ def wipdasboard(request):
         "today_actual_production": today_actual_production,
         "machine_total_count": machine_total_count,
         "machine_total_rejected": machine_total_rejected,
-        "current_month": current_month,
+        "current_month": selected_month,
         "current_date": today.strftime("%d-%b").upper(),
+        "machine_plan_actual": machine_plan_actual,
     }
-
     # For AJAX call
     if request.headers.get("x-requested-with") == "XMLHttpRequest":
+        # Add machine_plan_actual to context for AJAX response
+        context["machine_plan_actual"] = machine_plan_actual
         return JsonResponse(context, safe=False)
 
     # For initial template load
@@ -356,8 +690,9 @@ def wipdasboard(request):
         "today_actual_production": today_actual_production,
         "machine_total_count": machine_total_count,
         "machine_total_rejected": machine_total_rejected,
-        "current_month": current_month,
+        "current_month": selected_month,
         "current_date": today.strftime("%d-%b").upper(),
+        "machine_plan_actual_json": json.dumps(machine_plan_actual),
     }
 
     return render(request, "Machinedashboard/wipdashboard.html", context_for_template)

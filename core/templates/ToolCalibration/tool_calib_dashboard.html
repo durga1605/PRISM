@@ -17,7 +17,7 @@
         padding: 10px 16px;
         color: #fff;
         font-weight: 600;
-        box-shadow: 0 6px 16px rgba(0,0,0,0.08);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
         display: flex;
         flex-direction: column;
         justify-content: center;
@@ -38,7 +38,7 @@
         top: 0;
         width: 80px;
         height: 100%;
-        background: rgba(255,255,255,0.12);
+        background: rgba(255, 255, 255, 0.12);
         transform: skewX(-20deg);
     }
 
@@ -57,35 +57,43 @@
     }
 
     .bg-total {
-        background: linear-gradient(135deg,#2563EB,#1E40AF); /* Blue */
+        background: linear-gradient(135deg, #2563EB, #1E40AF);
+        /* Blue */
     }
 
     .bg-due {
-        background: linear-gradient(135deg,#F59E0B,#D97706); /* Amber */
+        background: linear-gradient(135deg, #F59E0B, #D97706);
+        /* Amber */
     }
 
     .bg-over {
-        background: linear-gradient(135deg,#EF4444,#B91C1C); /* Red */
+        background: linear-gradient(135deg, #EF4444, #B91C1C);
+        /* Red */
     }
 
     .bg-scheduled {
-        background: linear-gradient(135deg,#14B8A6,#0F766E); /* Teal */
+        background: linear-gradient(135deg, #14B8A6, #0F766E);
+        /* Teal */
     }
 
     .bg-completed {
-        background: linear-gradient(135deg,#22C55E,#15803D); /* Green */
+        background: linear-gradient(135deg, #22C55E, #15803D);
+        /* Green */
     }
 
     .bg-approved {
-        background: linear-gradient(135deg,#6366F1,#4338CA); /* Indigo */
+        background: linear-gradient(135deg, #6366F1, #4338CA);
+        /* Indigo */
     }
 
     .bg-service {
-        background: linear-gradient(135deg,#06B6D4,#0E7490); /* Cyan */
+        background: linear-gradient(135deg, #06B6D4, #0E7490);
+        /* Cyan */
     }
 
     .bg-reject {
-        background: linear-gradient(135deg,#F43F5E,#9F1239); /* Rose */
+        background: linear-gradient(135deg, #F43F5E, #9F1239);
+        /* Rose */
     }
 
     /* ================= SECTION BOX ================= */
@@ -95,7 +103,7 @@
         padding: 10px;
         margin-top: 5px;
         border-radius: 2px;
-        box-shadow: 0 4px 18px rgba(0,0,0,0.05);
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.05);
     }
 
 
@@ -186,70 +194,142 @@
 
 <script>
 
-/* ================= 2026 PLAN ================= */
-Highcharts.chart('yearPlanChart', {
-    chart: { type: 'column' },
-    title: { text: null },
-    xAxis: {
-        categories: ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-    },
-    yAxis: {
-        min: 0,
-        title: { text: 'Scheduled Tools' }
-    },
-    series: [{
-        name: 'Scheduled',
-        data: {{ year_plan_data|safe }},
-        color: '#1F7A8C'
+    /* ================= 2026 PLAN ================= */
+    Highcharts.chart('yearPlanChart', {
+        chart: { type: 'column' },
+        title: { text: null },
+        xAxis: {
+            categories: [ 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec' ]
+        },
+        yAxis: {
+            min: 0,
+            title: { text: 'Scheduled Tools' }
+        },
+        plotOptions: {
+            column: {
+                dataLabels: {
+                    enabled: true,
+                    inside: false,
+                    style: {
+                        fontSize: '12px',
+                        fontWeight: 'bold',
+                        color: '#333'
+                    }
+                }
+            }
+        },
+        series: [ {
+            name: 'Scheduled',
+            data: {{ year_plan_data| safe }},
+        color: '#1F7A8C',
+        dataLabels: {
+        enabled: true,
+        inside: false,
+        style: {
+            fontSize: '12px',
+            fontWeight: 'bold',
+            color: '#333'
+        }
+    }
     }]
 });
 
-/* ================= CURRENT MONTH ================= */
-Highcharts.chart('currentMonthChart', {
-    chart: { type: 'column' },
-    title: { text: null },
-    xAxis: {
-        categories: ['Due Soon','Overdue','Scheduled','Completed','Approved']
-    },
-    yAxis: {
-        min: 0,
-        title: { text: 'Count' }
-    },
-    series: [{
-        name: 'Current Month',
-        data: [
-            {{ current_due }},
-            {{ current_over }},
-            {{ current_sched }},
-            {{ current_completed }},
-            {{ current_approved }}
-        ],
-        color: '#D62828'
-    }]
-});
+    /* ================= CURRENT MONTH ================= */
+    // Use current_chart_data which contains the data for current month
+    const currentMonthData = {{ current_chart_data| safe }};
 
-/* ================= LAST 12 MONTHS ================= */
-Highcharts.chart('last12Chart', {
-    chart: { type: 'column' },
-    title: { text: null },
-    xAxis: {
-        categories: {{ month_labels|safe }}
+    Highcharts.chart('currentMonthChart', {
+        chart: { type: 'column' },
+        title: { text: null },
+        xAxis: {
+            categories: [ 'Due Soon', 'Overdue', 'Scheduled', 'Completed', 'Approved' ]
+        },
+        yAxis: {
+            min: 0,
+            title: { text: 'Count' }
+        },
+        plotOptions: {
+            column: {
+                dataLabels: {
+                    enabled: true,
+                    inside: false,
+                    style: {
+                        fontSize: '14px',
+                        fontWeight: 'bold',
+                        color: '#333'
+                    }
+                }
+            }
+        },
+        series: [ {
+            name: 'Current Month',
+            data: currentMonthData.map(item => item.y),
+            color: '#D62828',
+            dataLabels: {
+                enabled: true,
+                inside: false,
+                style: {
+                    fontSize: '14px',
+                    fontWeight: 'bold',
+                    color: '#333'
+                }
+            }
+        } ]
+    });
+
+    /* ================= LAST 12 MONTHS ================= */
+    Highcharts.chart('last12Chart', {
+        chart: { type: 'column' },
+        title: { text: null },
+        xAxis: {
+            categories: {{ month_labels| safe }}
     },
-    yAxis: {
+        yAxis: {
         min: 0,
         title: { text: 'Count' }
     },
-    tooltip: { shared: true },
-    series: [
+        tooltip: { shared: true },
+        plotOptions: {
+        column: {
+            dataLabels: {
+                enabled: true,
+                inside: false,
+                style: {
+                    fontSize: '11px',
+                    fontWeight: 'bold',
+                    color: '#333'
+                }
+            }
+        }
+    },
+        series: [
         {
             name: 'Scheduled',
-            data: {{ scheduled_data|safe }},
-            color: '#1F7A8C'
+            data: {{ scheduled_data| safe }},
+        color: '#1F7A8C',
+        dataLabels: {
+            enabled: true,
+            inside: false,
+            style: {
+                fontSize: '11px',
+                fontWeight: 'bold',
+                color: '#333'
+            }
+        }
         },
         {
             name: 'Completed',
-            data: {{ completed_data|safe }},
-            color: '#9FC490'
+            data: {{ completed_data| safe }},
+        color: '#9FC490',
+        dataLabels: {
+            enabled: true,
+            inside: false,
+            style: {
+                fontSize: '11px',
+                fontWeight: 'bold',
+                color: '#333'
+            }
+        }
         }
     ]
 });

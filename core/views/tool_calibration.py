@@ -993,6 +993,12 @@ def tool_dashboard(request):
         "completed_data": json.dumps(completed_data),
         "current_chart_data": json.dumps(current_chart_data),
         "year_plan_data": json.dumps(year_plan_data),
+        # Also pass individual current month values for direct use
+        "current_due": current_due,
+        "current_over": current_over,
+        "current_sched": current_sched,
+        "current_completed": current_completed,
+        "current_approved": current_approved,
     }
 
     return render(request, "ToolCalibration/tool_calib_dashboard.html", context)

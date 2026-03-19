@@ -102,7 +102,7 @@
 	</div>
 
 	<div class="dashboard-header text-center mb-2">
-		<h3>WIP DASHBOARD</h3>
+		<h3>Daily Production Dashboard</h3>
 	</div>
 
 	<!-- Toggle Filters Button -->
@@ -112,7 +112,6 @@
 		</button>
 	</div>
 
-	<!-- Filter Form -->
 	<form id="partFilterForm" method="post" action="">
 		{% csrf_token %}
 		<div id="date-filters" class="row g-2 align-items-end hidden">
@@ -143,45 +142,24 @@
 
 	<hr class="my-2">
 
-	<!-- Summary Cards (2 rows of 3 cards) -->
 	<div class="row text-center ">
 		<div class="col-6 col-lg-2 mb-2">
 			<div class="card shadow-sm">
 				<div class="card-body p-2">
 					<div class="d-flex align-items-center justify-content-between">
-						<div class="bg-soft-success rounded">
+						<div class="bg-soft-primary rounded">
 							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2l4 -4" />
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10" />
 							</svg>
 						</div>
 						<div class="text-end">
-							<h1 id="total_production" class="text-success counter">{{ total_production }}</h1>
-							<p class="text-success mb-0">Production Count / Month</p>
+							<h1 id="total_work_order" class="text-primary counter">{{ total_work_order }}</h1>
+							<p class="text-primary mb-0 fw-bold">Total Production FG</p>
 						</div>
 					</div>
 				</div>
 			</div>
 		</div>
-
-		<!-- New Card: Monthly Planned Qty -->
-		<div class="col-6 col-lg-2 mb-2">
-			<div class="card shadow-sm">
-				<div class="card-body p-2">
-					<div class="d-flex align-items-center justify-content-between">
-						<div class="bg-soft-purple rounded" style="background-color: #ede9fe;">
-							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="#8b5cf6">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-							</svg>
-						</div>
-						<div class="text-end">
-							<h1 id="monthly_planned_qty" class="counter" style="color: #6026e7;">{{ monthly_planned_qty }}</h1>
-							<p class="mb-0" style="color: #6026e7; font-size: 0.8rem;">{{ current_month }} Planned Qty</p>
-						</div>
-					</div>
-				</div>
-			</div>
-		</div>
-
 		<!-- New Card: Daily Planned Qty -->
 		<div class="col-6 col-lg-2 mb-2">
 			<div class="card shadow-sm">
@@ -194,32 +172,29 @@
 						</div>
 						<div class="text-end">
 							<h1 id="daily_planned_qty" class="counter" style="color: #09aadb;">{{ daily_planned_qty }}</h1>
-							<p class="mb-0" style="color: #09aadb; font-size: 0.8rem;">{{ current_date }} Planned Qty</p>
+							<p class="mb-0" style="color: #09aadb; font-size: 0.8rem;" id="daily-planned-qty-label">{{ current_date }} Planned Qty</p>
 						</div>
 					</div>
 				</div>
 			</div>
 		</div>
-
-		<!-- New Card: Actual Qty Produced Today -->
-		<div class="col-6 col-lg-2 mb-2">
+		<!-- <div class="col-6 col-lg-2 mb-2">
 			<div class="card shadow-sm">
 				<div class="card-body p-2">
 					<div class="d-flex align-items-center justify-content-between">
-						<div class="bg-soft-success rounded" style="background-color: #dcfce7;">
-							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="#16a34a">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+						<div class="bg-soft-success rounded">
+							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2l4 -4" />
 							</svg>
 						</div>
 						<div class="text-end">
-							<h1 id="today_actual_production" class="counter" style="color: #16a34a;">{{ today_actual_production }}</h1>
+							<h1 id="total_production" class="text-success counter">{{ total_production }}</h1>
 							<p class="mb-0" style="color: #16a34a; font-size: 0.8rem;">{{ current_date }} Actual Qty</p>
 						</div>
 					</div>
 				</div>
 			</div>
-		</div>
-
+		</div> -->
 		<div class="col-6 col-lg-2 mb-2">
 			<div class="card shadow-sm">
 				<div class="card-body p-2">
@@ -231,25 +206,7 @@
 						</div>
 						<div class="text-end">
 							<h1 id="total_rejected" class="text-danger counter">{{ total_rejected }}</h1>
-							<p class="text-danger mb-0">Rejections Count / Month</p>
-						</div>
-					</div>
-				</div>
-			</div>
-		</div>
-
-		<div class="col-6 col-lg-2 mb-2">
-			<div class="card shadow-sm">
-				<div class="card-body p-2">
-					<div class="d-flex align-items-center justify-content-between">
-						<div class="bg-soft-primary rounded">
-							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10" />
-							</svg>
-						</div>
-						<div class="text-end">
-							<h1 id="total_work_order" class="text-primary counter">{{ total_work_order }}</h1>
-							<p class="text-primary mb-0 fw-bold">Total Count / Month</p>
+							<p class="text-danger mb-0">Rejections Count / Day</p>
 						</div>
 					</div>
 				</div>
@@ -291,6 +248,44 @@
 			</div>
 		</div>
 
+		<!-- New Card: Monthly Planned Qty -->
+		<!-- <div class="col-6 col-lg-2 mb-2">
+			<div class="card shadow-sm">
+				<div class="card-body p-2">
+					<div class="d-flex align-items-center justify-content-between">
+						<div class="bg-soft-purple rounded" style="background-color: #ede9fe;">
+							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="#8b5cf6">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+							</svg>
+						</div>
+						<div class="text-end">
+							<h1 id="monthly_planned_qty" class="counter" style="color: #6026e7;">{{ monthly_planned_qty }}</h1>
+							<p class="mb-0" style="color: #6026e7; font-size: 0.8rem;">{{ current_month }} Planned Qty</p>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div> -->
+
+		<!-- New Card: Actual Qty Produced Today -->
+		<!-- <div class="col-6 col-lg-2 mb-2">
+			<div class="card shadow-sm">
+				<div class="card-body p-2">
+					<div class="d-flex align-items-center justify-content-between">
+						<div class="bg-soft-success rounded" style="background-color: #dcfce7;">
+							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="#16a34a">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+							</svg>
+						</div>
+						<div class="text-end">
+							<h1 id="today_actual_production" class="counter" style="color: #16a34a;">{{ today_actual_production }}</h1>
+							<p class="mb-0" style="color: #16a34a; font-size: 0.8rem;">{{ start_date }} Actual Qty</p>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div> -->
+
 		<!-- Machines Section -->
 		<div class="row">
 			<div class="col-12">
@@ -328,12 +323,12 @@
 				</div>
 			</div>
 		</div>
-
-
-		<!-- Charts -->
 		<div class="row">
-			<div class="col-md-12 mb-3">
-				<div id="work_order_progress_chart"></div>
+			<div class="col-md-6 mb-3">
+				<div id="plan_vs_actual_chart" style="height: 350px;"></div>
+			</div>
+			<div class="col-md-6 mb-3">
+				<div id="work_order_progress_chart" style="height: 350px !important ;"></div>
 			</div>
 		</div>
 		<div class="row">
@@ -344,17 +339,15 @@
 				<div id="revenue_loss_data"></div>
 			</div>
 		</div>
-
 	</div>
+</div>
+<script type="application/json" id="revenue_loss_data_json">{{ revenue_loss_data|safe }}</script>
+<script type="application/json" id="parts_used_data_json">{{ parts_used_data|safe }}</script>
+<script type="application/json" id="work_order_progress_data_json">{{ work_order_progress_data|safe }}</script>
+<script type="application/json" id="plan_vs_actual_json">{{ machine_plan_actual_json|safe }}</script>
+<script src="{% static 'assets/js/highcharts.js' %}"></script>
+<script src="{% static 'assets/js/accessibility.js' %}"></script>
+<script src="{% static 'internal/js/Dashboard/wipdashboard.js' %}"></script>
 
-	<script type="application/json" id="revenue_loss_data_json">{{ revenue_loss_data|safe }}</script>
-	<script type="application/json" id="parts_used_data_json">{{ parts_used_data|safe }}</script>
-	<script type="application/json" id="work_order_progress_data_json">{{ work_order_progress_data|safe }}</script>
 
-
-	<script src="{% static 'assets/js/highcharts.js' %}"></script>
-	<script src="{% static 'assets/js/accessibility.js' %}"></script>
-	<script src="{% static 'internal/js/Dashboard/wipdashboard.js' %}"></script>
-
-
-	{% endblock %}
+{% endblock %}
