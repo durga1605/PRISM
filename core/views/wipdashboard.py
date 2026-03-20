@@ -1,5 +1,3 @@
-"""WIP Dashboard view to display production, rejection, and revenue loss statistics."""
-
 from datetime import datetime, timedelta, time
 from django.shortcuts import render, redirect
 from core.mongo_connection import get_db_connection_machine
@@ -12,7 +10,6 @@ from core.views.machinedashboard import get_shift_window_for_date
 
 
 def wipdasboard(request):
-
     plant_code = request.session.get("plant_code")
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")
@@ -221,10 +218,10 @@ def wipdasboard(request):
 
     # Date filter
     if start_date and end_date:
-        start_dt = datetime.strptime(start_date, "%Y-%m-%d")
-        end_dt = datetime.strptime(end_date, "%Y-%m-%d")
-        end_dt = end_dt.replace(hour=23, minute=59, second=59)
-        match_stage["timestamp"] = {"$gte": start_dt, "$lte": end_dt}
+        start_dt, _ = get_shift_window_for_date(start_date)
+        _, end_dt = get_shift_window_for_date(end_date)
+
+        match_stage["timestamp"] = {"$gte": start_dt, "$lt": end_dt}
 
     # Part filter
     if selected_part:
@@ -413,7 +410,19 @@ def wipdasboard(request):
         query_date = today  # This is the selected date from the dashboard filter
 
         # Get shift window: 8 AM to 8 AM next day
-        shift_start, shift_end = get_shift_window_for_date(start_date)
+        # Handle date ranges properly
+        if start_date and end_date:
+            start_shift_start, start_shift_end = get_shift_window_for_date(start_date)
+            if start_date == end_date:
+                # Single day: use single shift window
+                shift_start = start_shift_start
+                shift_end = start_shift_end
+            else:
+                # Date range: use full range
+                shift_start = start_shift_start
+                _, shift_end = get_shift_window_for_date(end_date)
+        else:
+            shift_start, shift_end = get_shift_window_for_date(start_date)
 
         logger.error(f"[DEBUG] pre_packing shift window: {shift_start} to {shift_end}")
 
@@ -464,7 +473,19 @@ def wipdasboard(request):
         query_date = today  # This is the selected date from the dashboard filter
 
         # Get shift window: 8 AM to 8 AM next day
-        shift_start, shift_end = get_shift_window_for_date(start_date)
+        # Handle date ranges properly
+        if start_date and end_date:
+            start_shift_start, start_shift_end = get_shift_window_for_date(start_date)
+            if start_date == end_date:
+                # Single day: use single shift window
+                shift_start = start_shift_start
+                shift_end = start_shift_end
+            else:
+                # Date range: use full range
+                shift_start = start_shift_start
+                _, shift_end = get_shift_window_for_date(end_date)
+        else:
+            shift_start, shift_end = get_shift_window_for_date(start_date)
 
         logger.error(
             f"[DEBUG] Packing_Trace shift window: {shift_start} to {shift_end}"
@@ -563,17 +584,31 @@ def wipdasboard(request):
 
     # Fetch today's daily planning data (machine-wise plan)
     daily_planning_query = {
-        "plan_date": start_date,
         "plant_code": plant_code,
     }
-    daily_planning_data = list(daily_planning_collection.find(daily_planning_query))
 
+    daily_planning_data = list(
+        daily_planning_collection.find(daily_planning_query).sort("plan_date", -1)
+    )
+
+    # Filter manually for selected date
+    daily_planning_data = [
+        d for d in daily_planning_data if d.get("plan_date") == start_date
+    ]
     # Get actual production per machine from trace collection
     # For each machine: sum of unique work order counts (each WO counted once)
+    # Use proper date range filtering for machine actual data
+    if start_date and end_date:
+        act_start_dt, _ = get_shift_window_for_date(start_date)
+        _, act_end_dt = get_shift_window_for_date(end_date)
+    else:
+        act_start_dt = today_start
+        act_end_dt = today_end
+
     machine_actual_pipeline = [
         {
             "$match": {
-                "timestamp": {"$gte": today_start, "$lt": today_end},
+                "timestamp": {"$gte": act_start_dt, "$lt": act_end_dt},
                 "flag": {"$in": [0, 1]},
             }
         },
@@ -636,8 +671,37 @@ def wipdasboard(request):
         machine_plan_actual, key=lambda x: x.get("machine", "")
     )
 
-    logger.error(f"[DEBUG] Machine Plan vs Actual: {machine_plan_actual}")
-    logger.error(f"[DEBUG] Daily Planning Data: {daily_planning_data}")
+    # logger.error(f"[DEBUG] Machine Plan vs Actual: {machine_plan_actual}")
+    # logger.error(f"[DEBUG] Daily Planning Data: {daily_planning_data}")
+
+    # Debug: Log the filtered data being returned
+    # Debug: Log the date filter being used
+    logger.error(f"[DEBUG] ========== DATE FILTER DEBUG ==========")
+    logger.error(f"[DEBUG] start_date: {start_date}, end_date: {end_date}")
+    start_dt_debug, end_dt_debug = None, None
+    if start_date and end_date:
+        start_dt_debug, _ = get_shift_window_for_date(start_date)
+        _, end_dt_debug = get_shift_window_for_date(end_date)
+    logger.error(f"[DEBUG] Query timestamp range: {start_dt_debug} to {end_dt_debug}")
+    logger.error(
+        f"[DEBUG] match_stage timestamp filter: {match_stage.get('timestamp', 'N/A')}"
+    )
+
+    # Debug: Check if there are any records in trace_collection for the selected date
+    debug_trace_count = trace_collection.count_documents(match_stage)
+    logger.error(f"[DEBUG] Trace collection count with filter: {debug_trace_count}")
+
+    logger.error(
+        f"[DEBUG] AJAX Response - revenue_loss_data count: {len(revenue_loss_data)}"
+    )
+    logger.error(
+        f"[DEBUG] AJAX Response - parts_used_data count: {len(parts_used_data)}"
+    )
+    logger.error(
+        f"[DEBUG] AJAX Response - work_order_progress_data count: {len(work_order_progress_data)}"
+    )
+    logger.error(f"[DEBUG] AJAX Response - machines_data count: {len(machines_data)}")
+    logger.error(f"[DEBUG] AJAX Response - machine_plan_actual: {machine_plan_actual}")
 
     context = {
         "revenue_loss_data": revenue_loss_data,
@@ -662,6 +726,7 @@ def wipdasboard(request):
         "current_month": selected_month,
         "current_date": today.strftime("%d-%b").upper(),
         "machine_plan_actual": machine_plan_actual,
+        "selected_date_label": start_date,
     }
     # For AJAX call
     if request.headers.get("x-requested-with") == "XMLHttpRequest":

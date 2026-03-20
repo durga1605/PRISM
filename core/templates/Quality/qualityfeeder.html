@@ -10,8 +10,7 @@
         color: #ffffff !important;
         text-align: center;
         font-weight: 600;
-        }
-
+    }
 </style>
 
 <div class="container-fluid">
@@ -76,18 +75,15 @@
                     <td>{{ trace.partial_qty }}</td>
                     {% comment %} <td>0</td> {% endcomment %}
                     <td>{{ trace.rejected_count }}</td>
-                    <td><input type="number" class="form-control rework-count-input" value="{{ trace.rework_count|default:'0' }}" min="0" style="width:80px;" {% if trace.status == 'Approved' %}readonly{% endif %}></td>
+                    <td><input type="number" class="form-control rework-count-input" value="{{ trace.rework_count|default:'0' }}" min="0" style="width:80px;" '{% if trace.status == ' Approved' %}' readonly{% endif %}></td>
                     <td><input type="number" class="form-control rejection-qty-input" value="{{ trace.rejection_by_qa|default:'0' }}" min="0" style="width:80px;" readonly></td>
                     <td>
                         {% if trace.status == 'Approved' %}
-                            <button type="button" class="btn btn-secondary btn-sm ms-1" disabled>Approved</button>
+                        <button type="button" class="btn btn-secondary btn-sm ms-1" disabled>Approved</button>
                         {% else %}
-                            <button type="button" class="btn btn-success btn-sm ms-1 approval-btn"
-                                data-workorder="{{ trace.work_order }}" data-plant="{{ trace.sap_plant_code }}"
-                                data-material="{{ trace.material_code }}" data-date="{{ trace.timestamp|slice:':10' }}"
-                                data-description="{{ trace.machine_description }}" data-machine_id="{{ trace.machine_id }}">
-                                Approval
-                            </button>
+                        <button type="button" class="btn btn-success btn-sm ms-1 approval-btn" data-workorder="{{ trace.work_order }}" data-plant="{{ trace.sap_plant_code }}" data-material="{{ trace.material_code }}" data-date="{{ trace.timestamp|slice:':10' }}" data-description="{{ trace.machine_description }}" data-machine_id="{{ trace.machine_id }}">
+                            Approval
+                        </button>
                         {% endif %}
                     </td>
                 </tr>
@@ -108,7 +104,7 @@
             ordering: true,
             info: true,
             responsive: true,
-            order: [[0, 'asc']]
+            order: [ [ 0, 'asc' ] ]
         });
 
         // Auto-calculate rejection qty on rework count change
@@ -145,12 +141,12 @@
                 success: function (data) {
                     table.clear();
                     if (data.wipreport.length === 0) {
-                        table.row.add(['No data found', '', '', '', '', '', '', '', '', '', '', '', '']).draw();
+                        table.row.add([ 'No data found', '', '', '', '', '', '', '', '', '', '', '', '' ]).draw();
                     } else {
                         $.each(data.wipreport, function (index, trace) {
                             var date = trace.timestamp ? trace.timestamp.substring(0, 10) : '';
                             var isApproved = trace.status === 'Approved';
-                            
+
                             table.row.add([
                                 date,
                                 trace.sap_plant_code || '',
@@ -162,11 +158,11 @@
                                 trace.wo_qty || '',
                                 trace.partial_qty || '',
                                 trace.rejected_count || '',
-                                  `<input type="number" class="form-control rework-count-input" value="${trace.rework_count || 0}" min="0" style="width:80px;" ${isApproved ? 'readonly' : ''}>`,
-                                  `<input type="number" class="form-control rejection-qty-input" value="${trace.rejection_by_qa || 0}" min="0" style="width:80px;" readonly>`,
-                                  isApproved ? 
-                                      `<button type="button" class="btn btn-secondary btn-sm ms-1" disabled>Approved</button>` :
-                                      `<button type="button" class="btn btn-success btn-sm ms-1 approval-btn"
+                                `<input type="number" class="form-control rework-count-input" value="${trace.rework_count || 0}" min="0" style="width:80px;" ${isApproved ? 'readonly' : ''}>`,
+                                `<input type="number" class="form-control rejection-qty-input" value="${trace.rejection_by_qa || 0}" min="0" style="width:80px;" readonly>`,
+                                isApproved ?
+                                    `<button type="button" class="btn btn-secondary btn-sm ms-1" disabled>Approved</button>` :
+                                    `<button type="button" class="btn btn-success btn-sm ms-1 approval-btn"
                                           data-workorder="${trace.work_order || ''}"
                                           data-plant="${trace.sap_plant_code || ''}"
                                           data-material="${trace.material_code || ''}"
@@ -196,7 +192,7 @@
 
         // Clear button click
         $('#clearBtn').click(function () {
-            $('#filterForm')[0].reset();
+            $('#filterForm')[ 0 ].reset();
             $('#filterBtn').click();
         });
 
@@ -241,7 +237,7 @@
                     // Disable the button immediately to prevent multiple clicks
                     button.prop('disabled', true).text('Processing...');
                     $('#loading').show();
-                    
+
                     $.ajax({
                         url: "{% url 'approve_workorder' %}",
                         type: "POST",
@@ -267,23 +263,23 @@
                                 timer: 2000,
                                 showConfirmButton: false
                             });
-                            
+
                             // Update button to show approved status
                             button.removeClass('btn-success').addClass('btn-secondary')
-                                 .text('Approved').prop('disabled', true);
-                                 
+                                .text('Approved').prop('disabled', true);
+
                             // Make rework count input readonly
                             row.find('.rework-count-input').prop('readonly', true);
-                                 
+
                             // Optionally refresh the table after a delay
-                            setTimeout(function() {
+                            setTimeout(function () {
                                 $('#filterBtn').click();
                             }, 2000);
                         },
                         error: function (xhr) {
                             // Re-enable the button on error
                             button.prop('disabled', false).text('Approval');
-                            
+
                             Swal.fire({
                                 icon: 'error',
                                 title: 'Error',

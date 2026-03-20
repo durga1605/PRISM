@@ -30,7 +30,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const partsUsedDataRaw = getJsonData("parts_used_data_json") || [];
   const workOrderProgressDataRaw =
     getJsonData("work_order_progress_data_json") || [];
-  const planVsActualRaw = getJsonDataSimple("plan_vs_actual_json") || [];
+  let planVsActualRaw = getJsonDataSimple("plan_vs_actual_json") || [];
 
   // keep mutable references used by theme switcher / re-renders
   let currentRevenueData = revenueLossDataRaw.slice();
@@ -70,7 +70,9 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!machineData || machineData.length === 0) {
       Highcharts.chart("plan_vs_actual_chart", {
         chart: { type: "column", height: 350 },
-        title: { text: "Machine-wise Plan vs Actual - Today" },
+        title: {
+          text: "Machine-wise Plan vs Actual",
+        },
         xAxis: { categories: ["No Data"] },
         yAxis: { min: 0, title: { text: "Quantity" } },
         series: [
@@ -326,6 +328,14 @@ document.addEventListener("DOMContentLoaded", function () {
       })
         .then((resp) => resp.json())
         .then((data) => {
+          console.log("AJAX Response received:", data);
+          console.log("Revenue loss data:", data.revenue_loss_data);
+          console.log("Parts used data:", data.parts_used_data);
+          console.log(
+            "Work order progress data:",
+            data.work_order_progress_data,
+          );
+
           // Update counters
           const ids = {
             total_production: "total_production",
@@ -360,10 +370,7 @@ document.addEventListener("DOMContentLoaded", function () {
           currentWorkOrderData = data.work_order_progress_data || [];
 
           // Update plan vs actual data from AJAX response
-          if (data.machine_plan_actual) {
-            planVsActualRaw = data.machine_plan_actual;
-          }
-
+          planVsActualRaw = data.machine_plan_actual || [];
           // Rebuild machines HTML
           const machinesContainer =
             document.getElementById("machines-container");
@@ -394,10 +401,15 @@ document.addEventListener("DOMContentLoaded", function () {
             machinesContainer.innerHTML = html;
           }
 
-          // Re-render charts with returned data arrays (use defaults or pass explicitly)
-          renderRevenueLossChart();
-          renderPartsUsedChart();
-          renderWorkOrderProgressChart();
+          // Re-render charts with returned data arrays
+          console.log("Rendering charts with data:", {
+            revenue: currentRevenueData,
+            parts: currentPartsData,
+            workOrder: currentWorkOrderData,
+          });
+          renderRevenueLossChart(currentRevenueData);
+          renderPartsUsedChart(currentPartsData);
+          renderWorkOrderProgressChart(currentWorkOrderData);
           renderPlanVsActualChart();
         })
         .catch((err) => {
@@ -458,9 +470,7 @@ document.addEventListener("DOMContentLoaded", function () {
           currentWorkOrderData = data.work_order_progress_data || [];
 
           // Update plan vs actual data from AJAX response
-          if (data.machine_plan_actual) {
-            planVsActualRaw = data.machine_plan_actual;
-          }
+          planVsActualRaw = data.machine_plan_actual || [];
 
           // Rebuild machines
           const machinesContainer =
@@ -492,10 +502,10 @@ document.addEventListener("DOMContentLoaded", function () {
             machinesContainer.innerHTML = html;
           }
 
-          // Re-render charts
-          renderRevenueLossChart();
-          renderPartsUsedChart();
-          renderWorkOrderProgressChart();
+          // Re-render charts with current data
+          renderRevenueLossChart(currentRevenueData);
+          renderPartsUsedChart(currentPartsData);
+          renderWorkOrderProgressChart(currentWorkOrderData);
           renderPlanVsActualChart();
         })
         .catch((err) => {
@@ -532,10 +542,10 @@ document.addEventListener("DOMContentLoaded", function () {
       const theme = mode === "dark" ? darkTheme : lightTheme;
       localStorage.setItem("selectedTheme", mode);
       Highcharts.setOptions(Highcharts.merge({}, theme));
-      // safe: functions fall back to current* datasets
-      renderRevenueLossChart();
-      renderPartsUsedChart();
-      renderWorkOrderProgressChart();
+      // Use current* datasets which contain the filtered data
+      renderRevenueLossChart(currentRevenueData);
+      renderPartsUsedChart(currentPartsData);
+      renderWorkOrderProgressChart(currentWorkOrderData);
       renderPlanVsActualChart();
     });
   });
