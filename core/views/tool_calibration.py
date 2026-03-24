@@ -149,7 +149,24 @@ def tool_fixture_master_list(request):
     if request.GET.get("ajax") == "1":
 
         today = date.today()
-        data = list(col.find().sort("created_at", -1))
+
+        start_date_str = request.GET.get("start_date")
+        end_date_str = request.GET.get("end_date")
+        type_filter = request.GET.get("type")
+        status_filter = request.GET.get("status")
+
+        query = {}
+        if type_filter:
+            query["type"] = type_filter.upper()
+        if start_date_str and end_date_str:
+            try:
+                start_date = datetime.fromisoformat(start_date_str).date()
+                end_date = datetime.fromisoformat(end_date_str).date()
+                query["next_calibration_date"] = {"$gte": start_date, "$lte": end_date}
+            except ValueError:
+                pass
+
+        data = list(col.find(query).sort("created_at", -1))
         for d in data:
             d["_id"] = str(d["_id"])
             # ---------------- DATE CONVERSION ----------------
@@ -183,6 +200,9 @@ def tool_fixture_master_list(request):
                 status = "Due Soon"
 
             d["status"] = status
+
+        if status_filter:
+            data = [d for d in data if d.get("status") == status_filter]
 
         return JsonResponse({"rows": data})
 
@@ -864,6 +884,10 @@ def tool_dashboard(request):
     tools = list(tool_col.find())
     calibrations = list(calib_col.find())
 
+    # ================= TOOL AND FIXTURE COUNTS =================
+    tool_count = sum(1 for t in tools if t.get("type", "").upper() == "TOOL")
+    fixture_count = sum(1 for t in tools if t.get("type", "").upper() == "FIXTURE")
+
     # ================= TITLE CARDS =================
     total = len(tools)
     due_soon = 0
@@ -999,6 +1023,8 @@ def tool_dashboard(request):
         "current_sched": current_sched,
         "current_completed": current_completed,
         "current_approved": current_approved,
+        "tool_count": tool_count,
+        "fixture_count": fixture_count,
     }
 
     return render(request, "ToolCalibration/tool_calib_dashboard.html", context)

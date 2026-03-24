@@ -13,6 +13,38 @@
             </div>
         </div>
         <div class="card-body">
+            <!-- Filters -->
+            <div class="row mb-3">
+                <div class="col-md-2">
+                    <label for="start_date" class="form-label">Start Date</label>
+                    <input type="date" class="form-control form-control-sm" id="start_date">
+                </div>
+                <div class="col-md-2">
+                    <label for="end_date" class="form-label">End Date</label>
+                    <input type="date" class="form-control form-control-sm" id="end_date">
+                </div>
+                <div class="col-md-2">
+                    <label for="type_filter" class="form-label">Type</label>
+                    <select class="form-select form-select-sm" id="type_filter">
+                        <option value="">All</option>
+                        <option value="TOOL">TOOL</option>
+                        <option value="FIXTURE">FIXTURE</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label for="status_filter" class="form-label">Status</label>
+                    <select class="form-select form-select-sm" id="status_filter">
+                        <option value="">All</option>
+                        <option value="Overdue">Overdue</option>
+                        <option value="Due Soon">Due Soon</option>
+                        <option value="Scheduled">Scheduled</option>
+                    </select>
+                </div>
+                <div class="col-md-4 d-flex align-items-end">
+                    <button class="btn btn-primary me-2" id="filter_btn">Filter</button>
+                    <button class="btn btn-secondary" id="clear_btn">Clear</button>
+                </div>
+            </div>
             <div id="toolTable"></div>
         </div>
     </div>
@@ -176,9 +208,13 @@
     });
 
 
-    function loadData() {
+    function loadData(params = {}) {
+        let url = "{% url 'tool_fixture_master_list' %}?ajax=1";
+        const query = new URLSearchParams(params).toString();
+        if (query) url += "&" + query;
+
         $.ajax({
-            url: "{% url 'tool_fixture_master_list' %}?ajax=1",
+            url: url,
             type: "GET",
             success: function (resp) {
                 console.log("TAB DATA:", resp.rows); // debug
@@ -190,7 +226,32 @@
         });
     }
 
+    $("#filter_btn").click(function () {
+        const params = {
+            start_date: $("#start_date").val(),
+            end_date: $("#end_date").val(),
+            type: $("#type_filter").val(),
+            status: $("#status_filter").val()
+        };
+        loadData(params);
+    });
+
+    $("#clear_btn").click(function () {
+        $("#start_date").val("");
+        $("#end_date").val("");
+        $("#type_filter").val("");
+        $("#status_filter").val("");
+        loadData();
+    });
+
     loadData();
+
+    // Check URL params for initial filter
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.has('status')) {
+        $("#status_filter").val(urlParams.get('status'));
+        loadData({ status: urlParams.get('status') });
+    }
 
 </script>
 

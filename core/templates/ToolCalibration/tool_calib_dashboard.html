@@ -24,6 +24,7 @@
         position: relative;
         overflow: hidden;
         transition: 0.25s ease;
+        cursor: pointer;
     }
 
     .dashboard-card:hover {
@@ -125,17 +126,17 @@
             <h3 class='text-white'>{{ total }}</h3>
         </div>
 
-        <div class="dashboard-card bg-due">
+        <div class="dashboard-card bg-due" id="due-soon-card">
             <span class='fw-bolder'>DUE SOON</span>
             <h3 class='text-white'>{{ due_soon }}</h3>
         </div>
 
-        <div class="dashboard-card bg-over">
+        <div class="dashboard-card bg-over" id="overdue-card">
             <span class='fw-bolder'>OVERDUE</span>
             <h3 class='text-white'>{{ overdue }}</h3>
         </div>
 
-        <div class="dashboard-card bg-scheduled">
+        <div class="dashboard-card bg-scheduled" id="scheduled-card">
             <span class='fw-bolder'>SCHEDULED</span>
             <h3 class='text-white'>{{ scheduled }}</h3>
         </div>
@@ -165,7 +166,7 @@
     <!-- ================= 2026 PLAN ================= -->
     <div class="row">
         <!-- 2026 Scheduled Plan -->
-        <div class="col-lg-6 col-md-6 col-6">
+        <div class="col-lg-4 col-md-4 col-4">
             <div class="section-box">
                 <h5>2026 Scheduled Plan</h5>
                 <div id="yearPlanChart"></div>
@@ -173,11 +174,16 @@
         </div>
 
         <!-- Current Month Status -->
-        <div class="col-lg-6 col-md-6 col-6">
+        <div class="col-lg-4 col-md-4 col-4">
             <div class="section-box">
                 <h5>Current Month Status</h5>
                 <div id="currentMonthChart"></div>
             </div>
+        </div>
+        <div class="col-lg-4 col-md-4 col-4">
+            <div class="section-box">
+                <h5>Tools vs Fixtures</h5>
+            <div id="toolFixtureChart"></div>
         </div>
     </div>
 
@@ -186,6 +192,9 @@
         <h5>Scheduled vs Completed (Last 12 Months)</h5>
         <div id="last12Chart" style="height:300px;"></div>
     </div>
+
+    <!-- ================= TOOLS VS FIXTURES ================= -->
+
 
 </div>
 
@@ -334,6 +343,61 @@
     ]
 });
 
+    /* ================= TOOLS VS FIXTURES ================= */
+    Highcharts.chart('toolFixtureChart', {
+        chart: { type: 'column' },
+        title: { text: null },
+        xAxis: {
+            categories: ['Tools', 'Fixtures']
+        },
+        yAxis: {
+            min: 0,
+            title: { text: 'Count' }
+        },
+        plotOptions: {
+            column: {
+                dataLabels: {
+                    enabled: true,
+                    inside: false,
+                    style: {
+                        fontSize: '14px',
+                        fontWeight: 'bold',
+                        color: '#333'
+                    }
+                }
+            }
+        },
+        series: [{
+            name: 'Count',
+            data: [{{ tool_count }}, {{ fixture_count }}],
+            color: '#1F7A8C',
+            dataLabels: {
+                enabled: true,
+                inside: false,
+                style: {
+                    fontSize: '14px',
+                    fontWeight: 'bold',
+                    color: '#333'
+                }
+            }
+        }]
+    });
+
+</script>
+
+<script>
+    // Card click handlers
+    document.getElementById('due-soon-card').addEventListener('click', function() {
+        window.location.href = '{% url "tool_fixture_master_list" %}?status=Due%20Soon';
+    });
+
+    document.getElementById('overdue-card').addEventListener('click', function() {
+        window.location.href = '{% url "tool_fixture_master_list" %}?status=Overdue';
+    });
+
+    document.getElementById('scheduled-card').addEventListener('click', function() {
+        window.location.href = '{% url "tool_fixture_master_list" %}?status=Scheduled';
+    });
 </script>
 
 {% endblock %}

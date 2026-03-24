@@ -1,9 +1,25 @@
+"""
+Robust Excel Parser for Production Planning Data.
+
+This module provides utilities to parse Excel files containing production planning data
+with flexible column matching and automatic header detection.
+
+Features:
+- Reads all sheets in the workbook
+- Detects the correct sheet containing planning data
+- Automatically detects header row (row 3 or 4)
+- Handles flexible column name variations
+- Supports both .xls and .xlsx files
+"""
+
 import re
 import pandas as pd
 import numpy as np
 from typing import Dict, List, Optional, Tuple, Any
 
 
+# Column name variations mapping
+# Maps canonical names to possible variations in Excel files
 COLUMN_MAPPINGS = {
     "customer": [
         "customer",

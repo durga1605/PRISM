@@ -144,8 +144,11 @@ def prepackingreport_filter(request):
     operator_id = request.POST.get("operator_id", "").strip()
     machine_id = request.POST.get("machine_id", "").strip()
     part_qr = request.POST.get("part_qr", "").strip()
+    process_name = request.POST.get("process_name", "").strip()
     startdate = request.POST.get("startdate", "").strip()
+    starttime = request.POST.get("starttime", "").strip()
     enddate = request.POST.get("enddate", "").strip()
+    endtime = request.POST.get("endtime", "").strip()
 
     query = {}
 
@@ -155,21 +158,43 @@ def prepackingreport_filter(request):
         query["machine_id"] = machine_id
     if part_qr:
         query["qr_code"] = part_qr
+    if process_name:
+        query["process_name"] = process_name
 
     date_filter = {}
     try:
+        start_dt = None
+        end_dt = None
+
         if startdate:
-            sd = datetime.strptime(startdate, "%Y-%m-%d")
-            date_filter["$gte"] = sd.replace(hour=0, minute=0, second=0)
+            sd = datetime.strptime(startdate, "%Y-%m-%d").date()
+            if starttime:
+                st = datetime.strptime(starttime, "%H:%M").time()
+            else:
+                st = time(0, 0, 0)
+            start_dt = datetime.combine(sd, st)
 
         if enddate:
-            ed = datetime.strptime(enddate, "%Y-%m-%d")
-            date_filter["$lte"] = ed.replace(hour=23, minute=59, second=59)
+            ed = datetime.strptime(enddate, "%Y-%m-%d").date()
+            if endtime:
+                et = datetime.strptime(endtime, "%H:%M").time()
+            else:
+                et = time(23, 59, 59)
+            end_dt = datetime.combine(ed, et)
+
+        if start_dt and end_dt:
+            date_filter["$gte"] = start_dt
+            date_filter["$lte"] = end_dt
+        elif start_dt:
+            date_filter["$gte"] = start_dt
+        elif end_dt:
+            date_filter["$lte"] = end_dt
+
     except ValueError:
         pass
 
     # ✅ Default → today
-    if not date_filter and not any([operator_id, machine_id, part_qr]):
+    if not date_filter and not any([operator_id, machine_id, part_qr, process_name]):
         today = datetime.now().date()
         date_filter = {
             "$gte": datetime.combine(today, time(0, 0, 0)),
