@@ -35,6 +35,14 @@ def wipdasboard(request):
     import logging
 
     logger = logging.getLogger("django")
+    shift_start, shift_end = get_shift_window_for_date(start_date)
+
+    # 🔥 Convert UTC → IST
+    shift_start = shift_start + timedelta(hours=5, minutes=30)
+    shift_end = shift_end + timedelta(hours=5, minutes=30)
+
+    logger.error(f"FINAL SHIFT IST: {shift_start} → {shift_end}")
+    logger = logging.getLogger("django")
     logger.error(f"[DEBUG] start_date from request: {start_date}")
     logger.error(f"[DEBUG] end_date from request: {end_date}")
     logger.error(f"[DEBUG] request method: {request.method}")
@@ -65,9 +73,7 @@ def wipdasboard(request):
     daily_planned_qty = 0
 
     # DEBUG: Print date key formats being searched
-    import logging
 
-    logger = logging.getLogger("django")
     logger.error(f"[DEBUG] Selected date: {selected_date}")
     logger.error(f"[DEBUG] Selected month: {selected_month}, day: {selected_day}")
 
@@ -154,7 +160,7 @@ def wipdasboard(request):
                     pass
 
     # Calculate actual production qty for selected date
-    today_start, today_end = get_shift_window_for_date(start_date)
+    today_start, today_end = shift_start, shift_end
 
     # ✅ Get all machines
     all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
@@ -406,34 +412,45 @@ def wipdasboard(request):
     # Uses 8 AM to 8 AM shift window
     pre_packing_count = 0
     try:
-        # Use 8 AM to 8 AM shift window (same as get_shift_window_for_date)
-        query_date = today  # This is the selected date from the dashboard filter
+        pre_packing_pipeline = [
+            {
+                "$match": {
+                    "submitted_at": {
+                        "$gte": shift_start,
+                        "$lt": shift_end,
+                    }
+                }
+            },
+            {"$group": {"_id": None, "total_qr": {"$sum": 1}}},
+        ]
 
-        # Get shift window: 8 AM to 8 AM next day
-        # Handle date ranges properly
-        if start_date and end_date:
-            start_shift_start, start_shift_end = get_shift_window_for_date(start_date)
-            if start_date == end_date:
-                # Single day: use single shift window
-                shift_start = start_shift_start
-                shift_end = start_shift_end
-            else:
-                # Date range: use full range
-                shift_start = start_shift_start
-                _, shift_end = get_shift_window_for_date(end_date)
-        else:
-            shift_start, shift_end = get_shift_window_for_date(start_date)
+        result = list(pre_packing_collection.aggregate(pre_packing_pipeline))
+        pre_packing_count = result[0]["total_qr"] if result else 0
 
-        logger.error(f"[DEBUG] pre_packing shift window: {shift_start} to {shift_end}")
+        logger.error(f"[DEBUG] pre_packing count (shift based): {pre_packing_count}")
 
+    except Exception as e:
+        logger.error(f"[ERROR] pre_packing: {e}")
         pre_packing_query = {
             "submitted_at": {
                 "$gte": shift_start,
                 "$lt": shift_end,
             }
         }
-        pre_packing_count = pre_packing_collection.count_documents(pre_packing_query)
+        pre_packing_pipeline = [
+            {
+                "$match": {
+                    "submitted_at": {
+                        "$gte": shift_start,
+                        "$lt": shift_end,
+                    }
+                }
+            },
+            {"$group": {"_id": None, "total_qr": {"$sum": 1}}},
+        ]
 
+        result = list(pre_packing_collection.aggregate(pre_packing_pipeline))
+        pre_packing_count = result[0]["total_qr"] if result else 0
         # Get sample to verify date format
         sample_pre = pre_packing_collection.find_one(pre_packing_query)
         if sample_pre:
@@ -460,7 +477,6 @@ def wipdasboard(request):
         )
         logger.error(f"[DEBUG] pre_packing unique qr_codes: {unique_qr_count}")
 
-        logger.error(f"[DEBUG] Query date for pre_packing: {query_date}")
     except Exception as e:
         logger.error(f"[DEBUG] Error getting pre_packing count: {e}")
 
@@ -469,28 +485,44 @@ def wipdasboard(request):
     # Uses 8 AM to 8 AM shift window
     packing_trace_count = 0
     try:
-        # Use 8 AM to 8 AM shift window (same as get_shift_window_for_date)
-        query_date = today  # This is the selected date from the dashboard filter
+        packing_trace_pipeline = [
+            {
+                "$match": {
+                    "created_date": {
+                        "$gte": shift_start,
+                        "$lt": shift_end,
+                    },
+                    "scanned_codes": {"$exists": True, "$ne": []},
+                }
+            },
+            {
+                "$project": {
+                    "filtered_codes": {
+                        "$filter": {
+                            "input": "$scanned_codes",
+                            "as": "code",
+                            "cond": {
+                                "$not": {
+                                    "$regexMatch": {"input": "$$code", "regex": "^LGB"}
+                                }
+                            },
+                        }
+                    }
+                }
+            },
+            {"$project": {"count": {"$size": "$filtered_codes"}}},
+            {"$group": {"_id": None, "total": {"$sum": "$count"}}},
+        ]
 
-        # Get shift window: 8 AM to 8 AM next day
-        # Handle date ranges properly
-        if start_date and end_date:
-            start_shift_start, start_shift_end = get_shift_window_for_date(start_date)
-            if start_date == end_date:
-                # Single day: use single shift window
-                shift_start = start_shift_start
-                shift_end = start_shift_end
-            else:
-                # Date range: use full range
-                shift_start = start_shift_start
-                _, shift_end = get_shift_window_for_date(end_date)
-        else:
-            shift_start, shift_end = get_shift_window_for_date(start_date)
+        result = list(packing_trace_collection.aggregate(packing_trace_pipeline))
+        packing_trace_count = result[0]["total"] if result else 0
 
         logger.error(
-            f"[DEBUG] Packing_Trace shift window: {shift_start} to {shift_end}"
+            f"[DEBUG] Packing_Trace FG count (LGB excluded): {packing_trace_count}"
         )
 
+    except Exception as e:
+        logger.error(f"[ERROR] Packing_Trace: {e}")
         # First, let's see how many documents exist for this shift window
         date_match_query = {
             "created_date": {
@@ -540,30 +572,38 @@ def wipdasboard(request):
             },
             {
                 "$project": {
-                    "scanned_codes_count": {
-                        "$size": {"$ifNull": ["$scanned_codes", []]}
+                    "filtered_codes": {
+                        "$filter": {
+                            "input": "$scanned_codes",
+                            "as": "code",
+                            "cond": {
+                                "$not": {
+                                    "$regexMatch": {"input": "$$code", "regex": "^LGB"}
+                                }
+                            },
+                        }
                     }
                 }
             },
-            {
-                "$group": {
-                    "_id": None,
-                    "total_scanned": {"$sum": "$scanned_codes_count"},
-                }
-            },
+            {"$project": {"count": {"$size": "$filtered_codes"}}},
+            {"$group": {"_id": None, "total": {"$sum": "$count"}}},
         ]
-        packing_trace_result = list(
-            packing_trace_collection.aggregate(packing_trace_pipeline)
-        )
-        if (
-            packing_trace_result
-            and packing_trace_result[0].get("total_scanned") is not None
-        ):
-            packing_trace_count = packing_trace_result[0].get("total_scanned", 0)
+
+        result = list(packing_trace_collection.aggregate(packing_trace_pipeline))
+        packing_trace_count = result[0]["total"] if result else 0
+        # result = list(packing_trace_collection.aggregate(packing_trace_pipeline))
+        # packing_trace_count = result[0]["total"] if result else 0
+        # packing_trace_result = list(
+        #     packing_trace_collection.aggregate(packing_trace_pipeline)
+        # )
+        # if (
+        #     packing_trace_result
+        #     and packing_trace_result[0].get("total_scanned") is not None
+        # ):
+        #     packing_trace_count = packing_trace_result[0].get("total_scanned", 0)
         logger.error(
             f"[DEBUG] Today's Packing_Trace scanned_codes (filtered): {packing_trace_count}"
         )
-        logger.error(f"[DEBUG] Query date for Packing_Trace: {query_date}")
     except Exception as e:
         logger.error(f"[DEBUG] Error getting packing_trace count: {e}")
 
@@ -576,7 +616,8 @@ def wipdasboard(request):
     logger.error(
         f"[DEBUG] Final - Planned Qty: {daily_planned_qty}, Total Count/Day: {total_work_order}"
     )
-
+    logger.error(f"SHIFT START: {shift_start}")
+    logger.error(f"SHIFT END: {shift_end}")
     # Get total count from machines (using already calculated OEE results)
     # The machine_total_count and machine_total_rejected are already calculated above
     # from the oee_today results, so no need to recalculate
