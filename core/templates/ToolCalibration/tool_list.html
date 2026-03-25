@@ -244,13 +244,13 @@
         loadData();
     });
 
-    loadData();
-
     // Check URL params for initial filter
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.has('status')) {
         $("#status_filter").val(urlParams.get('status'));
         loadData({ status: urlParams.get('status') });
+    } else {
+        loadData();
     }
 
 </script>

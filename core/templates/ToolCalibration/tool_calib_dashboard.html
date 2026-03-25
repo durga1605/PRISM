@@ -118,7 +118,6 @@
 
 <div class="container-fluid px-3">
 
-    <!-- ================= KPI SECTION ================= -->
     <div class="kpi-wrapper">
 
         <div class="dashboard-card bg-total">
@@ -141,7 +140,7 @@
             <h3 class='text-white'>{{ scheduled }}</h3>
         </div>
 
-        <div class="dashboard-card bg-completed">
+        <div class="dashboard-card bg-completed" id="completed-card">
             <span class='fw-bolder'>COMPLETED</span>
             <h3 class='text-white'>{{ completed }}</h3>
         </div>
@@ -151,12 +150,12 @@
             <h3 class='text-white'>{{ approved }}</h3>
         </div>
 
-        <div class="dashboard-card bg-service">
+        <div class="dashboard-card bg-service" id="service-card">
             <span class='fw-bolder'>SERVICE</span>
             <h3 class='text-white'>{{ service }}</h3>
         </div>
 
-        <div class="dashboard-card bg-reject">
+        <div class="dashboard-card bg-reject" id="reject-card">
             <span class='fw-bolder'>REJECTION</span>
             <h3 class='text-white'>{{ rejection }}</h3>
         </div>
@@ -397,6 +396,18 @@
 
     document.getElementById('scheduled-card').addEventListener('click', function() {
         window.location.href = '{% url "tool_fixture_master_list" %}?status=Scheduled';
+    });
+
+    document.getElementById('completed-card').addEventListener('click', function() {
+        window.location.href = '{% url "completed_calibration_list" %}';
+    });
+
+    document.getElementById('service-card').addEventListener('click', function() {
+        window.location.href = '{% url "service_calibrations" %}';
+    });
+
+    document.getElementById('reject-card').addEventListener('click', function() {
+        window.location.href = '{% url "reject_calibrations" %}';
     });
 </script>
 
