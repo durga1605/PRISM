@@ -40,8 +40,26 @@
                         <option value="Scheduled">Scheduled</option>
                     </select>
                 </div>
-                <div class="col-md-4 d-flex align-items-end">
-                    <button class="btn btn-primary me-2" id="filter_btn">Filter</button>
+                <div class="col-md-2">
+                    <label for="part_filter" class="form-label">Part No</label>
+                    <select class="form-select form-select-sm" id="part_filter">
+                        <option value="">All</option>
+                        {% for part in distinct_parts %}
+                        <option value="{{ part }}">{{ part }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label for="issued_filter" class="form-label">Issued To</label>
+                    <select class="form-select form-select-sm" id="issued_filter">
+                        <option value="">All</option>
+                        <option value="INHOUSE">INHOUSE</option>
+                        <option value="VENDOR">VENDOR</option>
+                    </select>
+                </div>
+                <br>
+                <div class="col-md-2 d-flex align-items-end gap-2 mt-3">
+                    <button class="btn btn-primary" id="filter_btn">Filter</button>
                     <button class="btn btn-secondary" id="clear_btn">Clear</button>
                 </div>
             </div>
@@ -231,7 +249,9 @@
             start_date: $("#start_date").val(),
             end_date: $("#end_date").val(),
             type: $("#type_filter").val(),
-            status: $("#status_filter").val()
+            status: $("#status_filter").val(),
+            part: $("#part_filter").val(),
+            issued: $("#issued_filter").val()
         };
         loadData(params);
     });
@@ -241,6 +261,8 @@
         $("#end_date").val("");
         $("#type_filter").val("");
         $("#status_filter").val("");
+        $("#part_filter").val("");
+        $("#issued_filter").val("");
         loadData();
     });
 

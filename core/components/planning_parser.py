@@ -110,6 +110,30 @@ def parse_machine_planning_file(
     if not planning_year:
         planning_year = datetime.now().year
 
+    # Normalize month to 3-letter abbreviation
+    month_abbrev = {
+        "JANUARY": "JAN",
+        "FEBRUARY": "FEB",
+        "MARCH": "MAR",
+        "APRIL": "APR",
+        "MAY": "MAY",
+        "JUNE": "JUN",
+        "JULY": "JUL",
+        "AUGUST": "AUG",
+        "SEPTEMBER": "SEP",
+        "OCTOBER": "OCT",
+        "NOVEMBER": "NOV",
+        "DECEMBER": "DEC",
+    }
+    planning_month = month_abbrev.get(
+        planning_month.upper(),
+        (
+            planning_month.upper()[:3]
+            if len(planning_month) > 3
+            else planning_month.upper()
+        ),
+    )
+
     try:
         # Determine engine
         if file_path.lower().endswith(".xls") and not file_path.lower().endswith(

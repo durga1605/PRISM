@@ -542,6 +542,7 @@ Dashboard_OEEproject = [
     path(
         "get-planning-filter/", planning.get_planning_filter, name="get_planning_filter"
     ),
+    path("get-filter-options/", planning.get_filter_options, name="get_filter_options"),
     path(
         "download-planning-template/",
         planning.download_planning_template,

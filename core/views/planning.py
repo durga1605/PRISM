@@ -19,9 +19,6 @@ from core.utils import log_event
 
 from ..components.excel_parser import (
     parse_planning_file,
-    read_excel_file,
-    parse_planning_data,
-    get_clean_datatable_data,
 )
 from ..components.planning_parser import (
     parse_machine_planning_file,
@@ -111,6 +108,30 @@ def upload_planning_file(request):
             else:
                 planning_month = datetime.now().strftime("%b").upper()
                 planning_year = datetime.now().year
+
+        # Normalize month to 3-letter abbreviation
+        month_abbrev = {
+            "JANUARY": "JAN",
+            "FEBRUARY": "FEB",
+            "MARCH": "MAR",
+            "APRIL": "APR",
+            "MAY": "MAY",
+            "JUNE": "JUN",
+            "JULY": "JUL",
+            "AUGUST": "AUG",
+            "SEPTEMBER": "SEP",
+            "OCTOBER": "OCT",
+            "NOVEMBER": "NOV",
+            "DECEMBER": "DEC",
+        }
+        planning_month = month_abbrev.get(
+            planning_month.upper(),
+            (
+                planning_month.upper()[:3]
+                if len(planning_month) > 3
+                else planning_month.upper()
+            ),
+        )
 
         # Convert planning_year to int if it's a string
         if planning_year:
@@ -469,10 +490,37 @@ def get_planning_filter(request):
         machine_id = request.GET.get("machine_id", "")
         part_no = request.GET.get("part_no", "")
 
+        # Month variants to handle both 3-letter and full names
+        month_variants = {
+            "JAN": ["JAN", "JANUARY"],
+            "FEB": ["FEB", "FEBRUARY"],
+            "MAR": ["MAR", "MARCH"],
+            "APR": ["APR", "APRIL"],
+            "MAY": ["MAY"],
+            "JUN": ["JUN", "JUNE"],
+            "JUL": ["JUL", "JULY"],
+            "AUG": ["AUG", "AUGUST"],
+            "SEP": ["SEP", "SEPTEMBER"],
+            "OCT": ["OCT", "OCTOBER"],
+            "NOV": ["NOV", "NOVEMBER"],
+            "DEC": ["DEC", "DECEMBER"],
+        }
+
         query = {}
 
+        # If no month/year specified, default to current month/year
+        if not planning_month and not planning_year:
+            planning_month = datetime.now().strftime("%b").upper()
+            planning_year = datetime.now().year
+
         if planning_month:
-            query["planning_month"] = planning_month.upper()
+            variants = month_variants.get(
+                planning_month.upper(), [planning_month.upper()]
+            )
+            if len(variants) == 1:
+                query["planning_month"] = variants[0]
+            else:
+                query["$or"] = [{"planning_month": variant} for variant in variants]
         if planning_year:
             query["planning_year"] = int(planning_year)
 
@@ -480,6 +528,36 @@ def get_planning_filter(request):
 
         # Find matching documents
         plans = list(planning_collection.find(query).sort("uploaded_at", -1))
+
+        # If no data found for current month/year and no explicit filter was provided,
+        # try to find the most recent data available
+        if not plans and not request.GET.get("month") and not request.GET.get("year"):
+            # Try previous months until we find data or reach a limit
+            current_month = datetime.now().month
+            current_year = datetime.now().year
+
+            for i in range(1, 13):  # Try up to 12 months back
+                check_month = current_month - i
+                check_year = current_year
+
+                if check_month <= 0:
+                    check_month += 12
+                    check_year -= 1
+
+                month_str = datetime(check_year, check_month, 1).strftime("%b").upper()
+
+                fallback_query = {
+                    "planning_month": month_str,
+                    "planning_year": check_year,
+                }
+
+                fallback_plans = list(
+                    planning_collection.find(fallback_query).sort("uploaded_at", -1)
+                )
+
+                if fallback_plans:
+                    plans = fallback_plans
+                    break
 
         # Filter data within documents if needed
         filtered_data = []
@@ -491,9 +569,9 @@ def get_planning_filter(request):
             if machine_id or part_no:
                 filtered_rows = []
                 for row in data:
-                    if machine_id and row.get("Machine_ID") != machine_id:
+                    if machine_id and row.get("Machine_Number") != machine_id:
                         continue
-                    if part_no and row.get("Part_No") != part_no:
+                    if part_no and row.get("Planned_Part_No") != part_no:
                         continue
                     filtered_rows.append(row)
                 plan["data"] = filtered_rows
@@ -501,6 +579,128 @@ def get_planning_filter(request):
             filtered_data.append(plan)
 
         return JsonResponse({"status": True, "data": filtered_data})
+
+    except Exception as e:
+        return JsonResponse({"status": False, "message": str(e)})
+
+
+def get_filter_options(request):
+    """
+    Get unique machines and part numbers for filtering based on selected month/year.
+    """
+    db = plant_code = ""
+    if not plant_code:
+        plant_code = request.session.get("plant_code")
+
+    if not plant_code:
+        return JsonResponse({"status": False, "message": "Session expired"})
+
+    db = get_db_connection_machine(plant_code)
+
+    try:
+        planning_month = request.GET.get("month", "")
+        planning_year = request.GET.get("year", "")
+        print(
+            f"Received filter options request for month: {planning_month}, year: {planning_year}"
+        )
+
+        # Month variants to handle both 3-letter and full names
+        month_variants = {
+            "JAN": ["JAN", "JANUARY"],
+            "FEB": ["FEB", "FEBRUARY"],
+            "MAR": ["MAR", "MARCH"],
+            "APR": ["APR", "APRIL"],
+            "MAY": ["MAY"],
+            "JUN": ["JUN", "JUNE"],
+            "JUL": ["JUL", "JULY"],
+            "AUG": ["AUG", "AUGUST"],
+            "SEP": ["SEP", "SEPTEMBER"],
+            "OCT": ["OCT", "OCTOBER"],
+            "NOV": ["NOV", "NOVEMBER"],
+            "DEC": ["DEC", "DECEMBER"],
+        }
+
+        query = {}
+
+        # Build query based on available filters
+        # If both month and year are provided, filter by both
+        # If only month is provided, filter by month only
+        # If only year is provided, filter by year only
+        # If neither is provided, return all documents
+        if planning_month and planning_year:
+            variants = month_variants.get(
+                planning_month.upper(), [planning_month.upper()]
+            )
+            query["$or"] = [
+                {"planning_month": variant, "planning_year": int(planning_year)}
+                for variant in variants
+            ]
+        elif planning_month:
+            variants = month_variants.get(
+                planning_month.upper(), [planning_month.upper()]
+            )
+            query["$or"] = [{"planning_month": variant} for variant in variants]
+        elif planning_year:
+            query["planning_year"] = int(planning_year)
+
+        planning_collection = db["PMS_timing_sprocket_planning"]
+
+        # Find matching documents
+        plans = list(planning_collection.find(query).sort("uploaded_at", -1))
+        print(f"Found {len(plans)} plans matching month/year filters")
+        # If no data found and no explicit filter was provided (i.e., user didn't select month/year),
+        # try to find the most recent data available
+        # Only apply fallback if user didn't explicitly provide month/year filter
+        if not plans and not request.GET.get("month") and not request.GET.get("year"):
+            # Try previous months until we find data or reach a limit
+            current_month = datetime.now().month
+            current_year = datetime.now().year
+
+            for i in range(1, 13):  # Try up to 12 months back
+                check_month = current_month - i
+                check_year = current_year
+
+                if check_month <= 0:
+                    check_month += 12
+                    check_year -= 1
+
+                month_str = datetime(check_year, check_month, 1).strftime("%b").upper()
+
+                fallback_query = {
+                    "planning_month": month_str,
+                    "planning_year": check_year,
+                }
+
+                fallback_plans = list(
+                    planning_collection.find(fallback_query).sort("uploaded_at", -1)
+                )
+
+                if fallback_plans:
+                    plans = fallback_plans
+                    break
+
+        # Collect unique machines and parts
+        machines = set()
+        parts = set()
+
+        for plan in plans:
+            data = plan.get("data", [])
+            for row in data:
+                machine = row.get("Machine_Number") or row.get("Machine_ID")
+                if machine:
+                    machines.add(str(machine).strip())
+
+                part = row.get("Planned_Part_No") or row.get("Part_No")
+                if part:
+                    parts.add(str(part).strip())
+
+        return JsonResponse(
+            {
+                "status": True,
+                "machines": sorted(list(machines)),
+                "parts": sorted(list(parts)),
+            }
+        )
 
     except Exception as e:
         return JsonResponse({"status": False, "message": str(e)})
@@ -561,9 +761,33 @@ def get_planned_part_nos(request):
         planning_month = request.GET.get("month", "")
         planning_year = request.GET.get("year", "")
 
+        # Month variants to handle both 3-letter and full names
+        month_variants = {
+            "JAN": ["JAN", "JANUARY"],
+            "FEB": ["FEB", "FEBRUARY"],
+            "MAR": ["MAR", "MARCH"],
+            "APR": ["APR", "APRIL"],
+            "MAY": ["MAY"],
+            "JUN": ["JUN", "JUNE"],
+            "JUL": ["JUL", "JULY"],
+            "AUG": ["AUG", "AUGUST"],
+            "SEP": ["SEP", "SEPTEMBER"],
+            "OCT": ["OCT", "OCTOBER"],
+            "NOV": ["NOV", "NOVEMBER"],
+            "DEC": ["DEC", "DECEMBER"],
+        }
+
         query = {}
+
+        # Only add month/year to query if they are specified
         if planning_month:
-            query["planning_month"] = planning_month.upper()
+            variants = month_variants.get(
+                planning_month.upper(), [planning_month.upper()]
+            )
+            if len(variants) == 1:
+                query["planning_month"] = variants[0]
+            else:
+                query["$or"] = [{"planning_month": variant} for variant in variants]
         if planning_year:
             query["planning_year"] = int(planning_year)
 
@@ -644,11 +868,43 @@ def get_machines_for_part(request):
         if not part_no:
             return JsonResponse({"status": False, "message": "Part No is required"})
 
+        # Month variants to handle both 3-letter and full names
+        month_variants = {
+            "JAN": ["JAN", "JANUARY"],
+            "FEB": ["FEB", "FEBRUARY"],
+            "MAR": ["MAR", "MARCH"],
+            "APR": ["APR", "APRIL"],
+            "MAY": ["MAY"],
+            "JUN": ["JUN", "JUNE"],
+            "JUL": ["JUL", "JULY"],
+            "AUG": ["AUG", "AUGUST"],
+            "SEP": ["SEP", "SEPTEMBER"],
+            "OCT": ["OCT", "OCTOBER"],
+            "NOV": ["NOV", "NOVEMBER"],
+            "DEC": ["DEC", "DECEMBER"],
+        }
+
         query = {}
-        if planning_month:
-            query["planning_month"] = planning_month.upper()
-        if planning_year:
-            query["planning_year"] = int(planning_year)
+
+        # If no month/year specified, default to current month/year
+        if not planning_month and not planning_year:
+            planning_month = datetime.now().strftime("%b").upper()
+            planning_year = datetime.now().year
+
+        # Only add month/year to query if both are specified
+        # This ensures we don't filter by just one parameter
+        if planning_month and planning_year:
+            variants = month_variants.get(
+                planning_month.upper(), [planning_month.upper()]
+            )
+            if len(variants) == 1:
+                query["planning_month"] = variants[0]
+                query["planning_year"] = int(planning_year)
+            else:
+                query["$or"] = [
+                    {"planning_month": variant, "planning_year": int(planning_year)}
+                    for variant in variants
+                ]
 
         planning_collection = db["PMS_timing_sprocket_planning"]
 
@@ -763,12 +1019,44 @@ def get_today_planned_parts(request):
         target_day = target_date.day
         target_date_str = target_date.strftime("%Y-%m-%d")
 
+        # Month variants to handle both 3-letter and full names
+        month_variants = {
+            "JAN": ["JAN", "JANUARY"],
+            "FEB": ["FEB", "FEBRUARY"],
+            "MAR": ["MAR", "MARCH"],
+            "APR": ["APR", "APRIL"],
+            "MAY": ["MAY"],
+            "JUN": ["JUN", "JUNE"],
+            "JUL": ["JUL", "JULY"],
+            "AUG": ["AUG", "AUGUST"],
+            "SEP": ["SEP", "SEPTEMBER"],
+            "OCT": ["OCT", "OCTOBER"],
+            "NOV": ["NOV", "NOVEMBER"],
+            "DEC": ["DEC", "DECEMBER"],
+        }
+
         # 🔹 Query latest plan
         query = {}
-        if planning_month:
-            query["planning_month"] = planning_month.upper()
-        if planning_year:
-            query["planning_year"] = int(planning_year)
+
+        # If no month/year specified, default to current month/year
+        if not planning_month and not planning_year:
+            planning_month = datetime.now().strftime("%b").upper()
+            planning_year = datetime.now().year
+
+        # Only add month/year to query if both are specified
+        # This ensures we don't filter by just one parameter
+        if planning_month and planning_year:
+            variants = month_variants.get(
+                planning_month.upper(), [planning_month.upper()]
+            )
+            if len(variants) == 1:
+                query["planning_month"] = variants[0]
+                query["planning_year"] = int(planning_year)
+            else:
+                query["$or"] = [
+                    {"planning_month": variant, "planning_year": int(planning_year)}
+                    for variant in variants
+                ]
 
         planning_collection = db["PMS_timing_sprocket_planning"]
         plan = planning_collection.find_one(query, sort=[("uploaded_at", -1)])

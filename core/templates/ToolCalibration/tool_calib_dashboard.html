@@ -3,196 +3,276 @@
 {% block body %}
 
 <style>
+    body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
     .kpi-wrapper {
         display: flex;
         flex-wrap: wrap;
         gap: 20px;
-        margin-bottom: 25px;
+        margin-bottom: 30px;
     }
 
     .dashboard-card {
-        height: 75px;
-        width: 200px;
-        border-radius: 14px;
-        padding: 10px 16px;
+        height: 85px;
+        width: 210px;
+        border-radius: 16px;
+        padding: 12px 18px;
         color: #fff;
         font-weight: 600;
-        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+        box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
         display: flex;
-        flex-direction: column;
-        justify-content: center;
+        align-items: center;
         position: relative;
         overflow: hidden;
-        transition: 0.25s ease;
+        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
         cursor: pointer;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
     }
 
     .dashboard-card:hover {
-        transform: translateY(-3px);
+        transform: translateY(-5px) scale(1.02);
+        box-shadow: 0 12px 35px rgba(0, 0, 0, 0.2);
     }
 
-    /* Diagonal overlay */
-    .dashboard-card::after {
+    .dashboard-card::before {
         content: "";
         position: absolute;
-        right: -35px;
         top: 0;
-        width: 80px;
+        left: -100%;
+        width: 100%;
         height: 100%;
-        background: rgba(255, 255, 255, 0.12);
-        transform: skewX(-20deg);
+        background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+        transition: left 0.5s;
     }
 
-    /* Label */
-    .dashboard-card span {
-        font-size: 11px;
+    .dashboard-card:hover::before {
+        left: 100%;
+    }
+
+    .card-icon {
+        font-size: 28px;
+        margin-right: 12px;
+        opacity: 0.9;
+    }
+
+    .card-content {
+        flex: 1;
+    }
+
+    .card-content span {
+        font-size: 12px;
         letter-spacing: 1px;
         font-weight: 500;
+        display: block;
+        margin-bottom: 2px;
     }
 
-    /* Number */
-    .dashboard-card h3 {
-        margin: 4px 0 0;
-        font-size: 22px;
+    .card-content h3 {
+        margin: 0;
+        font-size: 24px;
         font-weight: 700;
+        line-height: 1;
     }
 
     .bg-total {
-        background: linear-gradient(135deg, #2563EB, #1E40AF);
-        /* Blue */
+        background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);
     }
 
     .bg-due {
-        background: linear-gradient(135deg, #F59E0B, #D97706);
-        /* Amber */
+        background: linear-gradient(135deg, #16a34a 0%, #22c55e 100%);
     }
 
     .bg-over {
-        background: linear-gradient(135deg, #EF4444, #B91C1C);
-        /* Red */
+        background: linear-gradient(135deg, #dc2626 0%, #ef4444 100%);
     }
 
     .bg-scheduled {
-        background: linear-gradient(135deg, #14B8A6, #0F766E);
-        /* Teal */
+        background: linear-gradient(135deg, #0ea5e9 0%, #06b6d4 100%);
     }
 
     .bg-completed {
-        background: linear-gradient(135deg, #22C55E, #15803D);
-        /* Green */
+        background: linear-gradient(135deg, #15803d 0%, #16a34a 100%);
     }
 
     .bg-approved {
-        background: linear-gradient(135deg, #6366F1, #4338CA);
-        /* Indigo */
+        background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
     }
 
     .bg-service {
-        background: linear-gradient(135deg, #06B6D4, #0E7490);
-        /* Cyan */
+        background: linear-gradient(135deg, #0891b2 0%, #0ea5e9 100%);
     }
 
     .bg-reject {
-        background: linear-gradient(135deg, #F43F5E, #9F1239);
-        /* Rose */
+        background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%);
     }
-
-    /* ================= SECTION BOX ================= */
 
     .section-box {
         background: #ffffff;
-        padding: 10px;
-        margin-top: 5px;
-        border-radius: 2px;
-        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.05);
+        padding: 15px;
+        margin-top: 10px;
+        border-radius: 12px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.8);
+        transition: transform 0.3s ease, box-shadow 0.3s ease;
     }
 
+    .section-box:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+    }
 
     .section-box h5 {
-        font-weight: 600;
-        color: #062E5C;
-        margin-bottom: 15px;
+        font-weight: 700;
+        color: #2d3748;
+        margin-bottom: 20px;
+        font-size: 18px;
+        text-align: center;
+        position: relative;
+    }
+
+    .section-box h5::after {
+        content: "";
+        position: absolute;
+        bottom: -5px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 50px;
+        height: 3px;
+        background: linear-gradient(90deg, #667eea, #764ba2);
+        border-radius: 2px;
+    }
+
+    .chart-container {
+        border-radius: 8px;
+        overflow: hidden;
+        background: #f8f9fa;
+        padding: 10px;
     }
 </style>
 <link rel="stylesheet" href="{% static 'internal/css/Dashboard/machinedashboard.css' %}">
+<link rel="stylesheet" href="{% static 'assets/bootstrap-icons/font/bootstrap-icons.css' %}">
 
-<div class="container-fluid px-3">
+<div class="container-fluid px-4 py-4">
+
+    <div class="text-center mb-4">
+        <h4 class="fw-bold text-primary" style="font-size: 2.5rem; text-shadow: 2px 2px 4px rgba(0,0,0,0.1);">Tool Calibration Dashboard</h4>
+    </div>
 
     <div class="kpi-wrapper">
-
         <div class="dashboard-card bg-total">
-            <span class='fw-bolder'>TOTAL</span>
-            <h3 class='text-white'>{{ total }}</h3>
+            {% comment %} <i class="bi bi-tools card-icon"></i> {% endcomment %}
+            <div class="card-content">
+                <span class='fw-bolder'>TOTAL</span>
+                <h3 class='text-white'>{{ total }}</h3>
+            </div>
         </div>
 
         <div class="dashboard-card bg-due" id="due-soon-card">
-            <span class='fw-bolder'>DUE SOON</span>
-            <h3 class='text-white'>{{ due_soon }}</h3>
+            {% comment %} <i class="bi bi-exclamation-triangle card-icon"></i> {% endcomment %}
+            <div class="card-content">
+                <span class='fw-bolder'>DUE SOON</span>
+                <h3 class='text-white'>{{ due_soon }}</h3>
+            </div>
         </div>
 
         <div class="dashboard-card bg-over" id="overdue-card">
-            <span class='fw-bolder'>OVERDUE</span>
-            <h3 class='text-white'>{{ overdue }}</h3>
+            {% comment %} <i class="bi bi-x-circle card-icon"></i> {% endcomment %}
+            <div class="card-content">
+                <span class='fw-bolder'>OVERDUE</span>
+                <h3 class='text-white'>{{ overdue }}</h3>
+            </div>
         </div>
 
         <div class="dashboard-card bg-scheduled" id="scheduled-card">
-            <span class='fw-bolder'>SCHEDULED</span>
-            <h3 class='text-white'>{{ scheduled }}</h3>
+            {% comment %} <i class="bi bi-calendar-check card-icon"></i> {% endcomment %}
+            <div class="card-content">
+                <span class='fw-bolder'>SCHEDULED</span>
+                <h3 class='text-white'>{{ scheduled }}</h3>
+            </div>
         </div>
 
         <div class="dashboard-card bg-completed" id="completed-card">
-            <span class='fw-bolder'>COMPLETED</span>
-            <h3 class='text-white'>{{ completed }}</h3>
+            {% comment %} <i class="bi bi-check-circle card-icon"></i> {% endcomment %}
+            <div class="card-content">
+                <span class='fw-bolder'>COMPLETED</span>
+                <h3 class='text-white'>{{ completed }}</h3>
+            </div>
         </div>
 
         <div class="dashboard-card bg-approved">
-            <span class='fw-bolder'>APPROVED</span>
-            <h3 class='text-white'>{{ approved }}</h3>
+            {% comment %} <i class="bi bi-check2-all card-icon"></i> {% endcomment %}
+            <div class="card-content">
+                <span class='fw-bolder'>APPROVED</span>
+                <h3 class='text-white'>{{ approved }}</h3>
+            </div>
         </div>
 
         <div class="dashboard-card bg-service" id="service-card">
-            <span class='fw-bolder'>SERVICE</span>
-            <h3 class='text-white'>{{ service }}</h3>
+            {% comment %} <i class="bi bi-wrench card-icon"></i> {% endcomment %}
+            <div class="card-content">
+                <span class='fw-bolder'>SERVICE</span>
+                <h3 class='text-white'>{{ service }}</h3>
+            </div>
         </div>
 
         <div class="dashboard-card bg-reject" id="reject-card">
-            <span class='fw-bolder'>REJECTION</span>
-            <h3 class='text-white'>{{ rejection }}</h3>
+            {% comment %} <i class="bi bi-x-octagon card-icon"></i> {% endcomment %}
+            <div class="card-content">
+                <span class='fw-bolder'>REJECTION</span>
+                <h3 class='text-white'>{{ rejection }}</h3>
+            </div>
         </div>
-
     </div>
 
     <!-- ================= 2026 PLAN ================= -->
     <div class="row">
         <!-- 2026 Scheduled Plan -->
-        <div class="col-lg-4 col-md-4 col-4">
+        <div class="col-lg-3 col-md-6 col-12 mb-4">
             <div class="section-box">
                 <h5>2026 Scheduled Plan</h5>
-                <div id="yearPlanChart"></div>
+                <div class="chart-container">
+                    <div id="yearPlanChart" style="height: 300px;"></div>
+                </div>
             </div>
         </div>
 
         <!-- Current Month Status -->
-        <div class="col-lg-4 col-md-4 col-4">
+        <div class="col-lg-3 col-md-6 col-12 mb-4">
             <div class="section-box">
                 <h5>Current Month Status</h5>
-                <div id="currentMonthChart"></div>
+                <div class="chart-container">
+                    <div id="currentMonthChart" style="height: 300px;"></div>
+                </div>
             </div>
         </div>
-        <div class="col-lg-4 col-md-4 col-4">
+
+        <div class="col-lg-3 col-md-6 col-12 mb-4">
             <div class="section-box">
                 <h5>Tools vs Fixtures</h5>
-            <div id="toolFixtureChart"></div>
+                <div class="chart-container">
+                    <div id="toolFixtureChart" style="height: 300px;"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-3 col-md-6 col-12 mb-4">
+            <div class="section-box">
+                <h5>Vendor / Inhouse Distribution</h5>
+                <div class="chart-container">
+                    <div id="vendorInhouseChart" style="height: 300px;"></div>
+                </div>
+            </div>
         </div>
     </div>
 
     <!-- ================= LAST 12 MONTHS ================= -->
     <div class="section-box">
         <h5>Scheduled vs Completed (Last 12 Months)</h5>
-        <div id="last12Chart" style="height:300px;"></div>
-    </div>
-
-    <!-- ================= TOOLS VS FIXTURES ================= -->
+        <div class="chart-container">
+            <div id="last12Chart" style="height:350px;"></div>
+        </div>
 
 
 </div>
@@ -204,7 +284,7 @@
 
     /* ================= 2026 PLAN ================= */
     Highcharts.chart('yearPlanChart', {
-        chart: { type: 'column' },
+        chart: { type: 'column', animation: true },
         title: { text: null },
         xAxis: {
             categories: [ 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec' ]
@@ -223,34 +303,39 @@
                         fontWeight: 'bold',
                         color: '#333'
                     }
+                },
+                animation: {
+                    duration: 1000
                 }
             }
         },
         series: [ {
             name: 'Scheduled',
             data: {{ year_plan_data| safe }},
-        color: '#1F7A8C',
-        dataLabels: {
-        enabled: true,
-        inside: false,
-        style: {
-            fontSize: '12px',
-            fontWeight: 'bold',
-            color: '#333'
-        }
-    }
-    }]
-});
+            color: '#FF6B6B',
+            dataLabels: {
+                enabled: true,
+                inside: false,
+                style: {
+                    fontSize: '12px',
+                    fontWeight: 'bold',
+                    color: '#333'
+                }
+            }
+        }]
+    });
 
     /* ================= CURRENT MONTH ================= */
-    // Use current_chart_data which contains the data for current month
     const currentMonthData = {{ current_chart_data| safe }};
+    let filteredCurrentData = currentMonthData.filter(item => item.y > 0);
+    let currentCategories = filteredCurrentData.map(item => item.name);
+    let currentData = filteredCurrentData.map(item => item.y);
 
     Highcharts.chart('currentMonthChart', {
-        chart: { type: 'column' },
+        chart: { type: 'column', animation: true },
         title: { text: null },
         xAxis: {
-            categories: [ 'Due Soon', 'Overdue', 'Scheduled', 'Completed', 'Approved' ]
+            categories: currentCategories
         },
         yAxis: {
             min: 0,
@@ -266,13 +351,16 @@
                         fontWeight: 'bold',
                         color: '#333'
                     }
+                },
+                animation: {
+                    duration: 1000
                 }
             }
         },
         series: [ {
             name: 'Current Month',
-            data: currentMonthData.map(item => item.y),
-            color: '#D62828',
+            data: currentData,
+            color: '#4ECDC4',
             dataLabels: {
                 enabled: true,
                 inside: false,
@@ -287,67 +375,81 @@
 
     /* ================= LAST 12 MONTHS ================= */
     Highcharts.chart('last12Chart', {
-        chart: { type: 'column' },
+        chart: { type: 'column', animation: true },
         title: { text: null },
         xAxis: {
             categories: {{ month_labels| safe }}
-    },
+        },
         yAxis: {
-        min: 0,
-        title: { text: 'Count' }
-    },
+            min: 0,
+            title: { text: 'Count' }
+        },
         tooltip: { shared: true },
         plotOptions: {
-        column: {
-            dataLabels: {
-                enabled: true,
-                inside: false,
-                style: {
-                    fontSize: '11px',
-                    fontWeight: 'bold',
-                    color: '#333'
+            column: {
+                dataLabels: {
+                    enabled: true,
+                    inside: false,
+                    style: {
+                        fontSize: '11px',
+                        fontWeight: 'bold',
+                        color: '#333'
+                    }
+                },
+                animation: {
+                    duration: 1000
                 }
             }
-        }
-    },
-        series: [
-        {
-            name: 'Scheduled',
-            data: {{ scheduled_data| safe }},
-        color: '#1F7A8C',
-        dataLabels: {
-            enabled: true,
-            inside: false,
-            style: {
-                fontSize: '11px',
-                fontWeight: 'bold',
-                color: '#333'
-            }
-        }
         },
-        {
-            name: 'Completed',
-            data: {{ completed_data| safe }},
-        color: '#9FC490',
-        dataLabels: {
-            enabled: true,
-            inside: false,
-            style: {
-                fontSize: '11px',
-                fontWeight: 'bold',
-                color: '#333'
+        series: [
+            {
+                name: 'Scheduled',
+                data: {{ scheduled_data| safe }},
+                color: '#45B7D1',
+                dataLabels: {
+                    enabled: true,
+                    inside: false,
+                    style: {
+                        fontSize: '11px',
+                        fontWeight: 'bold',
+                        color: '#333'
+                    }
+                }
+            },
+            {
+                name: 'Completed',
+                data: {{ completed_data| safe }},
+                color: '#96CEB4',
+                dataLabels: {
+                    enabled: true,
+                    inside: false,
+                    style: {
+                        fontSize: '11px',
+                        fontWeight: 'bold',
+                        color: '#333'
+                    }
+                }
             }
-        }
-        }
-    ]
-});
+        ]
+    });
 
     /* ================= TOOLS VS FIXTURES ================= */
+    let toolFixtureCategories = ['Tools', 'Fixtures'];
+    let toolFixtureData = [{{ tool_count }}, {{ fixture_count }}];
+    let filteredToolFixtureCategories = [];
+    let filteredToolFixtureData = [];
+    for(let i = 0; i < toolFixtureCategories.length; i++){
+        if(toolFixtureData[i] > 0){
+            filteredToolFixtureCategories.push(toolFixtureCategories[i]);
+            filteredToolFixtureData.push(toolFixtureData[i]);
+        }
+    }
+
     Highcharts.chart('toolFixtureChart', {
-        chart: { type: 'column' },
+        chart: { type: 'column', animation: true },
         title: { text: null },
         xAxis: {
-            categories: ['Tools', 'Fixtures']
+            categories: filteredToolFixtureCategories
         },
         yAxis: {
             min: 0,
@@ -363,13 +465,16 @@
                         fontWeight: 'bold',
                         color: '#333'
                     }
+                },
+                animation: {
+                    duration: 1000
                 }
             }
         },
         series: [{
             name: 'Count',
-            data: [{{ tool_count }}, {{ fixture_count }}],
-            color: '#1F7A8C',
+            data: filteredToolFixtureData,
+            color: '#FECA57',
             dataLabels: {
                 enabled: true,
                 inside: false,
@@ -380,6 +485,61 @@
                 }
             }
         }]
+    });
+
+    /* ================= VENDOR / INHOUSE DISTRIBUTION ================= */
+    let vendorInhouseCategories = ['Tools', 'Fixtures'];
+    let inhouseData = [{{ inhouse_tools }}, {{ inhouse_fixtures }}];
+    let vendorData = [{{ vendor_tools }}, {{ vendor_fixtures }}];
+    let filteredVendorInhouseCategories = [];
+    let filteredInhouseData = [];
+    let filteredVendorData = [];
+    for(let i = 0; i < vendorInhouseCategories.length; i++){
+        if(inhouseData[i] > 0 || vendorData[i] > 0){
+            filteredVendorInhouseCategories.push(vendorInhouseCategories[i]);
+            filteredInhouseData.push(inhouseData[i]);
+            filteredVendorData.push(vendorData[i]);
+        }
+    }
+
+    Highcharts.chart('vendorInhouseChart', {
+        chart: { type: 'column', animation: true },
+        title: { text: null },
+        xAxis: {
+            categories: filteredVendorInhouseCategories
+        },
+        yAxis: {
+            min: 0,
+            title: { text: 'Count' }
+        },
+        plotOptions: {
+            column: {
+                dataLabels: {
+                    enabled: true,
+                    inside: false,
+                    style: {
+                        fontSize: '14px',
+                        fontWeight: 'bold',
+                        color: '#333'
+                    }
+                },
+                animation: {
+                    duration: 1000
+                }
+            }
+        },
+        series: [
+            {
+                name: 'Inhouse',
+                data: filteredInhouseData,
+                color: '#48CAE4'
+            },
+            {
+                name: 'Vendor',
+                data: filteredVendorData,
+                color: '#FF6B6B'
+            }
+        ]
     });
 
 </script>

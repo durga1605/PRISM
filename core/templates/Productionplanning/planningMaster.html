@@ -915,6 +915,7 @@
         </div>
     </div>
 </div>
+
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/js/DataTables/datatables.js' %}"></script>
 <script src="{% static 'assets/js/DataTables/jquery.dataTables.min.js' %}"></script>
@@ -954,15 +955,15 @@
     async function fetchMachineStatus(machineName) {
         if (!machineName) return 'Unknown';
 
-        if (machineStatuses[ machineName ]) {
-            return machineStatuses[ machineName ];
+        if (machineStatuses[machineName]) {
+            return machineStatuses[machineName];
         }
 
         try {
             const response = await fetch(`{% url "get_machine_status" "PLACEHOLDER" %}`.replace('PLACEHOLDER', encodeURIComponent(machineName)));
             const result = await response.json();
             const status = result.machine_status || 'Unknown';
-            machineStatuses[ machineName ] = status;
+            machineStatuses[machineName] = status;
             return status;
         } catch (error) {
             console.error('Failed to fetch machine status for', machineName, error);
@@ -985,9 +986,9 @@
     function formatFileSize(bytes) {
         if (bytes === 0) return '0 Bytes';
         const k = 1024;
-        const sizes = [ 'Bytes', 'KB', 'MB', 'GB' ];
+        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
         const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[ i ];
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
     }
 
     // Initialize upload form
@@ -1062,32 +1063,163 @@
         document.getElementById('resetFilters').addEventListener('click', resetFilters);
         document.getElementById('refreshData').addEventListener('click', () => loadPlanningData());
         document.getElementById('exportData').addEventListener('click', exportData);
+
+        // Add event listeners for month/year changes to update machines and parts, then apply filters
+        document.getElementById('filterMonth').addEventListener('change', async () => {
+            await updateFiltersForMonthYear();
+            applyFilters();
+        });
+        document.getElementById('filterYear').addEventListener('change', async () => {
+            await updateFiltersForMonthYear();
+            applyFilters();
+        });
+
+        // Add event listeners for machine and part changes to auto-apply filters
+        document.getElementById('filterMachine').addEventListener('change', applyFilters);
+        document.getElementById('filterPart').addEventListener('change', applyFilters);
     }
 
+    // Update machines and parts dropdowns when month/year changes
+    async function updateFiltersForMonthYear() {
+        const month = document.getElementById('filterMonth').value;
+        const year = document.getElementById('filterYear').value;
+
+        if (!month || !year) {
+            document.getElementById('filterMachine').innerHTML = '<option value="">All Machines</option>';
+            document.getElementById('filterPart').innerHTML = '<option value="">All Parts</option>';
+            return;
+        }
+
+        try {
+            let url = '{% url "get_filter_options" %}';
+            let params = new URLSearchParams();
+            params.append('month', month);
+            params.append('year', year);
+
+            const response = await fetch(url + '?' + params.toString());
+            const result = await response.json();
+
+            if (result.status) {
+                const machineSelect = document.getElementById('filterMachine');
+                const partSelect = document.getElementById('filterPart');
+
+                // ✅ Machines
+                machineSelect.innerHTML =
+                    '<option value="">All Machines</option>' +
+                    result.machines.map(m => `<option value="${m}">${m}</option>`).join('');
+
+                // ✅ Parts
+                partSelect.innerHTML =
+                    '<option value="">All Parts</option>' +
+                    result.parts.map(p => `<option value="${p}">${p}</option>`).join('');
+
+                // Reset selections
+                machineSelect.value = "";
+                partSelect.value = "";
+            }
+
+        } catch (error) {
+            console.error('Error loading filter options:', error);
+        }
+    }
+
+
+
     // Apply filters
-    function applyFilters() {
+    async function applyFilters() {
         const month = document.getElementById('filterMonth').value;
         const year = document.getElementById('filterYear').value;
         const machine = document.getElementById('filterMachine').value;
         const part = document.getElementById('filterPart').value;
 
-        filteredData = currentPlanningData.filter(row => {
-            // Month filter - check planning_month field
-            if (month && row.planning_month !== month) return false;
-            // Year filter - check planning_year field
-            if (year && row.planning_year != year) return false;
-            // Machine filter - check multiple possible field names
-            const rowMachine = row.Machine_ID || row.Machine_Number || row.Customer || '';
-            if (machine && rowMachine !== machine) return false;
-            // Part filter - check multiple possible field names
-            const rowPart = row.Planned_Part_No || row.Part_No || row.Project || '';
-            if (part && rowPart !== part) return false;
-            return true;
-        });
+        // If month and year are selected, fetch data for that period first
+        if (month && year) {
+            try {
+                let url = '{% url "get_planning_filter" %}';
+                let params = new URLSearchParams();
+                params.append('month', month);
+                params.append('year', year);
+                if (machine) params.append('machine_id', machine);
+                if (part) params.append('part_no', part);
 
-        currentPage = 1;
-        renderTable();
-        showToast(`Found ${filteredData.length} matching records`, 'info');
+                const response = await fetch(url + '?' + params.toString());
+                const result = await response.json();
+
+                if (result.status && result.data.length) {
+                    // Combine all data and extract summary_row from first document
+                    let summaryRow = null;
+                    if (result.data[0] && result.data[0].summary_row) {
+                        summaryRow = result.data[0].summary_row;
+                    }
+
+                    // Store summary_row globally for use in renderTable
+                    window.currentSummaryRow = summaryRow;
+
+                    currentPlanningData = result.data.flatMap(doc =>
+                        (doc.data || []).map(row => ({
+                            ...row,
+                            planning_id: doc._id,
+                            planning_month: doc.planning_month,
+                            planning_year: doc.planning_year
+                        }))
+                    );
+                    filteredData = [...currentPlanningData];
+
+                    // Update machines and parts dropdowns
+                    const machines = [...new Set(currentPlanningData.map(r => r.Machine_ID || r.Machine_Number || r.Customer).filter(Boolean))];
+                    const parts = [...new Set(currentPlanningData.map(r => r.Planned_Part_No || r.Part_No || r.Project).filter(Boolean))];
+
+
+
+                    // Re-apply machine and part filters if selected
+                    if (machine || part) {
+                        filteredData = currentPlanningData.filter(row => {
+                            const rowMachine = row.Machine_ID || row.Machine_Number || row.Customer || '';
+                            if (machine && rowMachine !== machine) return false;
+                            const rowPart = row.Planned_Part_No || row.Part_No || row.Project || '';
+                            if (part && rowPart !== part) return false;
+                            return true;
+                        });
+                    }
+
+                    currentPage = 1;
+                    renderTable();
+                    updatePagination();
+                    showToast(`Found ${filteredData.length} matching records`, 'info');
+                } else {
+                    // No data for selected month/year
+                    currentPlanningData = [];
+                    filteredData = [];
+                    document.getElementById('filterMachine').innerHTML = '<option value="">All Machines</option>';
+                    document.getElementById('filterPart').innerHTML = '<option value="">All Parts</option>';
+                    currentPage = 1;
+                    renderTable();
+                    showToast('No data found for selected month/year', 'warning');
+                }
+            } catch (error) {
+                console.error('Error applying filters:', error);
+                showToast('Error applying filters', 'error');
+            }
+        } else {
+            // If no month/year selected, filter the currently loaded data
+            filteredData = currentPlanningData.filter(row => {
+                // Month filter - check planning_month field
+                if (month && row.planning_month !== month) return false;
+                // Year filter - check planning_year field
+                if (year && row.planning_year != year) return false;
+                // Machine filter - check multiple possible field names
+                const rowMachine = row.Machine_ID || row.Machine_Number || row.Customer || '';
+                if (machine && rowMachine !== machine) return false;
+                // Part filter - check multiple possible field names
+                const rowPart = row.Planned_Part_No || row.Part_No || row.Project || '';
+                if (part && rowPart !== part) return false;
+                return true;
+            });
+
+            currentPage = 1;
+            renderTable();
+            showToast(`Found ${filteredData.length} matching records`, 'info');
+        }
     }
 
     // Reset filters
@@ -1097,7 +1229,7 @@
         document.getElementById('filterMachine').value = '';
         document.getElementById('filterPart').value = '';
 
-        filteredData = [ ...currentPlanningData ];
+        filteredData = [...currentPlanningData];
         currentPage = 1;
         renderTable();
     }
@@ -1143,11 +1275,11 @@
                         planning_month: result.data.planning_month,
                         planning_year: result.data.planning_year
                     }));
-                    filteredData = [ ...currentPlanningData ];
+                    filteredData = [...currentPlanningData];
 
                     await Promise.all(currentPlanningData.map(async (row) => {
                         if (row.Machine_ID) {
-                            machineStatuses[ row.Machine_ID ] = await fetchMachineStatus(row.Machine_ID);
+                            machineStatuses[row.Machine_ID] = await fetchMachineStatus(row.Machine_ID);
                         }
                     }));
 
@@ -1180,8 +1312,8 @@
 
                     // Combine all data and extract summary_row from first document
                     let summaryRow = null;
-                    if (result.data[ 0 ] && result.data[ 0 ].summary_row) {
-                        summaryRow = result.data[ 0 ].summary_row;
+                    if (result.data[0] && result.data[0].summary_row) {
+                        summaryRow = result.data[0].summary_row;
                     }
 
                     // Store summary_row globally for use in renderTable
@@ -1195,11 +1327,11 @@
                             planning_year: doc.planning_year
                         }))
                     );
-                    filteredData = [ ...currentPlanningData ];
+                    filteredData = [...currentPlanningData];
 
                     await Promise.all(currentPlanningData.map(async (row) => {
                         if (row.Machine_ID) {
-                            machineStatuses[ row.Machine_ID ] = await fetchMachineStatus(row.Machine_ID);
+                            machineStatuses[row.Machine_ID] = await fetchMachineStatus(row.Machine_ID);
                         }
                     }));
 
@@ -1247,8 +1379,8 @@ Error loading data
     function populateFilters() {
 
         // Get unique machines and parts from the data
-        const machines = [ ...new Set(currentPlanningData.map(r => r.Machine_ID || r.Machine_Number || r.Customer).filter(Boolean)) ];
-        const parts = [ ...new Set(currentPlanningData.map(r => r.Planned_Part_No || r.Part_No || r.Project).filter(Boolean)) ];
+        const machines = [...new Set(currentPlanningData.map(r => r.Machine_ID || r.Machine_Number || r.Customer).filter(Boolean))];
+        const parts = [...new Set(currentPlanningData.map(r => r.Planned_Part_No || r.Part_No || r.Project).filter(Boolean))];
 
         const machineSelect = document.getElementById('filterMachine');
         const partSelect = document.getElementById('filterPart');
@@ -1307,12 +1439,12 @@ Error loading data
                 totalMonthlyQty = summaryRow.Total_Qty || 0;
                 const summaryDateValues = summaryRow.Date_Values || {};
                 // Try different key formats for today
-                if (summaryDateValues[ todayDay ]) {
-                    totalDailyQty = summaryDateValues[ todayDay ];
-                } else if (summaryDateValues[ String(todayDay) ]) {
-                    totalDailyQty = summaryDateValues[ String(todayDay) ];
-                } else if (summaryDateValues[ todayDateKey ]) {
-                    totalDailyQty = summaryDateValues[ todayDateKey ];
+                if (summaryDateValues[todayDay]) {
+                    totalDailyQty = summaryDateValues[todayDay];
+                } else if (summaryDateValues[String(todayDay)]) {
+                    totalDailyQty = summaryDateValues[String(todayDay)];
+                } else if (summaryDateValues[todayDateKey]) {
+                    totalDailyQty = summaryDateValues[todayDateKey];
                 }
                 // Count unique parts from regular data
                 filteredData.forEach(row => {
@@ -1329,15 +1461,15 @@ Error loading data
                     const dateValues = row.Date_Values || {};
 
                     // 🔥 Always use numeric key FIRST
-                    if (dateValues[ String(todayDay) ]) {
-                        todayQty = dateValues[ String(todayDay) ];
+                    if (dateValues[String(todayDay)]) {
+                        todayQty = dateValues[String(todayDay)];
                     }
-                    else if (dateValues[ todayDay ]) {
-                        todayQty = dateValues[ todayDay ];
+                    else if (dateValues[todayDay]) {
+                        todayQty = dateValues[todayDay];
                     }
                     // fallback (not really needed)
-                    else if (dateValues[ todayDateKey ]) {
-                        todayQty = dateValues[ todayDateKey ];
+                    else if (dateValues[todayDateKey]) {
+                        todayQty = dateValues[todayDateKey];
                     }
                     const partNo = row.Planned_Part_No || row.Part_No || row.Project || '';
 
@@ -1669,9 +1801,9 @@ No data available
 
         html += '<thead><tr>';
 
-        Object.keys(data[ 0 ]).forEach(key => {
+        Object.keys(data[0]).forEach(key => {
 
-            if (![ 'row_number', 'planning_month', 'planning_year' ].includes(key)) {
+            if (!['row_number', 'planning_month', 'planning_year'].includes(key)) {
 
                 html += `<th>${key}</th>`;
 
@@ -1685,9 +1817,9 @@ No data available
 
             html += '<tr>';
 
-            Object.entries(row).forEach(([ key, value ]) => {
+            Object.entries(row).forEach(([key, value]) => {
 
-                if (![ 'row_number', 'planning_month', 'planning_year' ].includes(key)) {
+                if (!['row_number', 'planning_month', 'planning_year'].includes(key)) {
 
                     html += `<td>${value}</td>`;
 
@@ -1718,7 +1850,7 @@ No data available
 
         const toast = document.createElement("div");
         toast.className = "custom-toast";
-        toast.style.background = colors[ type ] || "#333";
+        toast.style.background = colors[type] || "#333";
         toast.style.color = "#fff";
 
         toast.innerText = message;
@@ -1775,7 +1907,7 @@ No data available
         });
 
         // create download file
-        const csvFile = new Blob([ csv.join("\n") ], { type: "text/csv" });
+        const csvFile = new Blob([csv.join("\n")], { type: "text/csv" });
 
         const downloadLink = document.createElement("a");
         downloadLink.href = URL.createObjectURL(csvFile);
@@ -1890,7 +2022,7 @@ No data available
 
             if (partNo) {
                 // Get data from selected option (stored in dataset)
-                const selectedOption = plannedPartNoFilter.options[ plannedPartNoFilter.selectedIndex ];
+                const selectedOption = plannedPartNoFilter.options[plannedPartNoFilter.selectedIndex];
                 const scheduleQty = selectedOption.dataset.scheduleQty || 0;
                 const outputPerDay = selectedOption.dataset.outputPerDay || 0;
                 const totalQty = selectedOption.dataset.totalQty || 0;
@@ -1965,7 +2097,7 @@ No data available
         const machineFilter = document.getElementById('machineFilter');
         if (machineFilter) {
             machineFilter.addEventListener('change', () => {
-                const selectedOption = machineFilter.options[ machineFilter.selectedIndex ];
+                const selectedOption = machineFilter.options[machineFilter.selectedIndex];
                 const scheduleQtyDisplay = document.getElementById('scheduleQtyDisplay');
                 const outputPerDayDisplay = document.getElementById('outputPerDayDisplay');
                 const summaryMachine = document.getElementById('summaryMachine');
@@ -2059,7 +2191,7 @@ No data available
     // ==============================
     function renderDailyPlanTable(entries) {
         const dailyPlanTableBody = document.getElementById('dailyPlanTableBody');
-        const today = new Date().toISOString().split('T')[ 0 ];
+        const today = new Date().toISOString().split('T')[0];
 
         if (!entries || entries.length === 0) {
             dailyPlanTableBody.innerHTML = `
@@ -2143,7 +2275,7 @@ No data available
                         showToast(result.message || 'Daily plan saved successfully', 'success');
 
                         // ✅ Reload parts (IMPORTANT FIX)
-                        const today = new Date().toISOString().split('T')[ 0 ];
+                        const today = new Date().toISOString().split('T')[0];
                         await loadPlannedPartNos('', today);
 
                         // Reset fields
@@ -2318,7 +2450,7 @@ No data available
 
         if (machineFilter) {
             machineFilter.addEventListener('change', () => {
-                const selectedOption = machineFilter.options[ machineFilter.selectedIndex ];
+                const selectedOption = machineFilter.options[machineFilter.selectedIndex];
 
                 if (selectedOption && selectedOption.value) {
                     const scheduleQty = selectedOption.dataset.scheduleQty || 0;

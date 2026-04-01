@@ -17,11 +17,21 @@ def get_db_connection_machine(plant_code):
         print("im into pongalur (034) database")
         uri = "mongodb://pgruser:pgr2200@10.100.4.100:27017/pgr_trace?authSource=admin"
         db_name = "pgr_trace"
-
+        
     elif plant_code == "143":
         print("im into vallam (143) database")
-        uri = "mongodb://vvpadmin:vvpadmin143@10.100.13.11:27017/trace?authSource=admin"
-        db_name = "vvp_trace"
+        uri = "mongodb://python_admin:LGBchnpythonPass2026@192.168.121.219:27017/LGB_DB?authSource=LGB_DB"
+        db_name = "LGB_DB"
+
+    elif plant_code == "003":
+        print("im into annur (003) database")
+        uri = "mongodb://python_admin:LGBpythonPass2026@10.100.2.100:27017/LGB_DB?authSource=LGB_DB"
+        db_name = "LGB_DB"
+
+    elif plant_code == "123":
+        print("im into ppalayam (123) database")
+        uri = "mongodb://adminuser:securepassword123@172.21.1.108:27017/trace?authSource=admin"
+        db_name = "trace"
 
     elif plant_code == "041":
         print("im into k-palayam (041) database")

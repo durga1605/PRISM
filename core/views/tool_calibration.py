@@ -154,6 +154,8 @@ def tool_fixture_master_list(request):
         end_date_str = request.GET.get("end_date")
         type_filter = request.GET.get("type")
         status_filter = request.GET.get("status")
+        part_filter = request.GET.get("part")
+        issued_filter = request.GET.get("issued")
 
         query = {}
         if type_filter:
@@ -165,6 +167,10 @@ def tool_fixture_master_list(request):
                 query["next_calibration_date"] = {"$gte": start_date, "$lte": end_date}
             except ValueError:
                 pass
+        if part_filter:
+            query["part_no"] = {"$regex": part_filter, "$options": "i"}
+        if issued_filter:
+            query["issued_to"] = issued_filter.upper()
 
         data = list(col.find(query).sort("created_at", -1))
         for d in data:
@@ -204,9 +210,16 @@ def tool_fixture_master_list(request):
         if status_filter:
             data = [d for d in data if d.get("status") == status_filter]
 
+        # Sort by next calibration date ascending for Overdue and Due Soon
+        if status_filter in ["Overdue", "Due Soon"]:
+            data.sort(key=lambda x: x.get("next_calibration_date", ""))
+
         return JsonResponse({"rows": data})
 
-    return render(request, "ToolCalibration/tool_list.html")
+    distinct_parts = sorted(col.distinct("part_no"))
+    return render(
+        request, "ToolCalibration/tool_list.html", {"distinct_parts": distinct_parts}
+    )
 
 
 def tool_entry_page(request, tool_number):
@@ -888,6 +901,28 @@ def tool_dashboard(request):
     tool_count = sum(1 for t in tools if t.get("type", "").upper() == "TOOL")
     fixture_count = sum(1 for t in tools if t.get("type", "").upper() == "FIXTURE")
 
+    # ================= VENDOR/INHOUSE COUNTS =================
+    vendor_tools = sum(
+        1
+        for t in tools
+        if t.get("issued_to") == "VENDOR" and t.get("type", "").upper() == "TOOL"
+    )
+    inhouse_tools = sum(
+        1
+        for t in tools
+        if t.get("issued_to") == "INHOUSE" and t.get("type", "").upper() == "TOOL"
+    )
+    vendor_fixtures = sum(
+        1
+        for t in tools
+        if t.get("issued_to") == "VENDOR" and t.get("type", "").upper() == "FIXTURE"
+    )
+    inhouse_fixtures = sum(
+        1
+        for t in tools
+        if t.get("issued_to") == "INHOUSE" and t.get("type", "").upper() == "FIXTURE"
+    )
+
     # ================= TITLE CARDS =================
     total = len(tools)
     due_soon = 0
@@ -1025,6 +1060,10 @@ def tool_dashboard(request):
         "current_approved": current_approved,
         "tool_count": tool_count,
         "fixture_count": fixture_count,
+        "vendor_tools": vendor_tools,
+        "inhouse_tools": inhouse_tools,
+        "vendor_fixtures": vendor_fixtures,
+        "inhouse_fixtures": inhouse_fixtures,
     }
 
     return render(request, "ToolCalibration/tool_calib_dashboard.html", context)
