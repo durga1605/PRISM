@@ -23,7 +23,7 @@ def find_planning_sheet(excel_file) -> Tuple[Optional[str], Optional[int]]:
 
         try:
             df_raw = pd.read_excel(
-                excel_file, sheet_name=sheet_name, header=None, nrows=15
+                excel_file, sheet_name=sheet_name, header=None, nrows=15, dtype=str
             )
             if df_raw.empty:
                 continue
@@ -162,7 +162,9 @@ def parse_machine_planning_file(
         metadata["header_row"] = header_row
 
         # Read the data
-        df = pd.read_excel(excel_file, sheet_name=sheet_name, header=header_row)
+        df = pd.read_excel(
+            excel_file, sheet_name=sheet_name, header=header_row, dtype=str
+        )
         print(f"[DEBUG MACHINE] Data shape: {df.shape}")
         print(f"[DEBUG MACHINE] Columns: {df.columns.tolist()}")
 
@@ -213,16 +215,23 @@ def parse_machine_planning_file(
         print(f"[DEBUG MACHINE] Column map: {col_map}")
 
         # Extract dates from columns (columns that look like dates: 01-Mar, 02-Mar, 1, 2, 3, etc.)
+        date_pattern = re.compile(r"^\d{1,2}[-/][A-Za-z]{3}$|^\d{1,2}/\d{1,2}/\d{2,4}$")
         date_cols = []
-        date_pattern = re.compile(r"^\d{1,2}-[A-Za-z]{3}$|^\d{1,2}/\d{1,2}/\d{2,4}$")
         for col in df.columns:
             col_str = str(col).strip()
-            # Check for date patterns like "01-Mar", "02-Mar"
-            if date_pattern.match(col_str):
+
+            # Case 1: 1,2,3...31
+            if col_str.isdigit() and 1 <= int(col_str) <= 31:
                 date_cols.append(col)
-            # Check for numeric columns (days of month: 1, 2, 3, ... 31)
-            elif col_str.isdigit() and 1 <= int(col_str) <= 31:
-                date_cols.append(col)
+                continue
+
+            # Case 2: Try parsing full date
+            try:
+                parsed_date = pd.to_datetime(col_str, dayfirst=True, errors="coerce")
+                if pd.notna(parsed_date):
+                    date_cols.append(col)
+            except:
+                pass
 
         print(f"[DEBUG MACHINE] Date columns found: {len(date_cols)}")
 
@@ -249,7 +258,18 @@ def parse_machine_planning_file(
         for idx, row in df.iterrows():
             # Get Machine Number
             machine_col = col_map.get("machine")
-            machine = str(row.get(machine_col, "")).strip() if machine_col else ""
+            if machine_col:
+                machine_raw = row.get(machine_col, "")
+            if pd.notna(machine_raw):
+                machine = str(machine_raw).strip()
+
+                # remove .0 only if purely numeric
+                if machine.endswith(".0") and machine.replace(".0", "").isdigit():
+                    machine = machine.replace(".0", "")
+                else:
+                    machine = ""
+            else:
+                machine = ""
 
             # Get Total Qty to check if this is the summary row (last row with totals)
             total_col = col_map.get("total")
@@ -368,7 +388,7 @@ def parse_machine_planning_file(
                 total_qty = schedule_qty
 
             # Skip rows with no valid data (but capture summary row)
-            if not machine or (schedule_qty <= 0 and total_qty <= 0 and not is_summary):
+            if schedule_qty <= 0 and total_qty <= 0 and not is_summary:
                 continue
 
             # For summary/total rows, store separately in metadata

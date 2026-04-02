@@ -190,28 +190,33 @@
                 <div id="unplanned-downtime-chart" style="min-height: 300px;"></div>
             </div>
         </div>
-
         <!-- Unplanned Downtime Reasons Chart -->
         <div class="col-lg-4 col-md-12">
             <div class="card">
                 <div id="unplanned-reasons-chart" style="min-height: 300px;"></div>
             </div>
         </div>
-
         <!-- Revenue Loss Chart -->
-        <div class="col-lg-4 col-md-12">
+        {% comment %} <div class="col-lg-4 col-md-12">
             <div class="card">
                 <div id="revenue-loss-column-chart" style="min-height: 300px;"></div>
             </div>
+        </div> {% endcomment %}
+
+        <div class="col-lg-4 col-md-12">
+            <div class="card">
+                <div class="card-body">
+                    <div id="planned-vs-actual-chart" style="height: 300px;"></div>
+                </div>
+            </div>
         </div>
     </div>
-
     {% if plant_code == '034' %}
     <div class="row g-4">
         <div class="col-6">
             <div class="card">
                 <div class="card-body">
-                    <div id="planned-vs-actual-chart" style="height: 300px;"></div>
+                    <div id="planned-vs-actual-chart-2" style="height: 300px;"></div>
                 </div>
             </div>
         </div>

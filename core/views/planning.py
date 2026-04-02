@@ -198,7 +198,7 @@ def upload_planning_file(request):
             "filename": uploaded_file.name,
             "planning_month": planning_month.upper() if planning_month else "JAN",
             "planning_year": (
-                int(planning_year) if planning_year else datetime.now().year
+                str(planning_year) if planning_year else str(datetime.now().year)
             ),
             "uploaded_at": datetime.now(),
             "uploaded_by": request.session.get("employee_name", "Unknown"),

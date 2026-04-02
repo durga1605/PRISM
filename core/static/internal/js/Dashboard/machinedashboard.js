@@ -683,11 +683,30 @@ document.addEventListener("DOMContentLoaded", function () {
 
         // --- Planned vs Actual Chart ---
         const planMap = {};
+        if (!Array.isArray(plannedActualRawData)) {
+            plannedActualRawData = [];
+        }
         plannedActualRawData.forEach((item) => {
-            const [machine] = item.name.split(" - ");
-            if (!planMap[machine]) planMap[machine] = { planned: 0, actual: 0 };
-            planMap[machine].planned += item.planned;
-            planMap[machine].actual += item.actual;
+            const machine = item.machine;
+            if (!machine) return;
+
+            const plannedValue =
+                item.planned != null
+                    ? item.planned
+                    : item.planned_qty != null
+                      ? item.planned_qty
+                      : 0;
+            const actualValue =
+                item.actual != null
+                    ? item.actual
+                    : item.actual_qty != null
+                      ? item.actual_qty
+                      : 0;
+
+            planMap[machine] = {
+                planned: Number(plannedValue) || 0,
+                actual: Number(actualValue) || 0,
+            };
         });
 
         const categories = Object.keys(planMap);
@@ -720,6 +739,37 @@ document.addEventListener("DOMContentLoaded", function () {
                 { name: "Actual", data: actualData, color: "#90ed7d" },
             ],
         });
+
+        // --- Planned vs Actual Chart 2 (for plant_code 034) ---
+        const chart2El = document.getElementById("planned-vs-actual-chart-2");
+        if (chart2El) {
+            Highcharts.chart("planned-vs-actual-chart-2", {
+                chart: { type: "column" },
+                title: {
+                    text: "Planned vs Actual Quantity (by Machine)",
+                    style: { color: "#17a2b8", fontWeight: "bold" },
+                },
+                xAxis: {
+                    categories,
+                    title: { text: "Machine" },
+                    crosshair: true,
+                },
+                yAxis: { min: 0, title: { text: "Quantity" } },
+                tooltip: {
+                    shared: true,
+                    useHTML: true,
+                    headerFormat: "<b>{point.key}</b><table>",
+                    pointFormat:
+                        '<tr><td style="color:{series.color}">●</td><td>{series.name}: </td><td style="text-align:right"><b>{point.y}</b></td></tr>',
+                    footerFormat: "</table>",
+                },
+                plotOptions: { column: { pointPadding: 0.2, borderWidth: 0 } },
+                series: [
+                    { name: "Planned", data: plannedData, color: "#7cb5ec" },
+                    { name: "Actual", data: actualData, color: "#90ed7d" },
+                ],
+            });
+        }
     }
 
     // helper to bind click/keyboard handlers to machine cards
@@ -899,10 +949,7 @@ document.addEventListener("DOMContentLoaded", function () {
                         // re-highlight selected card if present
                         if (prevVal) {
                             const sel = liveCards.querySelector(
-                                `.machine-card[data-machine="${prevVal.replace(
-                                    /"/g,
-                                    '\\"',
-                                )}"]`,
+                                `.machine-card[data-machine="${prevVal.replace(/"/g, '\\"')}"]`,
                             );
                             if (sel) sel.classList.add("selected");
                         }

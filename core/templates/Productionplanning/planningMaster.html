@@ -1821,7 +1821,7 @@ No data available
 
                 if (!['row_number', 'planning_month', 'planning_year'].includes(key)) {
 
-                    html += `<td>${value}</td>`;
+                    html += `<td>${typeof value === 'object' ? JSON.stringify(value) : value}</td>`;
 
                 }
 

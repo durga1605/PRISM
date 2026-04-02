@@ -1072,51 +1072,85 @@ def machine_dashboard(request):
 
             # print("Overall Summary:", overall_summary)
 
-    planned_vs_actual = []
+    # =====================
+    # Planned vs Actual (8AM to 8AM)
+    # =====================
+    # Planned: sum of work_order_qty from PCB_Trace (flag=0) for the shift window
     plan_pipeline = [
         {
             "$match": {
-                "created_date": {"$gte": start_date_obj, "$lt": end_date_obj},
-                "status": "accepted",
+                "timestamp": {"$gte": shift_start, "$lt": shift_end},
+                "flag": 0,
+                "machine_id": {"$in": filtered_machines},
             }
         },
         {
             "$group": {
-                "_id": {"machine": "$machine_description", "part": "$part_name"},
-                "planned_qty": {"$sum": {"$toInt": "$planned_quantity"}},
+                "_id": "$machine_id",
+                "planned_qty": {"$sum": "$work_order_qty"},
             }
         },
     ]
-    plan_data = list(db["statusdailyplan"].aggregate(plan_pipeline))
 
-    for entry in plan_data:
-        machine = entry["_id"]["machine"]
-        part = entry["_id"]["part"]
-        planned_qty = entry["planned_qty"]
+    plan_data = list(db["PCB_Trace"].aggregate(plan_pipeline))
+    plan_map = {p["_id"]: p["planned_qty"] for p in plan_data}
 
-        trace_filter = {
-            "machine_id": machine,
-            "part_name": part,
-            "timestamp": {"$gte": start_date_obj, "$lt": end_date_obj},
-        }
-        ok_count = sum(
-            int(doc.get("work_order_count", 0))
-            for doc in db["PCB_Trace"].find({**trace_filter, "flag": 0})
-        )
-        rejected_count = sum(
-            int(doc.get("rejected_count", 0))
-            for doc in db["PCB_Trace"].find(trace_filter)
-        )
+    # Actual: from oee_results (already calculated using API/MBD/Trace fallback)
+    planned_vs_actual = []
 
-        actual_qty = max(0, ok_count - rejected_count)
+    # Also merge daily planning values from PMS_daily_planning if available (wipdashboard style)
+    daily_plan_map = {}
+    try:
+        for doc in db["PMS_daily_planning"].find({"plan_date": start_date}):
+            machine_name = doc.get("machine")
+            if not machine_name:
+                continue
+            daily_plan_map[machine_name] = doc.get("output_per_day", 0) or 0
+    except Exception:
+        # collection may not exist or query could fail; ignore and fall back to trace-based plan
+        pass
+
+    # Actual per machine from trace pipeline (8AM shift window) for robustness
+    actual_map = {}
+    try:
+        actual_pipeline = [
+            {
+                "$match": {
+                    "timestamp": {"$gte": shift_start, "$lt": shift_end},
+                    "flag": {"$in": [0, 1]},
+                    "machine_id": {"$in": filtered_machines},
+                }
+            },
+            {
+                "$group": {
+                    "_id": "$machine_id",
+                    "actual_qty": {"$sum": "$work_order_count"},
+                }
+            },
+        ]
+        for doc in db["PCB_Trace"].aggregate(actual_pipeline):
+            actual_map[doc["_id"]] = doc.get("actual_qty", 0) or 0
+    except Exception:
+        pass
+
+    for machine in filtered_machines:
+        planned_qty = daily_plan_map.get(machine, plan_map.get(machine, 0) or 0)
+
+        actual_qty = actual_map.get(machine, 0)
+        if actual_qty == 0:
+            for res in oee_results:
+                if res.get("machine") == machine:
+                    actual_qty = res.get("total_count", 0) or 0
+                    break
 
         planned_vs_actual.append(
             {
-                "name": f"{machine} - {part}",
+                "machine": machine,
                 "planned": planned_qty,
                 "actual": actual_qty,
             }
         )
+        print("planned_vs_actual:", planned_vs_actual)
 
     context = {
         "oee_results": oee_results,
