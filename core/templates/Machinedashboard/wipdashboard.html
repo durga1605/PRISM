@@ -115,15 +115,24 @@
 	<form id="partFilterForm" method="post" action="">
 		{% csrf_token %}
 		<div id="date-filters" class="row g-2 align-items-end hidden">
-			<div class="col-12 col-md-6 col-lg-3">
+			<div class="col-12 col-md-6 col-lg-2">
 				<label for="start-date" class="form-label small">Start Date:</label>
 				<input type="date" id="start-date" name="start_date" class="form-control form-control-sm" value="{{ start_date }}">
 			</div>
-			<div class="col-12 col-md-6 col-lg-3">
+			<div class="col-12 col-md-6 col-lg-2">
 				<label for="end-date" class="form-label small">End Date:</label>
 				<input type="date" id="end-date" name="end_date" class="form-control form-control-sm" value="{{ end_date }}">
 			</div>
-			<div class="col-12 col-md-6 col-lg-3">
+			<div class="col-12 col-md-6 col-lg-2">
+				<label for="process-select" class="form-label small">Filter by Process:</label>
+				<select name="process" class="form-select form-select-sm" id="process-select">
+					<option value="">All Processes</option>
+					{% for process in all_processes %}
+					<option value="{{ process }}" '{% if process == selected_process %}' selected{% endif %}>{{ process }}</option>
+					{% endfor %}
+				</select>
+			</div>
+			<div class="col-12 col-md-6 col-lg-2">
 				<label for="part-select" class="form-label small">Filter by Part:</label>
 				<select name="part" class="form-select form-select-sm" id="part-select">
 					<option value="">All parts</option>
@@ -133,7 +142,7 @@
 					{% endfor %}
 				</select>
 			</div>
-			<div class="col-12 col-md-6 col-lg-3 d-flex gap-1">
+			<div class="col-12 col-md-6 col-lg-2 d-flex gap-1">
 				<button type="submit" class="btn btn-sm btn-primary flex-fill">Apply</button>
 				<button type="button" id="clear-filters-btn" class="btn btn-sm btn-outline-secondary flex-fill">Clear</button>
 			</div>
@@ -325,17 +334,21 @@
 		</div>
 		<div class="row">
 			<div class="col-md-6 mb-3">
-				<div id="plan_vs_actual_chart" style="height: 350px;"></div>
+				<div id="plan_vs_actual_chart"></div>
 			</div>
+
 			<div class="col-md-6 mb-3">
-				<div id="work_order_progress_chart" style="height: 350px !important ;"></div>
+				<div id="machine_description_ok_qty_chart"></div>
 			</div>
 		</div>
 		<div class="row">
-			<div class="col-md-6 mb-3">
+			<div class="col-md-4 mb-3">
 				<div id="parts_used_chart"></div>
 			</div>
-			<div class="col-md-6 mb-3">
+			<div class="col-md-4 mb-3">
+				<div id="work_order_progress_chart"></div>
+			</div>
+			<div class="col-md-4 mb-3">
 				<div id="revenue_loss_data"></div>
 			</div>
 		</div>
@@ -343,6 +356,7 @@
 </div>
 <script type="application/json" id="revenue_loss_data_json">{{ revenue_loss_data|safe }}</script>
 <script type="application/json" id="parts_used_data_json">{{ parts_used_data|safe }}</script>
+<script type="application/json" id="machine_description_ok_qty_data_json">{{ machine_description_ok_qty_data|safe }}</script>
 <script type="application/json" id="work_order_progress_data_json">{{ work_order_progress_data|safe }}</script>
 <script type="application/json" id="plan_vs_actual_json">{{ machine_plan_actual_json|safe }}</script>
 <script src="{% static 'assets/js/highcharts.js' %}"></script>

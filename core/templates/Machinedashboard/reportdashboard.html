@@ -9,7 +9,7 @@
     <div class="dashboard-header text-center mb-2">
         <h3>REPORT DASHBOARD</h3>
     </div>
-    
+
     <!-- 🔹 Filters -->
     <form id="filterForm" method="post">
         {% csrf_token %}
@@ -18,29 +18,23 @@
             <!-- Start Date -->
             <div class="col-md-3">
                 <label class="form-label small">Start Date</label>
-                <input type="date" name="start_date" id="start_date"
-                       class="form-control form-control-sm"
-                       value="{{ start_date }}" />
+                <input type="date" name="start_date" id="start_date" class="form-control form-control-sm" value="{{ start_date }}" />
             </div>
 
             <!-- End Date -->
             <div class="col-md-3">
                 <label class="form-label small">End Date</label>
-                <input type="date" name="end_date" id="end_date"
-                       class="form-control form-control-sm"
-                       value="{{ end_date }}" />
+                <input type="date" name="end_date" id="end_date" class="form-control form-control-sm" value="{{ end_date }}" />
             </div>
 
             <div class="col-md-3">
                 <label class="form-label small">Machine</label>
-                <select name="machine" id="machine"
-                        class="form-select form-select-sm">
+                <select name="machine" id="machine" class="form-select form-select-sm">
                     <option value="">All Machines</option>
                     {% for m in machines %}
-                        <option value="{{ m.machine_name }}"
-                            {% if selected_machine == m.machine_name %}selected{% endif %}>
-                            {{ m.machine_name }}
-                        </option>
+                    <option value="{{ m.machine_name }}" '{% if selected_machine == m.machine_name %}' selected{% endif %}>
+                        {{ m.machine_name }}
+                    </option>
                     {% endfor %}
                 </select>
             </div>
@@ -50,8 +44,7 @@
             </div>
 
             <div class="col-md-2 d-grid">
-                <button type="button" class="btn btn-outline-secondary btn-sm"
-                        id="clearFilter">Clear</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="clearFilter">Clear</button>
             </div>
         </div>
     </form>
@@ -61,16 +54,13 @@
     <!-- 🔹 Tabs -->
     <ul class="nav nav-tabs mb-3">
         <li class="nav-item">
-            <button class="nav-link active" data-bs-toggle="tab"
-                    data-bs-target="#productionTab">Production</button>
+            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#productionTab">Production</button>
         </li>
         <li class="nav-item">
-            <button class="nav-link" data-bs-toggle="tab"
-                    data-bs-target="#strokeTab">Stroke Count</button>
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#strokeTab">Stroke Count</button>
         </li>
         <li class="nav-item">
-            <button class="nav-link" data-bs-toggle="tab"
-                    data-bs-target="#downtimeTab">Downtime</button>
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#downtimeTab">Downtime</button>
         </li>
     </ul>
 
@@ -103,172 +93,219 @@
 
 <script>
 
-let productionChart, strokeChart, downtimeChart, downtimeReasonsChart;
-let filterForm; // bind after DOM ready
+    let productionChart, strokeChart, downtimeChart, downtimeReasonsChart;
+    let filterForm; // bind after DOM ready
 
-// helper: format minutes as "XX mins" or "X.X hrs"
-function formatDuration(mins) {
-    if (mins === null || mins === undefined) return "";
-    const m = Math.round(mins);
-    if (m < 60) return `${m} mins`;
-    return `${(m / 60).toFixed(1)} hrs`;
-}
+    // helper: format minutes as "XX mins" or "X.X hrs"
+    function formatDuration(mins) {
+        if (mins === null || mins === undefined) return "";
+        const m = Math.round(mins);
+        if (m < 60) return `${m} mins`;
+        return `${(m / 60).toFixed(1)} hrs`;
+    }
 
-// simple debounce for change events
-function debounce(fn, delay = 500) {
-    let t;
-    return (...args) => {
-        clearTimeout(t);
-        t = setTimeout(() => fn(...args), delay);
-    };
-}
+    // simple debounce for change events
+    function debounce(fn, delay = 500) {
+        let t;
+        return (...args) => {
+            clearTimeout(t);
+            t = setTimeout(() => fn(...args), delay);
+        };
+    }
 
-function renderCharts(daily, downtime, reasons) {
-    renderProductionChart(daily);
-    renderStrokeChart(daily);
-    renderDowntimeCharts(downtime, reasons);
-}
+    function renderCharts(daily, downtime, reasons) {
+        renderProductionChart(daily);
+        renderStrokeChart(daily);
+        renderDowntimeCharts(downtime, reasons);
+    }
 
-function renderProductionChart(data) {
-    const dates = data.map(d => d._id.date);
-    const good = data.map(d => Math.max((d.total_production || 0) - (d.total_rejected || 0), 0));
-    const rejected = data.map(d => d.total_rejected || 0);
+    function renderProductionChart(data) {
+        const dates = data.map(d => d._id.date);
+        const good = data.map(d => Math.max((d.total_production || 0) - (d.total_rejected || 0), 0));
+        const rejected = data.map(d => d.total_rejected || 0);
 
-    productionChart?.destroy();
-    productionChart = Highcharts.chart('datewise_chart', {
-        chart: { type: 'column', height: 350 },
-        title: { text: 'Daily Production' },
-        xAxis: { categories: dates },
-        yAxis: { title: { text: 'Units' } },
-        plotOptions: {
-            column: { stacking: 'normal', dataLabels: { enabled: false } }
-        },
-        tooltip: { shared: true },
-        series: [
-            { name: 'Production', data: good, color: '#2b908f' },
-            { name: 'Rejected', data: rejected, color: '#f45b5b' }
-        ]
-    });
-}
+        if (data.length === 0) {
+            productionChart?.destroy();
+            productionChart = Highcharts.chart('datewise_chart', {
+                chart: { type: 'column', height: 350 },
+                title: { text: 'Daily Production - No Data Available' },
+                series: []
+            });
+            return;
+        }
 
-function renderStrokeChart(data) {
-    const dates = data.map(d => d._id.date);
-    const strokes = data.map(d => d.total_stroke || 0);
+        productionChart?.destroy();
+        productionChart = Highcharts.chart('datewise_chart', {
+            chart: { type: 'column', height: 350 },
+            title: { text: 'Daily Production' },
+            xAxis: { categories: dates },
+            yAxis: { title: { text: 'Units' } },
+            plotOptions: {
+                column: { stacking: 'normal', dataLabels: { enabled: false } }
+            },
+            tooltip: { shared: true },
+            series: [
+                { name: 'Production', data: good, color: '#2b908f' },
+                { name: 'Rejected', data: rejected, color: '#f45b5b' }
+            ]
+        });
+    }
 
-    strokeChart?.destroy();
-    strokeChart = Highcharts.chart('stroke_chart', {
-        chart: { type: 'line', height: 300 },
-        title: { text: 'Stroke Count' },
-        xAxis: { categories: dates },
-        yAxis: { title: { text: 'Stroke Count' } },
-        plotOptions: {
-            line: { marker: { enabled: true } }
-        },
-        series: [{ name: 'Stroke Count', data: strokes }]
-    });
-}
+    function renderStrokeChart(data) {
+        const dates = data.map(d => d._id.date);
+        const strokes = data.map(d => d.total_stroke || 0);
 
-function renderDowntimeCharts(data, reasons) {
+        if (data.length === 0) {
+            strokeChart?.destroy();
+            strokeChart = Highcharts.chart('stroke_chart', {
+                chart: { type: 'line', height: 300 },
+                title: { text: 'Stroke Count - No Data Available' },
+                series: []
+            });
+            return;
+        }
 
-    const dates = data.map(d => d._id.date);
-    const mins = data.map(d => d.total_downtime_minutes);
+        strokeChart?.destroy();
+        strokeChart = Highcharts.chart('stroke_chart', {
+            chart: { type: 'line', height: 300 },
+            title: { text: 'Stroke Count' },
+            xAxis: { categories: dates },
+            yAxis: { title: { text: 'Stroke Count' } },
+            plotOptions: {
+                line: { marker: { enabled: true } }
+            },
+            series: [{ name: 'Stroke Count', data: strokes }]
+        });
+    }
 
-    const byDate = {};
-    reasons.forEach(r => {
-        byDate[r.date] = byDate[r.date] || [];
-        byDate[r.date].push(r);
-    });
+    function renderDowntimeCharts(data, reasons) {
 
-    // downtime reasons chart (shows formatted labels)
-    downtimeReasonsChart?.destroy();
-    downtimeReasonsChart = Highcharts.chart('downtime_reasons_chart', {
-        chart: { type: 'bar', height: 300 },
-        title: { text: 'Select a date' },
-        xAxis: { categories: [] },
-        plotOptions: {
-            bar: {
-                dataLabels: {
-                    enabled: true,
-                    formatter: function () {
-                        return formatDuration(this.y);
-                    }
-                }
-            }
-        },
-        tooltip: {
-            formatter: function () {
-                return `<b>${this.x}</b>: ${formatDuration(this.y)}`;
-            }
-        },
-        series: [{ data: [] }]
-    });
+        const dates = data.map(d => d._id.date);
+        const mins = data.map(d => d.total_downtime_minutes);
 
-    // downtime by date (click a column to populate the reasons chart)
-    downtimeChart?.destroy();
-    downtimeChart = Highcharts.chart('downtime_chart', {
-        chart: { type: 'column', height: 300 },
-        title: { text: 'Downtime (Minutes)' },
-        xAxis: { categories: dates },
-        plotOptions: {
-            column: {
-                cursor: 'pointer',
-                dataLabels: {
-                    enabled: true,
-                    formatter: function () {
-                        return formatDuration(this.y);
-                    }
-                },
-                point: {
-                    events: {
-                        click() {
-                            const r = byDate[this.category] || [];
-                            downtimeReasonsChart.update({
-                                title: { text: 'Downtime Reasons - ' + this.category },
-                                xAxis: { categories: r.map(x => x.reason_name) },
-                                series: [{ data: r.map(x => x.total_minutes) }]
-                            });
+        const byDate = {};
+        reasons.forEach(r => {
+            byDate[r.date] = byDate[r.date] || [];
+            byDate[r.date].push(r);
+        });
+
+        // downtime reasons chart (shows formatted labels)
+        downtimeReasonsChart?.destroy();
+        downtimeReasonsChart = Highcharts.chart('downtime_reasons_chart', {
+            chart: { type: 'bar', height: 300 },
+            title: { text: reasons.length > 0 ? 'Downtime Reasons' : 'No Data Available' },
+            xAxis: { categories: [] },
+            plotOptions: {
+                bar: {
+                    dataLabels: {
+                        enabled: true,
+                        formatter: function () {
+                            return formatDuration(this.y);
                         }
                     }
                 }
-            }
-        },
-        tooltip: {
-            formatter: function () {
-                return `<b>${this.x}</b>: ${formatDuration(this.y)}`;
-            }
-        },
-        series: [{ data: mins }]
-    });
-}
+            },
+            tooltip: {
+                formatter: function () {
+                    return `<b>${this.x}</b>: ${formatDuration(this.y)}`;
+                }
+            },
+            series: [{ data: [] }]
+        });
 
-function loadDashboardData() {
-    const spinner = document.getElementById('loadingSpinner');
-    spinner.classList.remove('d-none');
+        // downtime by date (click a column to populate the reasons chart)
+        if (data.length === 0) {
+            downtimeChart?.destroy();
+            downtimeChart = Highcharts.chart('downtime_chart', {
+                chart: { type: 'column', height: 300 },
+                title: { text: 'Downtime - No Data Available' },
+                series: []
+            });
+            return;
+        }
 
-    const fd = new FormData(filterForm);
+        downtimeChart?.destroy();
+        downtimeChart = Highcharts.chart('downtime_chart', {
+            chart: { type: 'column', height: 300 },
+            title: { text: 'Downtime (Minutes)' },
+            xAxis: { categories: dates },
+            plotOptions: {
+                column: {
+                    cursor: 'pointer',
+                    dataLabels: {
+                        enabled: true,
+                        formatter: function () {
+                            return formatDuration(this.y);
+                        }
+                    },
+                    point: {
+                        events: {
+                            click() {
+                                const r = byDate[this.category] || [];
+                                downtimeReasonsChart.update({
+                                    title: { text: 'Downtime Reasons - ' + this.category },
+                                    xAxis: { categories: r.map(x => x.reason_name) },
+                                    series: [{ data: r.map(x => x.total_minutes) }]
+                                });
+                            }
+                        }
+                    }
+                }
+            },
+            tooltip: {
+                formatter: function () {
+                    return `<b>${this.x}</b>: ${formatDuration(this.y)}`;
+                }
+            },
+            series: [{ data: mins }]
+        });
+    }
 
-    fetch("{% url 'reportdashboard' %}", {
-        method: "POST",
-        headers: { "X-Requested-With": "XMLHttpRequest" },
-        body: fd
-    })
-    .then(r => r.json())
-    .then(d => renderCharts(d.daily_data, d.downtime_data, d.downtime_by_reason))
-    .finally(() => spinner.classList.add('d-none'));
-}
+    function loadDashboardData() {
+        const spinner = document.getElementById('loadingSpinner');
+        spinner.classList.remove('d-none');
 
-document.addEventListener('DOMContentLoaded', () => {
-    // bind form and controls
-    filterForm = document.getElementById('filterForm');
-    const startEl = document.getElementById('start_date');
-    const endEl = document.getElementById('end_date');
-    const machineEl = document.getElementById('machine');
-    const clearBtn = document.getElementById('clearFilter');
+        const fd = new FormData(filterForm);
 
-    renderCharts(
-        {{ daily_data|safe }},
-        {{ downtime_data|safe }},
-        {{ downtime_by_reason|safe }}
+        // Log form data
+        console.log("Filter form data:");
+        for (let [key, value] of fd.entries()) {
+            console.log(`  ${key}: ${value}`);
+        }
+
+        fetch("{% url 'reportdashboard' %}", {
+            method: "POST",
+            headers: { "X-Requested-With": "XMLHttpRequest" },
+            body: fd
+        })
+            .then(r => {
+                if (!r.ok) throw new Error('Network error: ' + r.status);
+                return r.json();
+            })
+            .then(d => {
+                console.log('AJAX Response - daily_data:', d.daily_data);
+                console.log('AJAX Response - downtime_data:', d.downtime_data);
+                console.log('AJAX Response - downtime_by_reason:', d.downtime_by_reason);
+                renderCharts(d.daily_data, d.downtime_data, d.downtime_by_reason);
+            })
+            .catch(err => {
+                console.error('Error loading data:', err);
+            })
+            .finally(() => spinner.classList.add('d-none'));
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        // bind form and controls
+        filterForm = document.getElementById('filterForm');
+        const startEl = document.getElementById('start_date');
+        const endEl = document.getElementById('end_date');
+        const machineEl = document.getElementById('machine');
+        const clearBtn = document.getElementById('clearFilter');
+
+        renderCharts(
+            {{ daily_data| safe }},
+        {{ downtime_data| safe }},
+        {{ downtime_by_reason| safe }}
     );
 
     // keep manual submit behavior

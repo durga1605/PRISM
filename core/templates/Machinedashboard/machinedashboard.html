@@ -24,7 +24,7 @@
                 <select name="cell" class="form-select form-select-sm" id="cell-select">
                     <option value="">All Cells</option>
                     {% for cell in all_cells %}
-                    <option value="{{ cell }}" {% if cell == selected_cell %}selected{% endif %}>
+                    <option value="{{ cell }}" '{% if cell == selected_cell %}' selected{% endif %}>
                         {{ cell }}
                     </option>
                     {% endfor %}
@@ -36,7 +36,7 @@
                 <select name="machine" class="form-select form-select-sm" id="machine-select">
                     <option value="">All Machines</option>
                     {% for machine in all_machines %}
-                    <option value="{{ machine }}" {% if machine == selected_machine %}selected{% endif %}>
+                    <option value="{{ machine }}" '{% if machine == selected_machine %}' selected{% endif %}>
                         {{ machine }}
                     </option>
                     {% endfor %}
@@ -110,7 +110,7 @@
         {% endif %}
     </div>
 
-<!-- Machine Cards Section - Hover Details -->
+    <!-- Machine Cards Section - Hover Details -->
     <div class="mb-1 text-end">
         <button type="button" id="toggle-machines-btn" class="btn btn-outline-success btn-sm">
             <i class="fas fa-server me-2"></i>
@@ -118,61 +118,57 @@
         </button>
     </div>
 
-<div id="machine-cards-container" class="hidden row mt-1 g-2">
-    {% for result in oee_results %}
-    <div class="col-6 col-sm-4 col-md-3 col-lg-2">
-        <div class="card machine-card shadow-sm border-0 h-100 position-relative"
-             data-machine="{{ result.machine }}"
-             role="button"
-             tabindex="0">
-            <div class="card-header bg-white border-0 pb-1 px-2 pt-2 d-flex justify-content-between align-items-center">
-                <h6 class="card-title mb-0 text-primary small">{{ result.machine|truncatechars:10 }}</h6>
-                <span class="badge {% if result.data_source != 'No Data' %}bg-success{% else %}bg-danger{% endif %} small-badge">
-                    <i class="fas fa-power-off me-1"></i>
-                    {% if result.data_source != 'No Data' %}ON{% else %}OFF{% endif %}
-                </span>
-            </div>
+    <div id="machine-cards-container" class="hidden row mt-1 g-2">
+        {% for result in oee_results %}
+        <div class="col-6 col-sm-4 col-md-3 col-lg-2">
+            <div class="card machine-card shadow-sm border-0 h-100 position-relative" data-machine="{{ result.machine }}" role="button" tabindex="0">
+                <div class="card-header bg-white border-0 pb-1 px-2 pt-2 d-flex justify-content-between align-items-center">
+                    <h6 class="card-title mb-0 text-primary small">{{ result.machine|truncatechars:10 }}</h6>
+                    <span class="badge {% if result.data_source != 'No Data' %}bg-success{% else %}bg-danger{% endif %} small-badge">
+                        <i class="fas fa-power-off me-1"></i>
+                        {% if result.data_source != 'No Data' %}ON{% else %}OFF{% endif %}
+                    </span>
+                </div>
 
-            <!-- Hidden metrics (show on hover) -->
-            <div class="hover-metrics p-2">
-                <div class="metric small d-flex justify-content-between">
-                    <span>Availability</span>
-                    <span class="{% if result.availability >= 90 %}text-success{% elif result.availability >= 80 %}text-warning{% else %}text-danger{% endif %}">
-                        {{ result.availability }}%
-                    </span>
-                </div>
-                <div class="metric small d-flex justify-content-between">
-                    <span>Performance</span>
-                    <span class="{% if result.performance >= 95 %}text-success{% elif result.performance >= 85 %}text-warning{% else %}text-danger{% endif %}">
-                        {{ result.performance }}%
-                    </span>
-                </div>
-                <div class="metric small d-flex justify-content-between">
-                    <span>Quality</span>
-                    <span class="{% if result.quality >= 99 %}text-success{% elif result.quality >= 95 %}text-warning{% else %}text-danger{% endif %}">
-                        {{ result.quality }}%
-                    </span>
+                <!-- Hidden metrics (show on hover) -->
+                <div class="hover-metrics p-2">
+                    <div class="metric small d-flex justify-content-between">
+                        <span>Availability</span>
+                        <span class="{% if result.availability >= 90 %}text-success{% elif result.availability >= 80 %}text-warning{% else %}text-danger{% endif %}">
+                            {{ result.availability }}%
+                        </span>
+                    </div>
+                    <div class="metric small d-flex justify-content-between">
+                        <span>Performance</span>
+                        <span class="{% if result.performance >= 95 %}text-success{% elif result.performance >= 85 %}text-warning{% else %}text-danger{% endif %}">
+                            {{ result.performance }}%
+                        </span>
+                    </div>
+                    <div class="metric small d-flex justify-content-between">
+                        <span>Quality</span>
+                        <span class="{% if result.quality >= 99 %}text-success{% elif result.quality >= 95 %}text-warning{% else %}text-danger{% endif %}">
+                            {{ result.quality }}%
+                        </span>
+                    </div>
                 </div>
             </div>
         </div>
-    </div>
-    {% empty %}
-    <div class="col-12">
-        <div class="card text-center py-5">
-            <div class="card-body">
-                <i class="fas fa-industry fa-3x text-muted mb-3"></i>
-                <h5 class="text-muted">No machine data available</h5>
+        {% empty %}
+        <div class="col-12">
+            <div class="card text-center py-5">
+                <div class="card-body">
+                    <i class="fas fa-industry fa-3x text-muted mb-3"></i>
+                    <h5 class="text-muted">No machine data available</h5>
+                </div>
             </div>
         </div>
+        {% endfor %}
     </div>
-    {% endfor %}
-</div>
     <!-- Charts Section -->
     <div class="row g-4 mt-1">
         <div class="col-lg-8 col-md-12">
             <div class="position-relative mb-4">
-                <button id="refresh-chart" class="btn btn-outline-secondary btn-sm position-absolute"
-                    style="top: 0; right: 0; z-index: 1;">
+                <button id="refresh-chart" class="btn btn-outline-secondary btn-sm position-absolute" style="top: 0; right: 0; z-index: 1;">
                     <i class="fas fa-sync-alt me-1"></i>
                 </button>
                 <div id="machine-oee-chart" style="min-height: 300px;"></div>
@@ -205,21 +201,12 @@
 
         <div class="col-lg-4 col-md-12">
             <div class="card">
-                <div class="card-body">
-                    <div id="planned-vs-actual-chart" style="height: 300px;"></div>
-                </div>
+                <div id="planned-vs-actual-chart" style="height: 300px;"></div>
             </div>
         </div>
     </div>
     {% if plant_code == '034' %}
     <div class="row g-4">
-        <div class="col-6">
-            <div class="card">
-                <div class="card-body">
-                    <div id="planned-vs-actual-chart-2" style="height: 300px;"></div>
-                </div>
-            </div>
-        </div>
         <div class="col-6">
             <div class="card">
                 <div class="card-body">
@@ -247,70 +234,204 @@
 <script src="{% static 'assets/js/accessibility.js' %}"></script>
 <script src="{% static 'internal/js/Dashboard/machinedashboard.js' %}"></script>
 <script>
-document.addEventListener("DOMContentLoaded", function () {
+    document.addEventListener("DOMContentLoaded", function () {
 
-    const cellSelect = document.getElementById("cell-select");
-    const machineSelect = document.getElementById("machine-select");
+        const cellSelect = document.getElementById("cell-select");
+        const machineSelect = document.getElementById("machine-select");
 
-    const machineCellMap = JSON.parse(
-        document.getElementById("machine_cell_map_json").textContent
+        const machineCellMap = JSON.parse(
+            document.getElementById("machine_cell_map_json").textContent
+        );
+
+        function updateMachines() {
+            if (!cellSelect || !machineSelect) return;
+
+            const selectedCell = cellSelect.value;
+            const prevSelection = machineSelect.value;
+
+            // Clear machines and add default
+            machineSelect.innerHTML = '<option value="">All Machines</option>';
+
+            const filtered = selectedCell
+                ? machineCellMap.filter(m => String(m.cell_id) === String(selectedCell))
+                : machineCellMap;
+
+            filtered.forEach(m => {
+                const opt = document.createElement("option");
+                opt.value = m.machine_name;
+                opt.textContent = m.machine_name;
+                machineSelect.appendChild(opt);
+            });
+
+            // Preserve previous selection if still present, otherwise clear it
+            if (prevSelection && [...machineSelect.options].some(o => o.value === prevSelection)) {
+                machineSelect.value = prevSelection;
+            } else {
+                machineSelect.value = ""; // show all machines for this cell
+            }
+
+            // Trigger the machine select change which causes the existing JS to refresh charts
+            machineSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        if (cellSelect) {
+            cellSelect.addEventListener("change", updateMachines);
+
+            // Run on page load if cell already selected (keeps charts in sync)
+            if (cellSelect.value) {
+                updateMachines();
+            }
+        }
+
+        // Machine Cards Toggle
+        const toggleMachinesBtn = document.getElementById("toggle-machines-btn");
+        const machineCardsContainer = document.getElementById("machine-cards-container");
+        const machinesBtnText = document.getElementById("machines-btn-text");
+
+        if (toggleMachinesBtn) {
+            toggleMachinesBtn.addEventListener("click", function () {
+                machineCardsContainer.classList.toggle("hidden");
+                machinesBtnText.textContent = machineCardsContainer.classList.contains("hidden")
+                    ? "Show Machines"
+                    : "Hide Machines";
+            });
+        }
+
+    });
+
+    // ✅ GET DATA FROM DJANGO
+    const plannedActualRawData = JSON.parse(
+        document.getElementById("planned_actual_data_json").textContent
+    );
+    // ✅ PREPARE DATA
+    const categories = [];
+    const plannedData = [];
+    const actualData = [];
+
+    plannedActualRawData.forEach(item => {
+        categories.push(item.machine || 'Unknown');
+
+        plannedData.push(item.planned != null ? item.planned : 0);
+        actualData.push(item.actual != null ? item.actual : 0);
+    });
+
+    // ✅ CREATE CHART
+    Highcharts.chart('planned-vs-actual-chart', {
+        chart: {
+            type: 'column'
+        },
+
+        title: {
+            text: 'Planned vs Actual (QTY)'
+        },
+
+        xAxis: {
+            categories: categories,
+            title: {
+                text: 'Machines'
+            }
+        },
+
+        yAxis: {
+            min: 0,
+            title: {
+                text: 'Quantity (QTY)'
+            }
+        },
+
+        tooltip: {
+            shared: true,
+            valueSuffix: ' Qty'
+        },
+
+        plotOptions: {
+            column: {
+                grouping: true,
+                borderWidth: 0,
+                dataLabels: {
+                    enabled: true,
+                    format: '{y}', // show QTY on bars
+                    style: {
+                        fontWeight: 'bold',
+                        color: '#000'
+                    }
+                }
+            }
+        },
+
+        series: [
+            {
+                name: 'Planned',
+                data: plannedData,
+                color: '#4B888C'
+            },
+            {
+                name: 'Actual',
+                data: actualData,
+                color: '#28a745'
+            }
+        ]
+    });
+
+    // ✅ STROKE COUNT CHART
+    const strokeRawData = JSON.parse(
+        document.getElementById("stroke_data_json").textContent
     );
 
-    function updateMachines() {
-        if (!cellSelect || !machineSelect) return;
+    if (strokeRawData && strokeRawData.length > 0) {
+        const strokeCategories = [];
+        const strokeValues = [];
 
-        const selectedCell = cellSelect.value;
-        const prevSelection = machineSelect.value;
-
-        // Clear machines and add default
-        machineSelect.innerHTML = '<option value="">All Machines</option>';
-
-        const filtered = selectedCell
-            ? machineCellMap.filter(m => String(m.cell_id) === String(selectedCell))
-            : machineCellMap;
-
-        filtered.forEach(m => {
-            const opt = document.createElement("option");
-            opt.value = m.machine_name;
-            opt.textContent = m.machine_name;
-            machineSelect.appendChild(opt);
+        strokeRawData.forEach(item => {
+            strokeCategories.push(item.machine || 'Unknown');
+            strokeValues.push(item.total_stroke || 0);
         });
 
-        // Preserve previous selection if still present, otherwise clear it
-        if (prevSelection && [...machineSelect.options].some(o => o.value === prevSelection)) {
-            machineSelect.value = prevSelection;
-        } else {
-            machineSelect.value = ""; // show all machines for this cell
-        }
-
-        // Trigger the machine select change which causes the existing JS to refresh charts
-        machineSelect.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-
-    if (cellSelect) {
-        cellSelect.addEventListener("change", updateMachines);
-
-        // Run on page load if cell already selected (keeps charts in sync)
-        if (cellSelect.value) {
-            updateMachines();
-        }
-    }
-
-    // Machine Cards Toggle
-    const toggleMachinesBtn = document.getElementById("toggle-machines-btn");
-    const machineCardsContainer = document.getElementById("machine-cards-container");
-    const machinesBtnText = document.getElementById("machines-btn-text");
-
-    if (toggleMachinesBtn) {
-        toggleMachinesBtn.addEventListener("click", function () {
-            machineCardsContainer.classList.toggle("hidden");
-            machinesBtnText.textContent = machineCardsContainer.classList.contains("hidden")
-                ? "Show Machines"
-                : "Hide Machines";
+        Highcharts.chart('stroke-count-chart', {
+            chart: {
+                type: 'column'
+            },
+            title: {
+                text: 'Stroke Count by Machine'
+            },
+            xAxis: {
+                categories: strokeCategories,
+                title: {
+                    text: 'Machines'
+                }
+            },
+            yAxis: {
+                min: 0,
+                title: {
+                    text: 'Stroke Count'
+                }
+            },
+            tooltip: {
+                valueSuffix: ' strokes'
+            },
+            plotOptions: {
+                column: {
+                    borderWidth: 0,
+                    dataLabels: {
+                        enabled: true,
+                        format: '{y}',
+                        style: {
+                            fontWeight: 'bold',
+                            color: '#000'
+                        }
+                    }
+                }
+            },
+            series: [{
+                name: 'Stroke Count',
+                data: strokeValues,
+                color: '#6f42c1'
+            }]
         });
-}
-
-});
+    } else {
+        document.getElementById('stroke-count-chart').innerHTML =
+            '<div class="text-center text-muted py-5">No stroke count data available</div>';
+    }
 </script>
 
 {% endblock %}

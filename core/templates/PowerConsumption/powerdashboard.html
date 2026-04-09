@@ -220,8 +220,7 @@
 
     <!-- TABS -->
     <ul class="nav nav-pills gap-2">
-        <li><button class="btn btn-outline-primary active" data-bs-toggle="tab"
-                data-bs-target="#machineTab">Machine</button></li>
+        <li><button class="btn btn-outline-primary active" data-bs-toggle="tab" data-bs-target="#machineTab">Machine</button></li>
         <li><button class="btn btn-outline-primary" data-bs-toggle="tab" data-bs-target="#hourlyTab">Hourly</button>
         </li>
         <li><button class="btn btn-outline-primary" data-bs-toggle="tab" data-bs-target="#dailyTab">Daily</button></li>
@@ -250,7 +249,8 @@
                     <thead class="table-light">
                         <tr>
                             <th>Time</th>
-                            <th>Wh received</th>
+                            <th>KWh</th>
+                            <th>kW</th>
                             <th>kVA</th>
                             <th>kVARh</th>
                             <th>kVAR</th>
@@ -513,6 +513,7 @@
         <tr>
             <td>${timeLabel}</td>
             <td>${row.wh_received ?? 0}</td>
+            <td>${row.kw ?? 0}</td>
             <td>${row.kva ?? 0}</td>
             <td>${row.kvarh ?? 0}</td>
             <td>${row.kvar ?? 0}</td>

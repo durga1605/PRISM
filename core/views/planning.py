@@ -198,7 +198,7 @@ def upload_planning_file(request):
             "filename": uploaded_file.name,
             "planning_month": planning_month.upper() if planning_month else "JAN",
             "planning_year": (
-                str(planning_year) if planning_year else str(datetime.now().year)
+                int(planning_year) if planning_year else datetime.now().year
             ),
             "uploaded_at": datetime.now(),
             "uploaded_by": request.session.get("employee_name", "Unknown"),
@@ -991,10 +991,9 @@ def get_machines_for_part(request):
 def get_today_planned_parts(request):
     """
     Get planned part numbers for a specific date.
-    👉 Only show parts NOT saved for that specific day
-    👉 Next day same parts should appear again
+    ✅ FIXED: Only show parts NOT saved for that specific day
+    ✅ Next day same parts should appear again
     """
-
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"status": False, "message": "Session expired"})
@@ -1007,7 +1006,7 @@ def get_today_planned_parts(request):
         planning_month = request.GET.get("month", "")
         planning_year = request.GET.get("year", "")
 
-        # 🔹 Parse date
+        # 🔹 Parse date - CRITICAL FIX
         if date_param:
             try:
                 target_date = datetime.strptime(date_param, "%Y-%m-%d")
@@ -1017,9 +1016,11 @@ def get_today_planned_parts(request):
             target_date = datetime.now()
 
         target_day = target_date.day
-        target_date_str = target_date.strftime("%Y-%m-%d")
+        target_date_str = target_date.strftime("%Y-%m-%d")  # YYYY-MM-DD format
 
-        # Month variants to handle both 3-letter and full names
+        print(f"🔍 Target date: {target_date_str}, Day: {target_day}")
+
+        # 🔹 Query latest plan (month/year logic)
         month_variants = {
             "JAN": ["JAN", "JANUARY"],
             "FEB": ["FEB", "FEBRUARY"],
@@ -1035,16 +1036,7 @@ def get_today_planned_parts(request):
             "DEC": ["DEC", "DECEMBER"],
         }
 
-        # 🔹 Query latest plan
         query = {}
-
-        # If no month/year specified, default to current month/year
-        if not planning_month and not planning_year:
-            planning_month = datetime.now().strftime("%b").upper()
-            planning_year = datetime.now().year
-
-        # Only add month/year to query if both are specified
-        # This ensures we don't filter by just one parameter
         if planning_month and planning_year:
             variants = month_variants.get(
                 planning_month.upper(), [planning_month.upper()]
@@ -1054,8 +1046,8 @@ def get_today_planned_parts(request):
                 query["planning_year"] = int(planning_year)
             else:
                 query["$or"] = [
-                    {"planning_month": variant, "planning_year": int(planning_year)}
-                    for variant in variants
+                    {"planning_month": v, "planning_year": int(planning_year)}
+                    for v in variants
                 ]
 
         planning_collection = db["PMS_timing_sprocket_planning"]
@@ -1071,114 +1063,109 @@ def get_today_planned_parts(request):
                 }
             )
 
+        # 🔹 Get ALL saved parts for EXACT date - CRITICAL FIX
+        saved_parts = set()
+        try:
+            daily_planning_collection = db["PMS_daily_planning"]
+            saved_query = {"plan_date": target_date_str}  # ✅ EXACT DATE MATCH
+
+            saved_plans = list(daily_planning_collection.find(saved_query))
+            print(f"🔍 Found {len(saved_plans)} saved plans for {target_date_str}")
+
+            for plan_doc in saved_plans:
+                part_no = str(plan_doc.get("part_no", "")).strip().upper()
+                if part_no and part_no not in ["NAN", "NONE", ""]:
+                    saved_parts.add(part_no)
+                    print(f"   Saved: {part_no}")
+
+        except Exception as e:
+            print(f"❌ Saved parts error: {e}")
+
+        print(f"🔍 Saved parts set: {saved_parts}")
+
+        # 🔹 Find planned parts for TODAY
         parts = []
         seen_parts = set()
 
-        total_qty_month = 0
-        total_qty_date = 0
-
-        # 🔹 Loop plan data
         for row in plan.get("data", []):
-
-            part_no = (
-                row.get("Planned_Part_No") or row.get("Part_No") or row.get("Project")
+            # ✅ Multiple field name support + CLEANING
+            part_no_raw = (
+                row.get("Planned_Part_No")
+                or row.get("Part_No")
+                or row.get("Project")
+                or row.get("planned_part_no")
+                or ""
             )
 
-            machine = (
+            part_no = str(part_no_raw).strip().upper()
+
+            # Skip invalid parts
+            if not part_no or part_no in ["NAN", "NONE", "", "NULL"]:
+                continue
+
+            machine_raw = (
                 row.get("Machine_Number")
                 or row.get("Machine_ID")
                 or row.get("Customer", "")
             )
+            machine = str(machine_raw).strip() if machine_raw else ""
 
-            schedule_qty = row.get("Schedule_Qty") or row.get("Scheduled_Qty") or 0
-            output_per_day = (
+            schedule_qty = int(row.get("Schedule_Qty") or row.get("Scheduled_Qty") or 0)
+            output_per_day = int(
                 row.get("Output_Per_Day") or row.get("planned_qty_per_day") or 0
             )
-            total_qty = row.get("Total_Qty") or row.get("total_planned_qty") or 0
+            total_qty = int(row.get("Total_Qty") or row.get("total_planned_qty") or 0)
 
-            # 🔹 Monthly total
-            try:
-                total_qty_month += int(output_per_day or 0)
-            except:
-                pass
+            # 🔥 MAIN CHECK: Is this part planned for TODAY?
+            is_planned_today = False
 
-            # 🔹 Check if today planned
+            # Check Date_Values dictionary (numeric keys first)
+            date_values = row.get("Date_Values", {})
+            if str(target_day) in date_values or target_day in date_values:
+                is_planned_today = True
+            elif f"{target_day:02d}-{planning_month}" in date_values:
+                is_planned_today = True
+
+            # Check Dates list
             dates_list = row.get("Dates", [])
-            target_in_dates = False
+            for date_item in dates_list:
+                date_str = str(date_item).strip()
+                if str(target_day) in date_str.split("-")[0]:
+                    is_planned_today = True
+                    break
 
-            if dates_list:
-                target_in_dates = target_day in dates_list or str(target_day) in [
-                    str(d) for d in dates_list
-                ]
+            # ✅ CRITICAL: Only add if planned today AND not already saved
+            if (
+                is_planned_today
+                and part_no not in saved_parts
+                and part_no not in seen_parts
+            ):
+                seen_parts.add(part_no)
+                parts.append(
+                    {
+                        "part_no": part_no,
+                        "machine": machine,
+                        "schedule_qty": schedule_qty,
+                        "output_per_day": output_per_day,
+                        "total_qty": total_qty,
+                    }
+                )
+                print(f"✅ Added: {part_no} (planned today, not saved)")
 
-            # Check numeric columns
-            if not target_in_dates:
-                for col in row.keys():
-                    if str(col).isdigit() and int(col) == target_day:
-                        target_in_dates = True
-                        break
-
-            # 🔹 Add if valid
-            if part_no and target_in_dates:
-                try:
-                    total_qty_date += int(output_per_day or 0)
-                except:
-                    pass
-
-                part_str = str(part_no).strip()
-
-                if part_str not in seen_parts:
-                    seen_parts.add(part_str)
-
-                    parts.append(
-                        {
-                            "part_no": part_str,
-                            "machine": str(machine).strip() if machine else "",
-                            "schedule_qty": int(schedule_qty or 0),
-                            "output_per_day": int(output_per_day or 0),
-                            "total_qty": int(total_qty or 0),
-                        }
-                    )
-
-        # =====================================================
-        # 🔥 IMPORTANT FIX → ONLY DAY BASED SAVED PARTS
-        # =====================================================
-
-        saved_parts = []
-
-        try:
-            daily_planning_collection = db["PMS_daily_planning"]
-
-            saved_query = {"plan_date": target_date_str}  # ✅ ONLY DATE BASED
-
-            saved_plans = list(daily_planning_collection.find(saved_query))
-
-            saved_parts = [
-                str(p.get("part_no")).strip() for p in saved_plans if p.get("part_no")
-            ]
-
-        except Exception as e:
-            print("Saved parts error:", e)
-            saved_parts = []
-
-        # =====================================================
-        # 🔥 REMOVE ALREADY SAVED PARTS (FOR THAT DAY ONLY)
-        # =====================================================
-
-        filtered_parts = [p for p in parts if p["part_no"] not in saved_parts]
-
+        print(f"🔍 Final parts to show: {len(parts)}")
         return JsonResponse(
             {
                 "status": True,
-                "parts": filtered_parts,  # ✅ only remaining parts
+                "parts": parts,
                 "date": target_date_str,
                 "day": target_day,
-                "month": plan.get("planning_month", ""),
-                "year": plan.get("planning_year", ""),
-                "total_count": len(filtered_parts),
-                "saved_parts": saved_parts,
-                "total_qty_month": total_qty_month,
-                "total_qty_date": total_qty_date,
+                "saved_count": len(saved_parts),
+                "total_planned_today": len(parts) + len(saved_parts),
+                "debug": {
+                    "target_date": target_date_str,
+                    "saved_parts": list(saved_parts),
+                    "found_parts": [p["part_no"] for p in parts],
+                },
             }
         )
 

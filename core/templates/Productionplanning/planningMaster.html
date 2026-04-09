@@ -1821,7 +1821,7 @@ No data available
 
                 if (!['row_number', 'planning_month', 'planning_year'].includes(key)) {
 
-                    html += `<td>${typeof value === 'object' ? JSON.stringify(value) : value}</td>`;
+                    html += `<td>${value}</td>`;
 
                 }
 
@@ -2254,6 +2254,8 @@ No data available
                     updateDailyPlanBtn.disabled = true;
                     updateDailyPlanBtn.innerHTML = '<span class="loading-spinner"></span> Saving...';
 
+                    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+
                     const response = await fetch('{% url "save_daily_plan" %}', {
                         method: 'POST',
                         headers: {
@@ -2261,11 +2263,12 @@ No data available
                             'X-CSRFToken': getCSRFToken()
                         },
                         body: JSON.stringify({
-                            part_no: partNo,
+                            part_no: partNo.trim().toUpperCase(),  // ✅ Normalize
                             machine: machine,
                             schedule_qty: parseInt(scheduleQty) || 0,
                             output_per_day: parseInt(outputPerDay) || 0,
-                            total_qty: parseInt(totalQty) || 0
+                            total_qty: parseInt(totalQty) || 0,
+                            plan_date: today  // ✅ Explicit date
                         })
                     });
 

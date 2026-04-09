@@ -2,11 +2,30 @@ from datetime import datetime, timedelta, time
 from django.shortcuts import render, redirect
 from core.mongo_connection import get_db_connection_machine
 import json
+import logging
 from django.contrib import messages
 from django.http import JsonResponse
 from django.utils import timezone
 from core.views.machinedashboard import calculate_bulk_oee_metrics_day
 from core.views.machinedashboard import get_shift_window_for_date
+
+
+def get_8am_shift_window(selected_date_str):
+    """Get 8 AM to next day 8 AM IST window for given date"""
+    selected_date = datetime.strptime(selected_date_str, "%Y-%m-%d").date()
+
+    # Create 8 AM IST start datetime
+    shift_start = datetime.combine(selected_date, time(8, 0, 0))
+    shift_start = timezone.make_aware(shift_start)  # Make timezone aware
+
+    # Next day 8 AM IST end datetime
+    shift_end = shift_start + timedelta(days=1)
+
+    # Convert IST to UTC (subtract 5:30 hours for storage)
+    shift_start_utc = shift_start - timedelta(hours=5, minutes=30)
+    shift_end_utc = shift_end - timedelta(hours=5, minutes=30)
+
+    return shift_start_utc, shift_end_utc
 
 
 def wipdasboard(request):
@@ -26,22 +45,25 @@ def wipdasboard(request):
         start_date = request.POST.get("start_date")
         end_date = request.POST.get("end_date")
         selected_part = request.POST.get("part")
+        selected_process = request.POST.get("process", "")
     else:
         start_date = timezone.localdate().strftime("%Y-%m-%d")
         end_date = start_date
         selected_part = ""
+        selected_process = ""
 
     # Debug: show what date is being used
-    import logging
 
     logger = logging.getLogger("django")
-    shift_start, shift_end = get_shift_window_for_date(start_date)
+    # 🔥 8 AM to 8 AM IST shift window
+    shift_start, shift_end = get_8am_shift_window(start_date)
 
-    # 🔥 Convert UTC → IST
-    shift_start = shift_start + timedelta(hours=5, minutes=30)
-    shift_end = shift_end + timedelta(hours=5, minutes=30)
-
-    logger.error(f"FINAL SHIFT IST: {shift_start} → {shift_end}")
+    # Debug: Show IST times
+    ist_start = shift_start + timedelta(hours=5, minutes=30)
+    ist_end = shift_end + timedelta(hours=5, minutes=30)
+    logger.error(
+        f"8AM SHIFT IST: {ist_start.strftime('%Y-%m-%d %H:%M')} → {ist_end.strftime('%Y-%m-%d %H:%M')}"
+    )
     logger = logging.getLogger("django")
     logger.error(f"[DEBUG] start_date from request: {start_date}")
     logger.error(f"[DEBUG] end_date from request: {end_date}")
@@ -173,9 +195,11 @@ def wipdasboard(request):
     if all_machines:
         try:
             oee_today = []
-            # oee_today = [calculate_bulk_oee_metrics_day(
-            #     db, all_machines, today_start, today_end, 22.5 * 60
-            # )]
+            oee_today = [
+                calculate_bulk_oee_metrics_day(
+                    db, all_machines, today_start, today_end, 22.5 * 60
+                )
+            ]
 
             # Calculate today_actual_production from OEE results
             today_actual_production = sum(
@@ -224,14 +248,18 @@ def wipdasboard(request):
 
     # Date filter
     if start_date and end_date:
-        start_dt, _ = get_shift_window_for_date(start_date)
-        _, end_dt = get_shift_window_for_date(end_date)
+        start_dt, _ = get_8am_shift_window(start_date)  # ← CHANGED
+        _, end_dt = get_8am_shift_window(end_date)  # ← CHANGED
 
         match_stage["timestamp"] = {"$gte": start_dt, "$lt": end_dt}
 
     # Part filter
     if selected_part:
         match_stage["part_name"] = selected_part
+
+    # Process filter
+    if selected_process:
+        match_stage["process_name"] = selected_process
 
     # Production data
     production_pipeline = [
@@ -396,9 +424,35 @@ def wipdasboard(request):
         )
     )
 
+    # New chart data: machine_description + ok_qty (from PCB_Trace)
+    machine_description_ok_qty_data = list(
+        trace_collection.aggregate(
+            [
+                {"$match": match_stage},
+                {
+                    "$group": {
+                        "_id": "$machine_description",
+                        "ok_qty": {"$sum": "$ok_qty"},
+                    }
+                },
+                {
+                    "$project": {
+                        "_id": 0,
+                        "machine_description": {"$ifNull": ["$_id", "Unknown"]},
+                        "ok_qty": 1,
+                    }
+                },
+                {"$sort": {"ok_qty": -1}},
+            ]
+        )
+    )
+
     # Summary counts
     all_parts = trace_collection.distinct("part_name", match_stage)
     total_part_count = len(all_parts)
+
+    # Get distinct process_name for dropdown from pre_packing collection
+    all_processes = pre_packing_collection.distinct("process_name", {})
 
     unique_work_orders = trace_collection.distinct("work_order", match_stage)
     total_work_order_count = len(unique_work_orders)
@@ -407,169 +461,64 @@ def wipdasboard(request):
     total_rejected = sum(item["rejected_count"] for item in production_data)
     total_production = sum(item["production_count"] for item in production_data)
 
-    # Get count from pre_packing collection (qr_code count for shift window 8AM-8AM)
+    # Get count from pre_packing collection (qr_code count for shift window 8AM-8AM IST)
     # This will be shown in "Planned Qty" card
-    # Uses 8 AM to 8 AM shift window
+    # Uses 8 AM to 8 AM IST window
     pre_packing_count = 0
+
+    # For 8AM-8AM IST window - use naive datetime directly (database stores IST naive)
+    selected_date = datetime.strptime(start_date, "%Y-%m-%d").date()
+    ist_shift_start = datetime.combine(selected_date, time(8, 0, 0))
+    ist_shift_end = ist_shift_start + timedelta(days=1)
+
+    logger.error(f"[DEBUG] IST shift window: {ist_shift_start} → {ist_shift_end}")
+
+    # Query pre_packing collection with IST naive datetime
     try:
-        pre_packing_pipeline = [
-            {
-                "$match": {
-                    "submitted_at": {
-                        "$gte": shift_start,
-                        "$lt": shift_end,
-                    }
-                }
-            },
-            {"$group": {"_id": None, "total_qr": {"$sum": 1}}},
-        ]
-
-        result = list(pre_packing_collection.aggregate(pre_packing_pipeline))
-        pre_packing_count = result[0]["total_qr"] if result else 0
-
-        logger.error(f"[DEBUG] pre_packing count (shift based): {pre_packing_count}")
-
-    except Exception as e:
-        logger.error(f"[ERROR] pre_packing: {e}")
         pre_packing_query = {
             "submitted_at": {
-                "$gte": shift_start,
-                "$lt": shift_end,
+                "$gte": ist_shift_start,
+                "$lt": ist_shift_end,
             }
         }
+
         pre_packing_pipeline = [
-            {
-                "$match": {
-                    "submitted_at": {
-                        "$gte": shift_start,
-                        "$lt": shift_end,
-                    }
-                }
-            },
+            {"$match": pre_packing_query},
             {"$group": {"_id": None, "total_qr": {"$sum": 1}}},
         ]
 
         result = list(pre_packing_collection.aggregate(pre_packing_pipeline))
         pre_packing_count = result[0]["total_qr"] if result else 0
-        # Get sample to verify date format
+
+        logger.error(f"[DEBUG] pre_packing count (IST 8AM-8AM): {pre_packing_count}")
+
+        # Get sample to verify format
         sample_pre = pre_packing_collection.find_one(pre_packing_query)
         if sample_pre:
             logger.error(
-                f"[DEBUG] Sample pre_packing submitted_at: {sample_pre.get('submitted_at')}"
+                f"[DEBUG] Sample submitted_at: {sample_pre.get('submitted_at')}"
             )
             logger.error(
-                f"[DEBUG] Sample pre_packing type: {type(sample_pre.get('submitted_at'))}"
+                f"[DEBUG] Sample submitted_at type: {type(sample_pre.get('submitted_at'))}"
             )
 
-        logger.error(f"[DEBUG] pre_packing count: {pre_packing_count}")
-
-        # Let's also check what the prepackingreport shows (count documents vs count qr_codes)
-        # The prepackingreport might be showing a different count
-        # Let's also get the count of unique qr_codes vs document count
-        unique_qr_pipeline = [
-            {"$match": pre_packing_query},
-            {"$group": {"_id": "$qr_code"}},
-            {"$count": "unique_qr_codes"},
-        ]
-        unique_qr_result = list(pre_packing_collection.aggregate(unique_qr_pipeline))
-        unique_qr_count = (
-            unique_qr_result[0].get("unique_qr_codes", 0) if unique_qr_result else 0
-        )
-        logger.error(f"[DEBUG] pre_packing unique qr_codes: {unique_qr_count}")
-
     except Exception as e:
-        logger.error(f"[DEBUG] Error getting pre_packing count: {e}")
+        logger.error(f"[ERROR] pre_packing: {e}")
 
-    # Get sum of scanned_codes from Packing_Trace collection (for shift window 8AM-8AM)
-    # This will be shown in "Total Count / Day" card
-    # Uses 8 AM to 8 AM shift window
+    # Get sum of scanned_codes from Packing_Trace collection (for shift window 8AM-8AM IST)
+    # This will be shown in "Total Production FG" card
     packing_trace_count = 0
     try:
-        packing_trace_pipeline = [
-            {
-                "$match": {
-                    "created_date": {
-                        "$gte": shift_start,
-                        "$lt": shift_end,
-                    },
-                    "scanned_codes": {"$exists": True, "$ne": []},
-                }
-            },
-            {
-                "$project": {
-                    "filtered_codes": {
-                        "$filter": {
-                            "input": "$scanned_codes",
-                            "as": "code",
-                            "cond": {
-                                "$not": {
-                                    "$regexMatch": {"input": "$$code", "regex": "^LGB"}
-                                }
-                            },
-                        }
-                    }
-                }
-            },
-            {"$project": {"count": {"$size": "$filtered_codes"}}},
-            {"$group": {"_id": None, "total": {"$sum": "$count"}}},
-        ]
-
-        result = list(packing_trace_collection.aggregate(packing_trace_pipeline))
-        packing_trace_count = result[0]["total"] if result else 0
-
-        logger.error(
-            f"[DEBUG] Packing_Trace FG count (LGB excluded): {packing_trace_count}"
-        )
-
-    except Exception as e:
-        logger.error(f"[ERROR] Packing_Trace: {e}")
-        # First, let's see how many documents exist for this shift window
-        date_match_query = {
+        packing_trace_query = {
             "created_date": {
-                "$gte": shift_start,
-                "$lt": shift_end,
-            }
-        }
-        total_docs = packing_trace_collection.count_documents(date_match_query)
-        logger.error(f"[DEBUG] Total Packing_Trace docs for shift: {total_docs}")
-
-        # Get sample document to understand structure
-        sample_doc = packing_trace_collection.find_one(date_match_query)
-        if sample_doc:
-            logger.error(
-                f"[DEBUG] Sample Packing_Trace created_date: {sample_doc.get('created_date')}"
-            )
-            logger.error(
-                f"[DEBUG] Sample Packing_Trace type: {type(sample_doc.get('created_date'))}"
-            )
-            logger.error(
-                f"[DEBUG] Sample scanned_codes: {sample_doc.get('scanned_codes')}"
-            )
-
-        # Get documents with non-empty scanned_codes
-        non_empty_query = {
-            "created_date": {
-                "$gte": shift_start,
-                "$lt": shift_end,
+                "$gte": ist_shift_start,
+                "$lt": ist_shift_end,
             },
             "scanned_codes": {"$exists": True, "$ne": []},
         }
-        non_empty_count = packing_trace_collection.count_documents(non_empty_query)
-        logger.error(
-            f"[DEBUG] Packing_Trace docs with non-empty scanned_codes: {non_empty_count}"
-        )
 
-        # Use aggregation - only count non-empty scanned_codes arrays
         packing_trace_pipeline = [
-            {
-                "$match": {
-                    "created_date": {
-                        "$gte": shift_start,
-                        "$lt": shift_end,
-                    },
-                    "scanned_codes": {"$exists": True, "$ne": []},
-                }
-            },
+            {"$match": packing_trace_query},
             {
                 "$project": {
                     "filtered_codes": {
@@ -591,39 +540,32 @@ def wipdasboard(request):
 
         result = list(packing_trace_collection.aggregate(packing_trace_pipeline))
         packing_trace_count = result[0]["total"] if result else 0
-        # result = list(packing_trace_collection.aggregate(packing_trace_pipeline))
-        # packing_trace_count = result[0]["total"] if result else 0
-        # packing_trace_result = list(
-        #     packing_trace_collection.aggregate(packing_trace_pipeline)
-        # )
-        # if (
-        #     packing_trace_result
-        #     and packing_trace_result[0].get("total_scanned") is not None
-        # ):
-        #     packing_trace_count = packing_trace_result[0].get("total_scanned", 0)
-        logger.error(
-            f"[DEBUG] Today's Packing_Trace scanned_codes (filtered): {packing_trace_count}"
-        )
-    except Exception as e:
-        logger.error(f"[DEBUG] Error getting packing_trace count: {e}")
 
-    # Set total_work_order to Packing_Trace count (as requested)
+        logger.error(
+            f"[DEBUG] Packing_Trace count (IST 8AM-8AM): {packing_trace_count}"
+        )
+
+        # Get sample to verify format
+        sample_packing = packing_trace_collection.find_one(packing_trace_query)
+        if sample_packing:
+            logger.error(
+                f"[DEBUG] Sample created_date: {sample_packing.get('created_date')}"
+            )
+            logger.error(
+                f"[DEBUG] Sample created_date type: {type(sample_packing.get('created_date'))}"
+            )
+
+    except Exception as e:
+        logger.error(f"[ERROR] Packing_Trace: {e}")
+
     total_work_order = packing_trace_count
 
-    # Set daily_planned_qty to pre_packing count (as requested)
     daily_planned_qty = pre_packing_count
 
     logger.error(
-        f"[DEBUG] Final - Planned Qty: {daily_planned_qty}, Total Count/Day: {total_work_order}"
+        f"[DEBUG] Final - Planned Qty: {daily_planned_qty}, Total Production FG: {total_work_order}"
     )
-    logger.error(f"SHIFT START: {shift_start}")
-    logger.error(f"SHIFT END: {shift_end}")
-    # Get total count from machines (using already calculated OEE results)
-    # The machine_total_count and machine_total_rejected are already calculated above
-    # from the oee_today results, so no need to recalculate
-    # If OEE calculation failed, keep the values from fallback (already set to 0)
 
-    # Fetch today's daily planning data (machine-wise plan)
     daily_planning_query = {
         "plant_code": plant_code,
     }
@@ -636,15 +578,13 @@ def wipdasboard(request):
     daily_planning_data = [
         d for d in daily_planning_data if d.get("plan_date") == start_date
     ]
-    # Get actual production per machine from trace collection
-    # For each machine: sum of unique work order counts (each WO counted once)
-    # Use proper date range filtering for machine actual data
+
     if start_date and end_date:
-        act_start_dt, _ = get_shift_window_for_date(start_date)
-        _, act_end_dt = get_shift_window_for_date(end_date)
+        act_start_dt, _ = get_8am_shift_window(start_date)  # ← CHANGED
+        _, act_end_dt = get_8am_shift_window(end_date)  # ← CHANGED
     else:
-        act_start_dt = today_start
-        act_end_dt = today_end
+        act_start_dt = shift_start  # Use main shift_start
+        act_end_dt = shift_end  # Use main shift_end
 
     machine_actual_pipeline = [
         {
@@ -750,10 +690,13 @@ def wipdasboard(request):
         "work_order_progress_data": work_order_progress_data,
         "production_data": production_data,
         "machines_data": machines_data,
+        "machine_description_ok_qty_data": machine_description_ok_qty_data,
         "start_date": start_date,
         "end_date": end_date,
         "selected_part": selected_part,
         "all_parts": all_parts,
+        "all_processes": all_processes,
+        "selected_process": selected_process,
         "total_work_order": total_work_order,
         "total_rejected": total_rejected,
         "total_production": total_production,
@@ -782,10 +725,13 @@ def wipdasboard(request):
         "work_order_progress_data": json.dumps(work_order_progress_data),
         "production_data": production_data,
         "machines_data": machines_data,
+        "machine_description_ok_qty_data": json.dumps(machine_description_ok_qty_data),
         "start_date": start_date,
         "end_date": end_date,
         "selected_part": selected_part,
         "all_parts": all_parts,
+        "all_processes": all_processes,
+        "selected_process": selected_process,
         "total_work_order": total_work_order,
         "total_rejected": total_rejected,
         "total_production": total_production,

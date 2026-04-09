@@ -664,14 +664,14 @@ def calculate_bulk_oee_metrics_day(
         downtime_cost = round((unplanned_minutes / 60) * cost_data.get(machine, 0), 2)
         rejection_loss = round(rejected_count * part_cost_data.get(machine, 0), 2)
 
-        # if machine in mbd_part_count_map:
-        #     data_source_label = "MBD"
-        # elif api_data_used:
-        #     data_source_label = "API"
-        # elif trace_data.get(machine):
-        #     data_source_label = "Trace"
-        # else:
-        #     data_source_label = "Cell Data"
+        if machine in mbd_part_count_map:
+            data_source_label = "MBD"
+        elif api_data_used:
+            data_source_label = "API"
+        elif trace_data.get(machine):
+            data_source_label = "Trace"
+        else:
+            data_source_label = "Cell Data"
 
         result.append(
             {
@@ -870,6 +870,7 @@ def machine_dashboard(request):
             "quality": m["quality"],
             "status": m.get("status", "OFF"),  # Add status
             "has_data": m["has_data"],  # Add has_data flag
+            "total_count": m["total_count"],  # Add total_count for actual
         }
         for m in oee_results  # Include ALL machines
     ]
@@ -922,7 +923,7 @@ def machine_dashboard(request):
     ]
 
     stroke_data = [
-        {"machine": m["machine"], "stroke": m.get("stroke_count", 0)}
+        {"machine": m["machine"], "total_stroke": m.get("stroke_count", 0)}
         for m in oee_results
     ]
 
@@ -1150,7 +1151,8 @@ def machine_dashboard(request):
                 "actual": actual_qty,
             }
         )
-        print("planned_vs_actual:", planned_vs_actual)
+
+    print("planned_vs_actual:", planned_vs_actual)
 
     context = {
         "oee_results": oee_results,

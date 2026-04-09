@@ -162,9 +162,6 @@ def power_ajax_machine(request):
     )
 
 
-# ---------------------------
-# HOURLY (called when user clicks hourly tab)
-# ---------------------------
 def power_ajax_hourly(request):
     plant_code = request.session.get("plant_code")
     if not plant_code:
@@ -249,9 +246,6 @@ def power_ajax_hourly(request):
     )
 
 
-# ---------------------------
-# DAILY (called when user clicks Daily tab OR filters)
-# ---------------------------
 def power_ajax_daily(request):
     plant_code = request.session.get("plant_code")
     if not plant_code:

@@ -24,7 +24,6 @@ def reportdashboard(request):
     start_date = request.POST.get("start_date") or None
     end_date = request.POST.get("end_date") or None
     selected_machine = request.POST.get("machine") or None
-    print(f"Selected machine: {selected_machine}")
 
     # ---------- DEFAULT TO CURRENT MONTH WHEN EMPTY ----------
     today = date.today()
@@ -45,23 +44,52 @@ def reportdashboard(request):
         hour=23, minute=59, second=59
     )
 
-    # ✅ SEPARATE MATCH STAGES
-    trace_match = {"flag": {"$in": [0, 1]}}
-    stroke_match = {}
-    downtime_match = {}
-
     # ---------- MACHINE FILTER ----------
     if selected_machine:
-        trace_match["machine_name"] = selected_machine
+        trace_match = {
+            "$and": [
+                {"flag": {"$in": [0, 1]}},
+                {
+                    "$or": [
+                        {"machine_name": selected_machine},
+                        {"machine_id": selected_machine},
+                    ]
+                },
+                {"timestamp": {"$gte": start_dt, "$lte": end_dt}},
+            ]
+        }
 
-        stroke_match["machine_name"] = selected_machine
-        downtime_match["machine_name"] = selected_machine
-
-    # ---------- DATE FILTER ----------
-    trace_match["timestamp"] = {"$gte": start_dt, "$lte": end_dt}
-    stroke_match["timestamp"] = {"$gte": start_dt, "$lte": end_dt}
-    # downtime stores date as "YYYY-MM-DD" string - use string range
-    downtime_match["date"] = {"$gte": start_date, "$lte": end_date}
+        stroke_match = {
+            "$and": [
+                {
+                    "$or": [
+                        {"machine_name": selected_machine},
+                        {"machine_id": selected_machine},
+                    ]
+                },
+                {"timestamp": {"$gte": start_dt, "$lte": end_dt}},
+            ]
+        }
+        downtime_match = {
+            "$and": [
+                {
+                    "$or": [
+                        {"process_name": selected_machine},
+                        {"process": selected_machine},
+                        {"machine": selected_machine},
+                        {"machine_name": selected_machine},
+                    ]
+                },
+                {"date": {"$gte": start_date, "$lte": end_date}},
+            ]
+        }
+    else:
+        trace_match = {
+            "flag": {"$in": [0, 1]},
+            "timestamp": {"$gte": start_dt, "$lte": end_dt},
+        }
+        stroke_match = {"timestamp": {"$gte": start_dt, "$lte": end_dt}}
+        downtime_match = {"date": {"$gte": start_date, "$lte": end_date}}
 
     # ---------- PRODUCTION ----------
     prod = list(

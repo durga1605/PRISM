@@ -5,11 +5,124 @@
 
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
 
+<style>
+    body {
+        font-weight: 700;
+    }
+
+    h5,
+    label,
+    input,
+    select,
+    button {
+        font-weight: 700 !important;
+    }
+
+    .form-label {
+        font-weight: 700 !important;
+    }
+
+    .form-control,
+    .form-select {
+        font-weight: 700 !important;
+    }
+
+    .btn {
+        font-weight: 700 !important;
+    }
+
+    .btn-download {
+        border: solid 1px #e6e6e6;
+        border-radius: 2px;
+        display: inline-block;
+        height: 60px;
+        line-height: 60px;
+        margin-left: 10px;
+        position: relative;
+        text-align: center;
+        vertical-align: middle;
+        width: 80px;
+        text-decoration: none;
+    }
+
+    .btn-download span {
+        background: #27376f;
+        border-radius: 4px;
+        color: #ffffff;
+        display: inline-block;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: normal;
+        padding: 3px 8px;
+        position: relative;
+        text-transform: uppercase;
+        z-index: 1;
+    }
+
+    .btn-download span:last-child {
+        margin-left: -15px;
+    }
+
+    .btn-download::before,
+    .btn-download::after {
+        background: #ffffff;
+        border: solid 2px #9fb4cc;
+        border-radius: 4px;
+        content: '';
+        display: block;
+        height: 20px;
+        left: 50%;
+        margin: -10px 0 0 -10px;
+        position: absolute;
+        top: 50%;
+        width: 20px;
+    }
+
+    .btn-download:hover::before,
+    .btn-download:hover::after {
+        background: #e2e8f0;
+    }
+
+    .btn-download::before {
+        margin: -16px 0 0 -4px;
+    }
+
+    .btn-download:hover {
+        background: #e2e8f0;
+        border-color: #9fb4cc;
+    }
+
+    .btn-download:active {
+        background: #dae0e8;
+        box-shadow: inset 0 2px 2px rgba(0, 0, 0, .25);
+    }
+
+    .btn-download span:first-child {
+        display: none;
+    }
+
+    .btn-download:hover span:first-child {
+        display: inline-block;
+    }
+
+    .btn-download:hover span:last-child {
+        display: none;
+    }
+</style>
+
 <div class="container-fluid content-inner py-0">
     <div class="card">
         <div class="card-header">
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <h5 class="mb-0 fw-bolder">Tool / Fixture Master List</h5>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-sm btn-danger" id="generatePdf">
+                        <i class="bi bi-file-earmark-pdf"></i> PDF
+                    </button>
+                    <button class="btn btn-sm btn-success" id="generateExcel">
+                        <i class="bi bi-file-earmark-excel"></i> Excel
+                    </button>
+                </div>
             </div>
         </div>
         <div class="card-body">
@@ -63,14 +176,26 @@
                     <button class="btn btn-secondary" id="clear_btn">Clear</button>
                 </div>
             </div>
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <label for="searchBox" class="form-label">Search</label>
+                    <input type="text" class="form-control form-control-sm" id="searchBox" placeholder="Search by any field...">
+                </div>
+            </div>
             <div id="toolTable"></div>
         </div>
     </div>
 </div>
 
+
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-tabulator.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/js/xlsx.full.min.js' %}"></script>
 
 <script>
 
@@ -274,6 +399,56 @@
     } else {
         loadData();
     }
+
+    /* ================= EXCEL DOWNLOAD ================= */
+    $('#generateExcel').click(function (e) {
+        e.preventDefault();
+        table.download("xlsx", "Tool_Fixture_Master.xlsx", {
+            sheetName: "Tool / Fixture Master"
+        });
+    });
+
+    /* ================= PDF DOWNLOAD ================= */
+    $('#generatePdf').click(function (e) {
+        e.preventDefault();
+        table.download("pdf", "Tool_Fixture_Master.pdf", {
+            orientation: "landscape",
+            title: "Tool / Fixture Master List",
+            autoTable: {
+                margin: { top: 20 },
+                styles: { fontSize: 8 },
+                headStyles: {
+                    fillColor: [39, 55, 111],
+                    textColor: 255,
+                }
+            }
+        });
+    });
+
+    /* ================= SEARCH FUNCTIONALITY ================= */
+    $('#searchBox').on('keyup', function () {
+        const searchTerm = $(this).val().toLowerCase();
+
+        if (searchTerm === '') {
+            table.clearFilter();
+        } else {
+            table.setFilter(function (data) {
+                // Search across all fields
+                return (
+                    (data.type && data.type.toString().toLowerCase().includes(searchTerm)) ||
+                    (data.process && data.process.toString().toLowerCase().includes(searchTerm)) ||
+                    (data.tool_number && data.tool_number.toString().toLowerCase().includes(searchTerm)) ||
+                    (data.part_no && data.part_no.toString().toLowerCase().includes(searchTerm)) ||
+                    (data.issued_to && data.issued_to.toString().toLowerCase().includes(searchTerm)) ||
+                    (data.vendor_name && data.vendor_name.toString().toLowerCase().includes(searchTerm)) ||
+                    (data.status && data.status.toString().toLowerCase().includes(searchTerm)) ||
+                    (data.calibration_months && data.calibration_months.toString().toLowerCase().includes(searchTerm)) ||
+                    (data.calibration_qty && data.calibration_qty.toString().toLowerCase().includes(searchTerm)) ||
+                    (data.balance_qty && data.balance_qty.toString().toLowerCase().includes(searchTerm))
+                );
+            });
+        }
+    });
 
 </script>
 

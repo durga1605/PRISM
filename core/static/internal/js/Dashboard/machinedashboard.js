@@ -607,6 +607,7 @@ document.addEventListener("DOMContentLoaded", function () {
             ],
         });
 
+        console.log("strokeData:", strokeData);
         const hasStrokeData = strokeData && strokeData.length > 0;
 
         const strokeCategories = hasStrokeData
@@ -711,7 +712,16 @@ document.addEventListener("DOMContentLoaded", function () {
 
         const categories = Object.keys(planMap);
         const plannedData = categories.map((m) => planMap[m].planned);
-        const actualData = categories.map((m) => planMap[m].actual);
+        const actualData = categories.map((m) => {
+            const item = chartData.find((d) => d.name === m);
+            return item ? item.total_count : 0;
+        });
+
+        console.log("plannedActualRawData:", plannedActualRawData);
+        console.log("planMap:", planMap);
+        console.log("categories:", categories);
+        console.log("plannedData:", plannedData);
+        console.log("actualData:", actualData);
 
         Highcharts.chart("planned-vs-actual-chart", {
             chart: { type: "column" },
