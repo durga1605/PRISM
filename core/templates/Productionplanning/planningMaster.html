@@ -4,8 +4,6 @@
 
 
 <link rel="stylesheet" href="{% static 'assets/js/DataTables/datatables.min.css' %}">
-<link rel="stylesheet" href="{% static 'assets/bootstrap-icons/all.min.css' %}">
-<link rel="stylesheet" href="{% static 'assets/bootstrap-icons/bootstrap-icons.css' %}">
 
 <style>
     :root {
@@ -419,7 +417,7 @@
 
                         <button type="submit" class="btn btn-primary me-2" id="uploadBtn">
                             <span id="uploadBtnText">
-                                <i class="bi bi-gear"></i> Generate
+                                <i class="fa fa-gear"></i> Generate
                             </span>
                             <span id="uploadBtnSpinner" style="display:none;">
                                 <span class="loading-spinner"></span> Processing
@@ -427,7 +425,7 @@
                         </button>
 
                         <!-- <a href="{% url 'download_planning_template' %}" class="btn btn-outline-primary me-2">
-                            <i class="bi bi-download"></i> Template
+                            <i class="fa fa-download"></i> Template
                         </a> -->
 
                         <button type="reset" class="btn btn-outline-secondary">
@@ -447,7 +445,7 @@
         <div class="col-md-4">
             <div class="stat-card" style="background: linear-gradient(135deg, #e0e7ff, #c7d2fe);">
                 <div class="stat-icon" style="background: #4f46e5; color: white;">
-                    <i class="bi bi-calendar-month"></i>
+                    <i class="fa fa-calendar-week"></i>
                 </div>
                 <div class="stat-value" id="viewDataMonthlyQty">0</div>
                 <div class="stat-label" id="viewDataMonthlyLabel">Monthly Planned Qty</div>
@@ -456,7 +454,7 @@
         <div class="col-md-4">
             <div class="stat-card" style="background: linear-gradient(135deg, #d1fae5, #a7f3d0);">
                 <div class="stat-icon" style="background: #10b981; color: white;">
-                    <i class="bi bi-calendar-date"></i>
+                    <i class="fa fa-calendar-day"></i>
                 </div>
                 <div class="stat-value" id="viewDataDailyQty">0</div>
                 <div class="stat-label" id="viewDataDailyLabel">Daily Planned Qty</div>
@@ -465,7 +463,7 @@
         <div class="col-md-4">
             <div class="stat-card" style="background: linear-gradient(135deg, #fef3c7, #fde68a);">
                 <div class="stat-icon" style="background: #f59e0b; color: white;">
-                    <i class="bi bi-boxes"></i>
+                    <i class="fa fa-boxes"></i>
                 </div>
                 <div class="stat-value" id="viewDataTotalParts">0</div>
                 <div class="stat-label">Total Parts</div>
@@ -476,22 +474,22 @@
     <ul class="nav nav-tabs" id="planningTabs" role="tablist">
         <!-- <li class="nav-item">
             <button class="nav-link active" id="upload-tab" data-bs-toggle="tab" data-bs-target="#uploadPane" type="button">
-                <i class="bi bi-upload me-2"></i>Upload Planning
+                <i class="fa fa-upload me-2"></i>Upload Planning
             </button>
         </li> -->
         <li class="nav-item">
             <button class="nav-link active" id="data-tab" data-bs-toggle="tab" data-bs-target="#dataPane" type="button">
-                <i class="bi bi-table me-2"></i>View Data
+                <i class="fa fa-table me-2"></i>View Data
             </button>
         </li>
         <li class="nav-item">
             <button class="nav-link" id="dailyplan-tab" data-bs-toggle="tab" data-bs-target="#dailyplanPane" type="button">
-                <i class="bi bi-calendar-day me-2"></i>Daily Plan
+                <i class="fa fa-calendar-day me-2"></i>Daily Plan
             </button>
         </li>
         <li class="nav-item">
             <button class="nav-link" id="history-tab" data-bs-toggle="tab" data-bs-target="#historyPane" type="button">
-                <i class="bi bi-clock-history me-2"></i>Upload History
+                <i class="fa fa-clock-history me-2"></i>Upload History
             </button>
         </li>
     </ul>
@@ -500,7 +498,7 @@
         <!-- <div class="tab-pane fade show active" id="uploadPane">
             <div class="card">
                 <div class="card-header">
-                    <i class="bi bi-cloud-upload me-2"></i>Upload Excel File
+                    <i class="fa fa-cloud-upload me-2"></i>Upload Excel File
                 </div>
                 <div class="card-body">
                     <form id="uploadForm" enctype="multipart/form-data">
@@ -508,7 +506,7 @@
                         <div class="upload-zone" id="dropZone">
                             <input type="file" id="planningFile" name="planning_file" accept=".xlsx,.xls" style="display: none;">
                             <div class="upload-icon">
-                                <i class="bi bi-file-earmark-excel"></i>
+                                <i class="fa fa-file-earmark-excel"></i>
                             </div>
                             <h5>Drag & Drop your Excel file here</h5>
                             <p class="text-muted">or click to browse</p>
@@ -540,7 +538,7 @@
                             </div>
                             <div class="col-md-4 d-flex align-items-end">
                                 <button type="submit" class="btn btn-primary w-100" id="uploadBtn">
-                                    <span id="uploadBtnText"><i class="bi bi-upload me-2"></i>Upload & Process</span>
+                                    <span id="uploadBtnText"><i class="fa fa-upload me-2"></i>Upload & Process</span>
                                     <span id="uploadBtnSpinner" style="display: none;">
                                         <span class="loading-spinner me-2"></span>Processing...
                                     </span>
@@ -550,7 +548,7 @@
                     </form>
 
                     <div id="filePreview" class="file-info" style="display: none;">
-                        <h6><i class="bi bi-file-earmark-check me-2"></i>Selected File</h6>
+                        <h6><i class="fa fa-file-earmark-check me-2"></i>Selected File</h6>
                         <div class="file-info-item">
                             <span>File Name:</span>
                             <strong id="fileName">-</strong>
@@ -617,7 +615,7 @@
                     <div class="col-md-3">
 
                         <button class="btn btn-primary" id="applyFilters">
-                            <i class="bi bi-funnel"></i> Apply
+                            <i class="fa fa-funnel"></i> Apply
                         </button>
 
                         <button class="btn btn-outline-secondary ms-2" id="resetFilters">
@@ -634,14 +632,14 @@
             <!-- Data Table -->
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center">
-                    <span><i class="bi bi-bar-chart-line me-2"></i>
+                    <span><i class="fa fa-bar-chart-line me-2"></i>
                         Production Planning Data</span>
                     <div class="action-buttons">
                         <button class="btn btn-sm btn-success" id="exportData">
-                            <i class="bi bi-download me-1"></i>Export
+                            <i class="fa fa-download me-1"></i>Export
                         </button>
                         <button class="btn btn-sm btn-primary" id="refreshData">
-                            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                            <i class="fa fa-arrow-clockwise me-1"></i>Refresh
                         </button>
                     </div>
                 </div>
@@ -661,7 +659,7 @@
                             <tbody id="planningTableBody">
                                 <tr>
                                     <td colspan="6" class="text-center text-muted py-5">
-                                        <i class="bi bi-inbox fs-1 d-block mb-3"></i>
+                                        <i class="fa fa-inbox fs-1 d-block mb-3"></i>
                                         No data available. Upload a planning file first.
                                     </td>
                                 </tr>
@@ -686,12 +684,12 @@
         <div class="tab-pane fade" id="dailyplanPane">
             <div class="card">
                 <div class="card-header">
-                    <i class="bi bi-calendar-day me-2"></i>Daily Production Plan
+                    <i class="fa fa-calendar-day me-2"></i>Daily Production Plan
                 </div>
                 <div class="card-body">
                     <!-- Section 1: Date and Month Filters -->
                     <!-- <div class="filter-section">
-                        <h6 class="fw-bold mb-3"><i class="bi bi-funnel me-2"></i>Filter by Date/Month</h6>
+                        <h6 class="fw-bold mb-3"><i class="fa fa-funnel me-2"></i>Filter by Date/Month</h6>
                         <div class="row g-3 align-items-end">
                             <div class="col-md-3">
                                 <label class="form-label fw-semibold">Month</label>
@@ -717,10 +715,10 @@
                             </div>
                             <div class="col-md-3">
                                 <button class="btn btn-primary" id="loadPartsBtn">
-                                    <i class="bi bi-search me-1"></i> Load Parts
+                                    <i class="fa fa-search me-1"></i> Load Parts
                                 </button>
                                 <button class="btn btn-outline-secondary ms-2" id="clearDailyPlanFiltersBtn">
-                                    <i class="bi bi-x-circle me-1"></i> Clear
+                                    <i class="fa fa-x-circle me-1"></i> Clear
                                 </button>
                             </div>
                         </div>
@@ -728,7 +726,7 @@
 
                     <!-- Section 2: Part Selection and Machine Update -->
                     <div class="filter-section">
-                        <h6 class="fw-bold mb-3"><i class="bi bi-gear me-2"></i>Part Selection & Machine Update</h6>
+                        <h6 class="fw-bold mb-3"><i class="fa fa-gear me-2"></i>Part Selection & Machine Update</h6>
                         <div class="row g-3">
                             <div class="col-md-3">
                                 <label class="form-label fw-semibold">Planned Part No</label>
@@ -753,7 +751,7 @@
                             <div class="col-md-2">
                                 <label class="form-label fw-semibold">&nbsp;</label>
                                 <button class="btn btn-success w-100" id="updateDailyPlanBtn" disabled>
-                                    <i class="bi bi-check-circle me-1"></i> Update
+                                    <i class="fa fa-check-circle me-1"></i> Update
                                 </button>
                             </div>
                         </div>
@@ -766,7 +764,7 @@
                             <div class="col-md-2">
                                 <div class="stat-card">
                                     <div class="stat-icon" style="background: #e0e7ff; color: #4f46e5;">
-                                        <i class="bi bi-box-seam"></i>
+                                        <i class="fa fa-box-open"></i>
                                     </div>
                                     <div class="stat-value" id="summaryPartNo">-</div>
                                     <div class="stat-label">Part Number</div>
@@ -775,7 +773,7 @@
                             <div class="col-md-2">
                                 <div class="stat-card">
                                     <div class="stat-icon" style="background: #d1fae5; color: #10b981;">
-                                        <i class="bi bi-gear"></i>
+                                        <i class="fa fa-gear"></i>
                                     </div>
                                     <div class="stat-value" id="summaryMachine">-</div>
                                     <div class="stat-label">Machine</div>
@@ -784,7 +782,7 @@
                             <div class="col-md-3">
                                 <div class="stat-card">
                                     <div class="stat-icon" style="background: #fef3c7; color: #f59e0b;">
-                                        <i class="bi bi-calendar-check"></i>
+                                        <i class="fa fa-calendar-check"></i>
                                     </div>
                                     <div class="stat-value" id="summaryScheduleQty">0</div>
                                     <div class="stat-label">Schedule Qty</div>
@@ -793,7 +791,7 @@
                             <div class="col-md-2">
                                 <div class="stat-card">
                                     <div class="stat-icon" style="background: #e0f2fe; color: #0ea5e9;">
-                                        <i class="bi bi-speedometer2"></i>
+                                        <i class="fa fa-layers-counter"></i>
                                     </div>
                                     <div class="stat-value" id="summaryOutputPerDay">0</div>
                                     <div class="stat-label">Output/Day</div>
@@ -802,7 +800,7 @@
                             <div class="col-md-3">
                                 <div class="stat-card">
                                     <div class="stat-icon" style="background: #fee2e2; color: #ef4444;">
-                                        <i class="bi bi-calculator"></i>
+                                        <i class="fa fa-calculator"></i>
                                     </div>
                                     <div class="stat-value" id="summaryTotalQty">0</div>
                                     <div class="stat-label">Total Qty</div>
@@ -826,7 +824,7 @@
                                 <tbody id="dailyPlanTableBody">
                                     <tr>
                                         <td colspan="6" class="text-center text-muted py-5">
-                                            <i class="bi bi-calendar-range fs-1 d-block mb-3"></i>
+                                            <i class="fa fa-calendar-range fs-1 d-block mb-3"></i>
                                             Select a Part No and Machine to view daily plan
                                         </td>
                                     </tr>
@@ -837,7 +835,7 @@
 
                     <!-- Empty State -->
                     <div id="dailyPlanEmpty" class="empty-state">
-                        <i class="bi bi-calendar-range"></i>
+                        <i class="fa fa-calendar-range"></i>
                         <h5>No Daily Plan Data</h5>
                         <p>Upload a planning file first to view daily plans</p>
                     </div>
@@ -849,7 +847,7 @@
         <div class="tab-pane fade" id="historyPane">
             <div class="card">
                 <div class="card-header">
-                    <i class="bi bi-clock-history me-2"></i>Upload History
+                    <i class="fa fa-clock-history me-2"></i>Upload History
                 </div>
                 <div class="card-body recent-uploads">
                     {% if recent_plans %}
@@ -859,22 +857,22 @@
                             <div>
                                 <h6 class="mb-1">{{ plan.filename }}</h6>
                                 <p class="text-muted mb-1">
-                                    <i class="bi bi-calendar me-1"></i>
+                                    <i class="fa fa-calendar me-1"></i>
                                     {{ plan.planning_month }} - {{ plan.planning_year }}
                                 </p>
                                 <p class="text-muted small mb-0">
-                                    <i class="bi bi-person me-1"></i>{{ plan.uploaded_by }} |
-                                    <i class="bi bi-clock me-1"></i>{{ plan.uploaded_at }}
+                                    <i class="fa fa-person me-1"></i>{{ plan.uploaded_by }} |
+                                    <i class="fa fa-clock me-1"></i>{{ plan.uploaded_at }}
                                 </p>
                             </div>
                             <div class="text-end">
                                 <span class="badge bg-primary mb-2">{{ plan.total_rows }} rows</span>
                                 <div class="action-buttons">
                                     <button class="btn btn-sm btn-primary view-data" data-id="{{ plan.id }}">
-                                        <i class="bi bi-eye"></i>
+                                        <i class="fa fa-eye"></i>
                                     </button>
                                     <button class="btn btn-sm btn-danger delete-data" data-id="{{ plan.id }}">
-                                        <i class="bi bi-trash"></i>
+                                        <i class="fa fa-trash"></i>
                                     </button>
                                 </div>
                             </div>
@@ -883,7 +881,7 @@
                     {% endfor %}
                     {% else %}
                     <div class="empty-state">
-                        <i class="bi bi-folder2-open"></i>
+                        <i class="fa fa-folder2-open"></i>
                         <h5>No uploads yet</h5>
                         <p>Upload your first planning file to get started</p>
                     </div>
@@ -1346,7 +1344,7 @@
                     tableBody.innerHTML = `
 <tr>
 <td colspan="6" class="text-center text-muted py-5">
-<i class="bi bi-inbox fs-1 d-block mb-3"></i>
+<i class="fa fa-inbox fs-1 d-block mb-3"></i>
 No data available
 </td>
 </tr>
@@ -1493,7 +1491,7 @@ Error loading data
             tableBody.innerHTML = `
 <tr>
 <td colspan="12" class="text-center text-muted py-5">
-<i class="bi bi-inbox fs-1 d-block mb-3"></i>
+<i class="fa fa-inbox fs-1 d-block mb-3"></i>
 No data available
 </td>
 </tr>
@@ -2004,8 +2002,10 @@ No data available
         const dailyPlanTab = document.getElementById('dailyplan-tab');
         if (dailyPlanTab) {
             dailyPlanTab.addEventListener('show.bs.tab', async () => {
+                const today = new Date().toISOString().split('T')[0];
                 // Load machines first, then parts
                 await loadMachinesFromPMS();
+                await loadSavedMachinesForDate(today);  // Load saved machines for today
                 await loadPlannedPartNos();
                 await loadDailyPlanEntries();
             });
@@ -2028,11 +2028,19 @@ No data available
                 const totalQty = selectedOption.dataset.totalQty || 0;
                 const defaultMachine = selectedOption.dataset.machine || '';
 
-                // Populate machine dropdown from PMS machines
+                // Populate machine dropdown from PMS machines (exclude already saved machines)
                 machineFilter.innerHTML = '<option value="">Select Machine</option>';
+
+                // Get saved machines for this part
+                const savedMachinesForThisPart = window.savedMachinesByPart ? window.savedMachinesByPart[partNo.toUpperCase()] || [] : [];
 
                 if (window.pmsMachines && window.pmsMachines.length > 0) {
                     window.pmsMachines.forEach(m => {
+                        // Skip if this machine is already saved for this part
+                        if (savedMachinesForThisPart.includes(m.machine_id)) {
+                            return;
+                        }
+
                         const option = document.createElement('option');
                         option.value = m.machine_id;
                         option.textContent = m.display_name;
@@ -2049,7 +2057,7 @@ No data available
                     });
                 } else {
                     // Fallback: add default machine if PMS machines not loaded
-                    if (defaultMachine) {
+                    if (defaultMachine && !savedMachinesForThisPart.includes(defaultMachine)) {
                         const option = document.createElement('option');
                         option.value = defaultMachine;
                         option.textContent = defaultMachine;
@@ -2058,9 +2066,20 @@ No data available
                     }
                 }
 
-                // Enable machine dropdown
-                machineFilter.disabled = false;
-                updateDailyPlanBtn.disabled = false;
+                // If no machines available, show message
+                if (machineFilter.options.length <= 1) {
+                    const option = document.createElement('option');
+                    option.value = "";
+                    option.textContent = "All machines assigned";
+                    option.disabled = true;
+                    machineFilter.appendChild(option);
+                    machineFilter.disabled = true;
+                    updateDailyPlanBtn.disabled = true;
+                } else {
+                    // Enable machine dropdown
+                    machineFilter.disabled = false;
+                    updateDailyPlanBtn.disabled = false;
+                }
 
                 // Auto-fill qty fields
                 scheduleQtyDisplay.value = scheduleQty;
@@ -2131,22 +2150,32 @@ No data available
         if (!machineFilter) return;
 
         try {
-            console.log('Loading machines from PMS...');
             const response = await fetch('{% url "get_machines_from_pms" %}');
             const result = await response.json();
-            console.log('PMS machines response:', result);
 
             if (result.status && result.machines && result.machines.length > 0) {
                 // Store for later use
                 window.pmsMachines = result.machines;
 
-                // Populate dropdown (will be done when part is selected)
-                console.log('Loaded ' + result.machines.length + ' machines from PMS');
             } else {
-                console.log('No machines found in PMS');
             }
         } catch (error) {
             console.error('Error loading PMS machines:', error);
+        }
+    }
+
+    // Load saved machines for a specific date (to filter out already saved machines)
+    async function loadSavedMachinesForDate(date) {
+        try {
+            const url = '{% url "get_today_planned_parts" %}?date=' + date;
+            const response = await fetch(url);
+            const result = await response.json();
+
+            if (result.status && result.saved_machines_by_part) {
+                window.savedMachinesByPart = result.saved_machines_by_part;
+            }
+        } catch (error) {
+            console.error('Error loading saved machines:', error);
         }
     }
 
@@ -2174,7 +2203,7 @@ No data available
                 dailyPlanTableBody.innerHTML = `
                 <tr>
                     <td colspan="6" class="text-center text-muted py-5">
-                        <i class="bi bi-calendar-range fs-1 d-block mb-3"></i>
+                        <i class="fa fa-calendar-range fs-1 d-block mb-3"></i>
                         No daily plans found
                     </td>
                 </tr>`;
@@ -2185,10 +2214,6 @@ No data available
         }
     }
 
-
-    // ==============================
-    // RENDER TABLE
-    // ==============================
     function renderDailyPlanTable(entries) {
         const dailyPlanTableBody = document.getElementById('dailyPlanTableBody');
         const today = new Date().toISOString().split('T')[0];
@@ -2197,7 +2222,7 @@ No data available
             dailyPlanTableBody.innerHTML = `
             <tr>
                 <td colspan="6" class="text-center text-muted py-5">
-                    <i class="bi bi-calendar-range fs-1 d-block mb-3"></i>
+                    <i class="fa fa-calendar-range fs-1 d-block mb-3"></i>
                     No daily plans saved yet
                 </td>
             </tr>`;
@@ -2277,9 +2302,12 @@ No data available
                     if (result.status) {
                         showToast(result.message || 'Daily plan saved successfully', 'success');
 
-                        // ✅ Reload parts (IMPORTANT FIX)
+                        // Reload parts (IMPORTANT FIX)
                         const today = new Date().toISOString().split('T')[0];
                         await loadPlannedPartNos('', today);
+
+                        // Also reload saved machines info for machine filtering
+                        await loadSavedMachinesForDate(today);
 
                         // Reset fields
                         plannedPartNoFilter.value = '';
@@ -2301,7 +2329,7 @@ No data available
                     showToast('Error saving daily plan', 'danger');
                 } finally {
                     updateDailyPlanBtn.disabled = false;
-                    updateDailyPlanBtn.innerHTML = '<i class="bi bi-check-circle"></i> Update';
+                    updateDailyPlanBtn.innerHTML = '<i class="fa fa-check-circle"></i> Update';
                 }
             });
         }
@@ -2334,6 +2362,11 @@ No data available
             const response = await fetch(url);
             const result = await response.json();
 
+            // Store saved machines for machine dropdown filtering
+            if (result.saved_machines_by_part) {
+                window.savedMachinesByPart = result.saved_machines_by_part;
+            }
+
             if (result.status && result.parts && result.parts.length > 0) {
 
                 dailyPlanEmpty.style.display = 'none';
@@ -2344,8 +2377,17 @@ No data available
                 // Clear dropdown
                 plannedPartNoFilter.innerHTML = `<option value="">Select Part No (${dateLabel})</option>`;
 
-                // ✅ ONLY REMAINING PARTS (NO SAVED LOGIC)
+                // ✅ Show all parts with remaining machine count (update on save)
+
                 result.parts.forEach(part => {
+
+                    // Get remaining machines - fallback to total_machines if not present
+                    let machinesLeft = part.remaining_machines;
+                    if (machinesLeft === undefined || machinesLeft === null) {
+                        machinesLeft = part.total_machines || 1;
+                    }
+
+                    const statusText = ` (${machinesLeft})`;
 
                     const option = document.createElement('option');
                     option.value = part.part_no;
@@ -2353,19 +2395,25 @@ No data available
                     option.dataset.outputPerDay = part.output_per_day;
                     option.dataset.totalQty = part.total_qty;
                     option.dataset.machine = part.machine;
-                    option.textContent = `${part.part_no} (${part.machine})`;
+                    option.dataset.totalMachines = part.total_machines || 1;
+                    option.dataset.savedMachines = part.saved_machines || 0;
+                    option.dataset.remainingMachines = machinesLeft;
+                    option.textContent = `${part.part_no}${statusText}`;
 
                     plannedPartNoFilter.appendChild(option);
                 });
 
-                // Table render
+                // Table render (only parts with remaining machines)
                 let tableHtml = '';
                 result.parts.forEach(part => {
+                    const machinesLeft = part.remaining_machines || 0;
+                    const statusBadge = `<span class="badge bg-warning">${machinesLeft} left</span>`;
+
                     tableHtml += `
                     <tr>
                         <td>${dateLabel}</td>
                         <td>${part.machine || '-'}</td>
-                        <td>${part.part_no}</td>
+                        <td>${part.part_no} ${statusBadge}</td>
                         <td>${part.schedule_qty || 0}</td>
                         <td>${part.output_per_day || 0}</td>
                         <td>${part.total_qty || 0}</td>

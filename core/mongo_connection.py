@@ -17,7 +17,7 @@ def get_db_connection_machine(plant_code):
         print("im into pongalur (034) database")
         uri = "mongodb://pgruser:pgr2200@10.100.4.100:27017/pgr_trace?authSource=admin"
         db_name = "pgr_trace"
-        
+
     elif plant_code == "143":
         print("im into vallam (143) database")
         uri = "mongodb://python_admin:LGBchnpythonPass2026@192.168.121.219:27017/LGB_DB?authSource=LGB_DB"

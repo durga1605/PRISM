@@ -1063,8 +1063,9 @@ def get_today_planned_parts(request):
                 }
             )
 
-        # 🔹 Get ALL saved parts for EXACT date - CRITICAL FIX
+        # 🔹 Get saved parts AND machine counts for EXACT date
         saved_parts = set()
+        saved_machines_count = {}  # {part_no: set of machines}
         try:
             daily_planning_collection = db["PMS_daily_planning"]
             saved_query = {"plan_date": target_date_str}  # ✅ EXACT DATE MATCH
@@ -1074,16 +1075,63 @@ def get_today_planned_parts(request):
 
             for plan_doc in saved_plans:
                 part_no = str(plan_doc.get("part_no", "")).strip().upper()
+                machine = str(plan_doc.get("machine", "")).strip()
                 if part_no and part_no not in ["NAN", "NONE", ""]:
                     saved_parts.add(part_no)
-                    print(f"   Saved: {part_no}")
+                    if part_no not in saved_machines_count:
+                        saved_machines_count[part_no] = set()
+                    if machine:
+                        saved_machines_count[part_no].add(machine)
+                    print(f"   Saved: {part_no} -> Machine: {machine}")
 
         except Exception as e:
             print(f"❌ Saved parts error: {e}")
 
         print(f"🔍 Saved parts set: {saved_parts}")
+        print(f"🔍 Saved machines count: {saved_machines_count}")
 
-        # 🔹 Find planned parts for TODAY
+        # 🔹 Find planned parts for TODAY - with machine tracking
+        # First pass: collect all planned machines for each part
+        planned_machines = {}  # {part_no: set of machines}
+
+        for row in plan.get("data", []):
+            # ✅ Multiple field name support + CLEANING
+            part_no_raw = (
+                row.get("Planned_Part_No")
+                or row.get("Part_No")
+                or row.get("Project")
+                or row.get("planned_part_no")
+                or ""
+            )
+
+            part_no = str(part_no_raw).strip().upper()
+
+            # Skip invalid parts
+            if not part_no or part_no in ["NAN", "NONE", "", "NULL"]:
+                continue
+
+            machine_raw = (
+                row.get("Machine_Number")
+                or row.get("Machine_ID")
+                or row.get("Customer", "")
+            )
+            machine = str(machine_raw).strip() if machine_raw else ""
+
+            # Debug: print what we're getting from row
+            if part_no:
+                print(
+                    f"   Raw row: Machine_Number={row.get('Machine_Number')}, Machine_ID={row.get('Machine_ID')}, Customer={row.get('Customer')}, Final machine={machine}"
+                )
+
+            # Track all machines for this part
+            if part_no not in planned_machines:
+                planned_machines[part_no] = set()
+            if machine:
+                planned_machines[part_no].add(machine)
+
+        print(f"🔍 All planned machines: {planned_machines}")
+
+        # Second pass: now calculate remaining and add parts
         parts = []
         seen_parts = set()
 
@@ -1101,6 +1149,10 @@ def get_today_planned_parts(request):
 
             # Skip invalid parts
             if not part_no or part_no in ["NAN", "NONE", "", "NULL"]:
+                continue
+
+            # Already processed this part?
+            if part_no in seen_parts:
                 continue
 
             machine_raw = (
@@ -1134,12 +1186,16 @@ def get_today_planned_parts(request):
                     is_planned_today = True
                     break
 
-            # ✅ CRITICAL: Only add if planned today AND not already saved
-            if (
-                is_planned_today
-                and part_no not in saved_parts
-                and part_no not in seen_parts
-            ):
+            # Calculate remaining machines (NOW we have complete planned_machines)
+            total_machine_count = len(planned_machines.get(part_no, set()))
+            saved_machine_count = len(saved_machines_count.get(part_no, set()))
+            remaining_machines = total_machine_count - saved_machine_count
+
+            print(
+                f"🔍 {part_no}: Planned {total_machine_count} machines, Saved {saved_machine_count} machines, Remaining: {remaining_machines}"
+            )
+
+            if is_planned_today and remaining_machines > 0:
                 seen_parts.add(part_no)
                 parts.append(
                     {
@@ -1148,11 +1204,17 @@ def get_today_planned_parts(request):
                         "schedule_qty": schedule_qty,
                         "output_per_day": output_per_day,
                         "total_qty": total_qty,
+                        "total_machines": total_machine_count,
+                        "saved_machines": saved_machine_count,
+                        "remaining_machines": remaining_machines,
                     }
                 )
-                print(f"✅ Added: {part_no} (planned today, not saved)")
+                print(
+                    f"✅ Added: {part_no} (planned today, {remaining_machines} machines remaining)"
+                )
 
         print(f"🔍 Final parts to show: {len(parts)}")
+
         return JsonResponse(
             {
                 "status": True,
@@ -1161,9 +1223,18 @@ def get_today_planned_parts(request):
                 "day": target_day,
                 "saved_count": len(saved_parts),
                 "total_planned_today": len(parts) + len(saved_parts),
+                "saved_machines_by_part": {
+                    k: list(v) for k, v in saved_machines_count.items()
+                },
                 "debug": {
                     "target_date": target_date_str,
+                    "planned_machines": {
+                        k: list(v) for k, v in planned_machines.items()
+                    },
                     "saved_parts": list(saved_parts),
+                    "saved_machines": {
+                        k: list(v) for k, v in saved_machines_count.items()
+                    },
                     "found_parts": [p["part_no"] for p in parts],
                 },
             }
@@ -1266,6 +1337,10 @@ def save_daily_plan(request):
         total_qty = data.get("total_qty", 0)
 
         today_str = datetime.now().strftime("%Y-%m-%d")
+
+        print(
+            f"💾 Saving: part_no='{part_no}', machine='{machine}', date='{today_str}'"
+        )
 
         daily_plan_collection = db["PMS_daily_planning"]
 

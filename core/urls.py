@@ -14,6 +14,7 @@ from core.views import planning
 from .views import (
     asspack,
     wipdashboard,
+    wip_report,
     mainviews,
     cell,
     partno,
@@ -122,6 +123,7 @@ Dashboard_OEEproject = [
     path("assignrole/", role.assignrole, name="assignrole"),
     path("get-role-name/", role.get_role_name, name="get_role_name"),
     path("wipdashboard/", wipdashboard.wipdasboard, name="wipdashboard"),
+    path("wip_report/", wip_report.wip_report, name="wip_report"),
     path("logs/", mainviews.view_logs, name="view_logs"),
     path("get-processes/", dailyplan.get_processes_by_part, name="get_processes"),
     path("get-machines/", dailyplan.get_machines_by_process, name="get_machines"),

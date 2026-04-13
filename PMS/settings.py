@@ -7,7 +7,7 @@ from celery.schedules import crontab
 import os
 from dotenv import load_dotenv
 import sys
-from core.oeetask import save_shiftwise_oee, save_daywise_oee
+from core.oeetask import save_shiftwise_oee, save_daywise_oee, save_wip_daily
 
 load_dotenv()
 
@@ -141,5 +141,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "shiftwiseoee",
         "schedule": crontab(hour=7, minute=55),  # 8:00 AM
         "kwargs": {"shift": "Shift 3"},
+    },
+    # WIP Dashboard: Save daily at 7:57 AM (data from 8 AM previous day to 8 AM today)
+    "save-wip-daily": {
+        "task": "save_wip_daily",
+        "schedule": crontab(hour=7, minute=57),
     },
 }
