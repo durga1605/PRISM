@@ -61,13 +61,8 @@ def wipdasboard(request):
     # Debug: Show IST times
     ist_start = shift_start + timedelta(hours=5, minutes=30)
     ist_end = shift_end + timedelta(hours=5, minutes=30)
-    logger.error(
-        f"8AM SHIFT IST: {ist_start.strftime('%Y-%m-%d %H:%M')} → {ist_end.strftime('%Y-%m-%d %H:%M')}"
-    )
+
     logger = logging.getLogger("django")
-    logger.error(f"[DEBUG] start_date from request: {start_date}")
-    logger.error(f"[DEBUG] end_date from request: {end_date}")
-    logger.error(f"[DEBUG] request method: {request.method}")
 
     selected_date = (
         datetime.strptime(start_date, "%Y-%m-%d").date()
@@ -94,11 +89,6 @@ def wipdasboard(request):
     monthly_planned_qty = 0
     daily_planned_qty = 0
 
-    # DEBUG: Print date key formats being searched
-
-    logger.error(f"[DEBUG] Selected date: {selected_date}")
-    logger.error(f"[DEBUG] Selected month: {selected_month}, day: {selected_day}")
-
     # Check if summary_row exists (contains correct totals from Excel)
     if (
         planning_data
@@ -118,9 +108,6 @@ def wipdasboard(request):
                 daily_planned_qty = summary_date_values[key] or 0
                 break
 
-        logger.error(
-            f"[DEBUG] Using summary_row: monthly={monthly_planned_qty}, daily={daily_planned_qty}"
-        )
     elif planning_data and "data" in planning_data:
         # Fallback: calculate from individual rows (old method)
         selected_date_key = str(selected_day)
@@ -131,17 +118,10 @@ def wipdasboard(request):
         selected_date_upper = f"{selected_day}-{selected_month.upper()}"  # "18-MAR"
         selected_date_lower = f"{selected_day}-{selected_month.lower()}"  # "18-mar"
 
-        logger.error(
-            f"[DEBUG] Searching for date keys: {selected_date_key}, {selected_date_formatted}, {selected_date_upper}, {selected_date_lower}"
-        )
-
         # Debug: Show sample of Date_Values from first row
         if planning_data["data"]:
             first_row = planning_data["data"][0]
             date_values_sample = first_row.get("Date_Values", {})
-            logger.error(
-                f"[DEBUG] Sample Date_Values keys: {list(date_values_sample.keys())[:10]}"
-            )
 
         for row in planning_data["data"]:
             # Get Total Qty for month
@@ -471,8 +451,6 @@ def wipdasboard(request):
     ist_shift_start = datetime.combine(selected_date, time(8, 0, 0))
     ist_shift_end = ist_shift_start + timedelta(days=1)
 
-    logger.error(f"[DEBUG] IST shift window: {ist_shift_start} → {ist_shift_end}")
-
     # Query pre_packing collection with IST naive datetime
     try:
         pre_packing_query = {
@@ -489,8 +467,6 @@ def wipdasboard(request):
 
         result = list(pre_packing_collection.aggregate(pre_packing_pipeline))
         pre_packing_count = result[0]["total_qr"] if result else 0
-
-        logger.error(f"[DEBUG] pre_packing count (IST 8AM-8AM): {pre_packing_count}")
 
         # Get sample to verify format
         sample_pre = pre_packing_collection.find_one(pre_packing_query)
@@ -541,10 +517,6 @@ def wipdasboard(request):
         result = list(packing_trace_collection.aggregate(packing_trace_pipeline))
         packing_trace_count = result[0]["total"] if result else 0
 
-        logger.error(
-            f"[DEBUG] Packing_Trace count (IST 8AM-8AM): {packing_trace_count}"
-        )
-
         # Get sample to verify format
         sample_packing = packing_trace_collection.find_one(packing_trace_query)
         if sample_packing:
@@ -561,10 +533,6 @@ def wipdasboard(request):
     total_work_order = packing_trace_count
 
     daily_planned_qty = pre_packing_count
-
-    logger.error(
-        f"[DEBUG] Final - Planned Qty: {daily_planned_qty}, Total Production FG: {total_work_order}"
-    )
 
     daily_planning_query = {
         "plant_code": plant_code,
@@ -609,8 +577,6 @@ def wipdasboard(request):
     ]
     machine_actual_data = list(trace_collection.aggregate(machine_actual_pipeline))
 
-    logger.error(f"[DEBUG] Machine Actual Data: {machine_actual_data}")
-
     # Create machine-wise plan vs actual data
     machine_plan_actual = []
 
@@ -652,37 +618,13 @@ def wipdasboard(request):
         machine_plan_actual, key=lambda x: x.get("machine", "")
     )
 
-    # logger.error(f"[DEBUG] Machine Plan vs Actual: {machine_plan_actual}")
-    # logger.error(f"[DEBUG] Daily Planning Data: {daily_planning_data}")
-
-    # Debug: Log the filtered data being returned
-    # Debug: Log the date filter being used
-    logger.error(f"[DEBUG] ========== DATE FILTER DEBUG ==========")
-    logger.error(f"[DEBUG] start_date: {start_date}, end_date: {end_date}")
     start_dt_debug, end_dt_debug = None, None
     if start_date and end_date:
         start_dt_debug, _ = get_shift_window_for_date(start_date)
         _, end_dt_debug = get_shift_window_for_date(end_date)
-    logger.error(f"[DEBUG] Query timestamp range: {start_dt_debug} to {end_dt_debug}")
-    logger.error(
-        f"[DEBUG] match_stage timestamp filter: {match_stage.get('timestamp', 'N/A')}"
-    )
 
     # Debug: Check if there are any records in trace_collection for the selected date
     debug_trace_count = trace_collection.count_documents(match_stage)
-    logger.error(f"[DEBUG] Trace collection count with filter: {debug_trace_count}")
-
-    logger.error(
-        f"[DEBUG] AJAX Response - revenue_loss_data count: {len(revenue_loss_data)}"
-    )
-    logger.error(
-        f"[DEBUG] AJAX Response - parts_used_data count: {len(parts_used_data)}"
-    )
-    logger.error(
-        f"[DEBUG] AJAX Response - work_order_progress_data count: {len(work_order_progress_data)}"
-    )
-    logger.error(f"[DEBUG] AJAX Response - machines_data count: {len(machines_data)}")
-    logger.error(f"[DEBUG] AJAX Response - machine_plan_actual: {machine_plan_actual}")
 
     context = {
         "revenue_loss_data": revenue_loss_data,
