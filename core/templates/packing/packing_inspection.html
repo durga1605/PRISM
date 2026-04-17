@@ -87,13 +87,17 @@
       const packingGroup = document.createElement('div');
       packingGroup.className = 'row packing-group mt-3';
       packingGroup.innerHTML = `
-        <div class="col-md-6 mb-2">
+        <div class="col-md-4 mb-2">
           <label>Packing Type</label>
           <input type="text" name="packing_type_${packingIndex}" class="form-control" required>
         </div>
-        <div class="col-md-4 mb-2">
+        <div class="col-md-3 mb-2">
           <label>Count</label>
           <input type="number" name="packing_count_${packingIndex}" class="form-control" required>
+        </div>
+        <div class="col-md-3 mb-2">
+          <label>IP Address</label>
+          <input type="text" name="packing_ip_${packingIndex}" class="form-control" >
         </div>
         <div class="col-md-2 d-flex align-items-end">
           <button type="button" class="btn btn-danger btn-sm remove-packing">Remove</button>
@@ -131,10 +135,12 @@
       packingGroups.forEach(group => {
         const typeInput = group.querySelector('input[name^="packing_type_"]');
         const countInput = group.querySelector('input[name^="packing_count_"]');
+        const ipInput = group.querySelector('input[name^="packing_ip_"]');
         if (typeInput && countInput) {
           packings.push({
             type: typeInput.value,
-            count: countInput.value
+            count: countInput.value,
+            ip_address: ipInput ? ipInput.value : ""
           });
         }
       });

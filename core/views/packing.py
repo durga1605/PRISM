@@ -91,11 +91,21 @@ def add_packing(request):
                     status=400,
                 )
 
+            packing_details = []
+            for p in packings:
+                packing_details.append(
+                    {
+                        "type": p.get("type"),
+                        "count": p.get("count"),
+                        "ip_address": p.get("ip_address", ""),
+                    }
+                )
+
             collection.insert_one(
                 {
                     "process_name": process_name,
                     "inspection_type": inspection_type,
-                    "packing_details": packings,
+                    "packing_details": packing_details,
                 }
             )
             log_traceability(

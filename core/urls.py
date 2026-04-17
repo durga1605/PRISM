@@ -124,6 +124,7 @@ Dashboard_OEEproject = [
     path("get-role-name/", role.get_role_name, name="get_role_name"),
     path("wipdashboard/", wipdashboard.wipdasboard, name="wipdashboard"),
     path("wip_report/", wip_report.wip_report, name="wip_report"),
+    path("wip_report_detail/", wip_report.wip_report_detail, name="wip_report_detail"),
     path("logs/", mainviews.view_logs, name="view_logs"),
     path("get-processes/", dailyplan.get_processes_by_part, name="get_processes"),
     path("get-machines/", dailyplan.get_machines_by_process, name="get_machines"),

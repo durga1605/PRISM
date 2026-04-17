@@ -997,6 +997,84 @@ def save_wip_daily(self):
                 trace_collection.aggregate(work_order_progress_pipeline)
             )
 
+            # 9. Machine plan vs actual data
+            daily_planning_collection = db["PMS_daily_planning"]
+
+            daily_planning_query = {
+                "plant_code": plant_code,
+                "plan_date": business_day.strftime("%Y-%m-%d"),
+            }
+
+            daily_planning_data = list(
+                daily_planning_collection.find(daily_planning_query)
+            )
+
+            # Get machine actual qty from trace
+            machine_actual_pipeline = [
+                {"$match": match_stage},
+                {
+                    "$group": {
+                        "_id": {
+                            "machine_id": "$machine_id",
+                            "work_order": "$work_order",
+                        },
+                        "work_order_count": {"$first": "$work_order_count"},
+                    }
+                },
+                {
+                    "$group": {
+                        "_id": "$_id.machine_id",
+                        "actual_qty": {"$sum": "$work_order_count"},
+                    }
+                },
+                {"$project": {"_id": 0, "machine": "$_id", "actual_qty": 1}},
+            ]
+            machine_actual_data = list(
+                trace_collection.aggregate(machine_actual_pipeline)
+            )
+
+            # Build machine plan vs actual
+            machine_plan_actual = []
+
+            # First, add machines from daily planning (with planned qty)
+            for plan in daily_planning_data:
+                machine_name = plan.get("machine", "")
+                planned_qty = plan.get("output_per_day", 0) or 0
+
+                # Find actual qty
+                actual_qty = 0
+                for act in machine_actual_data:
+                    if act.get("machine") == machine_name:
+                        actual_qty = act.get("actual_qty", 0) or 0
+                        break
+
+                machine_plan_actual.append(
+                    {
+                        "machine": machine_name,
+                        "planned_qty": planned_qty,
+                        "actual_qty": actual_qty,
+                    }
+                )
+
+            # Add machines with actual but no plan
+            for act in machine_actual_data:
+                machine_name = act.get("machine", "")
+                if not any(
+                    m.get("machine") == machine_name for m in machine_plan_actual
+                ):
+                    machine_plan_actual.append(
+                        {
+                            "machine": machine_name,
+                            "planned_qty": 0,
+                            "actual_qty": act.get("actual_qty", 0) or 0,
+                        }
+                    )
+
+            # Sort by machine name
+            machine_plan_actual = sorted(
+                machine_plan_actual, key=lambda x: x.get("machine", "")
+            )
+
             # Create the document to save
             wip_doc = {
                 "business_date": business_day.strftime("%Y-%m-%d"),
@@ -1018,6 +1096,7 @@ def save_wip_daily(self):
                 "machine_desc_ok_data": machine_desc_ok_data,
                 "parts_used_data": parts_used_data,
                 "work_order_progress": work_order_progress,
+                "machine_plan_actual": machine_plan_actual,
             }
 
             # Save to collection
