@@ -692,3 +692,31 @@ def wipdasboard(request):
     }
 
     return render(request, "Machinedashboard/wipdashboard.html", context_for_template)
+
+
+def get_parts_for_process(request):
+    """
+    Backward-compatible endpoint for older URL mappings.
+    Returns distinct part names filtered by process from PCB_Trace.
+    """
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"parts": []})
+
+    process = (request.GET.get("process") or "").strip()
+    if not process:
+        return JsonResponse({"parts": []})
+
+    db = get_db_connection_machine(plant_code)
+    trace_collection = db["PCB_Trace"]
+
+    parts = trace_collection.distinct(
+        "part_name",
+        {
+            "flag": {"$in": [0, 1]},
+            "$or": [{"process_name": process}, {"process": process}],
+        },
+    )
+    parts = sorted([part for part in parts if part])
+
+    return JsonResponse({"parts": parts})

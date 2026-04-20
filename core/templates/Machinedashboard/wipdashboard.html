@@ -128,7 +128,7 @@
 				<select name="process" class="form-select form-select-sm" id="process-select">
 					<option value="">All Processes</option>
 					{% for process in all_processes %}
-					<option value="{{ process }}" {% if process == selected_process %}selected{% endif %}>{{ process }}</option>
+					<option value="{{ process }}" '{% if process == selected_process %}' selected{% endif %}>{{ process }}</option>
 					{% endfor %}
 				</select>
 			</div>
@@ -137,7 +137,7 @@
 				<select name="part" class="form-select form-select-sm" id="part-select">
 					<option value="">All parts</option>
 					{% for part in all_parts %}
-					<option value="{{ part }}" {% if part == selected_part %}selected{% endif %}>{{ part }}</option>
+					<option value="{{ part }}" '{% if part == selected_part %}' selected{% endif %}>{{ part }}</option>
 					{% endfor %}
 				</select>
 			</div>

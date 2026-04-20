@@ -62,7 +62,7 @@
                     <div class="fw-bold text-danger fs-5">Overall OEE</div>
                     <h2 class="counter mt-3"><span id="overall_oee_value">{{ overall_summary.overall_oee }}%</span></h2>
                     <div class="progress mt-3" style="height: 6px;">
-                        <div id="overall_oee_progress" class="progress-bar bg-danger" style="width: {{ overall_summary.overall_oee }}%"></div>
+                        <div id="overall_oee_progress" class="progress-bar bg-danger" style="width: '{{ overall_summary.overall_oee }}%' "></div>
                     </div>
                 </div>
             </div>
@@ -74,7 +74,7 @@
                     <div class="fw-bold text-primary fs-5">Availability</div>
                     <h2 class="counter mt-3"><span id="availability_value">{{ overall_summary.availability }}%</span></h2>
                     <div class="progress mt-3" style="height: 6px;">
-                        <div id="availability_progress" class="progress-bar bg-primary" style="width: {{ overall_summary.availability }}%"></div>
+                        <div id="availability_progress" class="progress-bar bg-primary" style="width: '{{ overall_summary.availability }}%' "></div>
                     </div>
                 </div>
             </div>
@@ -86,7 +86,7 @@
                     <div class="fw-bold text-success fs-5">Performance</div>
                     <h2 class="counter mt-3"><span id="performance_value">{{ overall_summary.performance }}%</span></h2>
                     <div class="progress mt-3" style="height: 6px;">
-                        <div id="performance_progress" class="progress-bar bg-success" style="width: {{ overall_summary.performance }}%"></div>
+                        <div id="performance_progress" class="progress-bar bg-success" style="width: '{{ overall_summary.performance }}%' "></div>
                     </div>
                 </div>
             </div>
@@ -98,7 +98,7 @@
                     <div class="fw-bold text-warning fs-5">Quality</div>
                     <h2 class="counter mt-3"><span id="quality_value">{{ overall_summary.quality }}%</span></h2>
                     <div class="progress mt-3" style="height: 6px;">
-                        <div id="quality_progress" class="progress-bar bg-warning" style="width: {{ overall_summary.quality }}%"></div>
+                        <div id="quality_progress" class="progress-bar bg-warning" style="width: '{{ overall_summary.quality }}%' "></div>
                     </div>
                 </div>
             </div>

@@ -101,7 +101,7 @@ def calculate_daily_part_count(
     return total_count
 
 
-def get_stroke_count_8am_to_8am(db, machines):
+def get_stroke_count_8am_to_8am(db, machines, trace_collection="PCB_Trace"):
     """
     Get stroke count per machine for production shift:
     Today 8:00 AM IST → Tomorrow 8:00 AM IST
@@ -113,39 +113,66 @@ def get_stroke_count_8am_to_8am(db, machines):
     IST = timezone(timedelta(hours=5, minutes=30))
     now_ist = datetime.now(IST)
 
-    # Determine today's 8AM IST
     today_8am_ist = now_ist.replace(hour=8, minute=0, second=0, microsecond=0)
-
-    # If before 8AM, use yesterday 8AM
     if now_ist.hour < 8:
         today_8am_ist -= timedelta(days=1)
 
     tomorrow_8am_ist = today_8am_ist + timedelta(days=1)
 
-    # Convert to UTC for MongoDB
     start_utc = today_8am_ist.astimezone(timezone.utc)
     end_utc = tomorrow_8am_ist.astimezone(timezone.utc)
 
-    # Initialize with 0 so OFF machines still appear
     stroke_count_map = {machine: 0 for machine in machines}
 
-    pipeline = [
-        {
-            "$match": {
-                "machine_name": {"$in": machines},
-                "created_at": {"$gte": start_utc, "$lt": end_utc},
-            }
-        },
-        {
-            "$group": {
-                "_id": "$machine_name",
-                "total_stroke": {"$sum": "$stroke_count"},
-            }
-        },
-    ]
-
-    for doc in db["machine_status"].aggregate(pipeline):
-        stroke_count_map[doc["_id"]] = doc["total_stroke"]
+    if trace_collection == "work_order_entry":
+        pipeline = [
+            {
+                "$match": {
+                    "timestamp": {"$gte": start_utc, "$lt": end_utc},
+                    "$or": [
+                        {"machine_id": {"$in": machines}},
+                        {"machine_name": {"$in": machines}},
+                    ],
+                }
+            },
+            {
+                "$group": {
+                    "_id": {
+                        "$ifNull": [
+                            {
+                                "$cond": [
+                                    {"$in": ["$machine_name", machines]},
+                                    "$machine_name",
+                                    None,
+                                ]
+                            },
+                            "$machine_id",
+                        ]
+                    },
+                    "total_stroke": {"$sum": "$stroke_count"},
+                }
+            },
+        ]
+        for doc in db[trace_collection].aggregate(pipeline):
+            if doc["_id"] in stroke_count_map:
+                stroke_count_map[doc["_id"]] = doc["total_stroke"]
+    else:
+        pipeline = [
+            {
+                "$match": {
+                    "machine_name": {"$in": machines},
+                    "created_at": {"$gte": start_utc, "$lt": end_utc},
+                }
+            },
+            {
+                "$group": {
+                    "_id": "$machine_name",
+                    "total_stroke": {"$sum": "$stroke_count"},
+                }
+            },
+        ]
+        for doc in db["machine_status"].aggregate(pipeline):
+            stroke_count_map[doc["_id"]] = doc["total_stroke"]
 
     return stroke_count_map
 
@@ -223,7 +250,9 @@ def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
     return mbd_map
 
 
-def get_trace_count_map(db, machines, start_date_obj, end_date_obj):
+def get_trace_count_map(
+    db, machines, start_date_obj, end_date_obj, collection_name="PCB_Trace"
+):
     trace_data = {machine: 0 for machine in machines}
 
     pipeline = [
@@ -231,38 +260,75 @@ def get_trace_count_map(db, machines, start_date_obj, end_date_obj):
             "$match": {
                 "timestamp": {"$gte": start_date_obj, "$lt": end_date_obj},
                 "flag": 0,
-                "machine_id": {"$in": machines},
+                "$or": [
+                    {"machine_id": {"$in": machines}},
+                    {"machine_name": {"$in": machines}},
+                ],
             }
         },
-        {"$group": {"_id": "$machine_id", "total": {"$sum": "$work_order_count"}}},
+        {
+            "$group": {
+                "_id": {
+                    "$ifNull": [
+                        {
+                            "$cond": [
+                                {"$in": ["$machine_name", machines]},
+                                "$machine_name",
+                                None,
+                            ]
+                        },
+                        "$machine_id",
+                    ]
+                },
+                "total": {"$sum": {"$ifNull": ["$stroke_count", "$work_order_count"]}},
+            }
+        },
     ]
 
-    for d in db["PCB_Trace"].aggregate(pipeline):
-        trace_data[d["_id"]] = d["total"]
+    for d in db[collection_name].aggregate(pipeline):
+        if d["_id"] in trace_data:
+            trace_data[d["_id"]] = d["total"]
 
     return trace_data
 
 
-def get_rejected_count_map(db, machines, start_date_obj, end_date_obj):
+def get_rejected_count_map(
+    db, machines, start_date_obj, end_date_obj, collection_name="PCB_Trace"
+):
     rejected_data = {machine: 0 for machine in machines}
 
     pipeline = [
         {
             "$match": {
                 "timestamp": {"$gte": start_date_obj, "$lt": end_date_obj},
-                "machine_id": {"$in": machines},
+                "$or": [
+                    {"machine_id": {"$in": machines}},
+                    {"machine_name": {"$in": machines}},
+                ],
             }
         },
         {
             "$group": {
-                "_id": "$machine_id",
+                "_id": {
+                    "$ifNull": [
+                        {
+                            "$cond": [
+                                {"$in": ["$machine_name", machines]},
+                                "$machine_name",
+                                None,
+                            ]
+                        },
+                        "$machine_id",
+                    ]
+                },
                 "total_rejected": {"$sum": "$rejected_count"},
             }
         },
     ]
 
-    for d in db["PCB_Trace"].aggregate(pipeline):
-        rejected_data[d["_id"]] = d["total_rejected"]
+    for d in db[collection_name].aggregate(pipeline):
+        if d["_id"] in rejected_data:
+            rejected_data[d["_id"]] = d["total_rejected"]
 
     return rejected_data
 
@@ -438,7 +504,12 @@ def get_api_part_and_cycle_time(
 
 
 def calculate_bulk_oee_metrics_day(
-    db, machines, start_date_obj, end_date_obj, total_time_minutes
+    db,
+    machines,
+    start_date_obj,
+    end_date_obj,
+    total_time_minutes,
+    trace_collection="PCB_Trace",
 ):
 
     start_all = time.time()
@@ -491,8 +562,12 @@ def calculate_bulk_oee_metrics_day(
         db, machines, shift_start, shift_end  # ✅ FIXED
     )
 
-    rejected_data = get_rejected_count_map(db, machines, start_date_obj, end_date_obj)
-    trace_data = get_trace_count_map(db, machines, start_date_obj, end_date_obj)
+    rejected_data = get_rejected_count_map(
+        db, machines, start_date_obj, end_date_obj, trace_collection
+    )
+    trace_data = get_trace_count_map(
+        db, machines, start_date_obj, end_date_obj, trace_collection
+    )
 
     mbd_part_count_map = get_mbd_part_and_cycle_map(
         db, machines, shift_start, shift_end
@@ -511,7 +586,7 @@ def calculate_bulk_oee_metrics_day(
         60,
     )
 
-    stroke_count_map = get_stroke_count_8am_to_8am(db, machines)
+    stroke_count_map = get_stroke_count_8am_to_8am(db, machines, trace_collection)
 
     local_now = datetime.now(IST)
     local_today = local_now.date()
@@ -796,6 +871,7 @@ def machine_dashboard(request):
         return redirect("signin")
 
     db = get_db_connection_machine(plant_code)
+    trace_collection = "work_order_entry" if plant_code == "034" else "PCB_Trace"
     today = datetime.now().date()
 
     # Support both POST and GET filter submission
@@ -845,7 +921,12 @@ def machine_dashboard(request):
     total_time_minutes = 22.5 * 60
 
     oee_results = calculate_bulk_oee_metrics_day(
-        db, filtered_machines, start_date_obj, end_date_obj, total_time_minutes
+        db,
+        filtered_machines,
+        start_date_obj,
+        end_date_obj,
+        total_time_minutes,
+        trace_collection=trace_collection,
     )
 
     # Filter results if a specific machine is selected
@@ -1076,25 +1157,44 @@ def machine_dashboard(request):
     # =====================
     # Planned vs Actual (8AM to 8AM)
     # =====================
-    # Planned: sum of work_order_qty from PCB_Trace (flag=0) for the shift window
+    # Planned: first planned_qty per machine in shift (DB value, not summed across WOs)
     plan_pipeline = [
         {
             "$match": {
                 "timestamp": {"$gte": shift_start, "$lt": shift_end},
                 "flag": 0,
-                "machine_id": {"$in": filtered_machines},
+                "$or": [
+                    {"machine_id": {"$in": filtered_machines}},
+                    {"machine_name": {"$in": filtered_machines}},
+                ],
             }
         },
+        {"$sort": {"timestamp": 1}},
         {
             "$group": {
-                "_id": "$machine_id",
-                "planned_qty": {"$sum": "$work_order_qty"},
+                "_id": {
+                    "$ifNull": [
+                        {
+                            "$cond": [
+                                {"$in": ["$machine_name", filtered_machines]},
+                                "$machine_name",
+                                None,
+                            ]
+                        },
+                        "$machine_id",
+                    ]
+                },
+                "planned_qty": {
+                    "$first": {"$ifNull": ["$planned_qty", "$work_order_qty"]}
+                },
             }
         },
     ]
 
-    plan_data = list(db["PCB_Trace"].aggregate(plan_pipeline))
-    plan_map = {p["_id"]: p["planned_qty"] for p in plan_data}
+    plan_data = list(db[trace_collection].aggregate(plan_pipeline))
+    plan_map = {
+        p["_id"]: p["planned_qty"] for p in plan_data if p["_id"] in filtered_machines
+    }
 
     # Actual: from oee_results (already calculated using API/MBD/Trace fallback)
     planned_vs_actual = []
@@ -1119,18 +1219,33 @@ def machine_dashboard(request):
                 "$match": {
                     "timestamp": {"$gte": shift_start, "$lt": shift_end},
                     "flag": {"$in": [0, 1]},
-                    "machine_id": {"$in": filtered_machines},
+                    "$or": [
+                        {"machine_id": {"$in": filtered_machines}},
+                        {"machine_name": {"$in": filtered_machines}},
+                    ],
                 }
             },
             {
                 "$group": {
-                    "_id": "$machine_id",
+                    "_id": {
+                        "$ifNull": [
+                            {
+                                "$cond": [
+                                    {"$in": ["$machine_name", filtered_machines]},
+                                    "$machine_name",
+                                    None,
+                                ]
+                            },
+                            "$machine_id",
+                        ]
+                    },
                     "actual_qty": {"$sum": "$work_order_count"},
                 }
             },
         ]
-        for doc in db["PCB_Trace"].aggregate(actual_pipeline):
-            actual_map[doc["_id"]] = doc.get("actual_qty", 0) or 0
+        for doc in db[trace_collection].aggregate(actual_pipeline):
+            if doc["_id"] in filtered_machines:
+                actual_map[doc["_id"]] = doc.get("actual_qty", 0) or 0
     except Exception:
         pass
 
