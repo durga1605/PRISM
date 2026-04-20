@@ -191,13 +191,12 @@ def run_wip_daily():
             total_production = sum(item["production_count"] for item in production_data)
             total_part_count = len(production_data)
 
-            # 2. Planned Qty from pre_packing
+            # 2. Planned Qty from pre_packing (same as dashboard)
+            pre_packing_query = {
+                "submitted_at": {"$gte": shift_start_ist, "$lt": shift_end_ist}
+            }
             pre_packing_pipeline = [
-                {
-                    "$match": {
-                        "submitted_at": {"$gte": shift_start_ist, "$lt": shift_end_ist}
-                    }
-                },
+                {"$match": pre_packing_query},
                 {"$group": {"_id": None, "total_qr": {"$sum": 1}}},
             ]
             pre_packing_result = list(
@@ -205,39 +204,30 @@ def run_wip_daily():
             )
             planned_qty = pre_packing_result[0]["total_qr"] if pre_packing_result else 0
 
-            # 3. Total Production FG from Packing_Trace
+            # 3. Total Production FG from Packing_Trace (same as dashboard)
             packing_trace_pipeline = [
                 {
                     "$match": {
-                        "created_date": {"$gte": shift_start_ist, "$lt": shift_end_ist},
-                        "scanned_codes": {"$exists": True, "$ne": []},
+                        "created_date": {"$gte": shift_start_ist, "$lt": shift_end_ist}
                     }
                 },
-                {
-                    "$project": {
-                        "filtered_codes": {
-                            "$filter": {
-                                "input": "$scanned_codes",
-                                "as": "code",
-                                "cond": {
-                                    "$not": {
-                                        "$regexMatch": {
-                                            "input": "$$code",
-                                            "regex": "^LGB",
-                                        }
-                                    }
-                                },
-                            }
-                        }
-                    }
-                },
-                {"$project": {"count": {"$size": "$filtered_codes"}}},
+                {"$project": {"count": {"$size": "$scanned_codes"}}},
                 {"$group": {"_id": None, "total": {"$sum": "$count"}}},
             ]
             packing_result = list(
                 packing_trace_collection.aggregate(packing_trace_pipeline)
             )
             total_fg = packing_result[0]["total"] if packing_result else 0
+
+            # Fetch daily_planning_data for machine_plan_actual
+            daily_planning_collection = db["PMS_daily_planning"]
+            daily_planning_query = {
+                "plant_code": plant_code,
+                "plan_date": business_day.strftime("%Y-%m-%d"),
+            }
+            daily_planning_data = list(
+                daily_planning_collection.find(daily_planning_query)
+            )
 
             # 4. Revenue loss from rejections
             rejection_pipeline = [
@@ -364,19 +354,7 @@ def run_wip_daily():
                 trace_collection.aggregate(work_order_progress_pipeline)
             )
 
-            # 9. Machine plan vs actual data
-            daily_planning_collection = db["PMS_daily_planning"]
-
-            daily_planning_query = {
-                "plant_code": plant_code,
-                "plan_date": business_day.strftime("%Y-%m-%d"),
-            }
-
-            daily_planning_data = list(
-                daily_planning_collection.find(daily_planning_query)
-            )
-
-            # Get machine actual qty from trace
+            # 9. Machine plan vs actual data (using already fetched daily_planning_data)
             machine_actual_pipeline = [
                 {"$match": match_stage},
                 {
@@ -406,7 +384,12 @@ def run_wip_daily():
             # First, add machines from daily planning (with planned qty)
             for plan in daily_planning_data:
                 machine_name = plan.get("machine", "")
-                planned_qty = plan.get("output_per_day", 0) or 0
+                planned_qty = (
+                    plan.get("schedule_qty")
+                    or plan.get("output_per_day")
+                    or plan.get("total_qty")
+                    or 0
+                )
 
                 # Find actual qty
                 actual_qty = 0

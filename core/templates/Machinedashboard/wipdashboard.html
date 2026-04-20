@@ -128,7 +128,7 @@
 				<select name="process" class="form-select form-select-sm" id="process-select">
 					<option value="">All Processes</option>
 					{% for process in all_processes %}
-					<option value="{{ process }}" '{% if process == selected_process %}' selected{% endif %}>{{ process }}</option>
+					<option value="{{ process }}" {% if process == selected_process %}selected{% endif %}>{{ process }}</option>
 					{% endfor %}
 				</select>
 			</div>
@@ -137,8 +137,7 @@
 				<select name="part" class="form-select form-select-sm" id="part-select">
 					<option value="">All parts</option>
 					{% for part in all_parts %}
-					{{part}}
-					<option value="{{ part }}" '{% if part == selected_part %}' selected{% endif %}>{{ part }}</option>
+					<option value="{{ part }}" {% if part == selected_part %}selected{% endif %}>{{ part }}</option>
 					{% endfor %}
 				</select>
 			</div>
@@ -187,7 +186,7 @@
 				</div>
 			</div>
 		</div>
-		<!-- <div class="col-6 col-lg-2 mb-2">
+		<div class="col-6 col-lg-2 mb-2">
 			<div class="card shadow-sm">
 				<div class="card-body p-2">
 					<div class="d-flex align-items-center justify-content-between">
@@ -198,12 +197,12 @@
 						</div>
 						<div class="text-end">
 							<h1 id="total_production" class="text-success counter">{{ total_production }}</h1>
-							<p class="mb-0" style="color: #16a34a; font-size: 0.8rem;">{{ current_date }} Actual Qty</p>
+							<p class="mb-0" style="color: #16a34a; font-size: 0.8rem;">WIP In Count</p>
 						</div>
 					</div>
 				</div>
 			</div>
-		</div> -->
+		</div>
 		<div class="col-6 col-lg-2 mb-2">
 			<div class="card shadow-sm">
 				<div class="card-body p-2">

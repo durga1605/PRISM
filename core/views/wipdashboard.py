@@ -241,205 +241,220 @@ def wipdasboard(request):
     if selected_process:
         match_stage["process_name"] = selected_process
 
-    # Production data
-    production_pipeline = [
+    # OPTIMIZATION: Combine all aggregations into single $facet pipeline
+    combined_pipeline = [
         {"$match": match_stage},
-        # ✅ Step 1: Sort by latest timestamp
-        {"$sort": {"timestamp": -1}},
-        # ✅ Step 2: Take latest record per work_order
         {
-            "$group": {
-                "_id": "$work_order",
-                "part": {"$first": "$part_name"},
-                "work_order_count": {"$first": "$work_order_count"},
-                "rejected_count": {"$first": "$rejected_count"},
-            }
-        },
-        # ✅ Step 3: Group by part
-        {
-            "$group": {
-                "_id": "$part",
-                "work_order_count": {"$sum": "$work_order_count"},
-                "rejected_count": {"$sum": "$rejected_count"},
-            }
-        },
-        # ✅ Final format
-        {
-            "$project": {
-                "_id": 0,
-                "part": "$_id",
-                "work_order_count": 1,
-                "rejected_count": 1,
-                "production_count": {
-                    "$subtract": ["$work_order_count", "$rejected_count"]
-                },
+            "$facet": {
+                # Production data by part
+                "production": [
+                    {"$sort": {"timestamp": -1}},
+                    {
+                        "$group": {
+                            "_id": "$work_order",
+                            "part": {"$first": "$part_name"},
+                            "work_order_count": {"$first": "$work_order_count"},
+                            "rejected_count": {"$first": "$rejected_count"},
+                        }
+                    },
+                    {
+                        "$group": {
+                            "_id": "$part",
+                            "work_order_count": {"$sum": "$work_order_count"},
+                            "rejected_count": {"$sum": "$rejected_count"},
+                        }
+                    },
+                    {
+                        "$project": {
+                            "_id": 0,
+                            "part": "$_id",
+                            "work_order_count": 1,
+                            "rejected_count": 1,
+                            "production_count": {
+                                "$subtract": ["$work_order_count", "$rejected_count"]
+                            },
+                        }
+                    },
+                ],
+                # Parts used data
+                "parts_used": [
+                    {
+                        "$group": {
+                            "_id": "$part_name",
+                            "work_orders": {"$addToSet": "$work_order"},
+                        }
+                    },
+                    {
+                        "$project": {
+                            "part_name": "$_id",
+                            "work_order_count": {"$size": "$work_orders"},
+                            "_id": 0,
+                        }
+                    },
+                ],
+                # Rejection data grouped by work_order + part
+                "rejection_by_wo": [
+                    {
+                        "$group": {
+                            "_id": "$work_order",
+                            "total_rejected": {"$sum": "$rejected_count"},
+                            "part": {"$first": "$part_name"},
+                        }
+                    },
+                    {
+                        "$project": {
+                            "_id": 0,
+                            "work_order": "$_id",
+                            "part": 1,
+                            "total_rejected": 1,
+                        }
+                    },
+                ],
+                # Work order progress
+                "work_order_progress": [
+                    {
+                        "$group": {
+                            "_id": "$work_order",
+                            "part": {"$first": "$part_name"},
+                            "total_count": {"$first": "$work_order_count"},
+                            "rejected_count": {
+                                "$sum": {
+                                    "$cond": [
+                                        {"$in": ["$flag", [0, 1]]},
+                                        "$rejected_count",
+                                        0,
+                                    ]
+                                }
+                            },
+                        }
+                    },
+                    {
+                        "$project": {
+                            "_id": 0,
+                            "work_order": "$_id",
+                            "part": 1,
+                            "total_count": 1,
+                            "rejected_count": 1,
+                            "passed_count": {
+                                "$subtract": ["$total_count", "$rejected_count"]
+                            },
+                        }
+                    },
+                ],
+                # Machine data
+                "machines": [
+                    {
+                        "$group": {
+                            "_id": {"machine_id": "$machine_id"},
+                            "parts": {"$addToSet": "$part_name"},
+                            "work_orders": {"$addToSet": "$work_order"},
+                            "total_records": {"$sum": 1},
+                        }
+                    },
+                    {
+                        "$project": {
+                            "_id": 0,
+                            "machine_id": "$_id.machine_id",
+                            "parts": 1,
+                            "work_orders": 1,
+                            "total_records": 1,
+                            "parts_count": {"$size": "$parts"},
+                            "work_orders_count": {"$size": "$work_orders"},
+                        }
+                    },
+                    {"$sort": {"machine_id": 1}},
+                ],
+                # Machine description + ok_qty
+                "machine_desc_ok_qty": [
+                    {
+                        "$group": {
+                            "_id": "$machine_description",
+                            "ok_qty": {"$sum": "$ok_qty"},
+                        }
+                    },
+                    {
+                        "$project": {
+                            "_id": 0,
+                            "machine_description": {"$ifNull": ["$_id", "Unknown"]},
+                            "ok_qty": 1,
+                        }
+                    },
+                    {"$sort": {"ok_qty": -1}},
+                ],
+                # Summary counts (distinct)
+                "summary": [
+                    {
+                        "$group": {
+                            "_id": None,
+                            "all_parts": {"$addToSet": "$part_name"},
+                            "all_work_orders": {"$addToSet": "$work_order"},
+                            "all_processes": {"$addToSet": "$process_name"},
+                        }
+                    },
+                    {
+                        "$project": {
+                            "_id": 0,
+                            "all_parts": 1,
+                            "all_work_orders": 1,
+                            "all_processes": 1,
+                            "part_count": {"$size": "$all_parts"},
+                            "work_order_count": {"$size": "$all_work_orders"},
+                        }
+                    },
+                ],
             }
         },
     ]
 
-    production_data = list(trace_collection.aggregate(production_pipeline))
+    combined_results = list(trace_collection.aggregate(combined_pipeline))
+    results = combined_results[0] if combined_results else {}
 
-    # Parts used data
-    parts_used_data = list(
-        trace_collection.aggregate(
-            [
-                {"$match": match_stage},
-                {
-                    "$group": {
-                        "_id": "$part_name",
-                        "work_orders": {"$addToSet": "$work_order"},
-                    }
-                },
-                {
-                    "$project": {
-                        "part_name": "$_id",
-                        "work_order_count": {"$size": "$work_orders"},
-                        "_id": 0,
-                    }
-                },
-            ]
-        )
-    )
+    production_data = results.get("production", [])
+    parts_used_data = results.get("parts_used", [])
+    rejection_data = results.get("rejection_by_wo", [])
+    work_order_progress_data = results.get("work_order_progress", [])
+    machines_data = results.get("machines", [])
+    machine_description_ok_qty_data = results.get("machine_desc_ok_qty", [])
+    summary_data = results.get("summary", [{}])[0] if results.get("summary") else {}
 
-    # Rejection data for revenue loss
-    rejection_pipeline = [
-        {"$match": match_stage},
-        {
-            "$group": {
-                "_id": "$work_order",
-                "total_rejected": {"$sum": "$rejected_count"},
-                "part": {"$first": "$part_name"},
-            }
-        },
-    ]
-
-    rejection_data = list(trace_collection.aggregate(rejection_pipeline))
-
-    # Calculate revenue loss
-    revenue_loss_data = []
-    for item in rejection_data:
-        total_rejected = item["total_rejected"]
-        part = item["part"]
-        work_order = item["_id"]
-
-        cost_doc = cost_collection.find_one({"part_name": part})
-        if cost_doc and "partcost" in cost_doc:
-            part_cost = cost_doc["partcost"]
-            loss = total_rejected * part_cost
-
-            revenue_loss_data.append(
-                {
-                    "work_order": work_order,
-                    "part": part,
-                    "loss": loss,
-                    "total_rejected": total_rejected,
-                }
-            )
-
-    # Work order progress data
-    work_order_progress_data = list(
-        trace_collection.aggregate(
-            [
-                {"$match": match_stage},
-                {
-                    "$group": {
-                        "_id": "$work_order",
-                        "part": {"$first": "$part_name"},
-                        # ✅ TAKE COUNT ONLY ONCE
-                        "total_count": {"$first": "$work_order_count"},
-                        # Rejection can still be summed
-                        "rejected_count": {
-                            "$sum": {
-                                "$cond": [
-                                    {"$in": ["$flag", [0, 1]]},
-                                    "$rejected_count",
-                                    0,
-                                ]
-                            }
-                        },
-                    }
-                },
-                {
-                    "$project": {
-                        "_id": 0,
-                        "work_order": "$_id",
-                        "part": 1,
-                        "total_count": 1,
-                        "rejected_count": 1,
-                        "passed_count": {
-                            "$subtract": ["$total_count", "$rejected_count"]
-                        },
-                    }
-                },
-            ]
-        )
-    )
-
-    # Machine data
-    machines_data = list(
-        trace_collection.aggregate(
-            [
-                {"$match": match_stage},
-                {
-                    "$group": {
-                        "_id": {"machine_id": "$machine_id"},
-                        "parts": {"$addToSet": "$part_name"},
-                        "work_orders": {"$addToSet": "$work_order"},
-                        "total_records": {"$sum": 1},
-                    }
-                },
-                {
-                    "$project": {
-                        "_id": 0,
-                        "machine_id": "$_id.machine_id",
-                        "parts": 1,
-                        "work_orders": 1,
-                        "total_records": 1,
-                        "parts_count": {"$size": "$parts"},
-                        "work_orders_count": {"$size": "$work_orders"},
-                    }
-                },
-                {"$sort": {"machine_id": 1}},
-            ]
-        )
-    )
-
-    # New chart data: machine_description + ok_qty (from PCB_Trace)
-    machine_description_ok_qty_data = list(
-        trace_collection.aggregate(
-            [
-                {"$match": match_stage},
-                {
-                    "$group": {
-                        "_id": "$machine_description",
-                        "ok_qty": {"$sum": "$ok_qty"},
-                    }
-                },
-                {
-                    "$project": {
-                        "_id": 0,
-                        "machine_description": {"$ifNull": ["$_id", "Unknown"]},
-                        "ok_qty": 1,
-                    }
-                },
-                {"$sort": {"ok_qty": -1}},
-            ]
-        )
-    )
-
-    # Summary counts
-    all_parts = trace_collection.distinct("part_name", match_stage)
-    total_part_count = len(all_parts)
-
-    # Get distinct process_name for dropdown from pre_packing collection
+    # Get all parts and processes for dropdowns (unfiltered - all unique values)
+    all_parts = trace_collection.distinct("part_name", {"flag": {"$in": [0, 1]}})
     all_processes = pre_packing_collection.distinct("process_name", {})
 
-    unique_work_orders = trace_collection.distinct("work_order", match_stage)
-    total_work_order_count = len(unique_work_orders)
+    # Get filtered summary data from facet
+    summary_data = results.get("summary", [{}])[0] if results.get("summary") else {}
+    total_part_count = summary_data.get("part_count", 0)
+    unique_work_orders = summary_data.get("all_work_orders", [])
+    total_work_order_count = summary_data.get("work_order_count", 0)
 
     total_work_order = sum(item["work_order_count"] for item in production_data)
     total_rejected = sum(item["rejected_count"] for item in production_data)
     total_production = sum(item["production_count"] for item in production_data)
+
+    # Calculate revenue loss with bulk lookup
+    revenue_loss_data = []
+    if rejection_data:
+        parts_in_rejection = list(set(item["part"] for item in rejection_data))
+        cost_docs = {
+            doc["part_name"]: doc
+            for doc in cost_collection.find({"part_name": {"$in": parts_in_rejection}})
+        }
+        for item in rejection_data:
+            total_rejected = item["total_rejected"]
+            part = item["part"]
+            work_order = item["work_order"]
+            cost_doc = cost_docs.get(part)
+            if cost_doc and "partcost" in cost_doc:
+                part_cost = cost_doc["partcost"]
+                loss = total_rejected * part_cost
+                revenue_loss_data.append(
+                    {
+                        "work_order": work_order,
+                        "part": part,
+                        "loss": loss,
+                        "total_rejected": total_rejected,
+                    }
+                )
 
     # Get count from pre_packing collection (qr_code count for shift window 8AM-8AM IST)
     # This will be shown in "Planned Qty" card
@@ -534,18 +549,13 @@ def wipdasboard(request):
 
     daily_planned_qty = pre_packing_count
 
+    # Optimized: filter by plan_date at database level instead of fetching all and filtering in Python
     daily_planning_query = {
         "plant_code": plant_code,
+        "plan_date": start_date,
     }
 
-    daily_planning_data = list(
-        daily_planning_collection.find(daily_planning_query).sort("plan_date", -1)
-    )
-
-    # Filter manually for selected date
-    daily_planning_data = [
-        d for d in daily_planning_data if d.get("plan_date") == start_date
-    ]
+    daily_planning_data = list(daily_planning_collection.find(daily_planning_query))
 
     if start_date and end_date:
         act_start_dt, _ = get_8am_shift_window(start_date)  # ← CHANGED
@@ -617,14 +627,6 @@ def wipdasboard(request):
     machine_plan_actual = sorted(
         machine_plan_actual, key=lambda x: x.get("machine", "")
     )
-
-    start_dt_debug, end_dt_debug = None, None
-    if start_date and end_date:
-        start_dt_debug, _ = get_shift_window_for_date(start_date)
-        _, end_dt_debug = get_shift_window_for_date(end_date)
-
-    # Debug: Check if there are any records in trace_collection for the selected date
-    debug_trace_count = trace_collection.count_documents(match_stage)
 
     context = {
         "revenue_loss_data": revenue_loss_data,

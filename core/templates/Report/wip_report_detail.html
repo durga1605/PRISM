@@ -113,7 +113,7 @@
             <input type="date" name="end_date" id="end-date" class="form-control" placeholder="End Date">
         </div>
         <div class="col-md-3">
-            <input type="text" name="machine" class="form-control" placeholder="Machine ID" value="{{ machine_filter }}" oninput="this.value = this.value.replace(/\s+/g, '')">
+            <input type="text" name="part" class="form-control" placeholder="Part Number" value="{{ part_filter }}" oninput="this.value = this.value.replace(/\s+/g, '')">
         </div>
 
         <div class="col-md-3">
@@ -202,109 +202,113 @@
             placeholder: "No data found",
             pagination: "local",
             paginationSize: 25,
-            data: {{ table_data|safe }},
-            columns: [
-                { title: "Date", field: "date", formatter: c => c.getValue()?.substring(0, 10) },
-                { title: "Machine ID", field: "machine_id" },
-                { title: "Planned Qty", field: "planned_qty", hozAlign: "center" },
-                { title: "Actual Qty", field: "actual_qty", hozAlign: "center" },
-                { title: "Variance", field: "variance", hozAlign: "center" },
-            ],
+            data: {{ table_data| safe }},
+        columns: [
+        { title: "Date", field: "date", formatter: c => c.getValue()?.substring(0, 10) },
+        { title: "Part Name", field: "part" },
+        { title: "Process Name", field: "process_name" },
+        { title: "Planned Qty FG", field: "planned_qty_fg", hozAlign: "center" },
+        { title: "Production Qty FG", field: "production_qty_fg", hozAlign: "center" },
+        { title: "Production Qty WIP In", field: "production_qty_wip", hozAlign: "center" },
+        { title: "Planned Qty (Machines)", field: "planned_qty_machines", hozAlign: "center" },
+        { title: "Rework Qty", field: "rework_qty", hozAlign: "center" },
+        { title: "Rejection Qty", field: "rejection_qty", hozAlign: "center" },
+    ],
         });
 
-        function renderRows(data) {
-            wipTable.setData(data || []);
+    function renderRows(data) {
+        wipTable.setData(data || []);
+    }
+
+    $('#filterBtn').click(function () {
+        $('#loading').show();
+
+        $.ajax({
+            url: "{% url 'wip_report_detail' %}",
+            type: "POST",
+            data: $('#filterForm').serialize(),
+            dataType: "json",
+            headers: {
+                'X-CSRFToken': getCSRFToken(),
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            success: function (resp) {
+                renderRows(resp.table_data);
+            },
+            complete: function () {
+                $('#loading').hide();
+            },
+            error: function () {
+                alert("Error loading report");
+            }
+        });
+    });
+
+    $('#clearBtn').click(function () {
+        $('#filterForm')[0].reset();
+        setTodayDates();
+        $('#filterBtn').click();
+    });
+
+    /* ================= EXCEL ================= */
+
+    $('#generateExcel').click(function (e) {
+        e.preventDefault();
+        wipTable.download("xlsx", "WIP_Detail_Report.xlsx", {
+            sheetName: "WIP Detail Report"
+        });
+    });
+
+    /* ================= LOAD LOGOS ================= */
+
+    Promise.all([
+        loadImageAsBase64("{% static 'assets/images/LGB_Logo.png' %}"),
+        loadImageAsBase64("{% static 'assets/images/Rolon_Logo.png' %}")
+    ]).then(([left, right]) => {
+        leftLogoBase64 = left;
+        rightLogoBase64 = right;
+        console.log("PDF Logos loaded");
+    });
+
+    /* ================= PDF ================= */
+
+    $('#generatePdf').click(function (e) {
+        e.preventDefault();
+
+        if (!leftLogoBase64 || !rightLogoBase64) {
+            alert("Logos are loading, try again");
+            return;
         }
 
-        $('#filterBtn').click(function () {
-            $('#loading').show();
+        wipTable.download("pdf", "WIP_Detail_Report.pdf", {
+            orientation: "landscape",
+            title: " ",
+            autoTable: {
+                margin: { top: 65 },
+                styles: { fontSize: 8 },
+                headStyles: {
+                    fillColor: [39, 55, 111],
+                    textColor: 255,
+                },
+                didDrawPage: function (data) {
+                    const doc = data.doc;
+                    const pageWidth = doc.internal.pageSize.getWidth();
 
-            $.ajax({
-                url: "{% url 'wip_report_detail' %}",
-                type: "POST",
-                data: $('#filterForm').serialize(),
-                dataType: "json",
-                headers: {
-                    'X-CSRFToken': getCSRFToken(),
-                    'X-Requested-With': 'XMLHttpRequest'
-                },
-                success: function (resp) {
-                    renderRows(resp.table_data);
-                },
-                complete: function () {
-                    $('#loading').hide();
-                },
-                error: function () {
-                    alert("Error loading report");
+                    doc.addImage(leftLogoBase64, "PNG", 20, 15, 55, 18);
+                    doc.addImage(rightLogoBase64, "PNG", pageWidth - 75, 15, 55, 18);
+
+                    doc.setFontSize(14);
+                    doc.text("WIP DETAIL REPORT", pageWidth / 2, 32, { align: "center" });
                 }
-            });
-        });
-
-        $('#clearBtn').click(function () {
-            $('#filterForm')[0].reset();
-            setTodayDates();
-            $('#filterBtn').click();
-        });
-
-        /* ================= EXCEL ================= */
-
-        $('#generateExcel').click(function (e) {
-            e.preventDefault();
-            wipTable.download("xlsx", "WIP_Detail_Report.xlsx", {
-                sheetName: "WIP Detail Report"
-            });
-        });
-
-        /* ================= LOAD LOGOS ================= */
-
-        Promise.all([
-            loadImageAsBase64("{% static 'assets/images/LGB_Logo.png' %}"),
-            loadImageAsBase64("{% static 'assets/images/Rolon_Logo.png' %}")
-        ]).then(([left, right]) => {
-            leftLogoBase64 = left;
-            rightLogoBase64 = right;
-            console.log("PDF Logos loaded");
-        });
-
-        /* ================= PDF ================= */
-
-        $('#generatePdf').click(function (e) {
-            e.preventDefault();
-
-            if (!leftLogoBase64 || !rightLogoBase64) {
-                alert("Logos are loading, try again");
-                return;
             }
-
-            wipTable.download("pdf", "WIP_Detail_Report.pdf", {
-                orientation: "landscape",
-                title: " ",
-                autoTable: {
-                    margin: { top: 65 },
-                    styles: { fontSize: 8 },
-                    headStyles: {
-                        fillColor: [39, 55, 111],
-                        textColor: 255,
-                    },
-                    didDrawPage: function (data) {
-                        const doc = data.doc;
-                        const pageWidth = doc.internal.pageSize.getWidth();
-
-                        doc.addImage(leftLogoBase64, "PNG", 20, 15, 55, 18);
-                        doc.addImage(rightLogoBase64, "PNG", pageWidth - 75, 15, 55, 18);
-
-                        doc.setFontSize(14);
-                        doc.text("WIP DETAIL REPORT", pageWidth / 2, 32, { align: "center" });
-                    }
-                }
-            });
         });
+    });
 
-        /* ================= AUTO LOAD ================= */
+    /* ================= AUTO LOAD ================= */
 
-        {% if not table_data %}
-        $('#filterBtn').click();
-        {% endif %}
+    {% if not table_data %}
+    $('#filterBtn').click();
+    {% endif %}
     });
 </script>
 
