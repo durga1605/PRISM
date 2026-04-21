@@ -281,18 +281,48 @@ def tool_history_page(request, tool_number):
 
     # ---------- AJAX FOR TABULATOR ----------
     if request.GET.get("ajax") == "1":
+        mode = (request.GET.get("mode") or "production").strip().lower()
+
+        if mode == "calibration":
+            calib_col = db["tool_calibration_history"]
+            rows = []
+            for d in calib_col.find({"tool_number": tool_number}).sort(
+                "calibration_date", -1
+            ):
+                calibration_date = d.get("calibration_date")
+                rows.append(
+                    {
+                        "tool_number": tool_number,
+                        "calibration_date": (
+                            calibration_date.strftime("%Y-%m-%d")
+                            if isinstance(calibration_date, datetime)
+                            else "-"
+                        ),
+                        "service_by": d.get("service_by", "-"),
+                        "issued_location": d.get("issued_location", "-"),
+                        "status": d.get("status", "-"),
+                        "duration_minutes": d.get("duration_minutes", 0),
+                        "approved_by": d.get("approved_by", "-"),
+                        "created_at": str(d.get("created_at", ""))[:19],
+                    }
+                )
+            return JsonResponse({"rows": rows})
 
         rows = []
         for h in tool.get("entries", []):
+            entry_date = h.get("date")
             rows.append(
                 {
                     "tool_number": tool_number,
                     "qty": h.get("qty"),
-                    "date": h.get("date").strftime("%Y-%m-%d"),
+                    "date": (
+                        entry_date.strftime("%Y-%m-%d")
+                        if isinstance(entry_date, datetime)
+                        else "-"
+                    ),
                     "created_at": str(h.get("created_at", ""))[:19],
                 }
             )
-
         return JsonResponse({"rows": rows})
 
     # ---------- PAGE LOAD ----------
@@ -328,21 +358,25 @@ def tool_calibration_page(request, tool_number):
         filename = fs.save(file.name, file)
         file_url = fs.url(filename)
 
+        IST = ZoneInfo("Asia/Kolkata")
+        calibration_date = datetime.strptime(
+            request.POST["calibration_date"], "%Y-%m-%d"
+        ).replace(tzinfo=IST)
+        status = request.POST["status"]
+
         calib_col.insert_one(
             {
                 "tool_number": tool_number,
                 "service_by": request.POST["service_by"],
                 "issued_location": request.POST["issued_location"],
-                "calibration_date": datetime.strptime(
-                    request.POST["calibration_date"], "%Y-%m-%d"
-                ),
+                "calibration_date": calibration_date,
                 "breakdown_no": request.POST.get("breakdown_no"),
                 "breakdown_date": (
                     datetime.strptime(request.POST["breakdown_date"], "%Y-%m-%d")
                     if request.POST.get("breakdown_date")
                     else None
                 ),
-                "status": request.POST["status"],
+                "status": status,
                 "comments": request.POST.get("comments"),
                 "remarks": request.POST.get("remarks"),
                 "service_start": start,
@@ -352,6 +386,26 @@ def tool_calibration_page(request, tool_number):
                 "created_at": datetime.utcnow(),
             }
         )
+
+        # Sync tool_fixture_master so list/dashboard reflect this calibration.
+        # Rejection means tool is faulty; keep existing dates so it stays overdue.
+        if status != "Rejection" and tool:
+            months = tool.get("calibration_months") or 0
+            next_cal_date = (
+                calibration_date + relativedelta(months=int(months)) if months else None
+            )
+
+            update_fields = {
+                "last_calibration_date": calibration_date,
+                "next_calibration_date": next_cal_date,
+                "updated_at": datetime.now(IST),
+            }
+
+            # A new successful calibration resets usage/balance for the tool.
+            if tool.get("calibration_qty"):
+                update_fields["balance_qty"] = int(tool["calibration_qty"])
+
+            tool_col.update_one({"tool_number": tool_number}, {"$set": update_fields})
 
         return redirect(
             reverse("tool_calibration_page", args=[tool_number]) + "?saved=1"

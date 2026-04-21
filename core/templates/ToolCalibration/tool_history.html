@@ -10,7 +10,7 @@
         <div class="card-header d-flex justify-content-between">
 
             <h5 class="fw-bolder mb-0">
-                Production History — {{ tool_number }}
+                Tool History — {{ tool_number }}
             </h5>
 
             <a href="{% url 'tool_fixture_master_list' %}" class="btn btn-sm btn-secondary">
@@ -20,6 +20,14 @@
         </div>
 
         <div class="card-body">
+            <ul class="nav nav-tabs mb-3" id="historyTabs">
+                <li class="nav-item">
+                    <button class="nav-link active" type="button" id="productionTabBtn">Production History</button>
+                </li>
+                <li class="nav-item">
+                    <button class="nav-link" type="button" id="calibrationTabBtn">Calibration History</button>
+                </li>
+            </ul>
             <div id="historyTable"></div>
         </div>
 
@@ -31,33 +39,77 @@
 <script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
 
 <script>
+    let activeMode = "production";
+    const productionTabBtn = document.getElementById("productionTabBtn");
+    const calibrationTabBtn = document.getElementById("calibrationTabBtn");
+
+    const productionColumns = [
+        { title: "S.No", formatter: "rownum", width: 70 },
+        { title: "Tool No", field: "tool_number" },
+        { title: "Production Qty", field: "qty" },
+        { title: "Production Date", field: "date" },
+        { title: "Saved At", field: "created_at" },
+    ];
+
+    const calibrationColumns = [
+        { title: "S.No", formatter: "rownum", width: 70 },
+        { title: "Tool No", field: "tool_number" },
+        { title: "Calibration Date", field: "calibration_date" },
+        { title: "Service By", field: "service_by" },
+        { title: "Issued Location", field: "issued_location" },
+        { title: "Status", field: "status" },
+        { title: "Duration (min)", field: "duration_minutes" },
+        { title: "Approved By", field: "approved_by" },
+        { title: "Saved At", field: "created_at" },
+    ];
 
     const table = new Tabulator("#historyTable", {
         layout: "fitColumns",
         pagination: "local",
         paginationSize: 10,
         placeholder: "No history found",
-
-        columns: [
-            { title: "S.No", formatter: "rownum", width: 70 },
-            { title: "Tool No", field: "tool_number" },
-            { title: "Production Qty", field: "qty" },
-            { title: "Production Date", field: "date" },
-            { title: "Saved At", field: "created_at" },
-        ],
+        columns: productionColumns,
     });
 
-
-    function loadHistory() {
-        $.get(
-            "{% url 'tool_history_page' tool_number %}?ajax=1",
-            function (resp) {
-                table.setData(resp.rows);
-            }
-        );
+    function setActiveTab(mode) {
+        activeMode = mode;
+        productionTabBtn.classList.toggle("active", mode === "production");
+        calibrationTabBtn.classList.toggle("active", mode === "calibration");
     }
 
-    loadHistory();
+    function loadHistory(mode) {
+        setActiveTab(mode);
+        const nextColumns = mode === "production" ? productionColumns : calibrationColumns;
+        table.clearData();
+        table.redraw(true);
+
+        const applyColumns = table.setColumns(nextColumns);
+        const columnReady = applyColumns && typeof applyColumns.then === "function"
+            ? applyColumns
+            : Promise.resolve();
+
+        columnReady.then(() => {
+            table.redraw(true);
+            $.ajax({
+                url: `{% url 'tool_history_page' tool_number %}?ajax=1&mode=${mode}&_=${Date.now()}`,
+                method: "GET",
+                cache: false,
+                success: function (resp) {
+                    table.setData(resp.rows || []);
+                    table.redraw(true);
+                },
+                error: function () {
+                    table.setData([]);
+                    table.redraw(true);
+                }
+            });
+        });
+    }
+
+    productionTabBtn.addEventListener("click", () => loadHistory("production"));
+    calibrationTabBtn.addEventListener("click", () => loadHistory("calibration"));
+
+    window.addEventListener("load", () => loadHistory("production"));
 
 </script>
 
