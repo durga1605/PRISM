@@ -1,7 +1,9 @@
 from celery import shared_task
-from datetime import datetime, timedelta, timezone, time as dtime
+from datetime import datetime, timedelta, timezone, time as dtime, date
 from zoneinfo import ZoneInfo
 from django.conf import settings
+from django.template.loader import render_to_string
+import requests
 from core.mongo_connection import get_db_connection_machine
 from core.views.machinedashboard import calculate_bulk_oee_metrics_day
 from core.oeetask import get_8am_shift_window_wip
@@ -474,3 +476,725 @@ def run_wip_daily():
 @shared_task(name="save_wip_daily", bind=True)
 def save_wip_daily(self):
     return run_wip_daily()
+
+
+# ---------------------------------------------------------------------------
+# Tool calibration mail digests
+# ---------------------------------------------------------------------------
+# Each status (overdue / due soon / completed) has its own trigger function so
+# they can be scheduled independently via Django management commands.
+# All three share the same ``tool_calibration`` email config per plant.
+# ---------------------------------------------------------------------------
+
+TOOL_CALIB_CATEGORY = "tool_calibration"
+
+
+def _plant_name(plant_code):
+    try:
+        from core.plant_registry import PLANT_REGISTRY
+        for p in PLANT_REGISTRY:
+            if p["code"] == plant_code:
+                return p["name"]
+    except Exception:
+        pass
+    return f"Plant {plant_code}"
+
+
+def _load_mail_config(plant_code):
+    """Return (to, cc, bcc, is_active) for tool_calibration config of a plant."""
+    db = get_db_connection_machine(plant_code)
+    cfg = db["prism_email_config"].find_one({"category": TOOL_CALIB_CATEGORY}) or {}
+    return (
+        _split_emails(cfg.get("to_emails", "")),
+        _split_emails(cfg.get("cc_emails", "")),
+        _split_emails(cfg.get("bcc_emails", "")),
+        bool(cfg.get("is_active", True)),
+    )
+
+
+def _fetch_tool_status_rows(plant_code, today, due_within_days):
+    """Classify all tools in tool_fixture_master as overdue or due_soon."""
+    db = get_db_connection_machine(plant_code)
+    tools = list(db["tool_fixture_master"].find())
+    overdue_rows = []
+    due_soon_rows = []
+    for t in tools:
+        next_cal = t.get("next_calibration_date")
+        if not next_cal:
+            continue
+        next_date = next_cal.date() if hasattr(next_cal, "date") else next_cal
+        if not isinstance(next_date, date):
+            continue
+        balance = t.get("balance_qty", t.get("calibration_qty", 0)) or 0
+        row = {
+            "tool_number": t.get("tool_number", "-"),
+            "type": t.get("type", "-"),
+            "part_no": t.get("part_no", "-"),
+            "process": t.get("process", "-"),
+            "issued_to": t.get("issued_to", "-"),
+            "next_calibration_date": next_date.strftime("%d-%m-%Y"),
+            "balance_qty": balance,
+        }
+        if next_date < today or balance <= 0:
+            overdue_rows.append(row)
+        elif (next_date - today).days <= due_within_days or balance <= 50:
+            due_soon_rows.append(row)
+    return overdue_rows, due_soon_rows
+
+
+def _fetch_completed_rows(plant_code, start_dt, end_dt):
+    """Fetch tool_calibration_history entries within the given IST window."""
+    db = get_db_connection_machine(plant_code)
+    rows = []
+    cursor = db["tool_calibration_history"].find(
+        {
+            "status": {"$ne": "Rejection"},
+            "calibration_date": {"$gte": start_dt, "$lte": end_dt},
+        }
+    ).sort("calibration_date", -1)
+    for c in cursor:
+        cdate = c.get("calibration_date")
+        rows.append(
+            {
+                "tool_number": c.get("tool_number", "-"),
+                "status": c.get("status", "-"),
+                "service_by": c.get("service_by", "-"),
+                "issued_location": c.get("issued_location", "-"),
+                "calibration_date": (
+                    cdate.strftime("%d-%m-%Y")
+                    if hasattr(cdate, "strftime")
+                    else "-"
+                ),
+            }
+        )
+    return rows
+
+
+def _deliver_mail(plant_code, to, cc, bcc, subject, html_body):
+    """Send a pre-rendered HTML mail via the PRISM mail API."""
+    payload = {
+        "to": to,
+        "cc": cc,
+        "bcc": bcc,
+        "subject": subject,
+        "body": html_body,
+        "display_name": "PRISM",
+    }
+    _send_mail_api(payload)
+
+
+def run_tool_calibration_overdue_mail():
+    """Send overdue tool calibration mail digest per plant."""
+    ist = ZoneInfo("Asia/Kolkata")
+    today = datetime.now(ist).date()
+    sent, failed = [], []
+
+    for plant_code in settings.PLANT_CODES:
+        try:
+            to, cc, bcc, is_active = _load_mail_config(plant_code)
+            if not is_active:
+                failed.append(f"{plant_code}: skipped, config inactive")
+                continue
+            if not (to or cc or bcc):
+                failed.append(f"{plant_code}: skipped, no recipients")
+                continue
+
+            overdue_rows, _ = _fetch_tool_status_rows(plant_code, today, 7)
+            if not overdue_rows:
+                failed.append(f"{plant_code}: skipped, no overdue tools")
+                continue
+
+            context = {
+                "plant_code": plant_code,
+                "plant_name": _plant_name(plant_code),
+                "report_date": today.strftime("%d-%m-%Y"),
+                "rows": overdue_rows,
+                "count": len(overdue_rows),
+            }
+            html_body = render_to_string(
+                "emails/tool_calibration_overdue.html", context
+            )
+            subject = (
+                f"[PRISM] Overdue Tool Calibrations - {_plant_name(plant_code)} "
+                f"({plant_code}) - {today.strftime('%d-%m-%Y')}"
+            )
+            _deliver_mail(plant_code, to, cc, bcc, subject, html_body)
+            sent.append(f"{plant_code}: overdue={len(overdue_rows)}")
+        except Exception as exc:
+            failed.append(f"{plant_code}: {exc}")
+
+    return {"sent": sent, "failed": failed}
+
+
+def run_tool_calibration_due_soon_mail(due_within_days=7):
+    """Send due-soon tool calibration mail digest per plant."""
+    ist = ZoneInfo("Asia/Kolkata")
+    today = datetime.now(ist).date()
+    sent, failed = [], []
+
+    for plant_code in settings.PLANT_CODES:
+        try:
+            to, cc, bcc, is_active = _load_mail_config(plant_code)
+            if not is_active:
+                failed.append(f"{plant_code}: skipped, config inactive")
+                continue
+            if not (to or cc or bcc):
+                failed.append(f"{plant_code}: skipped, no recipients")
+                continue
+
+            _, due_soon_rows = _fetch_tool_status_rows(
+                plant_code, today, due_within_days
+            )
+            if not due_soon_rows:
+                failed.append(f"{plant_code}: skipped, no due-soon tools")
+                continue
+
+            context = {
+                "plant_code": plant_code,
+                "plant_name": _plant_name(plant_code),
+                "report_date": today.strftime("%d-%m-%Y"),
+                "days_ahead": due_within_days,
+                "rows": due_soon_rows,
+                "count": len(due_soon_rows),
+            }
+            html_body = render_to_string(
+                "emails/tool_calibration_due_soon.html", context
+            )
+            subject = (
+                f"[PRISM] Tool Calibrations Due Within {due_within_days} Days - "
+                f"{_plant_name(plant_code)} ({plant_code}) - "
+                f"{today.strftime('%d-%m-%Y')}"
+            )
+            _deliver_mail(plant_code, to, cc, bcc, subject, html_body)
+            sent.append(f"{plant_code}: due_soon={len(due_soon_rows)}")
+        except Exception as exc:
+            failed.append(f"{plant_code}: {exc}")
+
+    return {"sent": sent, "failed": failed}
+
+
+def run_tool_calibration_completed_mail(completed_within_days=7):
+    """Completed tool calibration mail digest for the last N days per plant."""
+    ist = ZoneInfo("Asia/Kolkata")
+    today = datetime.now(ist).date()
+    days = max(int(completed_within_days or 7), 1)
+    start_date = today - timedelta(days=days)
+    end_date = today
+
+    start_dt = datetime.combine(start_date, dtime.min, tzinfo=ist)
+    end_dt = datetime.combine(end_date, dtime.max, tzinfo=ist)
+
+    sent, failed = [], []
+    for plant_code in settings.PLANT_CODES:
+        try:
+            to, cc, bcc, is_active = _load_mail_config(plant_code)
+            if not is_active:
+                failed.append(f"{plant_code}: skipped, config inactive")
+                continue
+            if not (to or cc or bcc):
+                failed.append(f"{plant_code}: skipped, no recipients")
+                continue
+
+            completed_rows = _fetch_completed_rows(plant_code, start_dt, end_dt)
+            if not completed_rows:
+                failed.append(f"{plant_code}: skipped, no completed records")
+                continue
+
+            context = {
+                "plant_code": plant_code,
+                "plant_name": _plant_name(plant_code),
+                "start": start_date,
+                "end": end_date,
+                "start_str": start_date.strftime("%d %b %Y"),
+                "end_str": end_date.strftime("%d %b %Y"),
+                "rows": completed_rows,
+                "count": len(completed_rows),
+            }
+            html_body = render_to_string(
+                "emails/tool_calibration_completed.html", context
+            )
+            subject = (
+                f"[PRISM] Weekly Completed Tool Calibrations - "
+                f"{_plant_name(plant_code)} ({plant_code}) - "
+                f"{start_date.strftime('%d %b')} to "
+                f"{end_date.strftime('%d %b %Y')}"
+            )
+            _deliver_mail(plant_code, to, cc, bcc, subject, html_body)
+            sent.append(f"{plant_code}: completed={len(completed_rows)}")
+        except Exception as exc:
+            failed.append(f"{plant_code}: {exc}")
+
+    return {"sent": sent, "failed": failed}
+
+
+def run_tool_calibration_pending_mail(due_within_days=7):
+    """Run only overdue + due-soon tool calibration mails in one call."""
+    overdue = run_tool_calibration_overdue_mail()
+    due_soon = run_tool_calibration_due_soon_mail(due_within_days=due_within_days)
+    return {
+        "sent": (
+            [f"[overdue] {x}" for x in overdue["sent"]]
+            + [f"[due_soon] {x}" for x in due_soon["sent"]]
+        ),
+        "failed": (
+            [f"[overdue] {x}" for x in overdue["failed"]]
+            + [f"[due_soon] {x}" for x in due_soon["failed"]]
+        ),
+    }
+
+
+def run_tool_calibration_mail(due_within_days=7, completed_within_days=7):
+    """Back-compat wrapper that runs overdue + due-soon + completed in sequence."""
+    overdue = run_tool_calibration_overdue_mail()
+    due_soon = run_tool_calibration_due_soon_mail(due_within_days=due_within_days)
+    completed = run_tool_calibration_completed_mail(
+        completed_within_days=completed_within_days
+    )
+    return {
+        "sent": (
+            [f"[overdue] {x}" for x in overdue["sent"]]
+            + [f"[due_soon] {x}" for x in due_soon["sent"]]
+            + [f"[completed] {x}" for x in completed["sent"]]
+        ),
+        "failed": (
+            [f"[overdue] {x}" for x in overdue["failed"]]
+            + [f"[due_soon] {x}" for x in due_soon["failed"]]
+            + [f"[completed] {x}" for x in completed["failed"]]
+        ),
+    }
+
+
+REPORT_CATEGORY_TITLES = {
+    "report_workorder": "Workorder Report",
+    "report_heattreatment": "Heattreatment Report",
+    "report_oee_shiftwise": "OEE Shiftwise Report",
+    "report_oee_daily": "OEE Daily Report",
+    "report_downtime": "Downtime Report",
+    "report_wip": "WIP Report",
+    "report_packing": "Packing & Assembly Report",
+}
+
+
+def _fmt_mail_value(value):
+    if value is None or value == "":
+        return "-"
+    if hasattr(value, "strftime"):
+        try:
+            return value.strftime("%d-%m-%Y %H:%M")
+        except Exception:
+            return str(value)
+    if isinstance(value, list):
+        if not value:
+            return "-"
+        return ", ".join(str(v) for v in value[:6])
+    return str(value)
+
+
+def _pick_value(doc, keys, default="-"):
+    for key in keys:
+        if key in doc and doc.get(key) not in (None, ""):
+            return doc.get(key)
+    return default
+
+
+def _today_window_ist():
+    ist = ZoneInfo("Asia/Kolkata")
+    now = datetime.now(ist)
+    today = now.date()
+    start_dt = datetime.combine(today, dtime.min, tzinfo=ist)
+    end_dt = datetime.combine(today, dtime.max, tzinfo=ist)
+    return today, today.strftime("%Y-%m-%d"), start_dt, end_dt
+
+
+def _report_workorder_rows(db):
+    _, _, start_dt, end_dt = _today_window_ist()
+    docs = list(
+        db["PCB_Trace"].find(
+            {"timestamp": {"$gte": start_dt, "$lte": end_dt}},
+            {"_id": 0},
+        )
+    )
+    headers = [
+        ("date", "Date"),
+        ("machine_id", "Machine ID"),
+        ("process_description", "Process Description"),
+        ("work_order", "Work Order"),
+        ("wo_qty", "WO Qty"),
+        ("ok_qty", "Ok Qty"),
+        ("rejected_qty", "Rejected Qty"),
+    ]
+    rows = []
+    for d in docs:
+        rows.append(
+            {
+                "date": _fmt_mail_value(_pick_value(d, ["timestamp", "created_at", "date"]))[
+                    :10
+                ],
+                "machine_id": _fmt_mail_value(_pick_value(d, ["machine_id", "machine"])),
+                "process_description": _fmt_mail_value(
+                    _pick_value(d, ["machine_description", "process_name"])
+                ),
+                "work_order": _fmt_mail_value(
+                    _pick_value(d, ["work_order", "workorder", "workorder_no"])
+                ),
+                "wo_qty": _fmt_mail_value(_pick_value(d, ["work_order_count", "wo_qty"])),
+                "ok_qty": _fmt_mail_value(d.get("ok_qty")),
+                "rejected_qty": _fmt_mail_value(
+                    _pick_value(d, ["rejected_count", "rejection_qty"])
+                ),
+            }
+        )
+    return headers, rows
+
+
+def _report_heattreatment_rows(db):
+    _, _, start_dt, end_dt = _today_window_ist()
+    docs = list(
+        db["heat_treatment"].find(
+            {"start_time": {"$gte": start_dt, "$lte": end_dt}},
+            {"_id": 0},
+        )
+    )
+    headers = [
+        ("s_no", "S.No"),
+        ("chargeno", "Charge No"),
+        ("process_name", "Process"),
+        ("batch_no", "Batch No"),
+        ("operator_id", "Operator"),
+        ("scanned_machine", "Machine"),
+        ("start_time", "Start Time"),
+        ("end_time", "End Time"),
+        ("work_orders", "Work Orders"),
+    ]
+    rows = []
+    for idx, d in enumerate(docs, start=1):
+        batch_nos = [b.get("batch_no", "") for b in d.get("batch_no", []) if b.get("batch_no")]
+        work_orders = [
+            wo.get("workorder_no", "") for wo in d.get("work_orders", []) if wo.get("workorder_no")
+        ]
+        rows.append(
+            {
+                "s_no": idx,
+                "chargeno": _fmt_mail_value(d.get("chargeno")),
+                "process_name": _fmt_mail_value(d.get("process_name")),
+                "batch_no": _fmt_mail_value(batch_nos),
+                "operator_id": _fmt_mail_value(d.get("operator_id")),
+                "scanned_machine": _fmt_mail_value(d.get("scanned_machine")),
+                "start_time": _fmt_mail_value(d.get("start_time")),
+                "end_time": _fmt_mail_value(d.get("end_time")),
+                "work_orders": _fmt_mail_value(work_orders),
+            }
+        )
+    return headers, rows
+
+
+def _report_oee_shiftwise_rows(db):
+    _, _, start_dt, end_dt = _today_window_ist()
+    docs = list(
+        db["PMS_shiftwise_oee"].find(
+            {"created_at": {"$gte": start_dt, "$lte": end_dt}},
+            {"_id": 0},
+        )
+    )
+    headers = [
+        ("created_at", "Created At"),
+        ("shift", "Shift"),
+        ("machine", "Machine"),
+        ("overall_oee", "Overall OEE"),
+        ("availability", "Availability (%)"),
+        ("performance", "Performance (%)"),
+        ("quality", "Quality (%)"),
+        ("total_count", "Total Count"),
+        ("downtime", "Downtime (min)"),
+    ]
+    rows = []
+    for d in docs:
+        rows.append(
+            {
+                "created_at": _fmt_mail_value(d.get("created_at"))[:10],
+                "machine": _fmt_mail_value(d.get("machine")),
+                "shift": _fmt_mail_value(d.get("shift")),
+                "availability": _fmt_mail_value(d.get("availability")),
+                "performance": _fmt_mail_value(d.get("performance")),
+                "quality": _fmt_mail_value(d.get("quality")),
+                "overall_oee": _fmt_mail_value(d.get("overall_oee")),
+                "total_count": _fmt_mail_value(_pick_value(d, ["total_parts", "total_count"])),
+                "downtime": _fmt_mail_value(d.get("downtime")),
+            }
+        )
+    return headers, rows
+
+
+def _report_oee_daily_rows(db):
+    _, _, start_dt, end_dt = _today_window_ist()
+    docs = list(
+        db["daily_oee_report"].find(
+            {"created_at": {"$gte": start_dt, "$lte": end_dt}},
+            {"_id": 0},
+        )
+    )
+    headers = [
+        ("date", "Date"),
+        ("machine", "Machine"),
+        ("overall_oee", "Overall OEE"),
+        ("availability", "Availability (%)"),
+        ("performance", "Performance (%)"),
+        ("quality", "Quality (%)"),
+        ("total_count", "Total Count"),
+        ("downtime", "Downtime (min)"),
+    ]
+    rows = []
+    for d in docs:
+        rows.append(
+            {
+                "date": _fmt_mail_value(_pick_value(d, ["created_at", "date"]))[:10],
+                "machine": _fmt_mail_value(d.get("machine")),
+                "overall_oee": _fmt_mail_value(d.get("overall_oee")),
+                "availability": _fmt_mail_value(d.get("availability")),
+                "performance": _fmt_mail_value(d.get("performance")),
+                "quality": _fmt_mail_value(d.get("quality")),
+                "total_count": _fmt_mail_value(_pick_value(d, ["total_parts", "total_count"])),
+                "downtime": _fmt_mail_value(d.get("downtime")),
+            }
+        )
+    return headers, rows
+
+
+def _report_downtime_rows(db):
+    _, today_str, _, _ = _today_window_ist()
+    docs = list(db["PMS_unplanneddowntime"].find({"date": today_str}, {"_id": 0}))
+    headers = [
+        ("date", "Date"),
+        ("machine_name", "Machine Name"),
+        ("downtime_mins_hrs", "Downtime Min/Hrs"),
+        ("downtime_reason", "Downtime Reason"),
+    ]
+    rows = []
+    for d in docs:
+        entries = d.get("unplanned_downtime", [])
+        total_minutes = sum(int(x.get("minutes", 0) or 0) for x in entries) if isinstance(entries, list) else 0
+        reasons = []
+        if isinstance(entries, list):
+            for x in entries:
+                text = x.get("short_text") or x.get("Text_for_Code") or "-"
+                mins = x.get("minutes", 0)
+                reasons.append(f"{text}: {mins} mins")
+        mins_hrs = f"{round(total_minutes / 60, 2)} hrs"
+        rows.append(
+            {
+                "date": _fmt_mail_value(d.get("date")),
+                "machine_name": _fmt_mail_value(_pick_value(d, ["process_name", "machine_name"])),
+                "downtime_mins_hrs": mins_hrs,
+                "downtime_reason": _fmt_mail_value(reasons),
+            }
+        )
+    return headers, rows
+
+
+def _report_wip_rows(db):
+    _, today_str, _, _ = _today_window_ist()
+    docs = list(db["PMS_wip_daily"].find({"business_date": today_str}, {"_id": 0}))
+    part_to_process = {}
+    for proj in db["PMS_project"].find({}, {"_id": 0, "project_name": 1, "partnos": 1}):
+        process_name = proj.get("project_name", "")
+        for p in proj.get("partnos", []):
+            part_no = str(p.get("part_number", "")).strip().upper()
+            if part_no:
+                part_to_process[part_no] = process_name
+
+    part_to_machines = {}
+    for dp in db["PMS_daily_planning"].find(
+        {"business_date": today_str}, {"_id": 0, "part_no": 1, "machine": 1}
+    ):
+        part_no = str(dp.get("part_no", "")).strip().upper()
+        machine = str(dp.get("machine", "")).strip()
+        if part_no and machine:
+            part_to_machines.setdefault(part_no, set()).add(machine)
+
+    headers = [
+        ("date", "Date"),
+        ("part", "Part Name"),
+        ("process_name", "Process Name"),
+        ("planned_qty_fg", "Planned Qty FG"),
+        ("production_qty_fg", "Production Qty FG"),
+        ("production_qty_wip", "Production Qty WIP In"),
+        ("planned_qty_machines", "Planned Qty (Machines)"),
+        ("rework_qty", "Rework Qty"),
+        ("rejection_qty", "Rejection Qty"),
+    ]
+    rows = []
+    for d in docs:
+        machine_plan_actual = d.get("machine_plan_actual", [])
+        machine_data = d.get("machine_data", [])
+        parts_used_data = d.get("parts_used_data", [])
+        all_parts = set()
+        for md in machine_data:
+            for part in md.get("parts", []):
+                part_u = str(part).strip().upper()
+                if part_u:
+                    all_parts.add(part_u)
+        for pud in parts_used_data:
+            part_u = str(pud.get("part_name", "")).strip().upper()
+            if part_u:
+                all_parts.add(part_u)
+        if not all_parts:
+            all_parts.add("")
+
+        for part_u in all_parts:
+            part_machines = part_to_machines.get(part_u, set())
+            planned_qty_machines = 0
+            for mpa in machine_plan_actual:
+                machine_id = mpa.get("machine", "")
+                if machine_id in part_machines:
+                    planned_qty_machines += int(mpa.get("plan", 0) or 0)
+            rows.append(
+                {
+                    "date": _fmt_mail_value(d.get("business_date")),
+                    "part": part_u or "-",
+                    "process_name": _fmt_mail_value(part_to_process.get(part_u, "")),
+                    "planned_qty_fg": _fmt_mail_value(d.get("planned_qty", 0)),
+                    "production_qty_fg": _fmt_mail_value(d.get("total_fg", 0)),
+                    "production_qty_wip": _fmt_mail_value(d.get("total_production", 0)),
+                    "planned_qty_machines": _fmt_mail_value(planned_qty_machines),
+                    "rework_qty": _fmt_mail_value(d.get("rework_qty", 0)),
+                    "rejection_qty": _fmt_mail_value(d.get("total_rejected", 0)),
+                }
+            )
+    return headers, rows
+
+
+def _report_packing_rows(db):
+    _, _, start_dt, end_dt = _today_window_ist()
+    docs = list(
+        db["assembly_process"].find(
+            {"createddate": {"$gte": start_dt, "$lte": end_dt}},
+            {"_id": 0},
+        )
+    )
+    headers = [
+        ("date", "Date"),
+        ("shift", "Shift"),
+        ("operator", "Operator"),
+        ("machine", "Machine"),
+        ("assembled_work_order", "Assembled Work Order"),
+        ("assembly_process", "Assembly Process"),
+        ("subprocess_wo", "Subprocess WO"),
+    ]
+    rows = []
+    for d in docs:
+        subprocess_vals = list((d.get("subprocess_data") or {}).values())
+        rows.append(
+            {
+                "date": _fmt_mail_value(d.get("createddate"))[:10],
+                "shift": _fmt_mail_value(d.get("shift")),
+                "operator": _fmt_mail_value(d.get("operator_id")),
+                "machine": _fmt_mail_value(d.get("machine_id")),
+                "assembled_work_order": _fmt_mail_value(d.get("work_order")),
+                "assembly_process": _fmt_mail_value(d.get("process_name")),
+                "subprocess_wo": _fmt_mail_value(subprocess_vals),
+            }
+        )
+    return headers, rows
+
+
+REPORT_CATEGORY_FETCHERS = {
+    "report_workorder": _report_workorder_rows,
+    "report_heattreatment": _report_heattreatment_rows,
+    "report_oee_shiftwise": _report_oee_shiftwise_rows,
+    "report_oee_daily": _report_oee_daily_rows,
+    "report_downtime": _report_downtime_rows,
+    "report_wip": _report_wip_rows,
+    "report_packing": _report_packing_rows,
+}
+
+
+def _to_table_matrix(headers, rows):
+    keys = [k for k, _ in headers]
+    matrix = []
+    for row in rows:
+        matrix.append([row.get(key, "-") for key in keys])
+    return matrix
+
+
+def run_report_category_mail(category):
+    """Send configured report mail for a single report category across all plants."""
+    if category not in REPORT_CATEGORY_TITLES:
+        raise ValueError(f"Unsupported report category: {category}")
+
+    ist = ZoneInfo("Asia/Kolkata")
+    today = datetime.now(ist).date()
+    report_title = REPORT_CATEGORY_TITLES[category]
+
+    sent, failed = [], []
+    for plant_code in settings.PLANT_CODES:
+        try:
+            db = get_db_connection_machine(plant_code)
+            cfg = db["prism_email_config"].find_one({"category": category}) or {}
+            is_active = bool(cfg.get("is_active", True))
+            to = _split_emails(cfg.get("to_emails", ""))
+            cc = _split_emails(cfg.get("cc_emails", ""))
+            bcc = _split_emails(cfg.get("bcc_emails", ""))
+
+            if not is_active:
+                failed.append(f"{plant_code}: skipped, config inactive")
+                continue
+            if not (to or cc or bcc):
+                failed.append(f"{plant_code}: skipped, no recipients")
+                continue
+
+            fetcher = REPORT_CATEGORY_FETCHERS.get(category)
+            headers, rows = fetcher(db) if fetcher else ([], [])
+            matrix = _to_table_matrix(headers, rows)
+            context = {
+                "plant_code": plant_code,
+                "plant_name": _plant_name(plant_code),
+                "report_title": report_title,
+                "category": category,
+                "report_date": today.strftime("%d-%m-%Y"),
+                "headers": headers,
+                "rows": matrix,
+                "count": len(rows),
+            }
+            html_body = render_to_string("emails/report_digest_table.html", context)
+            subject = (
+                f"[PRISM] {report_title} - "
+                f"{_plant_name(plant_code)} ({plant_code}) - "
+                f"{today.strftime('%d-%m-%Y')}"
+            )
+            _deliver_mail(plant_code, to, cc, bcc, subject, html_body)
+            sent.append(f"{plant_code}: sent ({len(rows)} rows)")
+        except Exception as exc:
+            failed.append(f"{plant_code}: {exc}")
+
+    return {"sent": sent, "failed": failed}
+
+
+def run_all_report_mails(categories=None):
+    """Run configured report mails for multiple categories."""
+    selected = categories or list(REPORT_CATEGORY_TITLES.keys())
+    sent = []
+    failed = []
+    for category in selected:
+        result = run_report_category_mail(category)
+        sent.extend([f"[{category}] {msg}" for msg in result.get("sent", [])])
+        failed.extend([f"[{category}] {msg}" for msg in result.get("failed", [])])
+    return {"sent": sent, "failed": failed}
+
+
+def _split_emails(raw):
+    if not raw:
+        return []
+    return [e.strip() for e in str(raw).replace("\n", ",").split(",") if e.strip()]
+
+
+def _send_mail_api(payload):
+    url = settings.MAIL_API_URL
+    token = settings.MAIL_API_TOKEN
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Secret {token}"
+    resp = requests.post(url, json=payload, headers=headers, timeout=25)
+    if resp.status_code >= 400:
+        raise RuntimeError(
+            f"Mail API failed ({resp.status_code}): {resp.text[:400]}"
+        )

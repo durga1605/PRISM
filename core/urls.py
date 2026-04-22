@@ -56,6 +56,13 @@ from core.views.downtime import (
     get_unplanned_downtime_data,
 )
 
+from core.views.Email import (
+    email_page,
+    email_config_rows,
+    email_config_detail,
+    email_config_save,
+)
+
 extraUrls = [
     # path("fileimport", mainviews.fileimport, name="fileimport"),
 ]
@@ -581,6 +588,10 @@ Dashboard_OEEproject = [
         planning.get_daily_plan_entries,
         name="get_daily_plan_entries",
     ),
+    path("email/", email_page, name="email"),
+    path("email/api/rows/", email_config_rows, name="email_config_rows"),
+    path("email/api/detail/", email_config_detail, name="email_config_detail"),
+    path("email/api/save/", email_config_save, name="email_config_save"),
 ]
 
 urlpatterns = [

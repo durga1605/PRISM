@@ -1,0 +1,42 @@
+{% extends "emails/_tool_calibration_base.html" %}
+
+{% block subject %}Overdue Tool Calibrations{% endblock %}
+{% block banner_color %}#b91c1c{% endblock %}
+{% block banner_title %}Overdue Tool Calibrations{% endblock %}
+
+{% block intro %}
+  <p style="margin:0 0 10px 0;">
+    The following <b>{{ count }}</b> tool{{ count|pluralize }}
+    {% if count == 1 %}has{% else %}have{% endif %}
+    crossed their calibration due date or balance qty and require immediate attention.
+  </p>
+{% endblock %}
+
+{% block table %}
+<table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;font-size:12.5px;">
+  <thead>
+    <tr>
+      <th style="text-align:left;padding:8px;background:#fdecea;border:1px solid #f5c6cb;">Tool No</th>
+      <th style="text-align:left;padding:8px;background:#fdecea;border:1px solid #f5c6cb;">Type</th>
+      <th style="text-align:left;padding:8px;background:#fdecea;border:1px solid #f5c6cb;">Part No</th>
+      <th style="text-align:left;padding:8px;background:#fdecea;border:1px solid #f5c6cb;">Process</th>
+      <th style="text-align:left;padding:8px;background:#fdecea;border:1px solid #f5c6cb;">Issued To</th>
+      <th style="text-align:left;padding:8px;background:#fdecea;border:1px solid #f5c6cb;">Next Calibration</th>
+      <th style="text-align:right;padding:8px;background:#fdecea;border:1px solid #f5c6cb;">Balance Qty</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for r in rows %}
+    <tr>
+      <td style="padding:7px 8px;border:1px solid #eceef3;">{{ r.tool_number }}</td>
+      <td style="padding:7px 8px;border:1px solid #eceef3;">{{ r.type }}</td>
+      <td style="padding:7px 8px;border:1px solid #eceef3;">{{ r.part_no }}</td>
+      <td style="padding:7px 8px;border:1px solid #eceef3;">{{ r.process }}</td>
+      <td style="padding:7px 8px;border:1px solid #eceef3;">{{ r.issued_to }}</td>
+      <td style="padding:7px 8px;border:1px solid #eceef3;color:#b91c1c;font-weight:600;">{{ r.next_calibration_date }}</td>
+      <td style="padding:7px 8px;border:1px solid #eceef3;text-align:right;">{{ r.balance_qty }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

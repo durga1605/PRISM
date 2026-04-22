@@ -27,8 +27,11 @@ def get_plant_data(request):
 def set_plant_code(request):
     if request.method == "POST":
         plant_code = request.POST.get("plant_code")
+        plant_name = (request.POST.get("plant_name") or "").strip()
         if plant_code:
             request.session["plant_code"] = plant_code
+            if plant_name:
+                request.session["plant_name"] = plant_name
             return JsonResponse({"success": True})
         else:
             return JsonResponse({"error": "No plant code provided"}, status=400)

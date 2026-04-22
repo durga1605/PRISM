@@ -1,0 +1,38 @@
+{% extends "emails/_tool_calibration_base.html" %}
+
+{% block subject %}Weekly Completed Tool Calibrations{% endblock %}
+{% block banner_color %}#15803d{% endblock %}
+{% block banner_title %}Weekly Completed Tool Calibrations{% endblock %}
+{% block banner_meta %} &middot; {{ start_str }} to {{ end_str }}{% endblock %}
+
+{% block intro %}
+  <p style="margin:0 0 10px 0;">
+    Summary of <b>{{ count }}</b> tool calibration{{ count|pluralize }} completed between
+    <b>{{ start_str }}</b> and <b>{{ end_str }}</b>.
+  </p>
+{% endblock %}
+
+{% block table %}
+<table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;font-size:12.5px;">
+  <thead>
+    <tr>
+      <th style="text-align:left;padding:8px;background:#dcfce7;border:1px solid #bbf7d0;">Tool No</th>
+      <th style="text-align:left;padding:8px;background:#dcfce7;border:1px solid #bbf7d0;">Status</th>
+      <th style="text-align:left;padding:8px;background:#dcfce7;border:1px solid #bbf7d0;">Service By</th>
+      <th style="text-align:left;padding:8px;background:#dcfce7;border:1px solid #bbf7d0;">Issued Location</th>
+      <th style="text-align:left;padding:8px;background:#dcfce7;border:1px solid #bbf7d0;">Calibration Date</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for r in rows %}
+    <tr>
+      <td style="padding:7px 8px;border:1px solid #eceef3;">{{ r.tool_number }}</td>
+      <td style="padding:7px 8px;border:1px solid #eceef3;color:#15803d;font-weight:600;">{{ r.status }}</td>
+      <td style="padding:7px 8px;border:1px solid #eceef3;">{{ r.service_by }}</td>
+      <td style="padding:7px 8px;border:1px solid #eceef3;">{{ r.issued_location }}</td>
+      <td style="padding:7px 8px;border:1px solid #eceef3;">{{ r.calibration_date }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

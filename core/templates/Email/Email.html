@@ -1,0 +1,239 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+<div id="emailPageRoot" class="email-page"
+  data-api-rows="{% url 'email_config_rows' %}"
+  data-api-detail="{% url 'email_config_detail' %}"
+  data-api-save="{% url 'email_config_save' %}">
+
+  <div class="container-fluid content-inner mt-2 py-0">
+    <div class="row">
+      <div class="col-12">
+        <div class="card shadow-sm border-0">
+          <div class="card-header bg-primary text-white py-2 d-flex align-items-center justify-content-between">
+            <h5 class="mb-0 fw-semibold">Email</h5>
+          </div>
+          <div class="card-body p-0">
+            <ul class="nav nav-tabs email-main-tabs" id="emailMainTab" role="tablist">
+              <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="email-tool-calib-tab" data-bs-toggle="tab"
+                  data-bs-target="#email-tool-calib-pane" type="button" role="tab"
+                  aria-controls="email-tool-calib-pane" aria-selected="true">
+                  Tool calibration
+                </button>
+              </li>
+              <li class="nav-item" role="presentation">
+                <button class="nav-link" id="email-report-tab" data-bs-toggle="tab"
+                  data-bs-target="#email-report-pane" type="button" role="tab"
+                  aria-controls="email-report-pane" aria-selected="false">
+                  Report
+                </button>
+              </li>
+            </ul>
+
+            <div class="tab-content" id="emailMainTabContent">
+              <div class="tab-pane fade show active" id="email-tool-calib-pane" role="tabpanel"
+                aria-labelledby="email-tool-calib-tab" tabindex="0">
+                <div class="email-panel-body p-3">
+                  {% include "Email/mail_config_panel.html" with section_title="Tool calibration" table_id="ecTableTool" category="tool_calibration" %}
+                </div>
+              </div>
+
+              <div class="tab-pane fade" id="email-report-pane" role="tabpanel"
+                aria-labelledby="email-report-tab" tabindex="0">
+                <ul class="nav nav-pills email-sub-tabs mb-0" id="emailReportSubTab" role="tablist">
+                  <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="er-workorder-tab" data-bs-toggle="tab"
+                      data-bs-target="#er-workorder" type="button" role="tab">Workorder Report</button>
+                  </li>
+                  <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="er-heat-tab" data-bs-toggle="tab" data-bs-target="#er-heat" type="button"
+                      role="tab">Heattreatment Report</button>
+                  </li>
+                  <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="er-oee-shift-tab" data-bs-toggle="tab" data-bs-target="#er-oee-shift"
+                      type="button" role="tab">OEE Shiftwise Report</button>
+                  </li>
+                  <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="er-oee-daily-tab" data-bs-toggle="tab" data-bs-target="#er-oee-daily"
+                      type="button" role="tab">OEE Daily Report</button>
+                  </li>
+                  <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="er-downtime-tab" data-bs-toggle="tab" data-bs-target="#er-downtime"
+                      type="button" role="tab">Downtime Report</button>
+                  </li>
+                  <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="er-wip-tab" data-bs-toggle="tab" data-bs-target="#er-wip" type="button"
+                      role="tab">WIP Report</button>
+                  </li>
+                  <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="er-packing-tab" data-bs-toggle="tab" data-bs-target="#er-packing"
+                      type="button" role="tab">Packing &amp; Assembly Report</button>
+                  </li>
+                </ul>
+                <div class="tab-content" id="emailReportSubContent">
+                  <div class="tab-pane fade show active" id="er-workorder" role="tabpanel" aria-labelledby="er-workorder-tab">
+                    <div class="email-panel-body p-3">
+                      {% include "Email/mail_config_panel.html" with section_title="Workorder Report" table_id="ecTableRptWo" category="report_workorder" %}
+                    </div>
+                  </div>
+                  <div class="tab-pane fade" id="er-heat" role="tabpanel" aria-labelledby="er-heat-tab">
+                    <div class="email-panel-body p-3">
+                      {% include "Email/mail_config_panel.html" with section_title="Heattreatment Report" table_id="ecTableRptHt" category="report_heattreatment" %}
+                    </div>
+                  </div>
+                  <div class="tab-pane fade" id="er-oee-shift" role="tabpanel" aria-labelledby="er-oee-shift-tab">
+                    <div class="email-panel-body p-3">
+                      {% include "Email/mail_config_panel.html" with section_title="OEE Shiftwise Report" table_id="ecTableRptOeeS" category="report_oee_shiftwise" %}
+                    </div>
+                  </div>
+                  <div class="tab-pane fade" id="er-oee-daily" role="tabpanel" aria-labelledby="er-oee-daily-tab">
+                    <div class="email-panel-body p-3">
+                      {% include "Email/mail_config_panel.html" with section_title="OEE Daily Report" table_id="ecTableRptOeeD" category="report_oee_daily" %}
+                    </div>
+                  </div>
+                  <div class="tab-pane fade" id="er-downtime" role="tabpanel" aria-labelledby="er-downtime-tab">
+                    <div class="email-panel-body p-3">
+                      {% include "Email/mail_config_panel.html" with section_title="Downtime Report" table_id="ecTableRptDt" category="report_downtime" %}
+                    </div>
+                  </div>
+                  <div class="tab-pane fade" id="er-wip" role="tabpanel" aria-labelledby="er-wip-tab">
+                    <div class="email-panel-body p-3">
+                      {% include "Email/mail_config_panel.html" with section_title="WIP Report" table_id="ecTableRptWip" category="report_wip" %}
+                    </div>
+                  </div>
+                  <div class="tab-pane fade" id="er-packing" role="tabpanel" aria-labelledby="er-packing-tab">
+                    <div class="email-panel-body p-3">
+                      {% include "Email/mail_config_panel.html" with section_title="Packing &amp; Assembly Report" table_id="ecTableRptPack" category="report_packing" %}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="ecEditModal" tabindex="-1" aria-labelledby="ecEditModalTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title w-100 text-center" id="ecEditModalTitle">Edit mail config</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body pt-2">
+        <input type="hidden" id="ec-plant-code" autocomplete="off">
+        <input type="hidden" id="ec-category" autocomplete="off">
+        <div class="mb-3">
+          <label for="ec-to" class="form-label small text-muted">To emails</label>
+          <input type="text" class="form-control" id="ec-to" autocomplete="off" placeholder="email1@lgb.co.in, email2@lgb.co.in">
+        </div>
+        <div class="mb-3">
+          <label for="ec-cc" class="form-label small text-muted">Cc emails</label>
+          <input type="text" class="form-control" id="ec-cc" autocomplete="off" placeholder="email1@lgb.co.in, email2@lgb.co.in">
+        </div>
+        <div class="mb-3">
+          <label for="ec-bcc" class="form-label small text-muted">Bcc emails</label>
+          <input type="text" class="form-control" id="ec-bcc" autocomplete="off" placeholder="optional">
+        </div>
+        <div class="form-check form-switch mb-1">
+          <input class="form-check-input" type="checkbox" role="switch" id="ec-active" checked>
+          <label class="form-check-label small" for="ec-active">
+            Active (send scheduled mails for this plant)
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer border-0 justify-content-center flex-wrap gap-2 pb-3">
+        <button type="button" class="btn btn-success px-4" id="ecSaveBtn">Save</button>
+        <button type="button" class="btn px-4 text-white" id="ecCancelBtn" data-bs-dismiss="modal"
+          style="background-color:#3f2c7a;border:none;">Cancel</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .email-page .email-main-tabs {
+    border-bottom: 1px solid #dee2e6;
+    background: #f8f9fc;
+    padding: 0.5rem 0.75rem 0;
+    border-radius: 0.5rem 0.5rem 0 0;
+  }
+
+  .email-page .email-main-tabs .nav-link {
+    color: #5c6bc0;
+    font-weight: 600;
+    border: none;
+    border-radius: 0.375rem 0.375rem 0 0;
+    padding: 0.5rem 1.1rem;
+  }
+
+  .email-page .email-main-tabs .nav-link:hover {
+    color: #283593;
+  }
+
+  .email-page .email-main-tabs .nav-link.active {
+    background: #fff;
+    color: #0d47a1;
+    border: 1px solid #dee2e6;
+    border-bottom-color: #fff;
+    margin-bottom: -1px;
+  }
+
+  .email-page .email-sub-tabs {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    background: #fff;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid #dee2e6;
+    border-top: none;
+    border-radius: 0 0 0.5rem 0.5rem;
+  }
+
+  .email-page .email-sub-tabs .nav-link {
+    font-size: 0.875rem;
+    color: #5c6bc0;
+    border-radius: 1.25rem;
+    padding: 0.35rem 0.85rem;
+  }
+
+  .email-page .email-sub-tabs .nav-link.active {
+    background: #e8eaf6;
+    color: #0d47a1;
+    font-weight: 600;
+  }
+
+  .email-page .email-panel-body {
+    min-height: 4rem;
+    background: #fff;
+    border: 1px solid #dee2e6;
+    border-top: none;
+  }
+
+  .dataTables_wrapper .dataTables_length,
+  .dataTables_wrapper .dataTables_filter {
+    padding: 0.5rem 0.5rem 0 0.5rem;
+  }
+
+  .dataTables_wrapper .dataTables_info,
+  .dataTables_wrapper .dataTables_paginate {
+    padding: 0.5rem 0.5rem 0.5rem 0.5rem;
+  }
+</style>
+
+<script>
+  window.SESSION_PLANT = "{{ session_plant_code|default:''|escapejs }}";
+  window.SESSION_PLANT_NAME = "{{ session_plant_name|default:''|escapejs }}";
+  window.EMAIL_IS_ADMIN = {% if is_admin %}true{% else %}false{% endif %};
+</script>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/js/Datatable/dataTables.js' %}"></script>
+<script src="{% static 'assets/js/Datatable/dataTables.bootstrap5.js' %}"></script>
+<script src="{% static 'internal/js/email_config.js' %}?v=6"></script>
+{% endblock %}

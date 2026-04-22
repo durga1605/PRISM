@@ -1,0 +1,27 @@
+{# Usage: include with section_title, table_id, category (matches backend ALLOWED_CATEGORIES) #}
+<div class="mail-config-block" data-mail-category="{{ category }}">
+    <div class="card border-0 shadow-sm mb-0">
+        <div class="card-header py-2 bg-primary text-white">
+            <h6 class="mb-0 fw-semibold">{{ section_title }} — mail configuration</h6>
+        </div>
+        <div class="card-body p-3">
+            <div class="table-responsive">
+                <table id="{{ table_id }}"
+                    class="table table-sm table-striped table-hover align-middle w-100 email-cfg-dt mb-0"
+                    style="font-size: 0.88rem;">
+                    <thead>
+                        <tr>
+                            <th>PLANT CODE</th>
+                            <th>PLANT NAME</th>
+                            <th>TO EMAILS</th>
+                            <th>CC EMAILS</th>
+                            <th class="text-center" style="width: 5rem;">ACTIVE</th>
+                            <th class="text-center" style="width: 5.5rem;">ACTION</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>

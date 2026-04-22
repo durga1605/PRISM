@@ -204,7 +204,7 @@
                 { title: "Performance (%)", field: "performance", hozAlign: "center" },
                 { title: "Quality (%)", field: "quality", hozAlign: "center" },
                 { title: "Total Count", field: "total_count", hozAlign: "center" },
-                { title: "Downtime (min)", field: "downtime", hozAlign: "center" },
+                <!-- { title: "Downtime (min)", field: "downtime", hozAlign: "center" }, -->
             ],
         });
 
@@ -239,7 +239,7 @@
         });
 
         $('#clearBtn').click(function () {
-            $('#filterForm')[ 0 ].reset();
+            $('#filterForm')[0].reset();
             setTodayDates();
             $('#filterBtn').click();
         });
@@ -258,7 +258,7 @@
         Promise.all([
             loadImageAsBase64("{% static 'assets/images/LGB_Logo.png' %}"),
             loadImageAsBase64("{% static 'assets/images/Rolon_Logo.png' %}")
-        ]).then(([ left, right ]) => {
+        ]).then(([left, right]) => {
             leftLogoBase64 = left;
             rightLogoBase64 = right;
             console.log("PDF Logos loaded");
@@ -281,7 +281,7 @@
                     margin: { top: 65 },
                     styles: { fontSize: 8 },
                     headStyles: {
-                        fillColor: [ 39, 55, 111 ],
+                        fillColor: [39, 55, 111],
                         textColor: 255,
                     },
                     didDrawPage: function (data) {

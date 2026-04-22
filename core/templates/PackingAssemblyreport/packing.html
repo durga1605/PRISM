@@ -98,7 +98,12 @@
                                 <div class="col-md-3"><strong>Process:</strong> {{ box.process_name }}</div>
                                 <div class="col-md-3"><strong>Type:</strong> {{ box.packing_type }}</div>
                                 <div class="col-md-3">
-                                    <strong>Total Covers:</strong> {{ box.children|length }}
+                                    <strong>Total Covers:</strong>
+                                    {% if box.packing_type|lower == "cover" %}
+                                    {{ box.scanned_codes|length }}
+                                    {% else %}
+                                    {{ box.children|length }}
+                                    {% endif %}
                                 </div>
                             </div>
 
@@ -208,7 +213,7 @@
                             <div class="col-md-3"><strong>Operator:</strong> ${box.operator_id || ''}</div>
                             <div class="col-md-3"><strong>Process:</strong> ${box.process_name || ''}</div>
                             <div class="col-md-3"><strong>Type:</strong> ${box.packing_type || ''}</div>
-                            <div class="col-md-3"><strong>Total Covers:</strong> ${box.children ? box.children.length : 0}</div>
+                            <div class="col-md-3"><strong>Total Covers:</strong> ${String(box.packing_type || '').toLowerCase() === 'cover' ? ((box.scanned_codes || []).length) : ((box.children || []).length)}</div>
                         </div>
 
                         <div class="row g-3 mt-2 ms-1">
