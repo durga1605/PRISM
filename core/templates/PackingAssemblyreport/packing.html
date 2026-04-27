@@ -31,7 +31,6 @@
 
         <div class="card-body">
 
-            <!-- ================= FILTER FORM ================= -->
             <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
             <form id="packingFilterForm" class="row g-3 mb-4">
@@ -59,7 +58,6 @@
                 <div class="col-md-2 d-flex align-items-end gap-2">
                     <button type="button" id="packingFilterBtn" class="btn btn-outline-success">Search</button>
                     <button type="button" id="packingClearBtn" class="btn btn-outline-danger">Clear</button>
-
                 </div>
             </form>
 
@@ -108,30 +106,21 @@
                             </div>
 
                             <!-- ================= COVERS ================= -->
-                            <!-- ================= COVERS ================= -->
                             <div class="row g-3 mt-2 ms-1">
 
-                                {% for cover in box.children %}
-                                <div class="col-lg-4 col-md-6 col-sm-12">
-
-                                    <div class="card shadow-sm">
-                                        <div class="card-header cover-header p-2">
-                                            <button class="btn w-100 text-start collapsed" data-bs-toggle="collapse"
-                                                data-bs-target="#cover-{{ forloop.parentloop.counter }}-{{ forloop.counter }}">
-
-                                                🧾 <strong>Cover Lable - {{ cover.gen_label_qr }}</strong><br>
-                                                <span class="badge bg-info">{{ cover.packing_type }}</span>
+                                {% if box.packing_type|lower == "cover" %}
+                                    <!-- 🔹 WHEN BOX ITSELF IS COVER -->
+                                    <div class="col-lg-4 col-md-6 col-sm-12">
+                                        <div class="card shadow-sm">
+                                            <div class="card-header cover-header p-2">
+                                                🧾 <strong>Cover Label - {{ box.gen_label_qr }}</strong><br>
+                                                <span class="badge bg-primary">{{ box.packing_type }}</span>
                                                 <span class="badge bg-secondary ms-1">
-                                                    Items: {{ cover.scanned_codes|length }}
+                                                    Items: {{ box.scanned_codes|length }}
                                                 </span>
-                                            </button>
-                                        </div>
+                                            </div>
 
-                                        <div id="cover-{{ forloop.parentloop.counter }}-{{ forloop.counter }}"
-                                            class="collapse">
                                             <div class="card-body p-2">
-
-                                                <!-- ITEMS TABLE -->
                                                 <div class="table-responsive">
                                                     <table class="table table-sm table-bordered mb-0">
                                                         <thead class="table-light">
@@ -141,7 +130,7 @@
                                                             </tr>
                                                         </thead>
                                                         <tbody>
-                                                            {% for item in cover.scanned_codes %}
+                                                            {% for item in box.scanned_codes %}
                                                             <tr>
                                                                 <td>{{ forloop.counter }}</td>
                                                                 <td>{{ item }}</td>
@@ -150,13 +139,58 @@
                                                         </tbody>
                                                     </table>
                                                 </div>
-
                                             </div>
                                         </div>
-
                                     </div>
-                                </div>
-                                {% endfor %}
+
+                                {% else %}
+                                    <!-- 🔹 NORMAL BOX → LOOP COVERS -->
+                                    {% for cover in box.children %}
+                                    <div class="col-lg-4 col-md-6 col-sm-12">
+
+                                        <div class="card shadow-sm">
+                                            <div class="card-header cover-header p-2">
+                                                <button class="btn w-100 text-start collapsed" data-bs-toggle="collapse"
+                                                    data-bs-target="#cover-{{ forloop.parentloop.counter }}-{{ forloop.counter }}">
+
+                                                    🧾 <strong>Cover Label - {{ cover.gen_label_qr }}</strong><br>
+                                                    <span class="badge bg-primary">{{ cover.packing_type }}</span>
+                                                    <span class="badge bg-secondary ms-1">
+                                                        Items: {{ cover.scanned_codes|length }}
+                                                    </span>
+                                                </button>
+                                            </div>
+
+                                            <div id="cover-{{ forloop.parentloop.counter }}-{{ forloop.counter }}"
+                                                class="collapse">
+                                                <div class="card-body p-2">
+
+                                                    <div class="table-responsive">
+                                                        <table class="table table-sm table-bordered mb-0">
+                                                            <thead class="table-light">
+                                                                <tr>
+                                                                    <th style="width:60px;">S.NO</th>
+                                                                    <th>Item QR Code</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                {% for item in cover.scanned_codes %}
+                                                                <tr>
+                                                                    <td>{{ forloop.counter }}</td>
+                                                                    <td>{{ item }}</td>
+                                                                </tr>
+                                                                {% endfor %}
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+
+                                                </div>
+                                            </div>
+
+                                        </div>
+                                    </div>
+                                    {% endfor %}
+                                {% endif %}
 
                             </div>
 
@@ -183,7 +217,6 @@
         return document.getElementById("csrfToken").value;
     }
 
-    // Holds most recent loaded nested docs (used for exports)
     var currentDocs = [];
 
     function renderAccordion(docs) {
@@ -195,6 +228,8 @@
 
         docs.forEach(function (box, boxIndex) {
             let i = boxIndex + 1;
+            let isCover = String(box.packing_type || '').toLowerCase() === 'cover';
+
             html += `
             <div class="accordion-item mb-3">
                 <h2 class="accordion-header">
@@ -213,28 +248,34 @@
                             <div class="col-md-3"><strong>Operator:</strong> ${box.operator_id || ''}</div>
                             <div class="col-md-3"><strong>Process:</strong> ${box.process_name || ''}</div>
                             <div class="col-md-3"><strong>Type:</strong> ${box.packing_type || ''}</div>
-                            <div class="col-md-3"><strong>Total Covers:</strong> ${String(box.packing_type || '').toLowerCase() === 'cover' ? ((box.scanned_codes || []).length) : ((box.children || []).length)}</div>
+                            <div class="col-md-3">
+                                <strong>Total Covers:</strong>
+                                ${isCover ? (box.scanned_codes || []).length : (box.children || []).length}
+                            </div>
                         </div>
 
                         <div class="row g-3 mt-2 ms-1">
             `;
 
-            (box.children || []).forEach(function (cover, coverIndex) {
-                let j = coverIndex + 1;
+            // 🔹 CASE 1: BOX ITSELF IS COVER
+            if (isCover) {
                 html += `
                 <div class="col-lg-4 col-md-6 col-sm-12">
                     <div class="card shadow-sm">
+
                         <div class="card-header cover-header p-2">
                             <button class="btn w-100 text-start collapsed" data-bs-toggle="collapse"
-                                data-bs-target="#cover-${i}-${j}">
+                                data-bs-target="#cover-${i}-self">
 
-                                🧾 <strong>Cover Lable - ${cover.gen_label_qr}</strong><br>
-                                <span class="badge bg-info">${cover.packing_type || ''}</span>
-                                <span class="badge bg-secondary ms-1">Items: ${cover.scanned_codes ? cover.scanned_codes.length : 0}</span>
+                                🧾 <strong>Cover Label - ${box.gen_label_qr}</strong><br>
+                                <span class="badge bg-primary">${box.packing_type || ''}</span>
+                                <span class="badge bg-secondary ms-1">
+                                    Items: ${(box.scanned_codes || []).length}
+                                </span>
                             </button>
                         </div>
 
-                        <div id="cover-${i}-${j}" class="collapse">
+                        <div id="cover-${i}-self" class="collapse">
                             <div class="card-body p-2">
                                 <div class="table-responsive">
                                     <table class="table table-sm table-bordered mb-0">
@@ -247,7 +288,7 @@
                                         <tbody>
                 `;
 
-                (cover.scanned_codes || []).forEach(function (item, idx) {
+                (box.scanned_codes || []).forEach(function (item, idx) {
                     html += `
                         <tr>
                             <td>${idx + 1}</td>
@@ -266,7 +307,61 @@
                     </div>
                 </div>
                 `;
-            });
+            }
+
+            // 🔹 CASE 2: NORMAL BOX WITH CHILD COVERS
+            else {
+                (box.children || []).forEach(function (cover, coverIndex) {
+                    let j = coverIndex + 1;
+
+                    html += `
+                    <div class="col-lg-4 col-md-6 col-sm-12">
+                        <div class="card shadow-sm">
+                            <div class="card-header cover-header p-2">
+                                <button class="btn w-100 text-start collapsed" data-bs-toggle="collapse"
+                                    data-bs-target="#cover-${i}-${j}">
+
+                                    🧾 <strong>Cover Label - ${cover.gen_label_qr}</strong><br>
+                                    <span class="badge bg-primary">${cover.packing_type || ''}</span>
+                                    <span class="badge bg-secondary ms-1">
+                                        Items: ${cover.scanned_codes ? cover.scanned_codes.length : 0}
+                                    </span>
+                                </button>
+                            </div>
+
+                            <div id="cover-${i}-${j}" class="collapse">
+                                <div class="card-body p-2">
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-bordered mb-0">
+                                            <thead class="table-light">
+                                                <tr>
+                                                    <th style="width:60px;">S.NO</th>
+                                                    <th>Item QR Code</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                    `;
+
+                    (cover.scanned_codes || []).forEach(function (item, idx) {
+                        html += `
+                            <tr>
+                                <td>${idx + 1}</td>
+                                <td>${item}</td>
+                            </tr>
+                        `;
+                    });
+
+                    html += `
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    `;
+                });
+            }
 
             html += `
                         </div>
@@ -334,4 +429,5 @@
         // Auto load today's data on page ready
         $("#packingFilterBtn").click();
     });
+
 </script>

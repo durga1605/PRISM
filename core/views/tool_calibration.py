@@ -58,9 +58,9 @@ def tool_fixture_master_add(request):
         IST = ZoneInfo("Asia/Kolkata")
 
         try:
-            last_date_obj = datetime.strptime(last_date, "%Y-%m-%d").replace(tzinfo=IST)
-            purchase_date_obj = datetime.strptime(purchase_date, "%Y-%m-%d").replace(
-                tzinfo=IST
+            last_date_obj = datetime.strptime(last_date, "%Y-%m-%d")
+            purchase_date_obj = (
+                datetime.strptime(purchase_date, "%Y-%m-%d") if purchase_date else None
             )
         except Exception:
             messages.error(request, "Invalid date format")
@@ -178,6 +178,15 @@ def tool_fixture_master_list(request):
             # ---------------- DATE CONVERSION ----------------
             last_cal = d.get("last_calibration_date")
             next_cal = d.get("next_calibration_date")
+
+            # Normalize date objects to datetime with IST timezone at midnight
+            IST = ZoneInfo("Asia/Kolkata")
+            if last_cal and isinstance(last_cal, date) and not isinstance(last_cal, datetime):
+                last_cal = datetime.combine(last_cal, datetime.min.time()).replace(tzinfo=IST)
+                d["last_calibration_date"] = last_cal
+            if next_cal and isinstance(next_cal, date) and not isinstance(next_cal, datetime):
+                next_cal = datetime.combine(next_cal, datetime.min.time()).replace(tzinfo=IST)
+                d["next_calibration_date"] = next_cal
 
             if last_cal:
                 d["last_calibration_date"] = last_cal.date().isoformat()
@@ -361,7 +370,7 @@ def tool_calibration_page(request, tool_number):
         IST = ZoneInfo("Asia/Kolkata")
         calibration_date = datetime.strptime(
             request.POST["calibration_date"], "%Y-%m-%d"
-        ).replace(tzinfo=IST)
+        )
         status = request.POST["status"]
 
         calib_col.insert_one(
@@ -404,7 +413,6 @@ def tool_calibration_page(request, tool_number):
             # A new successful calibration resets usage/balance for the tool.
             if tool.get("calibration_qty"):
                 update_fields["balance_qty"] = int(tool["calibration_qty"])
-
             tool_col.update_one({"tool_number": tool_number}, {"$set": update_fields})
 
         return redirect(
@@ -858,10 +866,9 @@ def tool_fixture_master_edit(request, id):
         IST = ZoneInfo("Asia/Kolkata")
 
         try:
-            last_date_obj = datetime.strptime(last_date, "%Y-%m-%d").replace(tzinfo=IST)
-            purchase_date_obj = datetime.strptime(purchase_date, "%Y-%m-%d").replace(
-                tzinfo=IST
-            )
+            last_date_obj = datetime.strptime(last_date, "%Y-%m-%d")
+            purchase_date_obj = datetime.strptime(purchase_date, "%Y-%m-%d")
+
         except Exception:
             messages.error(request, "Invalid date format")
             return redirect("tool_fixture_master_edit", id=id)
@@ -985,6 +992,9 @@ def tool_dashboard(request):
 
     for t in tools:
         next_cal = t.get("next_calibration_date")
+        # Normalize date objects to datetime with IST timezone at midnight
+        if next_cal and isinstance(next_cal, date) and not isinstance(next_cal, datetime):
+            next_cal = datetime.combine(next_cal, datetime.min.time()).replace(tzinfo=IST)
         balance = t.get("balance_qty", t.get("calibration_qty", 0))
 
         if next_cal:
@@ -1025,6 +1035,9 @@ def tool_dashboard(request):
 
     for t in tools:
         next_cal = t.get("next_calibration_date")
+        # Normalize date objects to datetime with IST timezone at midnight
+        if next_cal and isinstance(next_cal, date) and not isinstance(next_cal, datetime):
+            next_cal = datetime.combine(next_cal, datetime.min.time()).replace(tzinfo=IST)
         if (
             next_cal
             and next_cal.year == current_year
