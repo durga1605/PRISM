@@ -1,15 +1,15 @@
 {% extends "emails/_tool_calibration_base.html" %}
 
-{% block subject %}Weekly Completed Tool Calibrations{% endblock %}
+{% block subject %}Weekly Completed Tool Calibrations (No of Records :{{ count }}){% endblock %}
 {% block banner_color %}#15803d{% endblock %}
 {% block banner_title %}Weekly Completed Tool Calibrations{% endblock %}
-{% block banner_meta %} &middot; {{ start_str }} to {{ end_str }}{% endblock %}
+{% block banner_meta %}<span style="color:#ffffff;"> &middot; {{ start_str }} to {{ end_str }}</span>{% endblock %}
 
 {% block intro %}
-  <p style="margin:0 0 10px 0;">
-    Summary of <b>{{ count }}</b> tool calibration{{ count|pluralize }} completed between
-    <b>{{ start_str }}</b> and <b>{{ end_str }}</b>.
-  </p>
+<p style="margin:0 0 10px 0;">
+  Summary of <b>{{ count }}</b> tool calibration{{ count|pluralize }} completed between
+  <b>{{ start_str }}</b> and <b>{{ end_str }}</b>.
+</p>
 {% endblock %}
 
 {% block table %}

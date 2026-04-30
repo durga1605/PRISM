@@ -145,7 +145,24 @@ CELERY_BEAT_SCHEDULE = {
     },
     # WIP Dashboard: Save daily at 7:57 AM (data from 8 AM previous day to 8 AM today)
     "save-wip-daily": {
-        "task": "save_wip_daily",
+        "task": "core.tasks.save_wip_daily",
         "schedule": crontab(hour=7, minute=57),
+    },
+    # "save-data-every-5-sec": {
+    #     "task": "core.tasks.save_data_task",  # ✅ FIXED PATH
+    #     "schedule": 5.0,
+    # },
+    # Tool calibration mails (migrated from django-crontab)
+    "send-tool-calibration-due-soon": {
+        "task": "core.tasks.run_tool_calibration_due_soon_mail",
+        "schedule": crontab(hour=6, minute=0),
+    },
+    "send-tool-calibration-overdue": {
+        "task": "core.tasks.run_tool_calibration_overdue_mail",
+        "schedule": crontab(hour=6, minute=0),
+    },
+    "send-tool-calibration-completed": {
+        "task": "core.tasks.run_tool_calibration_completed_mail",
+        "schedule": crontab(hour=6, minute=0, day_of_week="1"),
     },
 }

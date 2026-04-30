@@ -473,18 +473,10 @@ def run_wip_daily():
     return f"WIP daily saved for business day: {business_day}"
 
 
-@shared_task(name="save_wip_daily", bind=True)
+@shared_task()
 def save_wip_daily(self):
     return run_wip_daily()
 
-
-# ---------------------------------------------------------------------------
-# Tool calibration mail digests
-# ---------------------------------------------------------------------------
-# Each status (overdue / due soon / completed) has its own trigger function so
-# they can be scheduled independently via Django management commands.
-# All three share the same ``tool_calibration`` email config per plant.
-# ---------------------------------------------------------------------------
 
 TOOL_CALIB_CATEGORY = "tool_calibration"
 
@@ -492,6 +484,7 @@ TOOL_CALIB_CATEGORY = "tool_calibration"
 def _plant_name(plant_code):
     try:
         from core.plant_registry import PLANT_REGISTRY
+
         for p in PLANT_REGISTRY:
             if p["code"] == plant_code:
                 return p["name"]
@@ -513,19 +506,23 @@ def _load_mail_config(plant_code):
 
 
 def _fetch_tool_status_rows(plant_code, today, due_within_days):
-    """Classify all tools in tool_fixture_master as overdue or due_soon."""
     db = get_db_connection_machine(plant_code)
     tools = list(db["tool_fixture_master"].find())
+
     overdue_rows = []
     due_soon_rows = []
+
     for t in tools:
         next_cal = t.get("next_calibration_date")
         if not next_cal:
             continue
+
         next_date = next_cal.date() if hasattr(next_cal, "date") else next_cal
         if not isinstance(next_date, date):
             continue
+
         balance = t.get("balance_qty", t.get("calibration_qty", 0)) or 0
+
         row = {
             "tool_number": t.get("tool_number", "-"),
             "type": t.get("type", "-"),
@@ -534,11 +531,17 @@ def _fetch_tool_status_rows(plant_code, today, due_within_days):
             "issued_to": t.get("issued_to", "-"),
             "next_calibration_date": next_date.strftime("%d-%m-%Y"),
             "balance_qty": balance,
+            "overdue_days": (next_date - today).days,
         }
+
+        # 🔴 OVERDUE → ALL past dates
         if next_date < today or balance <= 0:
             overdue_rows.append(row)
-        elif (next_date - today).days <= due_within_days or balance <= 50:
+
+        # 🟢 DUE SOON → only future within range
+        elif 0 <= (next_date - today).days <= due_within_days:
             due_soon_rows.append(row)
+
     return overdue_rows, due_soon_rows
 
 
@@ -546,12 +549,16 @@ def _fetch_completed_rows(plant_code, start_dt, end_dt):
     """Fetch tool_calibration_history entries within the given IST window."""
     db = get_db_connection_machine(plant_code)
     rows = []
-    cursor = db["tool_calibration_history"].find(
-        {
-            "status": {"$ne": "Rejection"},
-            "calibration_date": {"$gte": start_dt, "$lte": end_dt},
-        }
-    ).sort("calibration_date", -1)
+    cursor = (
+        db["tool_calibration_history"]
+        .find(
+            {
+                "status": {"$ne": "Rejection"},
+                "calibration_date": {"$gte": start_dt, "$lte": end_dt},
+            }
+        )
+        .sort("calibration_date", -1)
+    )
     for c in cursor:
         cdate = c.get("calibration_date")
         rows.append(
@@ -561,9 +568,7 @@ def _fetch_completed_rows(plant_code, start_dt, end_dt):
                 "service_by": c.get("service_by", "-"),
                 "issued_location": c.get("issued_location", "-"),
                 "calibration_date": (
-                    cdate.strftime("%d-%m-%Y")
-                    if hasattr(cdate, "strftime")
-                    else "-"
+                    cdate.strftime("%d-%m-%Y") if hasattr(cdate, "strftime") else "-"
                 ),
             }
         )
@@ -581,150 +586,6 @@ def _deliver_mail(plant_code, to, cc, bcc, subject, html_body):
         "display_name": "PRISM",
     }
     _send_mail_api(payload)
-
-
-def run_tool_calibration_overdue_mail():
-    """Send overdue tool calibration mail digest per plant."""
-    ist = ZoneInfo("Asia/Kolkata")
-    today = datetime.now(ist).date()
-    sent, failed = [], []
-
-    for plant_code in settings.PLANT_CODES:
-        try:
-            to, cc, bcc, is_active = _load_mail_config(plant_code)
-            if not is_active:
-                failed.append(f"{plant_code}: skipped, config inactive")
-                continue
-            if not (to or cc or bcc):
-                failed.append(f"{plant_code}: skipped, no recipients")
-                continue
-
-            overdue_rows, _ = _fetch_tool_status_rows(plant_code, today, 7)
-            if not overdue_rows:
-                failed.append(f"{plant_code}: skipped, no overdue tools")
-                continue
-
-            context = {
-                "plant_code": plant_code,
-                "plant_name": _plant_name(plant_code),
-                "report_date": today.strftime("%d-%m-%Y"),
-                "rows": overdue_rows,
-                "count": len(overdue_rows),
-            }
-            html_body = render_to_string(
-                "emails/tool_calibration_overdue.html", context
-            )
-            subject = (
-                f"[PRISM] Overdue Tool Calibrations - {_plant_name(plant_code)} "
-                f"({plant_code}) - {today.strftime('%d-%m-%Y')}"
-            )
-            _deliver_mail(plant_code, to, cc, bcc, subject, html_body)
-            sent.append(f"{plant_code}: overdue={len(overdue_rows)}")
-        except Exception as exc:
-            failed.append(f"{plant_code}: {exc}")
-
-    return {"sent": sent, "failed": failed}
-
-
-def run_tool_calibration_due_soon_mail(due_within_days=7):
-    """Send due-soon tool calibration mail digest per plant."""
-    ist = ZoneInfo("Asia/Kolkata")
-    today = datetime.now(ist).date()
-    sent, failed = [], []
-
-    for plant_code in settings.PLANT_CODES:
-        try:
-            to, cc, bcc, is_active = _load_mail_config(plant_code)
-            if not is_active:
-                failed.append(f"{plant_code}: skipped, config inactive")
-                continue
-            if not (to or cc or bcc):
-                failed.append(f"{plant_code}: skipped, no recipients")
-                continue
-
-            _, due_soon_rows = _fetch_tool_status_rows(
-                plant_code, today, due_within_days
-            )
-            if not due_soon_rows:
-                failed.append(f"{plant_code}: skipped, no due-soon tools")
-                continue
-
-            context = {
-                "plant_code": plant_code,
-                "plant_name": _plant_name(plant_code),
-                "report_date": today.strftime("%d-%m-%Y"),
-                "days_ahead": due_within_days,
-                "rows": due_soon_rows,
-                "count": len(due_soon_rows),
-            }
-            html_body = render_to_string(
-                "emails/tool_calibration_due_soon.html", context
-            )
-            subject = (
-                f"[PRISM] Tool Calibrations Due Within {due_within_days} Days - "
-                f"{_plant_name(plant_code)} ({plant_code}) - "
-                f"{today.strftime('%d-%m-%Y')}"
-            )
-            _deliver_mail(plant_code, to, cc, bcc, subject, html_body)
-            sent.append(f"{plant_code}: due_soon={len(due_soon_rows)}")
-        except Exception as exc:
-            failed.append(f"{plant_code}: {exc}")
-
-    return {"sent": sent, "failed": failed}
-
-
-def run_tool_calibration_completed_mail(completed_within_days=7):
-    """Completed tool calibration mail digest for the last N days per plant."""
-    ist = ZoneInfo("Asia/Kolkata")
-    today = datetime.now(ist).date()
-    days = max(int(completed_within_days or 7), 1)
-    start_date = today - timedelta(days=days)
-    end_date = today
-
-    start_dt = datetime.combine(start_date, dtime.min, tzinfo=ist)
-    end_dt = datetime.combine(end_date, dtime.max, tzinfo=ist)
-
-    sent, failed = [], []
-    for plant_code in settings.PLANT_CODES:
-        try:
-            to, cc, bcc, is_active = _load_mail_config(plant_code)
-            if not is_active:
-                failed.append(f"{plant_code}: skipped, config inactive")
-                continue
-            if not (to or cc or bcc):
-                failed.append(f"{plant_code}: skipped, no recipients")
-                continue
-
-            completed_rows = _fetch_completed_rows(plant_code, start_dt, end_dt)
-            if not completed_rows:
-                failed.append(f"{plant_code}: skipped, no completed records")
-                continue
-
-            context = {
-                "plant_code": plant_code,
-                "plant_name": _plant_name(plant_code),
-                "start": start_date,
-                "end": end_date,
-                "start_str": start_date.strftime("%d %b %Y"),
-                "end_str": end_date.strftime("%d %b %Y"),
-                "rows": completed_rows,
-                "count": len(completed_rows),
-            }
-            html_body = render_to_string(
-                "emails/tool_calibration_completed.html", context
-            )
-            subject = (
-                f"[PRISM] Weekly Completed Tool Calibrations - "
-                f"{_plant_name(plant_code)} ({plant_code}) - "
-                f"{start_date.strftime('%d %b')} to "
-                f"{end_date.strftime('%d %b %Y')}"
-            )
-            _deliver_mail(plant_code, to, cc, bcc, subject, html_body)
-            sent.append(f"{plant_code}: completed={len(completed_rows)}")
-        except Exception as exc:
-            failed.append(f"{plant_code}: {exc}")
-
-    return {"sent": sent, "failed": failed}
 
 
 def run_tool_calibration_pending_mail(due_within_days=7):
@@ -827,17 +688,21 @@ def _report_workorder_rows(db):
     for d in docs:
         rows.append(
             {
-                "date": _fmt_mail_value(_pick_value(d, ["timestamp", "created_at", "date"]))[
-                    :10
-                ],
-                "machine_id": _fmt_mail_value(_pick_value(d, ["machine_id", "machine"])),
+                "date": _fmt_mail_value(
+                    _pick_value(d, ["timestamp", "created_at", "date"])
+                )[:10],
+                "machine_id": _fmt_mail_value(
+                    _pick_value(d, ["machine_id", "machine"])
+                ),
                 "process_description": _fmt_mail_value(
                     _pick_value(d, ["machine_description", "process_name"])
                 ),
                 "work_order": _fmt_mail_value(
                     _pick_value(d, ["work_order", "workorder", "workorder_no"])
                 ),
-                "wo_qty": _fmt_mail_value(_pick_value(d, ["work_order_count", "wo_qty"])),
+                "wo_qty": _fmt_mail_value(
+                    _pick_value(d, ["work_order_count", "wo_qty"])
+                ),
                 "ok_qty": _fmt_mail_value(d.get("ok_qty")),
                 "rejected_qty": _fmt_mail_value(
                     _pick_value(d, ["rejected_count", "rejection_qty"])
@@ -868,9 +733,13 @@ def _report_heattreatment_rows(db):
     ]
     rows = []
     for idx, d in enumerate(docs, start=1):
-        batch_nos = [b.get("batch_no", "") for b in d.get("batch_no", []) if b.get("batch_no")]
+        batch_nos = [
+            b.get("batch_no", "") for b in d.get("batch_no", []) if b.get("batch_no")
+        ]
         work_orders = [
-            wo.get("workorder_no", "") for wo in d.get("work_orders", []) if wo.get("workorder_no")
+            wo.get("workorder_no", "")
+            for wo in d.get("work_orders", [])
+            if wo.get("workorder_no")
         ]
         rows.append(
             {
@@ -918,7 +787,9 @@ def _report_oee_shiftwise_rows(db):
                 "performance": _fmt_mail_value(d.get("performance")),
                 "quality": _fmt_mail_value(d.get("quality")),
                 "overall_oee": _fmt_mail_value(d.get("overall_oee")),
-                "total_count": _fmt_mail_value(_pick_value(d, ["total_parts", "total_count"])),
+                "total_count": _fmt_mail_value(
+                    _pick_value(d, ["total_parts", "total_count"])
+                ),
                 "downtime": _fmt_mail_value(d.get("downtime")),
             }
         )
@@ -953,7 +824,9 @@ def _report_oee_daily_rows(db):
                 "availability": _fmt_mail_value(d.get("availability")),
                 "performance": _fmt_mail_value(d.get("performance")),
                 "quality": _fmt_mail_value(d.get("quality")),
-                "total_count": _fmt_mail_value(_pick_value(d, ["total_parts", "total_count"])),
+                "total_count": _fmt_mail_value(
+                    _pick_value(d, ["total_parts", "total_count"])
+                ),
                 "downtime": _fmt_mail_value(d.get("downtime")),
             }
         )
@@ -972,7 +845,11 @@ def _report_downtime_rows(db):
     rows = []
     for d in docs:
         entries = d.get("unplanned_downtime", [])
-        total_minutes = sum(int(x.get("minutes", 0) or 0) for x in entries) if isinstance(entries, list) else 0
+        total_minutes = (
+            sum(int(x.get("minutes", 0) or 0) for x in entries)
+            if isinstance(entries, list)
+            else 0
+        )
         reasons = []
         if isinstance(entries, list):
             for x in entries:
@@ -983,7 +860,9 @@ def _report_downtime_rows(db):
         rows.append(
             {
                 "date": _fmt_mail_value(d.get("date")),
-                "machine_name": _fmt_mail_value(_pick_value(d, ["process_name", "machine_name"])),
+                "machine_name": _fmt_mail_value(
+                    _pick_value(d, ["process_name", "machine_name"])
+                ),
                 "downtime_mins_hrs": mins_hrs,
                 "downtime_reason": _fmt_mail_value(reasons),
             }
@@ -1195,6 +1074,167 @@ def _send_mail_api(payload):
         headers["Authorization"] = f"Secret {token}"
     resp = requests.post(url, json=payload, headers=headers, timeout=25)
     if resp.status_code >= 400:
-        raise RuntimeError(
-            f"Mail API failed ({resp.status_code}): {resp.text[:400]}"
-        )
+        raise RuntimeError(f"Mail API failed ({resp.status_code}): {resp.text[:400]}")
+
+
+@shared_task
+def save_data_task():
+    db = get_db_connection_machine("041")
+    collection = db["test_data"]
+
+    data = {"message": "Celery data", "timestamp": datetime.now()}
+
+    collection.insert_one(data)
+
+
+@shared_task()
+def run_tool_calibration_overdue_mail():
+    ist = ZoneInfo("Asia/Kolkata")
+    today = datetime.now(ist).date()
+    sent, failed = [], []
+
+    for plant_code in settings.PLANT_CODES:
+        try:
+            to, cc, bcc, is_active = _load_mail_config(plant_code)
+
+            if not is_active:
+                failed.append(f"{plant_code}: skipped, config inactive")
+                continue
+
+            if not (to or cc or bcc):
+                failed.append(f"{plant_code}: skipped, no recipients")
+                continue
+
+            overdue_rows, _ = _fetch_tool_status_rows(plant_code, today, 7)
+
+            # ✅ FIX: do NOT skip when empty
+            if not overdue_rows:
+                overdue_rows = []
+
+            context = {
+                "plant_code": plant_code,
+                "plant_name": _plant_name(plant_code),
+                "report_date": today.strftime("%d-%m-%Y"),
+                "rows": overdue_rows,
+                "count": len(overdue_rows),
+            }
+
+            html_body = render_to_string(
+                "emails/tool_calibration_overdue.html", context
+            )
+
+            subject = (
+                f"[PRISM] Overdue Tool Calibrations - {_plant_name(plant_code)} "
+                f"({plant_code}) - {today.strftime('%d-%m-%Y')}"
+            )
+
+            _deliver_mail(plant_code, to, cc, bcc, subject, html_body)
+
+            sent.append(f"{plant_code}: overdue={len(overdue_rows)}")
+
+        except Exception as exc:
+            failed.append(f"{plant_code}: {exc}")
+
+    return {"sent": sent, "failed": failed}
+
+@shared_task()
+def run_tool_calibration_due_soon_mail(due_within_days=7):
+    """Send due-soon tool calibration mail digest per plant."""
+    ist = ZoneInfo("Asia/Kolkata")
+    today = datetime.now(ist).date()
+    sent, failed = [], []
+
+    for plant_code in settings.PLANT_CODES:
+        try:
+            to, cc, bcc, is_active = _load_mail_config(plant_code)
+            if not is_active:
+                failed.append(f"{plant_code}: skipped, config inactive")
+                continue
+            if not (to or cc or bcc):
+                failed.append(f"{plant_code}: skipped, no recipients")
+                continue
+
+            _, due_soon_rows = _fetch_tool_status_rows(
+                plant_code, today, due_within_days
+            )
+            if not due_soon_rows:
+                failed.append(f"{plant_code}: skipped, no due-soon tools")
+                continue
+
+            context = {
+                "plant_code": plant_code,
+                "plant_name": _plant_name(plant_code),
+                "report_date": today.strftime("%d-%m-%Y"),
+                "days_ahead": due_within_days,
+                "rows": due_soon_rows,
+                "count": len(due_soon_rows),
+            }
+            html_body = render_to_string(
+                "emails/tool_calibration_due_soon.html", context
+            )
+            subject = (
+                f"[PRISM] Tool Calibrations Due Within {due_within_days} Days - "
+                f"{_plant_name(plant_code)} ({plant_code}) - "
+                f"{today.strftime('%d-%m-%Y')}"
+            )
+            _deliver_mail(plant_code, to, cc, bcc, subject, html_body)
+            sent.append(f"{plant_code}: due_soon={len(due_soon_rows)}")
+        except Exception as exc:
+            failed.append(f"{plant_code}: {exc}")
+
+    return {"sent": sent, "failed": failed}
+
+
+@shared_task()
+def run_tool_calibration_completed_mail(completed_within_days=7):
+    """Completed tool calibration mail digest for the last N days per plant."""
+    ist = ZoneInfo("Asia/Kolkata")
+    today = datetime.now(ist).date()
+    days = max(int(completed_within_days or 7), 1)
+    start_date = today - timedelta(days=days)
+    end_date = today
+
+    start_dt = datetime.combine(start_date, dtime.min, tzinfo=ist)
+    end_dt = datetime.combine(end_date, dtime.max, tzinfo=ist)
+
+    sent, failed = [], []
+    for plant_code in settings.PLANT_CODES:
+        try:
+            to, cc, bcc, is_active = _load_mail_config(plant_code)
+            if not is_active:
+                failed.append(f"{plant_code}: skipped, config inactive")
+                continue
+            if not (to or cc or bcc):
+                failed.append(f"{plant_code}: skipped, no recipients")
+                continue
+
+            completed_rows = _fetch_completed_rows(plant_code, start_dt, end_dt)
+            if not completed_rows:
+                failed.append(f"{plant_code}: skipped, no completed records")
+                continue
+
+            context = {
+                "plant_code": plant_code,
+                "plant_name": _plant_name(plant_code),
+                "start": start_date,
+                "end": end_date,
+                "start_str": start_date.strftime("%d %b %Y"),
+                "end_str": end_date.strftime("%d %b %Y"),
+                "rows": completed_rows,
+                "count": len(completed_rows),
+            }
+            html_body = render_to_string(
+                "emails/tool_calibration_completed.html", context
+            )
+            subject = (
+                f"[PRISM] Weekly Completed Tool Calibrations - "
+                f"{_plant_name(plant_code)} ({plant_code}) - "
+                f"{start_date.strftime('%d %b')} to "
+                f"{end_date.strftime('%d %b %Y')}"
+            )
+            _deliver_mail(plant_code, to, cc, bcc, subject, html_body)
+            sent.append(f"{plant_code}: completed={len(completed_rows)}")
+        except Exception as exc:
+            failed.append(f"{plant_code}: {exc}")
+
+    return {"sent": sent, "failed": failed}

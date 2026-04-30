@@ -1,16 +1,16 @@
 {% extends "emails/_tool_calibration_base.html" %}
 
-{% block subject %}Tool Calibrations Due Soon{% endblock %}
+{% block subject %}Tool Calibrations Due Soon(No of Records :{{ count }}){% endblock %}
 {% block banner_color %}#b45309{% endblock %}
 {% block banner_title %}Tool Calibrations Due Soon{% endblock %}
 
 {% block intro %}
-  <p style="margin:0 0 10px 0;">
-    <b>{{ count }}</b> tool{{ count|pluralize }}
-    {% if count == 1 %}is{% else %}are{% endif %}
-    approaching their calibration date within the next <b>{{ days_ahead }}</b> day{{ days_ahead|pluralize }}
-    or have low balance qty. Please plan recalibration in advance.
-  </p>
+<p style="margin:0 0 10px 0;">
+  <b>{{ count }}</b> tool{{ count|pluralize }}
+  {% if count == 1 %}is{% else %}are{% endif %}
+  approaching their calibration date within the next <b>{{ days_ahead }}</b> day{{ days_ahead|pluralize }}
+  or have low balance qty. Please plan recalibration in advance.
+</p>
 {% endblock %}
 
 {% block table %}

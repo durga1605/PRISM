@@ -554,7 +554,9 @@ def save_shiftwise_oee(self, shift=None):
                 start_date_obj = today_datetime.replace(
                     hour=16, minute=30, second=0, microsecond=0
                 )
-                end_date_obj = start_date_obj + timedelta(hours=7, minutes=55)
+                end_date_obj = start_date_obj + timedelta(
+                    hours=12, minutes=55, second=0, microsecond=0
+                )
                 total_time_minutes = 8.5 * 60  # 8.5 hours
 
             elif current_shift == "Shift 3":

@@ -181,11 +181,23 @@ def tool_fixture_master_list(request):
 
             # Normalize date objects to datetime with IST timezone at midnight
             IST = ZoneInfo("Asia/Kolkata")
-            if last_cal and isinstance(last_cal, date) and not isinstance(last_cal, datetime):
-                last_cal = datetime.combine(last_cal, datetime.min.time()).replace(tzinfo=IST)
+            if (
+                last_cal
+                and isinstance(last_cal, date)
+                and not isinstance(last_cal, datetime)
+            ):
+                last_cal = datetime.combine(last_cal, datetime.min.time()).replace(
+                    tzinfo=IST
+                )
                 d["last_calibration_date"] = last_cal
-            if next_cal and isinstance(next_cal, date) and not isinstance(next_cal, datetime):
-                next_cal = datetime.combine(next_cal, datetime.min.time()).replace(tzinfo=IST)
+            if (
+                next_cal
+                and isinstance(next_cal, date)
+                and not isinstance(next_cal, datetime)
+            ):
+                next_cal = datetime.combine(next_cal, datetime.min.time()).replace(
+                    tzinfo=IST
+                )
                 d["next_calibration_date"] = next_cal
 
             if last_cal:
@@ -757,7 +769,7 @@ def calibration_history_by_tool(request, tool_number):
         ).sort("calibration_date", -1):
             rows.append(
                 {
-                    "id": str(d["_id"]),  # ⭐ REQUIRED
+                    "id": str(d["_id"]),
                     "calibration_date": d["calibration_date"].strftime("%d-%m-%Y"),
                     "service_by": d.get("service_by"),
                     "issued_location": d.get("issued_location"),
@@ -770,10 +782,14 @@ def calibration_history_by_tool(request, tool_number):
 
         return JsonResponse({"rows": rows})
 
+    # ✅ ADD THIS
+
     return render(
         request,
         "ToolCalibration/view_all_calibrations.html",
-        {"tool_number": tool_number},
+        {
+            "tool_number": tool_number,
+        },
     )
 
 
@@ -993,8 +1009,14 @@ def tool_dashboard(request):
     for t in tools:
         next_cal = t.get("next_calibration_date")
         # Normalize date objects to datetime with IST timezone at midnight
-        if next_cal and isinstance(next_cal, date) and not isinstance(next_cal, datetime):
-            next_cal = datetime.combine(next_cal, datetime.min.time()).replace(tzinfo=IST)
+        if (
+            next_cal
+            and isinstance(next_cal, date)
+            and not isinstance(next_cal, datetime)
+        ):
+            next_cal = datetime.combine(next_cal, datetime.min.time()).replace(
+                tzinfo=IST
+            )
         balance = t.get("balance_qty", t.get("calibration_qty", 0))
 
         if next_cal:
@@ -1036,8 +1058,14 @@ def tool_dashboard(request):
     for t in tools:
         next_cal = t.get("next_calibration_date")
         # Normalize date objects to datetime with IST timezone at midnight
-        if next_cal and isinstance(next_cal, date) and not isinstance(next_cal, datetime):
-            next_cal = datetime.combine(next_cal, datetime.min.time()).replace(tzinfo=IST)
+        if (
+            next_cal
+            and isinstance(next_cal, date)
+            and not isinstance(next_cal, datetime)
+        ):
+            next_cal = datetime.combine(next_cal, datetime.min.time()).replace(
+                tzinfo=IST
+            )
         if (
             next_cal
             and next_cal.year == current_year
