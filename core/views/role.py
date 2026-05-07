@@ -142,10 +142,9 @@ def assignrole(request):
     role_collection = db["PMS_role"]
     assignrole_collection = db["PMS_assignrole"]
 
-    if request.session.get("role_id") != "2":
+    if request.session.get("role_id") not in ["2", "4"]:
         logout(request)
         return redirect("logout")
-
     if request.method == "POST":
         employee_code = request.POST.get("employee_code")
         role_name = request.POST.get("role_name")
@@ -154,6 +153,7 @@ def assignrole(request):
             role_doc = role_collection.find_one(
                 {"role_name": role_name}, {"_id": 0, "role_id": 1}
             )
+            print(role_doc)
 
             if role_doc:
                 role_id = role_doc["role_id"]
@@ -185,7 +185,19 @@ def assignrole(request):
     employee_list = list(
         users_collection.find({}, {"_id": 0, "employee_name": 1, "employee_code": 1})
     )
-    role_list = list(role_collection.find({}, {"_id": 0, "role_name": 1, "role_id": 1}))
+    current_role = request.session.get("role_id")
+
+    # If role 4 user logged in → hide admin role (2)
+    if current_role == "4":
+        role_filter = {"role_id": {"$ne": 2}}
+
+    else:
+        role_filter = {}
+
+    role_list = list(
+        role_collection.find(role_filter, {"_id": 0, "role_name": 1, "role_id": 1})
+    )
+    print(role_list)
     assign_roles = list(assignrole_collection.find({}, {"_id": 0}))
 
     return render(

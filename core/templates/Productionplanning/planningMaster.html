@@ -1425,7 +1425,7 @@ Error loading data
 
         if (filteredData.length > 0) {
             // Check if we have summary_row with correct totals (from Excel SUM row)
-            const summaryRow = window.currentSummaryRow || response.summary_row;
+            const summaryRow = window.currentSummaryRow || null;
 
             // Calculate totals from filtered data
             let totalMonthlyQty = 0;  // Total Qty for the month
@@ -1534,7 +1534,7 @@ No data available
             return `
 <tr>
 <!-- <td>${row.Date || '-'}</td> -->
-<td>${row.Machine_Number || row.Customer || '-'}</td>
+<td>${row.Machine_ID || row.Machine_Number || '-'}</td>
 <td>${row.Planned_Part_No || row.Project || '-'}</td>
 <td>${row.Schedule_Qty || row.Scheduled_Qty || 0}</td>
 <!-- <td>${row.Output_Per_Day || row.planned_qty_per_day || 0}</td> -->

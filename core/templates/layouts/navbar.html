@@ -26,10 +26,64 @@
             </i>
         </div>
     </div>
+
+
     <div class="sidebar-body pt-0">
         <div class="sidebar-list">
             <ul class="navbar-nav iq-main-menu" id="sidebar-menu">
+                <!--pms admin -->
+                {% if role_id == "9" %}
+                <li class="nav-item">
+                    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#tool_calib" role="button" aria-expanded="false">
+                        <i class="fa fa-user-shield me-2" style="font-size:18px;"></i>
+                        <span class="item-name">Tool Calibration</span>
+                        <i class="fa fa-chevron-down right-icon ms-auto"></i>
+                    </a>
 
+                    <ul class="sub-nav collapse" id="tool_calib" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'tool_dashboard' %}">
+                                <i class="fa fa-plus-circle me-2 text-success"></i>
+                                <span class="item-name">Dashboard</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'tool_fixture_master_add' %}">
+                                <i class="fa fa-plus-circle me-2 text-success"></i>
+                                <span class="item-name">Add Tool</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'tool_fixture_master_list' %}">
+                                <i class="fa fa-list text-secondary me-2"></i>
+                                <span class="item-name">Tool List</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'completed_calibration_list' %}">
+                                <i class="fa fa-check-circle text-success me-2"></i>
+                                <span class="item-name">Completed Calibrations</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'service_calibrations' %}">
+                                <i class="fa fa-tools text-warning me-2"></i>
+                                <span class="item-name">Service Calibrations</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'reject_calibrations' %}">
+                                <i class="fa fa-times-circle text-danger me-2"></i>
+                                <span class="item-name">Rejected Calibrations</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% endif %}
                 <!--pms admin -->
                 {% if role_id == "4" %}
                 <!-- Project Section -->
@@ -166,7 +220,7 @@
                         </li>
                     </ul>
                 </li>
-                <!-- <li class="nav-item">
+                <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-role" role="button" aria-expanded="false" aria-controls="menu-role">
                         <i class="fa fa-user-shield" style="font-size: 18px;"></i>
                         <span class="item-name">Role</span>
@@ -186,7 +240,7 @@
                             </a>
                         </li>
                     </ul>
-                </li> -->
+                </li>
                 <!-- Add Machine -->
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-machine" role="button" aria-expanded="false" aria-controls="menu-machine">

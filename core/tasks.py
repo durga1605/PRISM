@@ -507,7 +507,7 @@ def _load_mail_config(plant_code):
 
 def _fetch_tool_status_rows(plant_code, today, due_within_days):
     db = get_db_connection_machine(plant_code)
-    tools = list(db["tool_fixture_master"].find())
+    tools = list(db["tool_fixture_master"].find().sort("next_calibration_date", 1))
 
     overdue_rows = []
     due_soon_rows = []
@@ -557,7 +557,7 @@ def _fetch_completed_rows(plant_code, start_dt, end_dt):
                 "calibration_date": {"$gte": start_dt, "$lte": end_dt},
             }
         )
-        .sort("calibration_date", -1)
+        .sort("calibration_date", 1)
     )
     for c in cursor:
         cdate = c.get("calibration_date")
@@ -1136,6 +1136,7 @@ def run_tool_calibration_overdue_mail():
             failed.append(f"{plant_code}: {exc}")
 
     return {"sent": sent, "failed": failed}
+
 
 @shared_task()
 def run_tool_calibration_due_soon_mail(due_within_days=7):

@@ -893,9 +893,6 @@ def tool_fixture_master_edit(request, id):
             last_date_obj + relativedelta(months=int(months)) if months else None
         )
 
-        # =======================
-        # DUPLICATE TOOL NUMBER (exclude self)
-        # =======================
         if col.find_one({"tool_number": tool_number, "_id": {"$ne": ObjectId(id)}}):
             messages.error(request, "Tool number already exists.")
             return redirect("tool_fixture_master_edit", id=id)
