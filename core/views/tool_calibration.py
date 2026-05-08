@@ -739,7 +739,12 @@ def completed_calibration_list(request):
         ]
 
         rows = []
+
         for d in col.aggregate(pipeline):
+
+            # Check if latest calibration is approved or pending
+            approval_status = "Approved" if d.get("approved_by") else "Pending"
+
             rows.append(
                 {
                     "tool_number": d.get("tool_number"),
@@ -748,6 +753,7 @@ def completed_calibration_list(request):
                     "issued_location": d.get("issued_location"),
                     "duration": d.get("duration_minutes"),
                     "approved_by": d.get("approved_by"),
+                    "approval_status": approval_status,  # NEW FIELD
                     "file": d.get("calibration_file"),
                 }
             )
