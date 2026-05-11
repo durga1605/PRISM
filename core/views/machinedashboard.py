@@ -5,6 +5,7 @@ from requests.auth import HTTPBasicAuth
 from datetime import datetime, timedelta, timezone, time
 import json
 import time
+import re
 from django.shortcuts import render, redirect
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
@@ -416,27 +417,32 @@ def get_api_part_and_cycle_time(
     shift_end_utc = end_ist.astimezone(timezone.utc)
 
     api_url = f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartsNum_path1_{machine}/logs"
+    api_url2 = f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartCounter_{machine}/logs"
 
     params = {
         "start": shift_start_utc.isoformat().replace("+00:00", "Z"),
         "end": shift_end_utc.isoformat().replace("+00:00", "Z"),
     }
 
-    try:
-        response = requests.get(
-            api_url,
-            auth=HTTPBasicAuth(
-                settings.MTLINK_API_USERNAME,
-                settings.MTLINK_API_PASSWORD,
-            ),
-            params=params,
-            timeout=settings.MTLINK_API_TIMEOUT,
-        )
-        response.raise_for_status()
-        logs_json = response.json()
-        logs = logs_json if isinstance(logs_json, list) else []
-    except Exception:
-        return 0, 0, False
+    logs = []
+    for url in (api_url, api_url2):
+        try:
+            response = requests.get(
+                url,
+                auth=HTTPBasicAuth(
+                    settings.MTLINK_API_USERNAME,
+                    settings.MTLINK_API_PASSWORD,
+                ),
+                params=params,
+                timeout=settings.MTLINK_API_TIMEOUT,
+            )
+            response.raise_for_status()
+            logs_json = response.json()
+            logs = logs_json if isinstance(logs_json, list) else []
+            if logs:
+                break
+        except Exception:
+            continue
 
     if not logs:
         return 0, 0, False
@@ -844,6 +850,21 @@ def get_unplanned_downtime_reasons_map(db, machines, shift_start, shift_end):
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
+def _extract_project_name(cell_id):
+    """
+    Derive project label from cell_id.
+    Example: BMWCELL-1 -> BMW, BOSCH -> BOSCH.
+    """
+    if not cell_id:
+        return ""
+
+    cell = str(cell_id).strip().upper()
+    head = cell.split("-", 1)[0]
+    head = re.sub(r"CELL.*$", "", head)
+    head = re.sub(r"\d+$", "", head)
+    return head or cell
+
+
 def get_shift_window_for_date(date_str):
     """
     Input  : 'YYYY-MM-DD' (shift date)
@@ -858,6 +879,35 @@ def get_shift_window_for_date(date_str):
     shift_end_utc = shift_start_utc + timedelta(days=1)
 
     return shift_start_utc, shift_end_utc
+
+
+@mongo_login_required
+def machine_dashboard_project_select(request):
+    """
+    Project/cell picker page: choose project (derived from cell_id), then open machine dashboard.
+    """
+    plant_code = request.session.get("plant_code", "")
+    if not plant_code:
+        messages.error(request, "Your session has expired. Please log in again.")
+        return redirect("signin")
+
+    db = get_db_connection_machine(plant_code)
+    all_cells = sorted(db["PMS_machine_info"].distinct("cell_id"))
+    project_map = {}
+    for cell in all_cells:
+        project_name = _extract_project_name(cell)
+        project_map.setdefault(project_name, []).append(cell)
+
+    project_cards = sorted(project_map.keys())
+
+    return render(
+        request,
+        "Machinedashboard/project_select.html",
+        {
+            "project_cards": project_cards,
+            "project_map": project_map,
+        },
+    )
 
 
 @mongo_login_required
@@ -886,6 +936,7 @@ def machine_dashboard(request):
         end_date = request.GET.get("end_date", today.strftime("%Y-%m-%d"))
         machine_filter = request.GET.get("machine", "")
         cell_filter = request.GET.get("cell", "")  # <- fixed: read from GET
+        project_filter = request.GET.get("project", "").strip()
 
     start_date_obj, end_date_obj = get_shift_window_for_date(start_date)
 
@@ -898,14 +949,34 @@ def machine_dashboard(request):
         end_date_obj = start_date_obj + timedelta(days=7)
         total_days = 7
 
+    if request.method == "POST":
+        project_filter = request.POST.get("project", "").strip()
+
+    if not project_filter and not cell_filter:
+        return redirect("project_select")
+
+    all_cells = sorted(db["PMS_machine_info"].distinct("cell_id"))
+    project_map = {}
+    for cell in all_cells:
+        project_name = _extract_project_name(cell)
+        project_map.setdefault(project_name, []).append(cell)
+
+    project_cards = sorted(project_map.keys())
+
     machine_query = {}
+    cells_for_project = []
+    if project_filter and project_filter in project_map:
+        cells_for_project = project_map[project_filter]
+        machine_query["cell_id"] = {"$in": cells_for_project}
+
     if cell_filter:
         machine_query["cell_id"] = cell_filter
 
     all_machines = sorted(
         db["PMS_machine_info"].distinct("machine_name", machine_query)
     )
-    all_cells = sorted(db["PMS_machine_info"].distinct("cell_id"))
+    if project_filter and not cell_filter:
+        all_cells = sorted(cells_for_project)
 
     # Always calculate for all machines to show OFF status machines
     if machine_filter:
@@ -936,8 +1007,13 @@ def machine_dashboard(request):
         ]
     # ❌ Remove machines with no real data (previously MBD-only machines)
     # oee_results = [m for m in oee_results if m.get("has_data")]
+    machine_cell_query = {}
+    if project_filter and cells_for_project:
+        machine_cell_query["cell_id"] = {"$in": cells_for_project}
     machine_cell_map = list(
-        db["PMS_machine_info"].find({}, {"_id": 0, "machine_name": 1, "cell_id": 1})
+        db["PMS_machine_info"].find(
+            machine_cell_query, {"_id": 0, "machine_name": 1, "cell_id": 1}
+        )
     )
 
     # Prepare chart data - include ALL machines (both with and without data)
@@ -1277,6 +1353,8 @@ def machine_dashboard(request):
         "selected_machine": machine_filter,
         "overall_summary": overall_summary,
         "all_cells": all_cells,
+        "project_cards": project_cards,
+        "selected_project": project_filter,
         "selected_cell": cell_filter,
         "chart_data": json.dumps(chart_data),
         "machine_cell_map": json.dumps(machine_cell_map),

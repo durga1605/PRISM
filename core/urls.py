@@ -72,6 +72,16 @@ Dashboard_OEEproject = [
     path("auth/", mainviews.Authpage, name="auth"),
     path("logout", mainviews.SignOut, name="logout"),
     path(
+        "project_select/",
+        machinedashboard.machine_dashboard_project_select,
+        name="project_select",
+    ),
+    path(
+        "machine_dashboard/project_select/",
+        machinedashboard.machine_dashboard_project_select,
+        name="machine_dashboard_project_select",
+    ),
+    path(
         "machine_dashboard/",
         machinedashboard.machine_dashboard,
         name="machine_dashboard",
@@ -532,6 +542,16 @@ Dashboard_OEEproject = [
         name="upload_planning_file",
     ),
     path(
+        "check-planning-month-upload/",
+        planning.check_planning_month_upload,
+        name="check_planning_month_upload",
+    ),
+    path(
+        "remove-planning-month-upload/",
+        planning.remove_planning_month_upload,
+        name="remove_planning_month_upload",
+    ),
+    path(
         "get-planning-data/<str:planning_id>/",
         planning.get_planning_data,
         name="get_planning_data",
@@ -587,6 +607,16 @@ Dashboard_OEEproject = [
         "get-daily-plan-entries/",
         planning.get_daily_plan_entries,
         name="get_daily_plan_entries",
+    ),
+    path(
+        "update-daily-plan-machine/",
+        planning.update_daily_plan_machine,
+        name="update_daily_plan_machine",
+    ),
+    path(
+        "daily-plan-machine-edit-history/",
+        planning.get_daily_plan_machine_edit_history,
+        name="daily_plan_machine_edit_history",
     ),
     path("email/", email_page, name="email"),
     path("email/api/rows/", email_config_rows, name="email_config_rows"),

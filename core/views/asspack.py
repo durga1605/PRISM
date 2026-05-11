@@ -233,6 +233,8 @@ def packing_report_page(request):
 
     db = get_db_connection_machine(plant_code)
     collection = db["Packing_Trace"]
+    db_packing = ["packing"]
+    weight = db["camera_inspection_tvs"]
 
     # --------------------------------------------------
     # Fetch raw data

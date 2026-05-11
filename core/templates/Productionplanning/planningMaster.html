@@ -312,6 +312,13 @@
         font-size: 13px;
     }
 
+    .edit-machine-btn {
+        margin-left: 8px;
+        padding: 2px 8px;
+        font-size: 11px;
+        line-height: 1.2;
+    }
+
     .tab-content {
         padding: 20px 0;
     }
@@ -391,7 +398,7 @@
 
                     <div class="col-md-3">
                         <label class="form-label fw-semibold">Month</label>
-                        <select class="form-select" name="planning_month" required>
+                        <select class="form-select" name="planning_month" id="planningMonthSelect" required>
                             <option value="">Select Month</option>
                             <option value="JAN">January</option>
                             <option value="FEB">February</option>
@@ -410,7 +417,7 @@
 
                     <div class="col-md-4">
                         <label class="form-label fw-semibold">Upload Excel</label>
-                        <input type="file" class="form-control" name="planning_file" id="planningFile" accept=".xlsx,.xls">
+                        <input type="file" class="form-control" name="planning_file" id="planningFile" accept=".xlsx">
                     </div>
 
                     <div class="col-md-5">
@@ -424,13 +431,18 @@
                             </span>
                         </button>
 
-                        <!-- <a href="{% url 'download_planning_template' %}" class="btn btn-outline-primary me-2">
-                            <i class="fa fa-download"></i> Template
-                        </a> -->
+                        <a href="{% static 'internal/planning/MACHINE LOADING PLAN-BMW PL MAY 2026 work.xlsx' %}" class="btn btn-outline-primary me-2" download>
+                            <i class="fa fa-download"></i> Download Sample
+                        </a>
 
                         <button type="reset" class="btn btn-outline-secondary">
                             Cancel
                         </button>
+                        <button type="button" class="btn btn-outline-danger ms-2 d-none" id="removeUploadBtn">
+                            <i class="fa fa-trash"></i> Remove Upload
+                        </button>
+
+                        <div id="uploadLockMessage" class="text-danger small mt-2"></div>
 
                     </div>
 
@@ -687,125 +699,43 @@
                     <i class="fa fa-calendar-day me-2"></i>Daily Production Plan
                 </div>
                 <div class="card-body">
-                    <!-- Section 1: Date and Month Filters -->
-                    <!-- <div class="filter-section">
-                        <h6 class="fw-bold mb-3"><i class="fa fa-funnel me-2"></i>Filter by Date/Month</h6>
+                    <!-- Section 1: Date Filter -->
+                    <div class="filter-section">
+                        <h6 class="fw-bold mb-3"><i class="fa fa-funnel me-2"></i>Date Filter</h6>
                         <div class="row g-3 align-items-end">
-                            <div class="col-md-3">
-                                <label class="form-label fw-semibold">Month</label>
-                                <select class="form-select" id="dailyPlanMonth">
-                                    <option value="">All Months</option>
-                                    <option value="JAN">January</option>
-                                    <option value="FEB">February</option>
-                                    <option value="MAR">March</option>
-                                    <option value="APR">April</option>
-                                    <option value="MAY">May</option>
-                                    <option value="JUN">June</option>
-                                    <option value="JUL">July</option>
-                                    <option value="AUG">August</option>
-                                    <option value="SEP">September</option>
-                                    <option value="OCT">October</option>
-                                    <option value="NOV">November</option>
-                                    <option value="DEC">December</option>
-                                </select>
-                            </div>
-                            <div class="col-md-3">
+                            <div class="col-md-4">
                                 <label class="form-label fw-semibold">Date</label>
                                 <input type="date" class="form-control" id="dailyPlanDate">
-                            </div>
-                            <div class="col-md-3">
-                                <button class="btn btn-primary" id="loadPartsBtn">
-                                    <i class="fa fa-search me-1"></i> Load Parts
-                                </button>
-                                <button class="btn btn-outline-secondary ms-2" id="clearDailyPlanFiltersBtn">
-                                    <i class="fa fa-x-circle me-1"></i> Clear
-                                </button>
-                            </div>
-                        </div>
-                    </div> -->
-
-                    <!-- Section 2: Part Selection and Machine Update -->
-                    <div class="filter-section">
-                        <h6 class="fw-bold mb-3"><i class="fa fa-gear me-2"></i>Part Selection & Machine Update</h6>
-                        <div class="row g-3">
-                            <div class="col-md-3">
-                                <label class="form-label fw-semibold">Planned Part No</label>
-                                <select class="form-select" id="plannedPartNoFilter">
-                                    <option value="">Select Part No</option>
-                                </select>
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label fw-semibold">Machine</label>
-                                <select class="form-select" id="machineFilter" disabled>
-                                    <option value="">Select Machine</option>
-                                </select>
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label fw-semibold">Schedule Qty</label>
-                                <input type="text" class="form-control" id="scheduleQtyDisplay" readonly placeholder="-">
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label fw-semibold">Output/Day</label>
-                                <input type="text" class="form-control" id="outputPerDayDisplay" readonly placeholder="-">
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label fw-semibold">&nbsp;</label>
-                                <button class="btn btn-success w-100" id="updateDailyPlanBtn" disabled>
-                                    <i class="fa fa-check-circle me-1"></i> Update
-                                </button>
                             </div>
                         </div>
                     </div>
 
                     <!-- Daily Plan Summary -->
-                    <div id="dailyPlanSummary" style="display: none;">
-                        <!-- Selected Part Summary -->
-                        <div class="row g-3 mb-4">
-                            <div class="col-md-2">
-                                <div class="stat-card">
-                                    <div class="stat-icon" style="background: #e0e7ff; color: #4f46e5;">
-                                        <i class="fa fa-box-open"></i>
-                                    </div>
-                                    <div class="stat-value" id="summaryPartNo">-</div>
-                                    <div class="stat-label">Part Number</div>
+                    <div id="dailyPlanSummary">
+                        <div class="filter-section mb-3">
+                            <div class="row g-3">
+                                <div class="col-md-3">
+                                    <label class="form-label fw-semibold">Filter Machine</label>
+                                    <select class="form-select" id="dailyPlanMachineFilter">
+                                        <option value="">All Machines</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label fw-semibold">Filter Part No</label>
+                                    <select class="form-select" id="dailyPlanPartFilter">
+                                        <option value="">All Parts</option>
+                                    </select>
                                 </div>
                             </div>
-                            <div class="col-md-2">
-                                <div class="stat-card">
-                                    <div class="stat-icon" style="background: #d1fae5; color: #10b981;">
-                                        <i class="fa fa-gear"></i>
-                                    </div>
-                                    <div class="stat-value" id="summaryMachine">-</div>
-                                    <div class="stat-label">Machine</div>
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="stat-card">
-                                    <div class="stat-icon" style="background: #fef3c7; color: #f59e0b;">
-                                        <i class="fa fa-calendar-check"></i>
-                                    </div>
-                                    <div class="stat-value" id="summaryScheduleQty">0</div>
-                                    <div class="stat-label">Schedule Qty</div>
-                                </div>
-                            </div>
-                            <div class="col-md-2">
-                                <div class="stat-card">
-                                    <div class="stat-icon" style="background: #e0f2fe; color: #0ea5e9;">
-                                        <i class="fa fa-layers-counter"></i>
-                                    </div>
-                                    <div class="stat-value" id="summaryOutputPerDay">0</div>
-                                    <div class="stat-label">Output/Day</div>
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="stat-card">
-                                    <div class="stat-icon" style="background: #fee2e2; color: #ef4444;">
-                                        <i class="fa fa-calculator"></i>
-                                    </div>
-                                    <div class="stat-value" id="summaryTotalQty">0</div>
-                                    <div class="stat-label">Total Qty</div>
-                                </div>
-                            </div>
+                        </div>
+
+                        <!-- hidden summary fields retained for JS compatibility -->
+                        <div class="d-none">
+                            <span id="summaryPartNo"></span>
+                            <span id="summaryMachine"></span>
+                            <span id="summaryScheduleQty"></span>
+                            <span id="summaryOutputPerDay"></span>
+                            <span id="summaryTotalQty"></span>
                         </div>
 
                         <!-- Daily Plan Table -->
@@ -825,19 +755,12 @@
                                     <tr>
                                         <td colspan="6" class="text-center text-muted py-5">
                                             <i class="fa fa-calendar-range fs-1 d-block mb-3"></i>
-                                            Select a Part No and Machine to view daily plan
+                                            Upload planning file to view daily plan rows
                                         </td>
                                     </tr>
                                 </tbody>
                             </table>
                         </div>
-                    </div>
-
-                    <!-- Empty State -->
-                    <div id="dailyPlanEmpty" class="empty-state">
-                        <i class="fa fa-calendar-range"></i>
-                        <h5>No Daily Plan Data</h5>
-                        <p>Upload a planning file first to view daily plans</p>
                     </div>
                 </div>
             </div>
@@ -914,6 +837,76 @@
     </div>
 </div>
 
+<div class="modal fade" id="editMachineModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Edit Machine</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editMachineEntryId">
+                <div class="mb-2 text-muted small">
+                    Part No: <span id="editMachinePartNo">-</span>
+                </div>
+                <div class="mb-3 text-muted small">
+                    Current Machine: <span id="editMachineCurrent">-</span>
+                </div>
+                <label for="editMachineSelect" class="form-label">Choose replacement machine</label>
+                <select id="editMachineSelect" class="form-select">
+                    <option value="">Select Machine</option>
+                </select>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="saveEditMachineBtn">
+                    <i class="fa fa-save me-1"></i>Save
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="editHistoryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title mb-1">History</h5>
+                    <div class="small text-muted">
+                        Part No: <span id="editHistoryPartNo">-</span> |
+                        Current Machine: <span id="editHistoryCurrentMachine">-</span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>User ID</th>
+                                <th>User Name</th>
+                                <th>Previous Machine</th>
+                                <th>Current Machine</th>
+                            </tr>
+                        </thead>
+                        <tbody id="editHistoryBody">
+                            <tr>
+                                <td colspan="5" class="text-center text-muted py-3">No history</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/js/DataTables/datatables.js' %}"></script>
 <script src="{% static 'assets/js/DataTables/jquery.dataTables.min.js' %}"></script>
@@ -925,6 +918,7 @@
     let currentPage = 1;
     let currentPlanningId = null;
     let allMachines = [];
+    let masterMachineList = [];
     let machineStatuses = {};
     const itemsPerPage = 10;
 
@@ -934,6 +928,10 @@
         initializeFilters();
         initializeHistoryButtons();
         initializeDailyPlanTab();
+        const saveEditMachineBtn = document.getElementById('saveEditMachineBtn');
+        if (saveEditMachineBtn) {
+            saveEditMachineBtn.addEventListener('click', saveEditedMachine);
+        }
         loadPlanningData();
     });
 
@@ -943,6 +941,10 @@
             const response = await fetch('{% url "get_machine_names" %}');
             const result = await response.json();
             allMachines = result.machines || [];
+            const normalized = (allMachines || [])
+                .map(m => String(m || '').trim())
+                .filter(Boolean);
+            masterMachineList = [...new Set(normalized)].sort();
         } catch (error) {
             console.error('Failed to load machine list:', error);
             showToast('Unable to load machines. You can still update after saving.', 'warning');
@@ -975,6 +977,8 @@
         const fileName = document.getElementById('fileName');
         const fileSize = document.getElementById('fileSize');
 
+        if (!filePreview || !fileName || !fileSize) return;
+
         fileName.textContent = file.name;
         fileSize.textContent = formatFileSize(file.size);
         filePreview.style.display = 'block';
@@ -992,25 +996,181 @@
     // Initialize upload form
     function initializeUploadForm() {
         const uploadForm = document.getElementById('uploadForm');
+        const fileInput = document.getElementById('planningFile');
+        const monthSelect = document.getElementById('planningMonthSelect');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const uploadLockMessage = document.getElementById('uploadLockMessage');
+        const removeUploadBtn = document.getElementById('removeUploadBtn');
+        let existingPlanningId = '';
 
         if (!uploadForm) {
             console.error("Upload form not found");
             return;
         }
 
+        async function checkMonthUploadLock() {
+            if (!monthSelect || !monthSelect.value) {
+                if (fileInput) fileInput.disabled = false;
+                if (uploadBtn) uploadBtn.disabled = false;
+                if (uploadLockMessage) uploadLockMessage.textContent = '';
+                if (removeUploadBtn) removeUploadBtn.classList.add('d-none');
+                return;
+            }
+            try {
+                const year = new Date().getFullYear();
+                const params = new URLSearchParams({
+                    month: monthSelect.value,
+                    year: String(year)
+                });
+                const response = await fetch(`{% url "check_planning_month_upload" %}?${params.toString()}`);
+                const result = await response.json();
+                const isAdmin = !!result.is_admin;
+
+                if (result.status && result.exists) {
+                    existingPlanningId = result.planning_id || '';
+                    if (fileInput) fileInput.disabled = true;
+                    if (uploadBtn) uploadBtn.disabled = true;
+                    if (uploadLockMessage) {
+                        uploadLockMessage.textContent = `Already uploaded file for ${result.month}-${result.year}: ${result.filename || '-'}`;
+                    }
+                    if (removeUploadBtn) {
+                        if (isAdmin) {
+                            removeUploadBtn.classList.remove('d-none');
+                        } else {
+                            removeUploadBtn.classList.add('d-none');
+                        }
+                    }
+                } else {
+                    existingPlanningId = '';
+                    if (fileInput) fileInput.disabled = false;
+                    if (uploadBtn) uploadBtn.disabled = false;
+                    if (uploadLockMessage) uploadLockMessage.textContent = '';
+                    if (removeUploadBtn) removeUploadBtn.classList.add('d-none');
+                }
+            } catch (error) {
+                console.error('Failed to check month upload lock:', error);
+            }
+        }
+
+        if (monthSelect) {
+            monthSelect.addEventListener('change', checkMonthUploadLock);
+        }
+
+        if (removeUploadBtn) {
+            removeUploadBtn.addEventListener('click', async () => {
+                if (!monthSelect || !monthSelect.value) {
+                    showToast('Please select month', 'warning');
+                    return;
+                }
+                const year = new Date().getFullYear();
+                if (!confirm(`Remove uploaded planning file for ${monthSelect.value}-${year}?`)) {
+                    return;
+                }
+                if (!existingPlanningId) {
+                    showToast('No uploaded file id found for selected month', 'warning');
+                    return;
+                }
+                try {
+                    const body = new URLSearchParams({
+                        planning_id: existingPlanningId
+                    });
+                    const response = await fetch('/delete-planning-data/', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                            'X-CSRFToken': getCSRFToken()
+                        },
+                        body: body.toString()
+                    });
+                    const text = await response.text();
+                    let result = null;
+                    try {
+                        result = JSON.parse(text);
+                    } catch (parseErr) {
+                        throw new Error(`Unexpected non-JSON response (status ${response.status})`);
+                    }
+                    if (result.status) {
+                        showToast(result.message, 'success');
+                        if (fileInput) fileInput.value = '';
+                        existingPlanningId = '';
+                        await checkMonthUploadLock();
+                    } else {
+                        showToast(result.message || 'Failed to remove upload', 'danger');
+                    }
+                } catch (err) {
+                    showToast('Error removing upload: ' + err.message, 'danger');
+                }
+            });
+        }
+        checkMonthUploadLock();
+
+        if (fileInput) {
+            let uploadNoteShown = false;
+            fileInput.addEventListener('click', (e) => {
+                if (uploadNoteShown) return;
+                e.preventDefault();
+
+                const uploadNoteMessage = [
+                    "Note:",
+                    "",
+                    "1. Make sure all fields are filled.",
+                    "2. Only input machines existing on shopfloor.",
+                    "3. Machine and Daily total count should be added.",
+                    "4. Download and use sample template for reference.",
+                    "5. Double check before uploading."
+                ].join("\n");
+                if (typeof Swal !== "undefined") {
+                    Swal.fire({
+                        icon: "info",
+                        title: "Note",
+                        html: `
+                            <ol style="text-align:left; margin:0; padding-left: 1.25rem;">
+                                <li>Make sure all fields are filled.</li>
+                                <li>Only input machines existing on shopfloor.</li>
+                                <li>Machine and Daily total count should be added.</li>
+                                <li>Download and use sample template for reference.</li>
+                                <li>Double check before uploading.</li>
+                            </ol>
+                        `,
+                        showCloseButton: true,
+                        showConfirmButton: false,
+                        allowOutsideClick: false,
+                        allowEscapeKey: false
+                    }).then(() => {
+                        uploadNoteShown = true;
+                        setTimeout(() => fileInput.click(), 0);
+                    });
+                    return;
+                }
+                alert(uploadNoteMessage);
+
+                uploadNoteShown = true;
+                setTimeout(() => fileInput.click(), 0);
+            });
+        }
+
         uploadForm.addEventListener('submit', async (e) => {
             e.preventDefault();
 
-            const fileInput = document.getElementById('planningFile');
+            if (monthSelect && !monthSelect.value) {
+                showToast('Please select month', 'warning');
+                return;
+            }
+
             if (!fileInput.files.length) {
                 showToast('Please select a file to upload', 'warning');
+                return;
+            }
+
+            const selectedFile = fileInput.files[0];
+            if (!selectedFile.name.toLowerCase().endsWith('.xlsx')) {
+                showToast('Only .xlsx format is accepted', 'warning');
                 return;
             }
 
             const formData = new FormData(uploadForm);
 
             // Show loading state
-            const uploadBtn = document.getElementById('uploadBtn');
             const uploadBtnText = document.getElementById('uploadBtnText');
             const uploadBtnSpinner = document.getElementById('uploadBtnSpinner');
 
@@ -1031,12 +1191,17 @@
 
                 if (result.status) {
                     showToast(result.message, 'success');
-                    // Switch to data tab and load data
+                    // Keep data tab refreshed
                     document.getElementById('data-tab').click();
                     loadPlanningData(result.planning_id);
+                    // Auto show Daily Plan rows generated from uploaded file
+                    const today = new Date().toISOString().split('T')[0];
+                    document.getElementById('dailyplan-tab').click();
+                    await loadDailyPlanEntries('', today);
                     // Reset form
                     uploadForm.reset();
-                    document.getElementById('filePreview').style.display = 'none';
+                    const filePreviewEl = document.getElementById('filePreview');
+                    if (filePreviewEl) filePreviewEl.style.display = 'none';
                 } else {
                     showToast(result.message, 'danger');
                 }
@@ -1836,28 +2001,27 @@ No data available
     }
 
     function showToast(message, type = "info") {
-
-        const container = document.getElementById("toastContainer");
-
-        const colors = {
-            success: "#10b981",
-            danger: "#ef4444",
-            warning: "#f59e0b",
-            info: "#0ea5e9"
+        const iconMap = {
+            success: "success",
+            danger: "error",
+            warning: "warning",
+            info: "info"
         };
 
-        const toast = document.createElement("div");
-        toast.className = "custom-toast";
-        toast.style.background = colors[type] || "#333";
-        toast.style.color = "#fff";
+        if (typeof Swal !== "undefined") {
+            Swal.fire({
+                icon: iconMap[type] || "info",
+                text: message,
+                showCloseButton: true,
+                showConfirmButton: false,
+                allowOutsideClick: false,
+                allowEscapeKey: false,
+                timer: null
+            });
+            return;
+        }
 
-        toast.innerText = message;
-
-        container.appendChild(toast);
-
-        setTimeout(() => {
-            toast.remove();
-        }, 3000);
+        alert(message);
     }
     function exportData() {
 
@@ -1921,80 +2085,32 @@ No data available
 
     // Store global data
     window.dailyPlanData = null;
+    window.dailyPlanEntriesAll = [];
 
     // Initialize Daily Plan tab
     function initializeDailyPlanTab() {
-        const plannedPartNoFilter = document.getElementById('plannedPartNoFilter');
-        const dailyPlanMonth = document.getElementById('dailyPlanMonth');
         const dailyPlanDate = document.getElementById('dailyPlanDate');
-        const loadPartsBtn = document.getElementById('loadPartsBtn');
 
-        if (!plannedPartNoFilter) return;
-
-        // Handle Load Parts button click
-        if (loadPartsBtn) {
-            loadPartsBtn.addEventListener('click', async () => {
-                const month = dailyPlanMonth ? dailyPlanMonth.value : '';
-                const date = dailyPlanDate ? dailyPlanDate.value : '';
-                await loadPlannedPartNos(month, date);
-                await loadDailyPlanEntries(month, date);
-            });
-        }
-
-        // Handle Clear button click
-        const clearDailyPlanFiltersBtn = document.getElementById('clearDailyPlanFiltersBtn');
-        if (clearDailyPlanFiltersBtn) {
-            clearDailyPlanFiltersBtn.addEventListener('click', async () => {
-                // Reset filters
-                if (dailyPlanMonth) dailyPlanMonth.value = '';
-                if (dailyPlanDate) dailyPlanDate.value = '';
-
-                // Clear and reload part dropdown (re-enable all saved parts)
-                if (plannedPartNoFilter) {
-                    plannedPartNoFilter.innerHTML = '<option value="">Select Part No</option>';
-                    // Reload parts to get fresh list with all options enabled
-                    await loadPlannedPartNos('', '');
-                }
-
-                // Clear machine dropdown
-                const machineFilter = document.getElementById('machineFilter');
-                if (machineFilter) {
-                    machineFilter.innerHTML = '<option value="">Select Machine</option>';
-                    machineFilter.disabled = true;
-                }
-
-                // Clear quantity displays
-                const scheduleQtyDisplay = document.getElementById('scheduleQtyDisplay');
-                const outputPerDayDisplay = document.getElementById('outputPerDayDisplay');
-                if (scheduleQtyDisplay) scheduleQtyDisplay.value = '';
-                if (outputPerDayDisplay) outputPerDayDisplay.value = '';
-
-                // Disable update button
-                const updateDailyPlanBtn = document.getElementById('updateDailyPlanBtn');
-                if (updateDailyPlanBtn) updateDailyPlanBtn.disabled = true;
-
-                // Load all entries without filters
-                await loadDailyPlanEntries('', '');
-
-                showToast('Filters cleared', 'info');
-            });
-        }
-
-        // Handle month filter change
-        if (dailyPlanMonth) {
-            dailyPlanMonth.addEventListener('change', async () => {
-                const month = dailyPlanMonth.value;
-                const date = dailyPlanDate ? dailyPlanDate.value : '';
-                await loadPlannedPartNos(month, date);
-            });
+        // Block future dates (keep only current-day and past-day)
+        if (dailyPlanDate) {
+            const today = new Date().toISOString().split('T')[0];
+            dailyPlanDate.max = today;
+            if (!dailyPlanDate.value) dailyPlanDate.value = today;
         }
 
         // Handle date filter change
         if (dailyPlanDate) {
             dailyPlanDate.addEventListener('change', async () => {
-                const month = dailyPlanMonth ? dailyPlanMonth.value : '';
                 const date = dailyPlanDate.value;
-                await loadPlannedPartNos(month, date);
+                // Safety: never request future date
+                const today = new Date().toISOString().split('T')[0];
+                if (date && date > today) {
+                    showToast('Future dates not allowed', 'warning');
+                    dailyPlanDate.value = today;
+                    await loadDailyPlanEntries('', today);
+                    return;
+                }
+                await loadDailyPlanEntries('', date);
             });
         }
 
@@ -2002,145 +2118,15 @@ No data available
         const dailyPlanTab = document.getElementById('dailyplan-tab');
         if (dailyPlanTab) {
             dailyPlanTab.addEventListener('show.bs.tab', async () => {
-                const today = new Date().toISOString().split('T')[0];
-                // Load machines first, then parts
-                await loadMachinesFromPMS();
-                await loadSavedMachinesForDate(today);  // Load saved machines for today
-                await loadPlannedPartNos();
-                await loadDailyPlanEntries();
+                const date = dailyPlanDate ? dailyPlanDate.value : '';
+                await loadDailyPlanEntries('', date);
             });
         }
 
-        // Handle Planned Part No selection change
-        plannedPartNoFilter.addEventListener('change', async () => {
-            const partNo = plannedPartNoFilter.value;
-            const machineFilter = document.getElementById('machineFilter');
-            const updateDailyPlanBtn = document.getElementById('updateDailyPlanBtn');
-            const scheduleQtyDisplay = document.getElementById('scheduleQtyDisplay');
-            const outputPerDayDisplay = document.getElementById('outputPerDayDisplay');
-            const summaryOutputPerDay = document.getElementById('summaryOutputPerDay');
-
-            if (partNo) {
-                // Get data from selected option (stored in dataset)
-                const selectedOption = plannedPartNoFilter.options[plannedPartNoFilter.selectedIndex];
-                const scheduleQty = selectedOption.dataset.scheduleQty || 0;
-                const outputPerDay = selectedOption.dataset.outputPerDay || 0;
-                const totalQty = selectedOption.dataset.totalQty || 0;
-                const defaultMachine = selectedOption.dataset.machine || '';
-
-                // Populate machine dropdown from PMS machines (exclude already saved machines)
-                machineFilter.innerHTML = '<option value="">Select Machine</option>';
-
-                // Get saved machines for this part
-                const savedMachinesForThisPart = window.savedMachinesByPart ? window.savedMachinesByPart[partNo.toUpperCase()] || [] : [];
-
-                if (window.pmsMachines && window.pmsMachines.length > 0) {
-                    window.pmsMachines.forEach(m => {
-                        // Skip if this machine is already saved for this part
-                        if (savedMachinesForThisPart.includes(m.machine_id)) {
-                            return;
-                        }
-
-                        const option = document.createElement('option');
-                        option.value = m.machine_id;
-                        option.textContent = m.display_name;
-                        option.dataset.scheduleQty = scheduleQty;
-                        option.dataset.outputPerDay = outputPerDay;
-                        option.dataset.totalQty = totalQty;
-
-                        // Select default machine if matches
-                        if (m.machine_id === defaultMachine || m.display_name.includes(defaultMachine)) {
-                            option.selected = true;
-                        }
-
-                        machineFilter.appendChild(option);
-                    });
-                } else {
-                    // Fallback: add default machine if PMS machines not loaded
-                    if (defaultMachine && !savedMachinesForThisPart.includes(defaultMachine)) {
-                        const option = document.createElement('option');
-                        option.value = defaultMachine;
-                        option.textContent = defaultMachine;
-                        option.selected = true;
-                        machineFilter.appendChild(option);
-                    }
-                }
-
-                // If no machines available, show message
-                if (machineFilter.options.length <= 1) {
-                    const option = document.createElement('option');
-                    option.value = "";
-                    option.textContent = "All machines assigned";
-                    option.disabled = true;
-                    machineFilter.appendChild(option);
-                    machineFilter.disabled = true;
-                    updateDailyPlanBtn.disabled = true;
-                } else {
-                    // Enable machine dropdown
-                    machineFilter.disabled = false;
-                    updateDailyPlanBtn.disabled = false;
-                }
-
-                // Auto-fill qty fields
-                scheduleQtyDisplay.value = scheduleQty;
-                outputPerDayDisplay.value = outputPerDay;
-
-                // Update summary
-                const summaryPartNo = document.getElementById('summaryPartNo');
-                const summaryMachine = document.getElementById('summaryMachine');
-                const summaryScheduleQty = document.getElementById('summaryScheduleQty');
-                const summaryTotalQty = document.getElementById('summaryTotalQty');
-                const dailyPlanSummary = document.getElementById('dailyPlanSummary');
-                const dailyPlanEmpty = document.getElementById('dailyPlanEmpty');
-
-                summaryPartNo.textContent = partNo;
-                summaryMachine.textContent = machineFilter.value || defaultMachine || 'Select';
-                summaryScheduleQty.textContent = scheduleQty;
-                summaryOutputPerDay.textContent = outputPerDay;
-                summaryTotalQty.textContent = totalQty;
-
-                dailyPlanSummary.style.display = 'block';
-                dailyPlanEmpty.style.display = 'none';
-            } else {
-                machineFilter.innerHTML = '<option value="">Select Machine</option>';
-                machineFilter.disabled = true;
-                updateDailyPlanBtn.disabled = true;
-                scheduleQtyDisplay.value = '';
-                outputPerDayDisplay.value = '';
-                document.getElementById('dailyPlanSummary').style.display = 'none';
-                document.getElementById('dailyPlanEmpty').style.display = 'block';
-            }
-        });
-
-        // Handle Machine selection change
-        const machineFilter = document.getElementById('machineFilter');
-        if (machineFilter) {
-            machineFilter.addEventListener('change', () => {
-                const selectedOption = machineFilter.options[machineFilter.selectedIndex];
-                const scheduleQtyDisplay = document.getElementById('scheduleQtyDisplay');
-                const outputPerDayDisplay = document.getElementById('outputPerDayDisplay');
-                const summaryMachine = document.getElementById('summaryMachine');
-                const summaryOutputPerDay = document.getElementById('summaryOutputPerDay');
-
-                if (selectedOption && selectedOption.value) {
-                    const scheduleQty = selectedOption.dataset.scheduleQty || 0;
-                    const outputPerDay = selectedOption.dataset.outputPerDay || 0;
-                    const totalQty = selectedOption.dataset.totalQty || 0;
-
-                    // Update display fields
-                    scheduleQtyDisplay.value = scheduleQty;
-                    outputPerDayDisplay.value = outputPerDay;
-
-                    // Update summary
-                    summaryMachine.textContent = selectedOption.value;
-                    summaryOutputPerDay.textContent = outputPerDay;
-                    document.getElementById('summaryTotalQty').textContent = totalQty;
-                }
-            });
-        }
-
-        // Initialize update button handler
-        initializeUpdateButtonHandler();
+        const machineFilter = document.getElementById('dailyPlanMachineFilter');
+        const partFilter = document.getElementById('dailyPlanPartFilter');
+        if (machineFilter) machineFilter.addEventListener('change', applyDailyPlanFilters);
+        if (partFilter) partFilter.addEventListener('change', applyDailyPlanFilters);
     }
 
     // Load Machines from PMS Machine Info
@@ -2217,6 +2203,16 @@ No data available
     function renderDailyPlanTable(entries) {
         const dailyPlanTableBody = document.getElementById('dailyPlanTableBody');
         const today = new Date().toISOString().split('T')[0];
+        window.dailyPlanEntriesAll = Array.isArray(entries) ? entries : [];
+
+        function escapeAttr(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
 
         if (!entries || entries.length === 0) {
             dailyPlanTableBody.innerHTML = `
@@ -2229,20 +2225,280 @@ No data available
             return;
         }
 
+        populateDailyPlanFilterOptions(window.dailyPlanEntriesAll);
+
+        const machineFilterVal = (document.getElementById('dailyPlanMachineFilter')?.value || '').trim();
+        const partFilterVal = (document.getElementById('dailyPlanPartFilter')?.value || '').trim();
+
+        const filteredEntries = window.dailyPlanEntriesAll.filter(entry => {
+            const machine = String(entry.machine || '').trim();
+            const partNo = String(entry.part_no || '').trim();
+            if (machineFilterVal && machine !== machineFilterVal) return false;
+            if (partFilterVal && partNo !== partFilterVal) return false;
+            return true;
+        });
+
+        if (!filteredEntries.length) {
+            dailyPlanTableBody.innerHTML = `
+            <tr>
+                <td colspan="6" class="text-center text-muted py-5">
+                    <i class="fa fa-filter fs-1 d-block mb-3"></i>
+                    No rows match selected filters
+                </td>
+            </tr>`;
+            return;
+        }
+
         let html = '';
-        entries.forEach(entry => {
+        filteredEntries.forEach(entry => {
+            const machine = entry.machine || '-';
+            const partNo = entry.part_no || '';
+            const scheduleQty = entry.schedule_qty || 0;
+            const outputPerDay = entry.output_per_day || 0;
+            const totalQty = entry.total_qty || 0;
+            const entryId = entry._id || '';
+            const entryDate = String(entry.plan_date || entry.date || today);
+            const showEditMachine = entryDate === today;
             html += `
             <tr>
                 <td>${entry.plan_date || entry.date || today}</td>
-                <td>${entry.machine || '-'}</td>
-                <td>${entry.part_no || '-'}</td>
-                <td>${entry.schedule_qty || 0}</td>
-                <td>${entry.output_per_day || 0}</td>
-                <td>${entry.total_qty || 0}</td>
+                <td>
+                    <span>${machine}</span>
+                    ${showEditMachine
+                    ? `<button
+                                type="button"
+                                class="btn btn-outline-primary edit-machine-btn"
+                                data-machine="${escapeAttr(machine)}"
+                                data-entry-id="${escapeAttr(entryId)}"
+                                data-part-no="${escapeAttr(partNo)}"
+                                data-plan-date="${escapeAttr(entry.plan_date || entry.date || today)}"
+                                data-schedule-qty="${escapeAttr(scheduleQty)}"
+                                data-output-per-day="${escapeAttr(outputPerDay)}"
+                                data-total-qty="${escapeAttr(totalQty)}">
+                                Edit Machine
+                            </button>`
+                    : ``
+                }
+                    <button
+                        type="button"
+                        class="btn btn-outline-secondary edit-history-btn"
+                        data-entry-id="${escapeAttr(entryId)}"
+                        data-part-no="${escapeAttr(partNo)}"
+                        data-plan-date="${escapeAttr(entry.plan_date || entry.date || today)}"
+                        style="margin-left:4px;padding:2px 8px;font-size:11px;line-height:1.2;">
+                        History
+                    </button>
+                </td>
+                <td>${partNo || '-'}</td>
+                <td>${scheduleQty}</td>
+                <td>${outputPerDay}</td>
+                <td>${totalQty}</td>
             </tr>`;
         });
 
         dailyPlanTableBody.innerHTML = html;
+
+        // Refresh summary from uploaded rows (no part/machine selection flow)
+        const totalRows = filteredEntries.length;
+        const totalScheduleQty = filteredEntries.reduce((sum, e) => sum + (parseInt(e.schedule_qty) || 0), 0);
+        const totalOutputPerDay = filteredEntries.reduce((sum, e) => sum + (parseInt(e.output_per_day) || 0), 0);
+        const totalQty = filteredEntries.reduce((sum, e) => sum + (parseInt(e.total_qty) || 0), 0);
+
+        const summaryPartNo = document.getElementById('summaryPartNo');
+        const summaryMachine = document.getElementById('summaryMachine');
+        const summaryScheduleQty = document.getElementById('summaryScheduleQty');
+        const summaryOutputPerDay = document.getElementById('summaryOutputPerDay');
+        const summaryTotalQty = document.getElementById('summaryTotalQty');
+
+        if (summaryPartNo) summaryPartNo.textContent = `${totalRows} Rows`;
+        if (summaryMachine) summaryMachine.textContent = 'From Upload';
+        if (summaryScheduleQty) summaryScheduleQty.textContent = totalScheduleQty;
+        if (summaryOutputPerDay) summaryOutputPerDay.textContent = totalOutputPerDay;
+        if (summaryTotalQty) summaryTotalQty.textContent = totalQty;
+
+        dailyPlanTableBody.querySelectorAll('.edit-machine-btn').forEach(btn => {
+            btn.addEventListener('click', function () {
+                openEditMachineModal(this.dataset);
+            });
+        });
+        dailyPlanTableBody.querySelectorAll('.edit-history-btn').forEach(btn => {
+            btn.addEventListener('click', function () {
+                openEditHistoryModal(this.dataset);
+            });
+        });
+    }
+
+    function populateDailyPlanFilterOptions(entries) {
+        const machineFilter = document.getElementById('dailyPlanMachineFilter');
+        const partFilter = document.getElementById('dailyPlanPartFilter');
+        if (!machineFilter || !partFilter) return;
+
+        const prevMachine = machineFilter.value || '';
+        const prevPart = partFilter.value || '';
+
+        const machines = [...new Set([...(masterMachineList || [])])].sort();
+        const parts = [...new Set((entries || []).map(e => String(e.part_no || '').trim()).filter(Boolean))].sort();
+
+        machineFilter.innerHTML = '<option value="">All Machines</option>' +
+            machines.map(m => `<option value="${m}">${m}</option>`).join('');
+        partFilter.innerHTML = '<option value="">All Parts</option>' +
+            parts.map(p => `<option value="${p}">${p}</option>`).join('');
+
+        if (prevMachine && machines.includes(prevMachine)) machineFilter.value = prevMachine;
+        if (prevPart && parts.includes(prevPart)) partFilter.value = prevPart;
+    }
+
+    function applyDailyPlanFilters() {
+        renderDailyPlanTable(window.dailyPlanEntriesAll || []);
+    }
+
+    function openEditMachineModal(data) {
+        const entryIdEl = document.getElementById('editMachineEntryId');
+        const partNoEl = document.getElementById('editMachinePartNo');
+        const currentMachineEl = document.getElementById('editMachineCurrent');
+        const machineSelectEl = document.getElementById('editMachineSelect');
+
+        if (!entryIdEl || !partNoEl || !currentMachineEl || !machineSelectEl) return;
+
+        const entryId = data.entryId || '';
+        const partNo = data.partNo || '-';
+        const currentMachine = data.machine || '';
+
+        entryIdEl.value = entryId;
+        partNoEl.textContent = partNo;
+        currentMachineEl.textContent = currentMachine || '-';
+
+        machineSelectEl.innerHTML = '<option value="">Select Machine</option>';
+        const merged = [...new Set([...(masterMachineList || [])])].sort();
+
+        merged.forEach(machineName => {
+            const option = document.createElement('option');
+            option.value = machineName;
+            option.textContent = machineName;
+            if (machineName === currentMachine) option.selected = true;
+            machineSelectEl.appendChild(option);
+        });
+
+        if (!merged.length && currentMachine) {
+            const option = document.createElement('option');
+            option.value = currentMachine;
+            option.textContent = currentMachine;
+            option.selected = true;
+            machineSelectEl.appendChild(option);
+        }
+
+        const modalEl = document.getElementById('editMachineModal');
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+    }
+
+    async function saveEditedMachine() {
+        const entryId = document.getElementById('editMachineEntryId')?.value || '';
+        const machine = document.getElementById('editMachineSelect')?.value || '';
+        const saveBtn = document.getElementById('saveEditMachineBtn');
+
+        if (!entryId) {
+            showToast('Row id missing. Reload and try again.', 'danger');
+            return;
+        }
+        if (!machine) {
+            showToast('Select replacement machine', 'warning');
+            return;
+        }
+
+        try {
+            if (saveBtn) {
+                saveBtn.disabled = true;
+                saveBtn.innerHTML = '<span class="loading-spinner"></span> Saving...';
+            }
+
+            const response = await fetch('{% url "update_daily_plan_machine" %}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCSRFToken()
+                },
+                body: JSON.stringify({
+                    entry_id: entryId,
+                    new_machine: machine
+                })
+            });
+
+            const result = await response.json();
+            if (result.status) {
+                showToast(result.message || 'Machine switched', 'success');
+                await loadMachineList();
+                const modalEl = document.getElementById('editMachineModal');
+                bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                await loadDailyPlanEntries();
+            } else {
+                showToast(result.message || 'Failed to update machine', 'danger');
+            }
+        } catch (error) {
+            console.error('Error updating machine:', error);
+            showToast('Error updating machine', 'danger');
+        } finally {
+            if (saveBtn) {
+                saveBtn.disabled = false;
+                saveBtn.innerHTML = '<i class="fa fa-save me-1"></i>Save';
+            }
+        }
+    }
+
+    async function openEditHistoryModal(data) {
+        const entryId = data.entryId || '';
+        const partNo = data.partNo || '';
+        const planDate = data.planDate || '';
+        const currentMachine = data.machine || '';
+        const bodyEl = document.getElementById('editHistoryBody');
+        const partNoEl = document.getElementById('editHistoryPartNo');
+        const currentMachineEl = document.getElementById('editHistoryCurrentMachine');
+        if (!bodyEl) return;
+        if (partNoEl) partNoEl.textContent = partNo || '-';
+        if (currentMachineEl) currentMachineEl.textContent = currentMachine || '-';
+
+        bodyEl.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-3">Loading...</td></tr>`;
+
+        const modalEl = document.getElementById('editHistoryModal');
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+
+        try {
+            const params = new URLSearchParams();
+            if (partNo) params.append('part_no', partNo);
+            if (planDate) params.append('plan_date', planDate);
+            if (!partNo && !planDate && entryId) params.append('entry_id', entryId);
+
+            const response = await fetch(`{% url "daily_plan_machine_edit_history" %}?${params.toString()}`);
+            const result = await response.json();
+
+            if (!result.status) {
+                bodyEl.innerHTML = `<tr><td colspan="5" class="text-center text-danger py-3">${result.message || 'Failed to load history'}</td></tr>`;
+                return;
+            }
+
+            const rows = result.rows || [];
+            if (!rows.length) {
+                bodyEl.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-3">No edit history</td></tr>`;
+                return;
+            }
+
+            if (currentMachineEl) {
+                currentMachineEl.textContent = rows[0].new_machine || currentMachine || '-';
+            }
+
+            bodyEl.innerHTML = rows.map(r => `
+                <tr>
+                    <td>${r.edited_at || '-'}</td>
+                    <td>${r.edited_by_id || '-'}</td>
+                    <td>${r.edited_by_name || '-'}</td>
+                    <td>${r.old_machine || '-'}</td>
+                    <td>${r.new_machine || '-'}</td>
+                </tr>
+            `).join('');
+        } catch (error) {
+            bodyEl.innerHTML = `<tr><td colspan="5" class="text-center text-danger py-3">Error loading history</td></tr>`;
+        }
     }
 
 

@@ -8,6 +8,12 @@
         <h3>Machine Overall Dashboard</h3>
     </div>
 
+    {% if selected_project or selected_cell %}
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <a href="{% url 'machine_dashboard' %}" class="btn btn-sm btn-outline-primary">
+            <i class="fas fa-arrow-left me-1"></i>Back to Cells
+        </a>
+    </div>
     <!-- Button HTML -->
     <div class="mb-1 text-end">
         <button type="button" id="toggle-filters-btn" class="btn btn-outline-primary btn-sm">
@@ -17,6 +23,9 @@
 
     <!-- Filter Section -->
     <form id="machineFilterForm" method="get" action="">
+        {% if selected_project %}
+        <input type="hidden" name="project" id="project-input" value="{{ selected_project }}">
+        {% endif %}
         <div id="date-filters" class="row g-2 align-items-end hidden">
 
             <div class="col-12 col-md-4">
@@ -214,6 +223,27 @@
                 </div>
             </div>
         </div>
+    </div>
+    {% endif %}
+
+    {% else %}
+    <div class="row g-3 mb-3" id="cell-cards-container">
+        {% for project in project_cards %}
+        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+            <a href="{% url 'machine_dashboard' %}?project={{ project|urlencode }}" class="text-decoration-none cell-selector-card">
+                <div class="cell-selector-card-body">
+                    <div class="cell-selector-name">{{ project }}</div>
+                </div>
+            </a>
+        </div>
+        {% empty %}
+        <div class="col-12">
+            <p class="text-center text-muted mb-0">No cells configured</p>
+        </div>
+        {% endfor %}
+    </div>
+    <div class="text-center text-muted py-4">
+        Select a cell card to load dashboard data.
     </div>
     {% endif %}
 

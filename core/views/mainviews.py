@@ -48,7 +48,7 @@ def SignIn(request):
     """Renders the sign-in authentication page and handles login logic."""
 
     if request.session.get("user_id"):
-        return redirect(request.GET.get("next", "/machine_dashboard"))
+        return redirect(request.GET.get("next", "/project_select"))
 
     employee_code = False
     if request.method == "POST":
@@ -270,7 +270,7 @@ def SignIn(request):
         "login/signin.html",
         {"employee_code": (employee_code or request.COOKIES.get("prev_qmsUser"))},
     )
-    
+
 
 # def fileimport(request):
 #     """Imports data from an Excel file and processes each row."""

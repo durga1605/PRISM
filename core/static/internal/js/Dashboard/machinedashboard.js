@@ -53,15 +53,22 @@ document.addEventListener("DOMContentLoaded", function () {
   const toggleButton = document.getElementById("toggle-filters-btn");
   const filtersSection = document.getElementById("date-filters");
   const buttonText = document.getElementById("filter-btn-text");
-  buttonText.textContent = filtersSection.classList.contains("hidden")
-    ? "Show Filters"
-    : "Hide Filters";
-  toggleButton.addEventListener("click", function () {
-    filtersSection.classList.toggle("hidden");
+  if (toggleButton && filtersSection && buttonText) {
     buttonText.textContent = filtersSection.classList.contains("hidden")
       ? "Show Filters"
       : "Hide Filters";
-  });
+    toggleButton.addEventListener("click", function () {
+      filtersSection.classList.toggle("hidden");
+      buttonText.textContent = filtersSection.classList.contains("hidden")
+        ? "Show Filters"
+        : "Hide Filters";
+    });
+  }
+
+  // If dashboard panels are not rendered yet (no cell selected), stop here.
+  if (!document.getElementById("machine-oee-chart")) {
+    return;
+  }
 
   // Attach the manual refresh handler once (avoid reattaching inside renderCharts)
   const refreshBtn = document.getElementById("refresh-chart");
@@ -826,6 +833,9 @@ document.addEventListener("DOMContentLoaded", function () {
     const cellSelectEl = document.getElementById("cell-select");
     const cellVal = cellSelectEl ? cellSelectEl.value : "";
     if (cellVal) params.set("cell", cellVal);
+    const projectInputEl = document.getElementById("project-input");
+    const projectVal = projectInputEl ? projectInputEl.value : "";
+    if (projectVal) params.set("project", projectVal);
 
     // collect optional date inputs if present (template may later add these)
     const startDateInput = document.querySelector('input[name="start_date"]');

@@ -74,7 +74,12 @@ def add_process(request, partno_id):
                     )
 
                 cell_entry["process"].append(
-                    {"sno": sno, "description": description,"isChecked": is_checked, "machines": machines}
+                    {
+                        "sno": sno,
+                        "description": description,
+                        "isChecked": is_checked,
+                        "machines": machines,
+                    }
                 )
 
             doc["processes"].append(cell_entry)
@@ -111,7 +116,7 @@ def get_process_machine_data(request):
         try:
             material = request.POST.get("material")
             plantCode = request.POST.get("sap_plant_code")
-            print(material,plantCode,"qqqqqqqqqqqqqqqqqqqq")
+            print(material, plantCode, "qqqqqqqqqqqqqqqqqqqq")
             process_input_data = call_bapi(
                 "ZPP_FM_MATWORKCENTER_DET",
                 {"PLANT": plantCode, "OLD_MATERIAL": material, "LV_FLAG": "M"},
@@ -151,7 +156,6 @@ def get_process_machine_data(request):
                     }
                 )
 
-
             return JsonResponse({"machine_data": machine_data})
 
         except:
@@ -180,7 +184,9 @@ def Station(request, partno_id):
     project = project_collection.find_one({"_id": ObjectId(partno_id)})
     part_number = project.get("part_number")
     sap_plant_code = project.get("sap_plant_code")
-    log_event(request, 1, f"Create Master Process accessed for part_name: {part_number}")
+    log_event(
+        request, 1, f"Create Master Process accessed for part_name: {part_number}"
+    )
 
     return render(
         request,
@@ -209,8 +215,23 @@ def machine_dropdown(request):
         return redirect("signin")
     db = get_db_connection_machine(plant_code)
     machine_collection = db["PMS_machine_info"]
-    machines = machine_collection.find({}, {"_id": 0, "machine_name": 1})
-    machine_names = [machine["machine_name"] for machine in machines]
+    machines = machine_collection.find(
+        {}, {"_id": 0, "serial_number": 1, "machine_name": 1}
+    )
+
+    machine_names = []
+    for machine in machines:
+        serial_number = str(machine.get("serial_number", "")).strip()
+        machine_name = str(machine.get("machine_name", "")).strip()
+
+        # Prefer human-readable machine name for dropdowns (planning, filters).
+        # Fallback to serial_number only when machine_name is missing.
+        if machine_name:
+            machine_names.append(machine_name)
+        elif serial_number:
+            machine_names.append(serial_number)
+
+    machine_names = sorted(list(set([m for m in machine_names if m])))
     return JsonResponse({"machines": machine_names})
 
 
@@ -225,7 +246,7 @@ def machine_status(request, machine_name):
             plant_code = request.session.get("plant_code")
 
         if not plant_code:
-    
+
             messages.error(request, "Your session has expired. Please log in again.")
             return redirect("signin")
         db = get_db_connection_machine(plant_code)
@@ -257,7 +278,7 @@ def editstation(request, partno_id):
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
-    
+
     db = get_db_connection_machine(plant_code)
     partno_collection = db["PMS_partno"]
     process_collection = db["PMS_oee_cell"]
@@ -267,19 +288,22 @@ def editstation(request, partno_id):
     if not part_doc:
         return JsonResponse({"error": "Part number not found."}, status=404)
     station_data = process_collection.find_one({"partno_id": str(partno_id)})
-    log_event(request, 1, f"Master Process edit page accessed for part_name: {part_name}")
+    log_event(
+        request, 1, f"Master Process edit page accessed for part_name: {part_name}"
+    )
     context = {
-    "partno_id": str(partno_id),
-    "project": {
-        "part_name": part_doc.get("part_name", ""),
-    },
-    "part_number": part_doc.get("part_number", ""),
-    "station_data": station_data if station_data else {},
-    "station_data_json": json.dumps(station_data if station_data else {}, default=str),
+        "partno_id": str(partno_id),
+        "project": {
+            "part_name": part_doc.get("part_name", ""),
+        },
+        "part_number": part_doc.get("part_number", ""),
+        "station_data": station_data if station_data else {},
+        "station_data_json": json.dumps(
+            station_data if station_data else {}, default=str
+        ),
     }
 
     return render(request, "Cell/editstation.html", context)
-
 
 
 @mongo_login_required
@@ -301,7 +325,10 @@ def update_process(request, partno_id):
             plant_code = request.session.get("plant_code")
             if not plant_code:
                 return JsonResponse(
-                    {"success": False, "message": "Session expired. Please log in again."},
+                    {
+                        "success": False,
+                        "message": "Session expired. Please log in again.",
+                    },
                     status=401,
                 )
 
@@ -356,7 +383,11 @@ def update_process(request, partno_id):
                 },
                 upsert=True,
             )
-            log_event(request, 1, f"Master Process editpage updated for part_name: {part_name}")
+            log_event(
+                request,
+                1,
+                f"Master Process editpage updated for part_name: {part_name}",
+            )
 
             return JsonResponse(
                 {"success": True, "message": "Process data updated successfully!"},
@@ -371,7 +402,8 @@ def update_process(request, partno_id):
             )
             return JsonResponse(
                 {"success": False, "message": traceback.format_exc()},
-                status=500,            )
+                status=500,
+            )
 
     return JsonResponse(
         {"success": False, "message": "Invalid request method"},
