@@ -108,7 +108,11 @@
                             <!-- ================= COVERS ================= -->
                             <div class="row g-3 mt-2 ms-1">
 
+
                                 {% if box.packing_type|lower == "cover" %}
+
+
+
                                     <!-- 🔹 WHEN BOX ITSELF IS COVER -->
                                     <div class="col-lg-4 col-md-6 col-sm-12">
                                         <div class="card shadow-sm">
@@ -124,19 +128,30 @@
                                                 <div class="table-responsive">
                                                     <table class="table table-sm table-bordered mb-0">
                                                         <thead class="table-light">
-                                                            <tr>
-                                                                <th style="width:60px;">S.NO</th>
-                                                                <th>Item QR Code</th>
-                                                            </tr>
-                                                        </thead>
-                                                        <tbody>
-                                                            {% for item in box.scanned_codes %}
-                                                            <tr>
-                                                                <td>{{ forloop.counter }}</td>
-                                                                <td>{{ item }}</td>
-                                                            </tr>
-                                                            {% endfor %}
-                                                        </tbody>
+                                                                            <tr>
+                                                                                <th style="width:60px;">S.NO</th>
+                                                                                <th>Item QR Code</th>
+
+                                                                                {% if box.scanned_codes.0.scanned_code %}
+                                                                                <th>Weight</th>
+                                                                                {% endif %}
+                                                                            </tr>
+                                                                        </thead>
+
+                                                                        <tbody>
+                                                                            {% for item in box.scanned_codes %}
+                                                                            <tr>
+                                                                                <td>{{ forloop.counter }}</td>
+
+                                                                                {% if item.scanned_code %}
+                                                                                    <td>{{ item.scanned_code }}</td>
+                                                                                    <td>{{ item.weight }}</td>
+                                                                                {% else %}
+                                                                                    <td>{{ item }}</td>
+                                                                                {% endif %}
+                                                                            </tr>
+                                                                            {% endfor %}
+                                                                        </tbody>
                                                     </table>
                                                 </div>
                                             </div>
@@ -167,21 +182,32 @@
 
                                                     <div class="table-responsive">
                                                         <table class="table table-sm table-bordered mb-0">
-                                                            <thead class="table-light">
-                                                                <tr>
-                                                                    <th style="width:60px;">S.NO</th>
-                                                                    <th>Item QR Code</th>
-                                                                </tr>
-                                                            </thead>
-                                                            <tbody>
-                                                                {% for item in cover.scanned_codes %}
-                                                                <tr>
-                                                                    <td>{{ forloop.counter }}</td>
-                                                                    <td>{{ item }}</td>
-                                                                </tr>
-                                                                {% endfor %}
-                                                            </tbody>
-                                                        </table>
+                                                    <thead class="table-light">
+                                                    <tr>
+                                                        <th style="width:60px;">S.NO</th>
+                                                        <th>Item QR Code</th>
+
+                                                        {% if cover.scanned_codes.0.scanned_code %}
+                                                        <th>Weight</th>
+                                                        {% endif %}
+                                                    </tr>
+                                                </thead>
+
+                                                <tbody>
+                                                    {% for item in cover.scanned_codes %}
+                                                    <tr>
+                                                        <td>{{ forloop.counter }}</td>
+
+                                                        {% if item.scanned_code %}
+                                                            <td>{{ item.scanned_code }}</td>
+                                                            <td>{{ item.weight }}</td>
+                                                        {% else %}
+                                                            <td>{{ item }}</td>
+                                                        {% endif %}
+                                                    </tr>
+                                                    {% endfor %}
+                                                </tbody>
+                                                                                                        </table>
                                                     </div>
 
                                                 </div>
@@ -248,10 +274,19 @@
                             <div class="col-md-3"><strong>Operator:</strong> ${box.operator_id || ''}</div>
                             <div class="col-md-3"><strong>Process:</strong> ${box.process_name || ''}</div>
                             <div class="col-md-3"><strong>Type:</strong> ${box.packing_type || ''}</div>
-                            <div class="col-md-3">
-                                <strong>Total Covers:</strong>
-                                ${isCover ? (box.scanned_codes || []).length : (box.children || []).length}
-                            </div>
+                          <div class="col-md-3">
+    ${
+        box.packing_type === "BOX" && box.children && box.children.length > 0
+            ? `
+                <strong>Total Covers:</strong>
+                ${box.children.length}
+              `
+            : `
+                <strong>Total Items:</strong>
+                ${(box.scanned_codes || []).length}
+              `
+    }
+</div>
                         </div>
 
                         <div class="row g-3 mt-2 ms-1">
@@ -283,17 +318,31 @@
                                             <tr>
                                                 <th style="width:60px;">S.NO</th>
                                                 <th>Item QR Code</th>
+                                                 ${box.part_valid ? `<th>Weight</th>` : "-"}
                                             </tr>
                                         </thead>
                                         <tbody>
                 `;
 
                 (box.scanned_codes || []).forEach(function (item, idx) {
+
+
+                    console.log({item,idx})
                     html += `
-                        <tr>
-                            <td>${idx + 1}</td>
-                            <td>${item}</td>
-                        </tr>
+                       <tr>
+    <td>${idx + 1}</td>
+
+    ${
+        typeof item === "object"
+        ? `
+            <td>${item.scanned_code || ""}</td>
+            ${box.part_valid ? `<td>${item.weight || ""}</td>` : ""}
+          `
+        : `
+            <td>${item}</td>
+          `
+    }
+</tr>
                     `;
                 });
 
@@ -310,58 +359,191 @@
             }
 
             // 🔹 CASE 2: NORMAL BOX WITH CHILD COVERS
-            else {
-                (box.children || []).forEach(function (cover, coverIndex) {
-                    let j = coverIndex + 1;
 
-                    html += `
-                    <div class="col-lg-4 col-md-6 col-sm-12">
-                        <div class="card shadow-sm">
-                            <div class="card-header cover-header p-2">
-                                <button class="btn w-100 text-start collapsed" data-bs-toggle="collapse"
-                                    data-bs-target="#cover-${i}-${j}">
+else {
 
-                                    🧾 <strong>Cover Label - ${cover.gen_label_qr}</strong><br>
-                                    <span class="badge bg-primary">${cover.packing_type || ''}</span>
-                                    <span class="badge bg-secondary ms-1">
-                                        Items: ${cover.scanned_codes ? cover.scanned_codes.length : 0}
-                                    </span>
-                                </button>
-                            </div>
+    // BOX contains child covers
+    if (
+        box.packing_type === "BOX" &&
+        box.children &&
+        box.children.length > 0
+    ) {
 
-                            <div id="cover-${i}-${j}" class="collapse">
-                                <div class="card-body p-2">
-                                    <div class="table-responsive">
-                                        <table class="table table-sm table-bordered mb-0">
-                                            <thead class="table-light">
-                                                <tr>
-                                                    <th style="width:60px;">S.NO</th>
-                                                    <th>Item QR Code</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                    `;
+        (box.children || []).forEach(function (cover, coverIndex) {
+            let j = coverIndex + 1;
 
-                    (cover.scanned_codes || []).forEach(function (item, idx) {
-                        html += `
-                            <tr>
-                                <td>${idx + 1}</td>
+            html += `
+            <div class="col-lg-4 col-md-6 col-sm-12">
+                <div class="card shadow-sm">
+                    <div class="card-header cover-header p-2">
+                        <button class="btn w-100 text-start collapsed"
+                            data-bs-toggle="collapse"
+                            data-bs-target="#cover-${i}-${j}">
+
+                            🧾 <strong>Cover Label - ${cover.gen_label_qr}</strong><br>
+
+                            <span class="badge bg-primary">
+                                ${cover.packing_type || ''}
+                            </span>
+
+                            <span class="badge bg-secondary ms-1">
+                                Items: ${
+                                    cover.scanned_codes
+                                        ? cover.scanned_codes.length
+                                        : 0
+                                }
+                            </span>
+                        </button>
+                    </div>
+
+                    <div id="cover-${i}-${j}" class="collapse">
+                        <div class="card-body p-2">
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="width:60px;">S.NO</th>
+                                            <th>Item QR Code</th>
+                                            ${
+                                                cover.part_valid
+                                                    ? `<th>Weight</th>`
+                                                    : ""
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+            `;
+
+            (cover.scanned_codes || []).forEach(function (item, idx) {
+                html += `
+                <tr>
+                    <td>${idx + 1}</td>
+
+                    ${
+                        typeof item === "object"
+                            ? `
+                                <td>${item.scanned_code || ""}</td>
+                                ${
+                                    cover.part_valid
+                                        ? `<td>${item.weight || ""}</td>`
+                                        : ""
+                                }
+                              `
+                            : `
                                 <td>${item}</td>
-                            </tr>
-                        `;
-                    });
+                                ${
+                                    cover.part_valid
+                                        ? `<td></td>`
+                                        : ""
+                                }
+                              `
+                    }
+                </tr>
+                `;
+            });
 
-                    html += `
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
+            html += `
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
                     </div>
-                    `;
-                });
-            }
+                </div>
+            </div>
+            `;
+        });
+
+    }
+
+    // BOX without children OR direct items
+    else {
+
+        html += `
+        <div class="col-lg-4 col-md-6 col-sm-12">
+            <div class="card shadow-sm">
+
+                <div class="card-header cover-header p-2">
+                    <button class="btn w-100 text-start collapsed"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#cover-${i}-self">
+
+                        🧾 <strong>
+                            ${
+                                box.packing_type === "BOX"
+                                    ? "Box Label"
+                                    : "Cover Label"
+                            }
+                            - ${box.gen_label_qr}
+                        </strong><br>
+
+                        <span class="badge bg-primary">
+                            ${box.packing_type || ''}
+                        </span>
+
+                        <span class="badge bg-secondary ms-1">
+                            Items: ${(box.scanned_codes || []).length}
+                        </span>
+                    </button>
+                </div>
+
+                <div id="cover-${i}-self" class="collapse">
+                    <div class="card-body p-2">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width:60px;">S.NO</th>
+                                        <th>Item QR Code</th>
+                                        ${
+                                            box.part_valid
+                                                ? `<th>Weight</th>`
+                                                : ""
+                                        }
+                                    </tr>
+                                </thead>
+                                <tbody>
+        `;
+
+        (box.scanned_codes || []).forEach(function (item, idx) {
+            html += `
+            <tr>
+                <td>${idx + 1}</td>
+
+                ${
+                    typeof item === "object"
+                        ? `
+                            <td>${item.scanned_code || ""}</td>
+                            ${
+                                box.part_valid
+                                    ? `<td>${item.weight || ""}</td>`
+                                    : ""
+                            }
+                          `
+                        : `
+                            <td>${item}</td>
+                            ${
+                                box.part_valid
+                                    ? `<td></td>`
+                                    : ""
+                            }
+                          `
+                }
+            </tr>
+            `;
+        });
+
+        html += `
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+        `;
+    }
+}
 
             html += `
                         </div>

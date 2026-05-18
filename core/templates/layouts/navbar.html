@@ -562,6 +562,50 @@
                     </ul>
                 </li>
 
+                <li class="nav-item">
+                    <a class="nav-link collapsed d-flex align-items-center justify-content-between" data-bs-toggle="collapse" href="#furnace-dashboard" role="button" aria-expanded="false" aria-controls="furnace-dashboard">
+                        <div>
+                            <i class="fas fa-chart-line"></i>
+                            <span class="item-name">Furnace Dashboard</span>
+                        </div>
+                        <i class="fas fa-chevron-down text-muted"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="furnace-dashboard" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_utilization' %}">
+                                <i class="fas fa-industry me-2 text-primary"></i>
+                                <span class="item-name">Furnace Utilization</span>
+                            </a>
+                        </li>
+
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_energy' %}">
+                                <i class="fas fa-bolt me-2 text-warning"></i>
+                                <span class="item-name">Energy Dashboard</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_charge' %}">
+                                <i class="fas fa-project-diagram me-2 text-success"></i>
+                                <span class="item-name">Charge Analysis</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_loading' %}">
+                                <i class="fas fa-clock me-2 text-info"></i>
+                                <span class="item-name">Loading Time Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_cycle' %}">
+                                <i class="fas fa-hourglass-half me-2 text-primary"></i>
+                                <span class="item-name">Cycle Time Analysis</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
                 <!-- Production Planning -->
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-plan" role="button" aria-expanded="false" aria-controls="menu-plan">
@@ -800,7 +844,6 @@
                         <span class="item-name">Device Status</span>
                     </a>
                 </li>
-
 
                 <!-- OEE Report Section -->
                 <li class="nav-item">

@@ -1,0 +1,254 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/cycle_time_analysis.css' %}">
+{% block body %}
+
+<div class="container-fluid cycle-page">
+    <div class="cycle-shell">
+        <h1 class="ct-title">Cycle Time Analysis</h1>
+        <p class="ct-subtitle">Total cycle minutes vs configurable per-furnace target.</p>
+
+        <div class="panel">
+            <div class="filter-grid">
+                <div class="field">
+                    <label for="monthFilter">Month</label>
+                    <select id="monthFilter">
+                        <option selected>February 2026</option>
+                        <option>January 2026</option>
+                        <option>March 2026</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="machineFilter">Scanned Machine</label>
+                    <select id="machineFilter">
+                        <option selected>All</option>
+                        <option>SQF-01</option>
+                        <option>SQF-02</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="target-grid">
+                <div class="target-field">
+                    <label>SQF-01</label>
+                    <input type="text" value="600">
+                </div>
+                <div class="target-field">
+                    <label>SQF-02</label>
+                    <input type="text" value="600">
+                </div>
+            </div>
+
+            <div class="kpi-grid">
+                <div class="kpi-card">
+                    <div class="kpi-label">Total Cycle Minutes</div>
+                    <div class="kpi-value">7858.17</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Average cycle time</div>
+                    <div class="kpi-value">491.14</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="section-head">
+                <div>
+                    <h2 class="section-title">Daily Actual vs Target</h2>
+                    <p class="section-note"><span class="legend-tag">Actual</span>Scale max: 779 min</p>
+                </div>
+                <div class="section-right">Daily actual cycle time view.</div>
+            </div>
+
+            <div class="trend-list">
+                <div class="trend-row">
+                    <span class="trend-date">Feb 10</span>
+                    <div class="trend-track">
+                        <div class="trend-fill ct-w-355"></div>
+                    </div>
+                    <span class="trend-value">A: 277.52m</span>
+                </div>
+                <div class="trend-row">
+                    <span class="trend-date">Feb 11</span>
+                    <div class="trend-track">
+                        <div class="trend-fill ct-w-442"></div>
+                    </div>
+                    <span class="trend-value">A: 344.17m</span>
+                </div>
+                <div class="trend-row">
+                    <span class="trend-date">Feb 12</span>
+                    <div class="trend-track">
+                        <div class="trend-fill ct-w-577"></div>
+                    </div>
+                    <span class="trend-value">A: 449.64m</span>
+                </div>
+                <div class="trend-row">
+                    <span class="trend-date">Feb 13</span>
+                    <div class="trend-track">
+                        <div class="trend-fill ct-w-458"></div>
+                    </div>
+                    <span class="trend-value">A: 356.61m</span>
+                </div>
+                <div class="trend-row">
+                    <span class="trend-date">Feb 14</span>
+                    <div class="trend-track">
+                        <div class="trend-fill ct-w-999"></div>
+                    </div>
+                    <span class="trend-value">A: 778.8m</span>
+                </div>
+                <div class="trend-row">
+                    <span class="trend-date">Feb 15</span>
+                    <div class="trend-track">
+                        <div class="trend-fill ct-w-772"></div>
+                    </div>
+                    <span class="trend-value">A: 600.91m</span>
+                </div>
+                <div class="trend-row">
+                    <span class="trend-date">Feb 16</span>
+                    <div class="trend-track">
+                        <div class="trend-fill ct-w-645"></div>
+                    </div>
+                    <span class="trend-value">A: 507.53m</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="section-head">
+                <h2 class="section-title">Machine vs Date Target Attainment</h2>
+                <div class="section-right">Cell value = average cycle time / target %. Green means at or above target.</div>
+            </div>
+
+            <div class="heatmap-wrap">
+                <table class="heatmap-table">
+                    <thead>
+                        <tr>
+                            <th>Machine</th>
+                            <th>Feb 10</th>
+                            <th>Feb 11</th>
+                            <th>Feb 12</th>
+                            <th>Feb 13</th>
+                            <th>Feb 14</th>
+                            <th>Feb 15</th>
+                            <th>Feb 16</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="machine-col">SQF-01</td>
+                            <td class="heat-cell heat-gray">-</td>
+                            <td class="heat-cell heat-gray">-</td>
+                            <td class="heat-cell heat-red">39.3%</td>
+                            <td class="heat-cell heat-red">31.19%</td>
+                            <td class="heat-cell heat-green">198.74%</td>
+                            <td class="heat-cell heat-gray">-</td>
+                            <td class="heat-cell heat-gray">-</td>
+                        </tr>
+                        <tr>
+                            <td class="machine-col">SQF-02</td>
+                            <td class="heat-cell heat-red">46.25%</td>
+                            <td class="heat-cell heat-red">57.36%</td>
+                            <td class="heat-cell heat-green">110.58%</td>
+                            <td class="heat-cell heat-yellow">87.69%</td>
+                            <td class="heat-cell heat-red">60.86%</td>
+                            <td class="heat-cell heat-green">113.48%</td>
+                            <td class="heat-cell heat-yellow">99.59%</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="detail-wrap">
+                <table class="detail-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Machine</th>
+                            <th>Cycles</th>
+                            <th>Average Cycle Time (min)</th>
+                            <th>Target (min)</th>
+                            <th>Attainment %</th>
+                            <th>Variance (min)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>10/02/2026</td>
+                            <td>SQF-02</td>
+                            <td><button class="btn-mini" type="button">1 Details</button></td>
+                            <td>277.52</td>
+                            <td>600</td>
+                            <td class="att-red">46.25%</td>
+                            <td class="att-red">-322.48</td>
+                        </tr>
+                        <tr>
+                            <td>11/02/2026</td>
+                            <td>SQF-02</td>
+                            <td><button class="btn-mini" type="button">1 Details</button></td>
+                            <td>344.17</td>
+                            <td>600</td>
+                            <td class="att-red">57.36%</td>
+                            <td class="att-red">-255.83</td>
+                        </tr>
+                        <tr>
+                            <td>12/02/2026</td>
+                            <td>SQF-01</td>
+                            <td><button class="btn-mini" type="button">1 Details</button></td>
+                            <td>235.82</td>
+                            <td>600</td>
+                            <td class="att-red">39.3%</td>
+                            <td class="att-red">-364.18</td>
+                        </tr>
+                        <tr>
+                            <td>12/02/2026</td>
+                            <td>SQF-02</td>
+                            <td><button class="btn-mini" type="button">2 Details</button></td>
+                            <td>663.45</td>
+                            <td>600</td>
+                            <td class="att-green">110.58%</td>
+                            <td class="att-green">63.45</td>
+                        </tr>
+                        <tr>
+                            <td>13/02/2026</td>
+                            <td>SQF-01</td>
+                            <td><button class="btn-mini" type="button">2 Details</button></td>
+                            <td>187.11</td>
+                            <td>600</td>
+                            <td class="att-red">31.19%</td>
+                            <td class="att-red">-412.89</td>
+                        </tr>
+                        <tr>
+                            <td>13/02/2026</td>
+                            <td>SQF-02</td>
+                            <td><button class="btn-mini" type="button">2 Details</button></td>
+                            <td>526.11</td>
+                            <td>600</td>
+                            <td class="att-red">87.69%</td>
+                            <td class="att-red">-73.89</td>
+                        </tr>
+                        <tr>
+                            <td>14/02/2026</td>
+                            <td>SQF-01</td>
+                            <td><button class="btn-mini" type="button">1 Details</button></td>
+                            <td>1192.44</td>
+                            <td>600</td>
+                            <td class="att-green">198.74%</td>
+                            <td class="att-green">592.44</td>
+                        </tr>
+                        <tr>
+                            <td>14/02/2026</td>
+                            <td>SQF-02</td>
+                            <td><button class="btn-mini" type="button">3 Details</button></td>
+                            <td>365.16</td>
+                            <td>600</td>
+                            <td class="att-red">60.86%</td>
+                            <td class="att-red">-234.84</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}

@@ -10,8 +10,8 @@
 
     {% if selected_project or selected_cell %}
     <div class="d-flex justify-content-between align-items-center mb-2">
-        <a href="{% url 'machine_dashboard' %}" class="btn btn-sm btn-outline-primary">
-            <i class="fas fa-arrow-left me-1"></i>Back to Cells
+        <a href="{% url 'project_select' %}" class="btn btn-sm btn-outline-primary">
+            <i class="fas fa-arrow-left me-1"></i>Back to projects
         </a>
     </div>
     <!-- Button HTML -->
@@ -22,7 +22,7 @@
     </div>
 
     <!-- Filter Section -->
-    <form id="machineFilterForm" method="get" action="">
+    <form id="machineFilterForm" method="get" action="{% url 'machine_dashboard' %}">
         {% if selected_project %}
         <input type="hidden" name="project" id="project-input" value="{{ selected_project }}">
         {% endif %}
@@ -54,7 +54,11 @@
 
             <div class="col-12 col-md-3 d-flex gap-1">
                 <button type="submit" class="btn btn-sm btn-primary flex-fill">Apply</button>
-                <a href="{% url 'machine_dashboard' %}" class="btn btn-sm btn-outline-secondary flex-fill">Clear</a>
+                {% if selected_project %}
+                <a href="{% url 'machine_dashboard' %}?project={{ selected_project|urlencode }}" class="btn btn-sm btn-outline-secondary flex-fill">Clear</a>
+                {% else %}
+                <a href="{% url 'machine_dashboard' %}{% if selected_cell %}?cell={{ selected_cell|urlencode }}{% endif %}" class="btn btn-sm btn-outline-secondary flex-fill">Clear</a>
+                {% endif %}
             </div>
 
         </div>
@@ -70,8 +74,8 @@
                     <i class="fas fa-chart-pie fa-3x text-danger float-end"></i>
                     <div class="fw-bold text-danger fs-5">Overall OEE</div>
                     <h2 class="counter mt-3"><span id="overall_oee_value">{{ overall_summary.overall_oee }}%</span></h2>
-                    <div class="progress mt-3" style="height: 6px;">
-                        <div id="overall_oee_progress" class="progress-bar bg-danger" style="width: '{{ overall_summary.overall_oee }}%' "></div>
+                    <div class="progress mt-3 progress-h-6">
+                        <div id="overall_oee_progress" class="progress-bar bg-danger"></div>
                     </div>
                 </div>
             </div>
@@ -82,8 +86,8 @@
                     <i class="fas fa-clock fa-3x text-primary float-end"></i>
                     <div class="fw-bold text-primary fs-5">Availability</div>
                     <h2 class="counter mt-3"><span id="availability_value">{{ overall_summary.availability }}%</span></h2>
-                    <div class="progress mt-3" style="height: 6px;">
-                        <div id="availability_progress" class="progress-bar bg-primary" style="width: '{{ overall_summary.availability }}%' "></div>
+                    <div class="progress mt-3 progress-h-6">
+                        <div id="availability_progress" class="progress-bar bg-primary"></div>
                     </div>
                 </div>
             </div>
@@ -94,8 +98,8 @@
                     <i class="fas fa-tachometer-alt fa-3x text-success float-end"></i>
                     <div class="fw-bold text-success fs-5">Performance</div>
                     <h2 class="counter mt-3"><span id="performance_value">{{ overall_summary.performance }}%</span></h2>
-                    <div class="progress mt-3" style="height: 6px;">
-                        <div id="performance_progress" class="progress-bar bg-success" style="width: '{{ overall_summary.performance }}%' "></div>
+                    <div class="progress mt-3 progress-h-6">
+                        <div id="performance_progress" class="progress-bar bg-success"></div>
                     </div>
                 </div>
             </div>
@@ -106,8 +110,8 @@
                     <i class="fas fa-check-circle fa-3x text-warning float-end"></i>
                     <div class="fw-bold text-warning fs-5">Quality</div>
                     <h2 class="counter mt-3"><span id="quality_value">{{ overall_summary.quality }}%</span></h2>
-                    <div class="progress mt-3" style="height: 6px;">
-                        <div id="quality_progress" class="progress-bar bg-warning" style="width: '{{ overall_summary.quality }}%' "></div>
+                    <div class="progress mt-3 progress-h-6">
+                        <div id="quality_progress" class="progress-bar bg-warning"></div>
                     </div>
                 </div>
             </div>
@@ -177,14 +181,14 @@
     <div class="row g-4 mt-1">
         <div class="col-lg-8 col-md-12">
             <div class="position-relative mb-4">
-                <button id="refresh-chart" class="btn btn-outline-secondary btn-sm position-absolute" style="top: 0; right: 0; z-index: 1;">
+                <button id="refresh-chart" class="btn btn-outline-secondary btn-sm position-absolute top-0 end-0 z-1">
                     <i class="fas fa-sync-alt me-1"></i>
                 </button>
-                <div id="machine-oee-chart" style="min-height: 300px;"></div>
+                <div id="machine-oee-chart" class="chart-min-h-300"></div>
             </div>
         </div>
         <div class="col-lg-4 col-md-12">
-            <div id="count-pie-chart" style="min-height: 300px;"></div>
+            <div id="count-pie-chart" class="chart-min-h-300"></div>
         </div>
     </div>
 
@@ -192,25 +196,25 @@
         <!-- Unplanned Downtime Minutes/Hours Chart -->
         <div class="col-lg-4 col-md-12">
             <div class="card">
-                <div id="unplanned-downtime-chart" style="min-height: 300px;"></div>
+                <div id="unplanned-downtime-chart" class="chart-min-h-300"></div>
             </div>
         </div>
         <!-- Unplanned Downtime Reasons Chart -->
         <div class="col-lg-4 col-md-12">
             <div class="card">
-                <div id="unplanned-reasons-chart" style="min-height: 300px;"></div>
+                <div id="unplanned-reasons-chart" class="chart-min-h-300"></div>
             </div>
         </div>
         <!-- Revenue Loss Chart -->
         {% comment %} <div class="col-lg-4 col-md-12">
             <div class="card">
-                <div id="revenue-loss-column-chart" style="min-height: 300px;"></div>
+                <div id="revenue-loss-column-chart" class="chart-min-h-300"></div>
             </div>
         </div> {% endcomment %}
 
         <div class="col-lg-4 col-md-12">
             <div class="card">
-                <div id="planned-vs-actual-chart" style="height: 300px;"></div>
+                <div id="planned-vs-actual-chart" class="chart-h-300"></div>
             </div>
         </div>
     </div>
@@ -219,7 +223,7 @@
         <div class="col-6">
             <div class="card">
                 <div class="card-body">
-                    <div id="stroke-count-chart" style="height: 300px;"></div>
+                    <div id="stroke-count-chart" class="chart-h-300"></div>
                 </div>
             </div>
         </div>
@@ -227,24 +231,9 @@
     {% endif %}
 
     {% else %}
-    <div class="row g-3 mb-3" id="cell-cards-container">
-        {% for project in project_cards %}
-        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
-            <a href="{% url 'machine_dashboard' %}?project={{ project|urlencode }}" class="text-decoration-none cell-selector-card">
-                <div class="cell-selector-card-body">
-                    <div class="cell-selector-name">{{ project }}</div>
-                </div>
-            </a>
-        </div>
-        {% empty %}
-        <div class="col-12">
-            <p class="text-center text-muted mb-0">No cells configured</p>
-        </div>
-        {% endfor %}
-    </div>
-    <div class="text-center text-muted py-4">
-        Select a cell card to load dashboard data.
-    </div>
+    <p class="text-center text-muted py-4">
+        <a href="{% url 'project_select' %}" class="btn btn-primary">Select a project</a>
+    </p>
     {% endif %}
 
 </div>
@@ -263,205 +252,5 @@
 <script src="{% static 'assets/js/highcharts.js' %}"></script>
 <script src="{% static 'assets/js/accessibility.js' %}"></script>
 <script src="{% static 'internal/js/Dashboard/machinedashboard.js' %}"></script>
-<script>
-    document.addEventListener("DOMContentLoaded", function () {
-
-        const cellSelect = document.getElementById("cell-select");
-        const machineSelect = document.getElementById("machine-select");
-
-        const machineCellMap = JSON.parse(
-            document.getElementById("machine_cell_map_json").textContent
-        );
-
-        function updateMachines() {
-            if (!cellSelect || !machineSelect) return;
-
-            const selectedCell = cellSelect.value;
-            const prevSelection = machineSelect.value;
-
-            // Clear machines and add default
-            machineSelect.innerHTML = '<option value="">All Machines</option>';
-
-            const filtered = selectedCell
-                ? machineCellMap.filter(m => String(m.cell_id) === String(selectedCell))
-                : machineCellMap;
-
-            filtered.forEach(m => {
-                const opt = document.createElement("option");
-                opt.value = m.machine_name;
-                opt.textContent = m.machine_name;
-                machineSelect.appendChild(opt);
-            });
-
-            // Preserve previous selection if still present, otherwise clear it
-            if (prevSelection && [...machineSelect.options].some(o => o.value === prevSelection)) {
-                machineSelect.value = prevSelection;
-            } else {
-                machineSelect.value = ""; // show all machines for this cell
-            }
-
-            // Trigger the machine select change which causes the existing JS to refresh charts
-            machineSelect.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-
-        if (cellSelect) {
-            cellSelect.addEventListener("change", updateMachines);
-
-            // Run on page load if cell already selected (keeps charts in sync)
-            if (cellSelect.value) {
-                updateMachines();
-            }
-        }
-
-        // Machine Cards Toggle
-        const toggleMachinesBtn = document.getElementById("toggle-machines-btn");
-        const machineCardsContainer = document.getElementById("machine-cards-container");
-        const machinesBtnText = document.getElementById("machines-btn-text");
-
-        if (toggleMachinesBtn) {
-            toggleMachinesBtn.addEventListener("click", function () {
-                machineCardsContainer.classList.toggle("hidden");
-                machinesBtnText.textContent = machineCardsContainer.classList.contains("hidden")
-                    ? "Show Machines"
-                    : "Hide Machines";
-            });
-        }
-
-    });
-
-    // ✅ GET DATA FROM DJANGO
-    const plannedActualRawData = JSON.parse(
-        document.getElementById("planned_actual_data_json").textContent
-    );
-    // ✅ PREPARE DATA
-    const categories = [];
-    const plannedData = [];
-    const actualData = [];
-
-    plannedActualRawData.forEach(item => {
-        categories.push(item.machine || 'Unknown');
-
-        plannedData.push(item.planned != null ? item.planned : 0);
-        actualData.push(item.actual != null ? item.actual : 0);
-    });
-
-    // ✅ CREATE CHART
-    Highcharts.chart('planned-vs-actual-chart', {
-        chart: {
-            type: 'column'
-        },
-
-        title: {
-            text: 'Planned vs Actual (QTY)'
-        },
-
-        xAxis: {
-            categories: categories,
-            title: {
-                text: 'Machines'
-            }
-        },
-
-        yAxis: {
-            min: 0,
-            title: {
-                text: 'Quantity (QTY)'
-            }
-        },
-
-        tooltip: {
-            shared: true,
-            valueSuffix: ' Qty'
-        },
-
-        plotOptions: {
-            column: {
-                grouping: true,
-                borderWidth: 0,
-                dataLabels: {
-                    enabled: true,
-                    format: '{y}', // show QTY on bars
-                    style: {
-                        fontWeight: 'bold',
-                        color: '#000'
-                    }
-                }
-            }
-        },
-
-        series: [
-            {
-                name: 'Planned',
-                data: plannedData,
-                color: '#c9157e'
-            },
-            {
-                name: 'Actual',
-                data: actualData,
-                color: '#3fb328'
-            }
-        ]
-    });
-
-    // ✅ STROKE COUNT CHART
-    const strokeRawData = JSON.parse(
-        document.getElementById("stroke_data_json").textContent
-    );
-
-    if (strokeRawData && strokeRawData.length > 0) {
-        const strokeCategories = [];
-        const strokeValues = [];
-
-        strokeRawData.forEach(item => {
-            strokeCategories.push(item.machine || 'Unknown');
-            strokeValues.push(item.total_stroke || 0);
-        });
-
-        Highcharts.chart('stroke-count-chart', {
-            chart: {
-                type: 'column'
-            },
-            title: {
-                text: 'Stroke Count by Machine'
-            },
-            xAxis: {
-                categories: strokeCategories,
-                title: {
-                    text: 'Machines'
-                }
-            },
-            yAxis: {
-                min: 0,
-                title: {
-                    text: 'Stroke Count'
-                }
-            },
-            tooltip: {
-                valueSuffix: ' strokes'
-            },
-            plotOptions: {
-                column: {
-                    borderWidth: 0,
-                    dataLabels: {
-                        enabled: true,
-                        format: '{y}',
-                        style: {
-                            fontWeight: 'bold',
-                            color: '#000'
-                        }
-                    }
-                }
-            },
-            series: [{
-                name: 'Stroke Count',
-                data: strokeValues,
-                color: '#6f42c1'
-            }]
-        });
-    } else {
-        document.getElementById('stroke-count-chart').innerHTML =
-            '<div class="text-center text-muted py-5">No stroke count data available</div>';
-    }
-</script>
 
 {% endblock %}

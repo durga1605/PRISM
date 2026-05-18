@@ -1,8 +1,99 @@
+from collections import defaultdict
+
 from django.shortcuts import redirect, render
 from django.contrib import messages
 from core.mongo_connection import get_db_connection_machine
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, time as dtime, timezone
 from django.http import JsonResponse
+from zoneinfo import ZoneInfo
+
+from core.views.machinedashboard import get_planned_actual_qty_map
+
+
+def _record_business_window_utc_plan_date(record):
+    """
+    Return (start_utc, end_utc, plan_date_str) for 08:00–08:00 IST business day,
+    using business_start/business_end when present (from daywise save).
+    """
+    IST = ZoneInfo("Asia/Kolkata")
+    bs = record.get("business_start")
+    be = record.get("business_end")
+    if isinstance(bs, datetime) and isinstance(be, datetime):
+        if bs.tzinfo is None:
+            bs = bs.replace(tzinfo=IST)
+        if be.tzinfo is None:
+            be = be.replace(tzinfo=IST)
+        plan_d = bs.astimezone(IST).date()
+        return (
+            bs.astimezone(timezone.utc),
+            be.astimezone(timezone.utc),
+            plan_d.strftime("%Y-%m-%d"),
+        )
+
+    df = record.get("date")
+    if isinstance(df, datetime):
+        if df.tzinfo is None:
+            df = df.replace(tzinfo=IST)
+        d = df.astimezone(IST).date()
+    elif isinstance(df, str) and len(df) >= 10:
+        d = datetime.strptime(df[:10], "%Y-%m-%d").date()
+    else:
+        return None, None, None
+
+    start_ist = datetime.combine(d, dtime(8, 0), tzinfo=IST)
+    end_ist = start_ist + timedelta(days=1)
+    return (
+        start_ist.astimezone(timezone.utc),
+        end_ist.astimezone(timezone.utc),
+        d.strftime("%Y-%m-%d"),
+    )
+
+
+def _numeric_or_zero(v):
+    if v is None:
+        return 0
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _enrich_planned_actual_on_records(records, db, plant_code):
+    """
+    Fill planned/actual using machine dashboard logic.
+
+    Rows often have planned=0 & actual=0 persisted (Celery wrote keys with no planning
+    data) — still recompute so Actual at least follows total_parts / trace like daywise.
+    """
+    trace_col = "work_order_entry" if plant_code == "034" else "PCB_Trace"
+    groups = defaultdict(list)
+    for idx, rec in enumerate(records):
+        if _numeric_or_zero(rec.get("planned")) != 0 or _numeric_or_zero(rec.get("actual")) != 0:
+            continue
+        ss, ee, ps = _record_business_window_utc_plan_date(rec)
+        if ss is None or ee is None or not ps:
+            continue
+        groups[(ss, ee, ps)].append(idx)
+
+    for (ss, ee, ps), indices in groups.items():
+        machines = sorted(
+            {records[i].get("machine") for i in indices if records[i].get("machine")}
+        )
+        if not machines:
+            continue
+        total_by = {
+            records[i].get("machine"): int(records[i].get("total_parts") or 0)
+            for i in indices
+            if records[i].get("machine")
+        }
+        pa_map = get_planned_actual_qty_map(
+            db, machines, ss, ee, ps, trace_col, total_by
+        )
+        for i in indices:
+            m = records[i].get("machine")
+            pa = pa_map.get(m, {"planned": 0, "actual": 0})
+            records[i]["planned"] = pa["planned"]
+            records[i]["actual"] = pa["actual"]
 
 
 def oeedailyreport(request):
@@ -33,20 +124,12 @@ def oeedailyreport(request):
 
         if start_date and end_date:
             try:
-                today_str = datetime.now().strftime("%Y-%m-%d")
-
-                if start_date == today_str and end_date == today_str:
-                    yesterday = datetime.now() - timedelta(days=1)
-                    start_date = yesterday.strftime("%Y-%m-%d")
-                    end_date = yesterday.strftime("%Y-%m-%d")
-
+                IST = ZoneInfo("Asia/Kolkata")
                 if isinstance(mongo_date, datetime):
-                    start_dt = datetime.strptime(start_date, "%Y-%m-%d")
-                    end_dt = (
-                        datetime.strptime(end_date, "%Y-%m-%d")
-                        + timedelta(days=1)
-                        - timedelta(seconds=1)
-                    )
+                    sd = datetime.strptime(start_date, "%Y-%m-%d").date()
+                    ed = datetime.strptime(end_date, "%Y-%m-%d").date()
+                    start_dt = datetime.combine(sd, dtime(0, 0), tzinfo=IST)
+                    end_dt = datetime.combine(ed, dtime(23, 59, 59, 999999), tzinfo=IST)
                     query["created_at"] = {"$gte": start_dt, "$lte": end_dt}
                 else:
                     query["created_at"] = {"$gte": start_date, "$lte": end_date}
@@ -63,6 +146,7 @@ def oeedailyreport(request):
         # If this is an AJAX request, return JSON (for client-side filtering)
         if request.headers.get("x-requested-with") == "XMLHttpRequest":
             records = list(machine_report.find(query))
+            _enrich_planned_actual_on_records(records, db, plant_code)
             oee_results = []
             for r in records:
                 # Serialize date fields safely
@@ -88,6 +172,8 @@ def oeedailyreport(request):
                         "overall_oee": r.get("overall_oee"),
                         "downtime": r.get("downtime"),
                         "total_count": r.get("total_parts"),
+                        "planned": r.get("planned") or 0,
+                        "actual": r.get("actual") or 0,
                         "shift": r.get("shift"),
                         "created_at": created_at_str,
                         "date": date_str,
@@ -111,6 +197,7 @@ def oeedailyreport(request):
 
     # --- Fetch OEE records ---
     records = list(machine_report.find(query))
+    _enrich_planned_actual_on_records(records, db, plant_code)
 
     # Convert Mongo results into clean dicts for server-render
     oee_results = []
@@ -124,6 +211,8 @@ def oeedailyreport(request):
                 "overall_oee": r.get("overall_oee"),
                 "downtime": r.get("downtime"),
                 "total_count": r.get("total_parts"),
+                "planned": r.get("planned") or 0,
+                "actual": r.get("actual") or 0,
                 "shift": r.get("shift"),
                 "created_at": r.get("created_at"),
                 "date": r.get("date"),

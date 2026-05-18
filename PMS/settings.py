@@ -7,7 +7,8 @@ from celery.schedules import crontab
 import os
 from dotenv import load_dotenv
 import sys
-from core.oeetask import save_shiftwise_oee, save_daywise_oee, save_wip_daily
+from core.oeetask import save_shiftwise_oee, save_wip_daily
+from core.tasks import save_daywise_oee
 
 load_dotenv()
 
@@ -131,10 +132,10 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=16, minute=30),
         "kwargs": {"shift": "Shift 1"},
     },
-    # Shift 2: 4:30 PM to 1:00 AM (save at 1:00 AM next day)
+    # Shift 2: 4:30 PM to 1:00 AM — save shortly after 01:00 IST so the window is complete
     "save-shiftwise-oee-shift2": {
         "task": "shiftwiseoee",
-        "schedule": crontab(hour=23, minute=59),  # 1:00 AM
+        "schedule": crontab(hour=0, minute=55),
         "kwargs": {"shift": "Shift 2"},
     },
     # Shift 3: 1:00 AM to 8:00 AM (save at 8:00 AM)
@@ -147,6 +148,10 @@ CELERY_BEAT_SCHEDULE = {
     "save-wip-daily": {
         "task": "core.tasks.save_wip_daily",
         "schedule": crontab(hour=7, minute=57),
+    },
+    "save-daywise-oee": {
+        "task": "core.tasks.save_daywise_oee",
+        "schedule": crontab(hour=7, minute=55),
     },
     # "save-data-every-5-sec": {
     #     "task": "core.tasks.save_data_task",  # ✅ FIXED PATH

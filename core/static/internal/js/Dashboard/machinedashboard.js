@@ -70,6 +70,79 @@ document.addEventListener("DOMContentLoaded", function () {
     return;
   }
 
+  function syncSummaryProgressBars() {
+    const keys = ["overall_oee", "availability", "performance", "quality"];
+    keys.forEach((key) => {
+      const valEl = document.getElementById(`${key}_value`);
+      const progEl = document.getElementById(`${key}_progress`);
+      if (!valEl || !progEl) return;
+      let pct = parseFloat(String(valEl.textContent).replace("%", "").trim());
+      if (Number.isNaN(pct)) pct = 0;
+      pct = Math.min(100, Math.max(0, pct));
+      progEl.style.width = `${pct}%`;
+    });
+  }
+  syncSummaryProgressBars();
+
+  // Cell filter: rebuild machine <select> from server JSON, then refresh charts
+  const cellSelect = document.getElementById("cell-select");
+  const machineSelect = document.getElementById("machine-select");
+  const machineCellMapEl = document.getElementById("machine_cell_map_json");
+  if (cellSelect && machineSelect && machineCellMapEl) {
+    let machineCellMap = [];
+    try {
+      machineCellMap = JSON.parse(machineCellMapEl.textContent) || [];
+    } catch (e) {
+      machineCellMap = [];
+    }
+    function updateMachinesFromCell() {
+      if (!cellSelect || !machineSelect) return;
+      const selectedCell = cellSelect.value;
+      const prevSelection = machineSelect.value;
+      machineSelect.innerHTML = '<option value="">All Machines</option>';
+      const filtered = selectedCell
+        ? machineCellMap.filter(
+            (m) => String(m.cell_id) === String(selectedCell),
+          )
+        : machineCellMap;
+      filtered.forEach((m) => {
+        const opt = document.createElement("option");
+        opt.value = m.machine_name;
+        opt.textContent = m.machine_name;
+        machineSelect.appendChild(opt);
+      });
+      if (
+        prevSelection &&
+        [...machineSelect.options].some((o) => o.value === prevSelection)
+      ) {
+        machineSelect.value = prevSelection;
+      } else {
+        machineSelect.value = "";
+      }
+      // Do not fire change / refreshCharts here — user applies filters with Apply only.
+    }
+    cellSelect.addEventListener("change", updateMachinesFromCell);
+    if (cellSelect.value) {
+      updateMachinesFromCell();
+    }
+  }
+
+  const toggleMachinesBtn = document.getElementById("toggle-machines-btn");
+  const machineCardsContainer = document.getElementById(
+    "machine-cards-container",
+  );
+  const machinesBtnText = document.getElementById("machines-btn-text");
+  if (toggleMachinesBtn && machineCardsContainer && machinesBtnText) {
+    toggleMachinesBtn.addEventListener("click", function () {
+      machineCardsContainer.classList.toggle("hidden");
+      machinesBtnText.textContent = machineCardsContainer.classList.contains(
+        "hidden",
+      )
+        ? "Show Machines"
+        : "Hide Machines";
+    });
+  }
+
   // Attach the manual refresh handler once (avoid reattaching inside renderCharts)
   const refreshBtn = document.getElementById("refresh-chart");
   if (refreshBtn) {
@@ -149,7 +222,7 @@ document.addEventListener("DOMContentLoaded", function () {
       },
       yAxis: {
         min: 0,
-        max: 100,
+        max: 110,
         title: {
           text: "OEE Percentage (%)",
           style: { fontWeight: "bold" },
@@ -565,45 +638,46 @@ document.addEventListener("DOMContentLoaded", function () {
       credits: { enabled: false },
     });
 
-    // --- Revenue Loss Chart ---
-    Highcharts.chart("revenue-loss-column-chart", {
-      chart: { type: "column" },
-      title: {
-        text: "Revenue Loss Due to Downtime",
-        style: { color: "#6f42c1", fontWeight: "bold" },
-      },
-      xAxis: {
-        categories: runtimeDowntimeData.map((d) => d.machine),
-        title: { text: "Machine", style: { fontWeight: "bold" } },
-      },
-      yAxis: {
-        min: 0,
+    // --- Revenue Loss Chart (optional DOM — template may comment this card out) ---
+    const revenueLossEl = document.getElementById("revenue-loss-column-chart");
+    if (revenueLossEl) {
+      Highcharts.chart("revenue-loss-column-chart", {
+        chart: { type: "column" },
         title: {
-          text: "Revenue Loss (₹)",
-          style: { fontWeight: "bold" },
+          text: "Revenue Loss Due to Downtime",
+          style: { color: "#6f42c1", fontWeight: "bold" },
         },
-        labels: {
-          formatter: function () {
-            return "₹" + this.value.toFixed(2);
+        xAxis: {
+          categories: runtimeDowntimeData.map((d) => d.machine),
+          title: { text: "Machine", style: { fontWeight: "bold" } },
+        },
+        yAxis: {
+          min: 0,
+          title: {
+            text: "Revenue Loss (₹)",
+            style: { fontWeight: "bold" },
+          },
+          labels: {
+            formatter: function () {
+              return "₹" + this.value.toFixed(2);
+            },
           },
         },
-      },
-      tooltip: {
-        headerFormat: "<b>{point.key}</b><br/>",
-        pointFormat:
-          '<span style="color:{series.color}">●</span> Revenue Loss: <b>₹{point.y:.2f}</b>',
-      },
-      plotOptions: { column: { borderRadius: 5 } },
-      series: [
-        {
-          name: "Revenue Loss",
-          data: runtimeDowntimeData.map((d) => d.revenue_loss),
-          color: "#d9534f",
+        tooltip: {
+          headerFormat: "<b>{point.key}</b><br/>",
+          pointFormat:
+            '<span style="color:{series.color}">●</span> Revenue Loss: <b>₹{point.y:.2f}</b>',
         },
-      ],
-    });
-
-    console.log("strokeData:", strokeData);
+        plotOptions: { column: { borderRadius: 5 } },
+        series: [
+          {
+            name: "Revenue Loss",
+            data: runtimeDowntimeData.map((d) => d.revenue_loss),
+            color: "#d9534f",
+          },
+        ],
+      });
+    }
     const hasStrokeData = strokeData && strokeData.length > 0;
 
     const strokeCategories = hasStrokeData
@@ -611,71 +685,74 @@ document.addEventListener("DOMContentLoaded", function () {
       : ["No Data"];
 
     const strokeSeriesData = hasStrokeData
-      ? strokeData.map((d) => d.stroke)
+      ? strokeData.map((d) => d.total_stroke ?? d.stroke ?? 0)
       : [null];
 
-    // --- Stroke Count Chart (Today, per Machine) ---
-    Highcharts.chart("stroke-count-chart", {
-      chart: {
-        type: "column", // ✅ COLUMN CHART
-        backgroundColor: savedTheme === "dark" ? "#222738" : "#ffffff",
-      },
-
-      title: {
-        text: hasStrokeData
-          ? "Stroke Count (by Machine)"
-          : "Stroke Count (No Data Today)",
-        style: {
-          color: "#ffc107",
-          fontWeight: "bold",
+    // --- Stroke Count Chart (plant 034 only — skip if div absent) ---
+    const strokeChartEl = document.getElementById("stroke-count-chart");
+    if (strokeChartEl) {
+      Highcharts.chart("stroke-count-chart", {
+        chart: {
+          type: "column",
+          backgroundColor: savedTheme === "dark" ? "#222738" : "#ffffff",
         },
-      },
 
-      xAxis: {
-        categories: strokeCategories,
         title: {
-          text: "Machine",
-          style: { fontWeight: "bold" },
+          text: hasStrokeData
+            ? "Stroke Count (by Machine)"
+            : "Stroke Count (No Data Today)",
+          style: {
+            color: "#ffc107",
+            fontWeight: "bold",
+          },
         },
-      },
 
-      yAxis: {
-        min: 0,
-        title: {
-          text: "Stroke Count",
-          style: { fontWeight: "bold" },
+        xAxis: {
+          categories: strokeCategories,
+          title: {
+            text: "Machine",
+            style: { fontWeight: "bold" },
+          },
         },
-      },
 
-      tooltip: {
-        enabled: hasStrokeData,
-      },
+        yAxis: {
+          min: 0,
+          title: {
+            text: "Stroke Count",
+            style: { fontWeight: "bold" },
+          },
+        },
 
-      plotOptions: {
-        column: {
-          borderRadius: 4,
-          dataLabels: {
-            enabled: true, // ✅ VALUE ON TOP
-            inside: false,
-            style: {
-              fontWeight: "bold",
-              color: savedTheme === "dark" ? "#ffffff" : "#000000",
-              textOutline: "none",
+        tooltip: {
+          enabled: hasStrokeData,
+        },
+
+        plotOptions: {
+          column: {
+            borderRadius: 4,
+            dataLabels: {
+              enabled: true,
+              inside: false,
+              style: {
+                fontWeight: "bold",
+                color: savedTheme === "dark" ? "#ffffff" : "#000000",
+                textOutline: "none",
+              },
             },
           },
         },
-      },
 
-      series: [
-        {
-          name: "Stroke Count",
-          data: strokeSeriesData,
-          color: "#2ca02c",
-        },
-      ],
+        series: [
+          {
+            name: "Stroke Count",
+            data: strokeSeriesData,
+            color: "#2ca02c",
+          },
+        ],
 
-      credits: { enabled: false },
-    });
+        credits: { enabled: false },
+      });
+    }
 
     // --- Planned vs Actual Chart ---
     const planMap = {};
@@ -707,43 +784,57 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const categories = Object.keys(planMap);
     const plannedData = categories.map((m) => planMap[m].planned);
-    const actualData = categories.map((m) => {
-      const item = chartData.find((d) => d.name === m);
-      return item ? item.total_count : 0;
-    });
+    const actualData = categories.map((m) => planMap[m].actual);
 
-    console.log("plannedActualRawData:", plannedActualRawData);
-    console.log("planMap:", planMap);
-    console.log("categories:", categories);
-    console.log("plannedData:", plannedData);
-    console.log("actualData:", actualData);
-
-    Highcharts.chart("planned-vs-actual-chart", {
-      chart: { type: "column" },
-      title: {
-        text: "Planned vs Actual Quantity (by Machine)",
-        style: { color: "#17a2b8", fontWeight: "bold" },
-      },
-      xAxis: {
-        categories,
-        title: { text: "Machine" },
-        crosshair: true,
-      },
-      yAxis: { min: 0, title: { text: "Quantity" } },
-      tooltip: {
-        shared: true,
-        useHTML: true,
-        headerFormat: "<b>{point.key}</b><table>",
-        pointFormat:
-          '<tr><td style="color:{series.color}">●</td><td>{series.name}: </td><td style="text-align:right"><b>{point.y}</b></td></tr>',
-        footerFormat: "</table>",
-      },
-      plotOptions: { column: { pointPadding: 0.2, borderWidth: 0 } },
-      series: [
-        { name: "Planned", data: plannedData, color: "#c9157e" },
-        { name: "Actual", data: actualData, color: "#3fb328" },
-      ],
-    });
+    const plannedVsActualEl = document.getElementById(
+      "planned-vs-actual-chart",
+    );
+    if (plannedVsActualEl) {
+      Highcharts.chart("planned-vs-actual-chart", {
+        chart: { type: "column" },
+        title: {
+          text: "Planned vs Actual (QTY)",
+          style: { color: "#17a2b8", fontWeight: "bold" },
+        },
+        xAxis: {
+          categories,
+          title: { text: "Machine" },
+          crosshair: true,
+        },
+        yAxis: { min: 0, title: { text: "Quantity (QTY)" } },
+        tooltip: {
+          shared: true,
+          useHTML: true,
+          headerFormat: "<b>{point.key}</b><table>",
+          pointFormat:
+            '<tr><td style="color:{series.color}">●</td><td>{series.name}: </td><td style="text-align:right"><b>{point.y}</b></td></tr>',
+          footerFormat: "</table>",
+        },
+        plotOptions: {
+          column: {
+            pointPadding: 0.2,
+            borderWidth: 0,
+            dataLabels: {
+              enabled: true,
+              formatter: function () {
+                return Highcharts.numberFormat(this.y, 0, ".", ",");
+              },
+              style: {
+                fontSize: "11px",
+                fontWeight: "bold",
+                textOutline: "none",
+                color: savedTheme === "dark" ? "#ffffff" : "#000000",
+              },
+            },
+          },
+        },
+        series: [
+          { name: "Planned", data: plannedData, color: "#c9157e" },
+          { name: "Actual", data: actualData, color: "#3fb328" },
+        ],
+        credits: { enabled: false },
+      });
+    }
 
     // --- Planned vs Actual Chart 2 (for plant_code 034) ---
     const chart2El = document.getElementById("planned-vs-actual-chart-2");
@@ -751,7 +842,7 @@ document.addEventListener("DOMContentLoaded", function () {
       Highcharts.chart("planned-vs-actual-chart-2", {
         chart: { type: "column" },
         title: {
-          text: "Planned vs Actual Quantity (by Machine)",
+          text: "Planned vs Actual (QTY)",
           style: { color: "#17a2b8", fontWeight: "bold" },
         },
         xAxis: {
@@ -768,11 +859,29 @@ document.addEventListener("DOMContentLoaded", function () {
             '<tr><td style="color:{series.color}">●</td><td>{series.name}: </td><td style="text-align:right"><b>{point.y}</b></td></tr>',
           footerFormat: "</table>",
         },
-        plotOptions: { column: { pointPadding: 0.2, borderWidth: 0 } },
+        plotOptions: {
+          column: {
+            pointPadding: 0.2,
+            borderWidth: 0,
+            dataLabels: {
+              enabled: true,
+              formatter: function () {
+                return Highcharts.numberFormat(this.y, 0, ".", ",");
+              },
+              style: {
+                fontSize: "11px",
+                fontWeight: "bold",
+                textOutline: "none",
+                color: savedTheme === "dark" ? "#ffffff" : "#000000",
+              },
+            },
+          },
+        },
         series: [
           { name: "Planned", data: plannedData, color: "#c97515" },
           { name: "Actual", data: actualData, color: "#3fb328" },
         ],
+        credits: { enabled: false },
       });
     }
   }
@@ -809,33 +918,22 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
-  // trigger AJAX refresh when select changes (immediate UX)
-  const machineSelectEl = document.getElementById("machine-select");
-  if (machineSelectEl) {
-    machineSelectEl.addEventListener("change", function () {
-      // clear selected visual then highlight corresponding card after refresh
-      document
-        .querySelectorAll(".machine-card.selected")
-        .forEach((c) => c.classList.remove("selected"));
-      refreshCharts();
-    });
-  }
+  // Machine/cell <select>: no AJAX on change — use Apply (GET form) to load data.
 
   // -------- AJAX REFRESH FUNCTION --------
   function refreshCharts() {
-    // build query params using the current visible filter values (keeps selected filters)
-    const params = new URLSearchParams();
+    // Last-applied filters: start from URL (matches Apply / full page load).
+    // Machine overlay from <select> supports chart/card drill-down without full reload.
+    const params = new URLSearchParams(window.location.search);
+    const projectInputEl = document.getElementById("project-input");
+    if (!params.get("project") && projectInputEl && projectInputEl.value) {
+      params.set("project", projectInputEl.value);
+    }
+
     const machineSelect = document.getElementById("machine-select");
     const machineVal = machineSelect ? machineSelect.value : "";
     if (machineVal) params.set("machine", machineVal);
-
-    // <-- ADDED: include cell filter so AJAX refresh keeps cell selection -->
-    const cellSelectEl = document.getElementById("cell-select");
-    const cellVal = cellSelectEl ? cellSelectEl.value : "";
-    if (cellVal) params.set("cell", cellVal);
-    const projectInputEl = document.getElementById("project-input");
-    const projectVal = projectInputEl ? projectInputEl.value : "";
-    if (projectVal) params.set("project", projectVal);
+    else params.delete("machine");
 
     // collect optional date inputs if present (template may later add these)
     const startDateInput = document.querySelector('input[name="start_date"]');
@@ -978,16 +1076,6 @@ document.addEventListener("DOMContentLoaded", function () {
       },
     });
   }
-
-  // Listen for cellChanged event from the inline template script and refresh charts.
-  // This ensures the AJAX refresh runs after the template rebuilt the machine <select>.
-  document.addEventListener("cellChanged", function () {
-    try {
-      refreshCharts();
-    } catch (err) {
-      console.warn("cellChanged handler error:", err);
-    }
-  });
 
   // Initial render
   const chartData = JSON.parse(

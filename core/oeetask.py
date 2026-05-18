@@ -7,7 +7,10 @@ from requests.auth import HTTPBasicAuth
 from datetime import datetime, timedelta, timezone, time as dtime
 from django.conf import settings
 from zoneinfo import ZoneInfo
-from core.views.machinedashboard import calculate_bulk_oee_metrics_day
+from core.views.machinedashboard import (
+    calculate_bulk_oee_metrics_day,
+    get_planned_actual_qty_map,
+)
 
 
 def get_8am_shift_window_wip(selected_date):
@@ -31,35 +34,17 @@ def get_8am_shift_window_wip(selected_date):
 
 
 def get_shift_from_ist_time(current_dt: datetime):
-    current_time = current_dt.time()
-
-    # Define shift timings
-    shift_1_start = dtime(7, 55)  # 8:00 AM
-    shift_1_end = dtime(16, 30)  # 4:30 PM
-
-    shift_2_start = dtime(16, 30)  # 4:30 PM
-    shift_2_end = dtime(23, 59)  # 1:00 AM
-
-    shift_3_start = dtime(23, 59)  # 1:00 AM
-    shift_3_end = dtime(7, 55)  # 8:00 AM
-
-    # Check which shift
-    if shift_1_start <= current_time < shift_1_end:
+    """IST shift labels. Shift 2 spans 16:30 same calendar day → 01:00 next day."""
+    t = current_dt.time()
+    if dtime(8, 0) <= t < dtime(16, 30):
         return "Shift 1", current_dt.date()
-
-    elif shift_2_start <= current_time < shift_2_end:
-        # For Shift 2, if time is after midnight, use next day's date
-        if current_time >= time(0, 0):  # After midnight (00:00)
-            next_day = current_dt.date() + timedelta(days=1)
-            return "Shift 2", next_day
-        else:
-            return "Shift 2", current_dt.date()
-
-    elif shift_3_start <= current_time < shift_3_end:
+    if t >= dtime(16, 30) or t < dtime(1, 0):
+        if t < dtime(1, 0):
+            return "Shift 2", current_dt.date() - timedelta(days=1)
+        return "Shift 2", current_dt.date()
+    if dtime(1, 0) <= t < dtime(8, 0):
         return "Shift 3", current_dt.date()
-
-    else:
-        return "Unknown", current_dt.date()
+    return "Unknown", current_dt.date()
 
 
 def calculate_bulk_oee_metrics(
@@ -72,10 +57,8 @@ def calculate_bulk_oee_metrics(
     start_all = kolkata_time
     today = datetime.now(timezone.utc).date()
 
-    shift_start = start_date_obj.replace(
-        hour=8, minute=0, second=0, microsecond=0, tzinfo=timezone.utc
-    )
-    shift_end = shift_start + timedelta(days=1)
+    shift_start = start_date_obj
+    shift_end = end_date_obj
 
     cost_data = cache.get_or_set(
         "cost_data",
@@ -247,7 +230,6 @@ def calculate_bulk_oee_metrics(
     local_today = local_now.date()
 
     for machine in machines:
-        start_loop = kolkata_time.now()
         unplanned_minutes = sum(unplanned_data_by_date.get(machine, {}).values())
         rejected_count = rejected_data.get(machine, 0)
         total_part_count = 0
@@ -358,7 +340,7 @@ def calculate_bulk_oee_metrics(
                         if current_value < prev_value:
                             # Reset detected: add increment from baseline to reset point
                             total_count += prev_value - baseline
-                            baseline = 0
+                            baseline = current_value
                             prev_value = current_value
                         else:
                             prev_value = current_value
@@ -513,70 +495,64 @@ def calculate_bulk_oee_metrics(
 def save_shiftwise_oee(self, shift=None):
     """
     Background task: Save OEE data shiftwise for ALL configured plants automatically.
+    Windows are built in Asia/Kolkata then converted to UTC for Mongo/API alignment.
     """
-    kolkata_time = datetime.now(ZoneInfo("Asia/Kolkata"))
-    now = kolkata_time.now()
+    IST = ZoneInfo("Asia/Kolkata")
+    now = datetime.now(IST)
 
-    # If shift is provided, use it; otherwise auto-detect
     if shift:
         current_shift = shift
-        # For Shift 2, if it's after midnight, adjust the date
-        if shift == "Shift 2" and now.time() >= time(0, 0) and now.time() < time(1, 0):
-            today_date = (now - timedelta(days=1)).date()
+        if shift == "Shift 2":
+            t = now.time()
+            if t >= dtime(16, 30):
+                today_date = now.date()
+            elif t < dtime(8, 0):
+                today_date = (now - timedelta(days=1)).date()
+            else:
+                today_date = now.date()
         else:
             today_date = now.date()
     else:
-        # Auto-detect shift if not provided
-        current_shift, today_date = get_shift_from_ist_time(kolkata_time)
+        current_shift, today_date = get_shift_from_ist_time(now)
 
-    # Convert today_date to datetime for time operations
-    today_datetime = datetime.combine(today_date, datetime.min.time()).replace(
-        tzinfo=timezone.utc
-    )
+    report_day_start_utc = datetime.combine(
+        today_date, dtime(0, 0), tzinfo=IST
+    ).astimezone(timezone.utc)
 
-    # Loop through plant codes from settings
     for plant_code in settings.PLANT_CODES:
         try:
             db = get_db_connection_machine(plant_code)
 
-            # Set shift start and end times based on the shift
-            if current_shift == "Shift 1":
-                start_date_obj = today_datetime.replace(
-                    hour=7, minute=55, second=0, microsecond=0
-                )
-                end_date_obj = today_datetime.replace(
-                    hour=16, minute=30, second=0, microsecond=0
-                )
+            base_ist = datetime.combine(today_date, dtime(0, 0), tzinfo=IST)
 
-                total_time_minutes = 8.5 * 60  # 8.5 hours
+            if current_shift == "Shift 1":
+                start_ist = base_ist.replace(hour=8, minute=0, second=0, microsecond=0)
+                end_ist = base_ist.replace(hour=16, minute=30, second=0, microsecond=0)
+                total_time_minutes = int((end_ist - start_ist).total_seconds() / 60)
 
             elif current_shift == "Shift 2":
-                start_date_obj = today_datetime.replace(
+                start_ist = base_ist.replace(
                     hour=16, minute=30, second=0, microsecond=0
                 )
-                end_date_obj = start_date_obj + timedelta(
-                    hours=12, minutes=55, second=0, microsecond=0
-                )
-                total_time_minutes = 8.5 * 60  # 8.5 hours
-
-            elif current_shift == "Shift 3":
-                start_date_obj = today_datetime.replace(
+                end_ist = (base_ist + timedelta(days=1)).replace(
                     hour=1, minute=0, second=0, microsecond=0
                 )
-                end_date_obj = today_datetime.replace(
-                    hour=7, minute=55, second=0, microsecond=0
-                )
-                total_time_minutes = 7 * 60  # 7 hours
+                total_time_minutes = int((end_ist - start_ist).total_seconds() / 60)
+
+            elif current_shift == "Shift 3":
+                start_ist = base_ist.replace(hour=1, minute=0, second=0, microsecond=0)
+                end_ist = base_ist.replace(hour=8, minute=0, second=0, microsecond=0)
+                total_time_minutes = int((end_ist - start_ist).total_seconds() / 60)
             else:
                 print(f"Unknown shift: {current_shift}")
                 continue
 
-            all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
+            start_date_obj = start_ist.astimezone(timezone.utc)
+            end_date_obj = end_ist.astimezone(timezone.utc)
 
-            # Fetch last shift's part count
+            all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
             previous_shift_part_count = {machine: 0 for machine in all_machines}
 
-            # Get part count from previous shift
             previous_shift_start = start_date_obj - timedelta(days=1)
             previous_shift_end = start_date_obj
             shiftwise_collection = db["PMS_shiftwise_oee"]
@@ -598,7 +574,6 @@ def save_shiftwise_oee(self, shift=None):
                         "total_parts", 0
                     )
 
-            # Process the current shift OEE data
             oee_results = calculate_bulk_oee_metrics(
                 db, all_machines, start_date_obj, end_date_obj, total_time_minutes
             )
@@ -609,19 +584,15 @@ def save_shiftwise_oee(self, shift=None):
                 machine = result["machine"]
                 current_part_count = result["total_count"]
 
-                # Check if a reset occurred and if so, add the previous shift's count
                 if (
                     current_part_count == 0
                     and previous_shift_part_count.get(machine, 0) > 0
                 ):
-                    # If current shift part count is reset, add the previous part count
-                    result["total_count"] = (
-                        previous_shift_part_count[machine] + 1
-                    )  # Add 1 for the current shift's count
+                    result["total_count"] = previous_shift_part_count[machine] + 1
 
                 shift_doc = {
                     "machine": machine,
-                    "date": today_datetime,
+                    "date": report_day_start_utc,
                     "shift": current_shift,
                     "availability": result["availability"],
                     "performance": result["performance"],
@@ -629,7 +600,7 @@ def save_shiftwise_oee(self, shift=None):
                     "overall_oee": result["overall_oee"],
                     "total_parts": result["total_count"],
                     "downtime": result["unplanned_downtime"],
-                    "created_at": datetime.now(),
+                    "created_at": datetime.now(IST),
                     "cycle_time_minutes": result["cycle_time_minutes"],
                     "cycle_time_seconds": result["cycle_time_seconds"],
                 }
@@ -637,14 +608,13 @@ def save_shiftwise_oee(self, shift=None):
                 shift_collection.update_one(
                     {
                         "machine": machine,
-                        "date": today_datetime,
+                        "date": report_day_start_utc,
                         "shift": current_shift,
                     },
                     {"$set": shift_doc},
                     upsert=True,
                 )
 
-                # Reset part count and cycle time at shift end for all machines
                 db["PMS_machine_info"].update_one(
                     {"machine_name": machine},
                     {"$set": {"part_count": 0, "cycle_time": 0}},
@@ -656,87 +626,14 @@ def save_shiftwise_oee(self, shift=None):
     return f"Shiftwise OEE saved for all plants - Shift: {current_shift}"
 
 
-@shared_task(name="daywise_oee", bind=True)
-def save_daywise_oee(self):
-    kolkata_now = datetime.now(ZoneInfo("Asia/Kolkata"))
-    current_time = kolkata_now.time()
-
-    if current_time >= dtime(8, 0):
-        business_day = kolkata_now.date()
-    else:
-        business_day = (kolkata_now - timedelta(days=1)).date()
-
-    start_ist = datetime.combine(
-        business_day,
-        dtime(8, 0),
-        tzinfo=ZoneInfo("Asia/Kolkata"),
-    )
-
-    end_ist = datetime.combine(
-        business_day + timedelta(days=1),
-        dtime(7, 57),
-        tzinfo=ZoneInfo("Asia/Kolkata"),
-    )
-
-    save_date = datetime.combine(
-        business_day,
-        dtime(0, 0),
-        tzinfo=ZoneInfo("Asia/Kolkata"),
-    )
-
-    start_date_obj = start_ist.astimezone(timezone.utc)
-    end_date_obj = end_ist.astimezone(timezone.utc)
-
-    total_time_minutes = int((end_ist - start_ist).total_seconds() / 60)
-
-    for plant_code in settings.PLANT_CODES:
-        try:
-            db = get_db_connection_machine(plant_code)
-            all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
-
-            oee_results = calculate_bulk_oee_metrics_day(
-                db=db,
-                machines=all_machines,
-                start_date_obj=start_date_obj,
-                end_date_obj=end_date_obj,
-                total_time_minutes=total_time_minutes,
-            )
-
-            day_collection = db["daily_oee_report"]
-
-            for result in oee_results:
-                machine = result["machine"]
-
-                day_doc = {
-                    "machine": machine,
-                    "date": save_date,
-                    "availability": result["availability"],
-                    "performance": result["performance"],
-                    "quality": result["quality"],
-                    "overall_oee": result["overall_oee"],
-                    "total_parts": result["total_count"],
-                    "downtime": result["unplanned_downtime"],
-                    "created_at": datetime.now(ZoneInfo("Asia/Kolkata")),
-                    "cycle_time_minutes": result["cycle_time_minutes"],
-                    "cycle_time_seconds": result["cycle_time_seconds"],
-                    "data_source": result.get("data_source", "Unknown"),
-                }
-
-                day_collection.update_one(
-                    {
-                        "machine": machine,
-                        "date": save_date,  # ⚠ FIXED (you had business_date before)
-                    },
-                    {"$set": day_doc},
-                    upsert=True,
-                )
-
-            print(f"✔ Daywise OEE saved for plant {plant_code}")
-
-        except Exception as e:
-            print(f"❌ Failed Daywise save for plant {plant_code}: {e}")
-
-    return f"Daywise OEE saved for date: {save_date}"
+@shared_task(name="daywise_oee_old", bind=True)
+def save_daywise_oee_old(self):
+    """
+    DEPRECATED: This task is duplicated and conflicts with core.tasks.save_daywise_oee.
+    Use core.tasks.save_daywise_oee instead.
+    """
+    # Renamed to avoid Celery task name collision
+    pass
 
 
 @shared_task(name="save_wip_daily", bind=True)
@@ -838,7 +735,9 @@ def save_wip_daily(self):
             pre_packing_result = list(
                 pre_packing_collection.aggregate(pre_packing_pipeline)
             )
-            planned_qty = pre_packing_result[0]["total_qr"] if pre_packing_result else 0
+            planned_qty_pre_packing = (
+                pre_packing_result[0]["total_qr"] if pre_packing_result else 0
+            )
 
             # 3. Total Production FG from Packing_Trace
             packing_trace_pipeline = [
@@ -1041,7 +940,11 @@ def save_wip_daily(self):
             # First, add machines from daily planning (with planned qty)
             for plan in daily_planning_data:
                 machine_name = plan.get("machine", "")
-                planned_qty = plan.get("output_per_day", 0) or 0
+                machine_planned_qty = int(plan.get("output_per_day", 0) or 0)
+                if not machine_planned_qty:
+                    machine_planned_qty = int(
+                        plan.get("schedule_qty") or plan.get("total_qty") or 0
+                    )
 
                 # Find actual qty
                 actual_qty = 0
@@ -1053,7 +956,7 @@ def save_wip_daily(self):
                 machine_plan_actual.append(
                     {
                         "machine": machine_name,
-                        "planned_qty": planned_qty,
+                        "planned_qty": machine_planned_qty,
                         "actual_qty": actual_qty,
                     }
                 )
@@ -1089,7 +992,7 @@ def save_wip_daily(self):
                 "total_rejected": total_rejected,
                 "total_production": total_production,
                 "total_part_count": total_part_count,
-                "planned_qty": planned_qty,
+                "planned_qty": planned_qty_pre_packing,
                 "total_fg": total_fg,
                 "total_revenue_loss": total_revenue_loss,
                 # Detailed data

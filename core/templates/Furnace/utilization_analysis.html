@@ -1,0 +1,93 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/utilization_analysis.css' %}">
+{% block body %}
+
+<div class="container-fluid furnace-page">
+    <div class="furnace-title-row">
+        <div>
+            <h1 class="furnace-title">Utilization Analysis</h1>
+            <p class="furnace-subtitle">Machine calendar view for <span id="subTitleMonth">February 2026</span></p>
+        </div>
+        <div class="legend-wrap">
+            <span>Utilization</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--u0"></span>0%</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--u1"></span>1-20%</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--u2"></span>21-40%</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--u3"></span>41-60%</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--u4"></span>61-80%</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--u5"></span>81-100%</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--nodata"></span>No data</span>
+        </div>
+    </div>
+
+    <div class="content-card">
+        <div class="machine-tab-row" id="machineTabs"></div>
+        <div class="machine-month-row">
+            <div>
+                <h2 class="machine-label" id="activeMachineLabel">SQF-01</h2>
+                <p class="machine-meta" id="machineMonthMeta">February 2026 | Avg 4.47% | Active 3 | Downtime 25</p>
+            </div>
+            <div>
+                <select class="month-picker" id="monthSelect">
+                    <option value="2026-02">February 2026</option>
+                    <option value="2026-01">January 2026</option>
+                    <option value="2026-03">March 2026</option>
+                </select>
+            </div>
+        </div>
+        <div class="calendar-grid" id="calendarGrid"></div>
+    </div>
+
+    <div class="content-card">
+        <div class="compare-card-header">
+            <h3 class="compare-title">Compare Feature</h3>
+            <p class="compare-subtitle">Select two months and two machines to check differences.</p>
+        </div>
+
+        <div class="compare-filter-row">
+            <div class="filter-block">
+                <label for="firstMonth">First Month</label>
+                <select id="firstMonth">
+                    <option value="2026-02" selected>February 2026</option>
+                    <option value="2026-01">January 2026</option>
+                    <option value="2026-03">March 2026</option>
+                </select>
+            </div>
+            <div class="filter-block">
+                <label for="secondMonth">Second Month</label>
+                <select id="secondMonth">
+                    <option value="2026-02" selected>February 2026</option>
+                    <option value="2026-01">January 2026</option>
+                    <option value="2026-03">March 2026</option>
+                </select>
+            </div>
+            <div class="filter-block">
+                <label for="firstMachine">First Machine</label>
+                <select id="firstMachine"></select>
+            </div>
+            <div class="filter-block">
+                <label for="secondMachine">Second Machine</label>
+                <select id="secondMachine"></select>
+            </div>
+        </div>
+
+        <div class="metric-table-wrap">
+            <table class="metric-table">
+                <thead>
+                    <tr>
+                        <th>Metric</th>
+                        <th id="leftMetricHeader">February 2026 / SQF-01</th>
+                        <th id="rightMetricHeader">February 2026 / SQF-01</th>
+                        <th>Difference</th>
+                    </tr>
+                </thead>
+                <tbody id="comparisonBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'internal/js/Furnace/utilization_analysis.js' %}"></script>
+
+{% endblock %}

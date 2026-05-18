@@ -9,6 +9,7 @@ from django.conf.urls.static import static
 from core.views import demandmaster, revtracereport
 from core.views.powerconsumption import power_consumption
 from core.views import planning
+from core.views import furnace_dashboard
 
 
 from .views import (
@@ -188,6 +189,36 @@ Dashboard_OEEproject = [
     path("home/", home.plant_data_screen, name="plant_data_screen"),
     path("get_plant_data/", home.get_plant_data, name="get_plant_data"),
     path("set_plant_code/", home.set_plant_code, name="set_plant_code"),
+    path(
+        "furnace/utilization/",
+        furnace_dashboard.utilization_analysis,
+        name="furnace_utilization",
+    ),
+    path(
+        "furnace/energy/",
+        furnace_dashboard.energy_monitoring,
+        name="furnace_energy",
+    ),
+    path(
+        "furnace/charge/",
+        furnace_dashboard.charge_analysis,
+        name="furnace_charge",
+    ),
+    path(
+        "furnace/loading-time/",
+        furnace_dashboard.loading_time_analysis,
+        name="furnace_loading",
+    ),
+    path(
+        "furnace/cycle-time/",
+        furnace_dashboard.cycle_time_analysis,
+        name="furnace_cycle",
+    ),
+    path(
+        "furnace_charge_data/",
+        furnace_dashboard.furnace_charge_data,
+        name="furnace_charge_data",
+    ),
     path("heat_treatment/", heattreatment.heattreatment, name="heat_treatment"),
     path(
         "heat_treatment/report/filter/",

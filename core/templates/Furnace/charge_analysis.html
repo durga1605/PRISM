@@ -1,0 +1,180 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/charge_analysis.css' %}">
+{% block body %}
+
+<div class="container-fluid charge-page">
+    <div class="charge-shell">
+        <h1 class="ca-title">Charge Analysis</h1>
+        <p class="ca-subtitle">Red/Green charge classification workspace.</p>
+
+        <div class="panel">
+            <div class="filter-grid">
+                <div class="field">
+                    <label for="monthFilter">Month</label>
+                    <select id="monthFilter">
+                        <option value="2026-02" selected>February 2026</option>
+                        <option value="2026-01">January 2026</option>
+                        <option value="2026-03">March 2026</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="machineFilter">Machine</label>
+                    <select id="machineFilter">
+                        <option selected>All</option>
+                        <option>SQF-01</option>
+                        <option>SQF-02</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="statusFilter">Status</label>
+                    <select id="statusFilter">
+                        <option selected>All</option>
+                        <option>RED</option>
+                        <option>GREEN</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2 class="section-title">Deviations</h2>
+            <p class="section-note">Allowed var count before RED logic is triggered.</p>
+            <div class="machine-columns">
+                <div class="machine-card">
+                    <p class="machine-head">SQF-01</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF1A_CP_PV %</label>
+                            <input type="text" value="5">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF1A_OIL_TEMP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF1A_TP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                    </div>
+                </div>
+                <div class="machine-card">
+                    <p class="machine-head">SQF-02</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF2A_CP_PV %</label>
+                            <input type="text" value="5">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF2A_OIL_TEMP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF2A_TP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2 class="section-title">Setpoints</h2>
+            <p class="section-note">Reference values used for charge comparison.</p>
+            <div class="machine-columns">
+                <div class="machine-card">
+                    <p class="machine-head">SQF-01</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF1A_CP_PV</label>
+                            <input type="text" id="sqf1SetpointCp" value="90">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF1A_OIL_TEMP_PV</label>
+                            <input type="text" value="110">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF1A_TP_PV</label>
+                            <input type="text" value="830">
+                        </div>
+                    </div>
+                </div>
+                <div class="machine-card">
+                    <p class="machine-head">SQF-02</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF2A_CP_PV</label>
+                            <input type="text" id="sqf2SetpointCp" value="90">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF2A_OIL_TEMP_PV</label>
+                            <input type="text" value="60">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF2A_TP_PV</label>
+                            <input type="text" value="830">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="action-row">
+            <button id="runAnalysisBtn" class="run-btn" type="button">Run RED/GREEN Analysis</button>
+        </div>
+
+        <div class="panel">
+            <h2 class="section-title">Status Mix</h2>
+            <p class="section-note">Charge outcome split based on deviation rules.</p>
+            <div class="status-grid">
+                <div class="status-card red">
+                    <div class="status-label">Red</div>
+                    <div class="status-value" id="redCount">0</div>
+                </div>
+                <div class="status-card green">
+                    <div class="status-label">Green</div>
+                    <div class="status-value" id="greenCount">0</div>
+                </div>
+                <div class="status-card neutral">
+                    <div class="status-label">Red %</div>
+                    <div class="status-value small" id="redPercent">0%</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="rule-note" id="ruleNote">(init) machine=All processed=0 written=0 skipped invalid=0 failed=0</div>
+
+        <div class="log-wrap">
+            <table class="log-table">
+                <colgroup>
+                    <col class="ca-col-1">
+                    <col class="ca-col-2">
+                    <col class="ca-col-3">
+                    <col class="ca-col-4">
+                    <col class="ca-col-5">
+                    <col class="ca-col-6">
+                    <col class="ca-col-7">
+                    <col class="ca-col-8">
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th>Charge No</th>
+                        <th>Machine</th>
+                        <th>Start</th>
+                        <th>End</th>
+                        <th>Status</th>
+                        <th>Violations</th>
+                        <th>Violated KPIs</th>
+                        <th>Work Orders</th>
+                    </tr>
+                </thead>
+                <tbody id="analysisRows"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div id="charge-analysis-meta" hidden data-url-api="{% url 'furnace_charge_data' %}"></div>
+<script src="{% static 'internal/js/Furnace/charge_analysis.js' %}"></script>
+
+{% endblock %}

@@ -1,109 +1,123 @@
-    h3 {
-        color: #2b3aa3;
-        font-weight: bolder;
-        margin-bottom: 20px;
-    }
+h3 {
+    color: #2b3aa3;
+    font-weight: bolder;
+    margin-bottom: 20px;
+}
 
-    .cell-selector-card {
-        display: block;
-        border-radius: 12px;
-        background: #ffffff;
-        border: 2px solid #2b3f88;
-        box-shadow: none;
-        min-height: 100px;
-        color: #1f2a44;
-        transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-    }
+.cell-selector-card {
+    display: block;
+    border-radius: 12px;
+    background: #ffffff;
+    border: 2px solid #2b3f88;
+    box-shadow: none;
+    min-height: 100px;
+    color: #1f2a44;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
 
-    .cell-selector-card-body {
-        height: 100%;
-        min-height: 100px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 12px 16px;
-        text-align: center;
-    }
+.cell-selector-card-body {
+    height: 100%;
+    min-height: 100px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 16px;
+    text-align: center;
+}
 
+.cell-selector-name {
+    font-size: 36px;
+    line-height: 1.2;
+    font-weight: 500;
+    letter-spacing: 0.2px;
+    overflow-wrap: anywhere;
+    color: #1f2a44;
+}
+
+.cell-selector-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 16px rgba(43, 63, 136, 0.16);
+    color: #1f2a44;
+    border-color: #23367a;
+}
+
+.cell-selector-card.selected {
+    border-color: #1b2f75;
+    box-shadow: 0 0 0 2px rgba(43, 63, 136, 0.15);
+}
+
+@media (max-width: 992px) {
     .cell-selector-name {
-        font-size: 36px;
-        line-height: 1.2;
-        font-weight: 500;
-        letter-spacing: 0.2px;
-        overflow-wrap: anywhere;
-        color: #1f2a44;
+        font-size: 30px;
     }
+}
 
-    .cell-selector-card:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 16px rgba(43, 63, 136, 0.16);
-        color: #1f2a44;
-        border-color: #23367a;
+@media (max-width: 576px) {
+    .cell-selector-name {
+        font-size: 24px;
     }
+}
 
-    .cell-selector-card.selected {
-        border-color: #1b2f75;
-        box-shadow: 0 0 0 2px rgba(43, 63, 136, 0.15);
-    }
+#date-filters.hidden {
+    display: none;
+}
 
-    @media (max-width: 992px) {
-        .cell-selector-name {
-            font-size: 30px;
-        }
-    }
-
-    @media (max-width: 576px) {
-        .cell-selector-name {
-            font-size: 24px;
-        }
-    }
-
-    #date-filters.hidden {
-        display: none;
-    }
-
-    #machine-cards-container.hidden {
-        display: none;
-    }
+#machine-cards-container.hidden {
+    display: none;
+}
 
 
-    .machine-card {
-        transition: all 0.3s ease;
-        cursor: pointer;
-        overflow: hidden;
-        text-align: center;
-    }
+.machine-card {
+    transition: all 0.3s ease;
+    cursor: pointer;
+    overflow: hidden;
+    text-align: center;
+}
 
-    .machine-card .hover-metrics {
-        opacity: 0;
-        transform: translateY(10px);
-        transition: all 0.3s ease;
-        visibility: hidden;
-        position: absolute;
-        bottom: 10px;
-        left: 10px;
-        right: 10px;
-        background: rgba(255, 255, 255, 0.95);
-        border-radius: 0.5rem;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
-        padding: 8px;
-        font-size: 10px
-    }
+.machine-card .hover-metrics {
+    opacity: 0;
+    transform: translateY(10px);
+    transition: all 0.3s ease;
+    visibility: hidden;
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    background: rgba(255, 255, 255, 0.95);
+    border-radius: 0.5rem;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+    padding: 8px;
+    font-size: 10px
+}
 
-    .machine-card:hover .hover-metrics {
-        opacity: 1;
-        transform: translateY(0);
-        visibility: visible;
-    }
+.machine-card:hover .hover-metrics {
+    opacity: 1;
+    transform: translateY(0);
+    visibility: visible;
+}
 
-    .machine-card:hover {
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-        transform: scale(1.03);
-    }
+.machine-card:hover {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    transform: scale(1.03);
+}
 
-    /* visual for selected card */
-    .machine-card.selected {
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
-        transform: scale(1.04);
-        border: 2px solid rgba(13, 110, 253, 0.15);
-    }
+/* visual for selected card */
+.machine-card.selected {
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+    transform: scale(1.04);
+    border: 2px solid rgba(13, 110, 253, 0.15);
+}
+
+.progress.progress-h-6 {
+    height: 6px;
+}
+
+.chart-min-h-300 {
+    min-height: 300px;
+}
+
+/* Match chart-min-h-300; template used chart-h-300 without rule → 0 height on some builds */
+.chart-h-300 {
+    min-height: 300px;
+    width: 100%;
+}

@@ -5,7 +5,10 @@ from django.conf import settings
 from django.template.loader import render_to_string
 import requests
 from core.mongo_connection import get_db_connection_machine
-from core.views.machinedashboard import calculate_bulk_oee_metrics_day
+from core.views.machinedashboard import (
+    calculate_bulk_oee_metrics_day,
+    get_planned_actual_qty_map,
+)
 from core.oeetask import get_8am_shift_window_wip
 
 
@@ -46,6 +49,10 @@ def run_daywise_oee():
 
     total_time_minutes = int((end_ist - start_ist).total_seconds() / 60)
 
+    print(f"DEBUG: kolkata_now={kolkata_now}, business_day={business_day}")
+    print(
+        f"DEBUG: start_ist={start_ist}, end_ist={end_ist}, business_date={business_date}"
+    )
     print("Business Window IST:", start_ist, "→", end_ist)
 
     for plant_code in settings.PLANT_CODES:
@@ -55,6 +62,7 @@ def run_daywise_oee():
             db = get_db_connection_machine(plant_code)
 
             all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
+            trace_col = "work_order_entry" if plant_code == "034" else "PCB_Trace"
 
             oee_results = calculate_bulk_oee_metrics_day(
                 db=db,
@@ -62,12 +70,28 @@ def run_daywise_oee():
                 start_date_obj=start_date_obj,
                 end_date_obj=end_date_obj,
                 total_time_minutes=total_time_minutes,
+                trace_collection=trace_col,
+            )
+
+            plan_date_str = business_day.strftime("%Y-%m-%d")
+            total_by_machine = {
+                r["machine"]: r.get("total_count", 0) for r in oee_results
+            }
+            planned_actual_map = get_planned_actual_qty_map(
+                db,
+                all_machines,
+                start_date_obj,
+                end_date_obj,
+                plan_date_str,
+                trace_col,
+                total_by_machine,
             )
 
             day_collection = db["daily_oee_report"]
 
             for result in oee_results:
                 machine = result["machine"]
+                pa = planned_actual_map.get(machine, {"planned": 0, "actual": 0})
 
                 day_doc = {
                     "machine": machine,
@@ -76,6 +100,8 @@ def run_daywise_oee():
                     "performance": result["performance"],
                     "quality": result["quality"],
                     "overall_oee": result["overall_oee"],
+                    "planned": pa["planned"],
+                    "actual": pa["actual"],
                     "total_parts": result["total_count"],
                     "downtime": result["unplanned_downtime"],  # ✅ will now match
                     "cycle_time_minutes": result["cycle_time_minutes"],
@@ -108,18 +134,35 @@ def save_daywise_oee():
     return "Daywise OEE saved successfully"
 
 
-def run_wip_daily():
+def run_wip_daily(business_date_override=None):
     """
     Save WIP dashboard data for the business day window.
-    """
-    kolkata_now = datetime.now(ZoneInfo("Asia/Kolkata"))
-    current_time = kolkata_now.time()
 
-    # Determine the business day (7:57 AM cutoff - before 8 AM means previous day)
-    if current_time >= dtime(8, 0):
-        business_day = kolkata_now.date()
+    business_date_override: None (use IST 8 AM cutoff), or datetime.date,
+    datetime.datetime, or 'YYYY-MM-DD' string for manual / mgmt command runs.
+    """
+    if business_date_override is not None:
+        ov = business_date_override
+        if isinstance(ov, str):
+            business_day = datetime.strptime(ov.strip(), "%Y-%m-%d").date()
+        elif isinstance(ov, datetime):
+            business_day = ov.date()
+        elif isinstance(ov, date):
+            business_day = ov
+        else:
+            raise TypeError(
+                "business_date_override must be date, datetime, or YYYY-MM-DD str, "
+                f"got {type(ov).__name__}"
+            )
     else:
-        business_day = (kolkata_now - timedelta(days=1)).date()
+        kolkata_now = datetime.now(ZoneInfo("Asia/Kolkata"))
+        current_time = kolkata_now.time()
+
+        # Determine the business day (7:57 AM cutoff - before 8 AM means previous day)
+        if current_time >= dtime(8, 0):
+            business_day = kolkata_now.date()
+        else:
+            business_day = (kolkata_now - timedelta(days=1)).date()
 
     print(f"📊 WIP Dashboard: Saving data for business day: {business_day}")
 
@@ -204,16 +247,38 @@ def run_wip_daily():
             pre_packing_result = list(
                 pre_packing_collection.aggregate(pre_packing_pipeline)
             )
-            planned_qty = pre_packing_result[0]["total_qr"] if pre_packing_result else 0
+            # Shift-wide pre_packing QR count (matches WIP dashboard "Planned Qty" KPI).
+            # Do not reuse name `planned_qty` in the machine loop below — it would overwrite this.
+            planned_qty_pre_packing = (
+                pre_packing_result[0]["total_qr"] if pre_packing_result else 0
+            )
 
-            # 3. Total Production FG from Packing_Trace (same as dashboard)
+            # 3. Total Production FG from Packing_Trace (must match wipdashboard.py packing_trace_pipeline)
+            packing_trace_query = {
+                "created_date": {"$gte": shift_start_ist, "$lt": shift_end_ist},
+                "scanned_codes": {"$exists": True, "$ne": []},
+            }
             packing_trace_pipeline = [
+                {"$match": packing_trace_query},
                 {
-                    "$match": {
-                        "created_date": {"$gte": shift_start_ist, "$lt": shift_end_ist}
+                    "$project": {
+                        "filtered_codes": {
+                            "$filter": {
+                                "input": "$scanned_codes",
+                                "as": "code",
+                                "cond": {
+                                    "$not": {
+                                        "$regexMatch": {
+                                            "input": "$$code",
+                                            "regex": "^LGB",
+                                        }
+                                    }
+                                },
+                            }
+                        }
                     }
                 },
-                {"$project": {"count": {"$size": "$scanned_codes"}}},
+                {"$project": {"count": {"$size": "$filtered_codes"}}},
                 {"$group": {"_id": None, "total": {"$sum": "$count"}}},
             ]
             packing_result = list(
@@ -386,12 +451,11 @@ def run_wip_daily():
             # First, add machines from daily planning (with planned qty)
             for plan in daily_planning_data:
                 machine_name = plan.get("machine", "")
-                planned_qty = (
-                    plan.get("schedule_qty")
-                    or plan.get("output_per_day")
-                    or plan.get("total_qty")
-                    or 0
-                )
+                machine_planned_qty = int(plan.get("output_per_day", 0) or 0)
+                if not machine_planned_qty:
+                    machine_planned_qty = int(
+                        plan.get("schedule_qty") or plan.get("total_qty") or 0
+                    )
 
                 # Find actual qty
                 actual_qty = 0
@@ -403,7 +467,7 @@ def run_wip_daily():
                 machine_plan_actual.append(
                     {
                         "machine": machine_name,
-                        "planned_qty": planned_qty,
+                        "planned_qty": machine_planned_qty,
                         "actual_qty": actual_qty,
                     }
                 )
@@ -439,7 +503,7 @@ def run_wip_daily():
                 "total_rejected": total_rejected,
                 "total_production": total_production,
                 "total_part_count": total_part_count,
-                "planned_qty": planned_qty,
+                "planned_qty": planned_qty_pre_packing,
                 "total_fg": total_fg,
                 "total_revenue_loss": total_revenue_loss,
                 # Detailed data

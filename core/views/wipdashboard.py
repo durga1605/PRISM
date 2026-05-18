@@ -1,30 +1,19 @@
-from datetime import datetime, timedelta, time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
 from django.shortcuts import render, redirect
 from core.mongo_connection import get_db_connection_machine
+from core.oeetask import get_8am_shift_window_wip
 import json
 import logging
 from django.contrib import messages
 from django.http import JsonResponse
 from django.utils import timezone
-from core.views.machinedashboard import calculate_bulk_oee_metrics_day
-from core.views.machinedashboard import get_shift_window_for_date
 
 
 def get_8am_shift_window(selected_date_str):
-    """Get 8 AM to next day 8 AM IST window for given date"""
-    selected_date = datetime.strptime(selected_date_str, "%Y-%m-%d").date()
-
-    # Create 8 AM IST start datetime
-    shift_start = datetime.combine(selected_date, time(8, 0, 0))
-    shift_start = timezone.make_aware(shift_start)  # Make timezone aware
-
-    # Next day 8 AM IST end datetime
-    shift_end = shift_start + timedelta(days=1)
-
-    # Convert IST to UTC (subtract 5:30 hours for storage)
-    shift_start_utc = shift_start - timedelta(hours=5, minutes=30)
-    shift_end_utc = shift_end - timedelta(hours=5, minutes=30)
-
+    """PCB_Trace window: 8 AM–next 8 AM IST as UTC instants (same as run_wip_daily / Celery)."""
+    shift_start_utc, shift_end_utc, _, _ = get_8am_shift_window_wip(selected_date_str)
     return shift_start_utc, shift_end_utc
 
 
@@ -55,14 +44,26 @@ def wipdasboard(request):
     # Debug: show what date is being used
 
     logger = logging.getLogger("django")
-    # 🔥 8 AM to 8 AM IST shift window
-    shift_start, shift_end = get_8am_shift_window(start_date)
+    # 🔥 8 AM to 8 AM IST shift window for the selected start date
+    shift_start_utc, shift_end_utc, shift_start_ist, shift_end_ist = (
+        get_8am_shift_window_wip(start_date)
+    )
 
-    # Debug: Show IST times
-    ist_start = shift_start + timedelta(hours=5, minutes=30)
-    ist_end = shift_end + timedelta(hours=5, minutes=30)
+    # Use the end date range limit from the selected end date if provided.
+    if end_date:
+        _, selected_range_end_utc, _, selected_range_end_ist = get_8am_shift_window_wip(
+            end_date
+        )
+    else:
+        selected_range_end_utc = shift_end_utc
+        selected_range_end_ist = shift_end_ist
 
-    logger = logging.getLogger("django")
+    selected_range_start_utc = shift_start_utc
+    selected_range_start_ist = shift_start_ist
+
+    # Debug: Show IST times (shift_* are UTC-aware)
+    ist_start = shift_start_utc.astimezone(ZoneInfo("Asia/Kolkata"))
+    ist_end = shift_end_utc.astimezone(ZoneInfo("Asia/Kolkata"))
 
     selected_date = (
         datetime.strptime(start_date, "%Y-%m-%d").date()
@@ -161,8 +162,8 @@ def wipdasboard(request):
                 except (ValueError, TypeError):
                     pass
 
-    # Calculate actual production qty for selected date
-    today_start, today_end = shift_start, shift_end
+    # Calculate actual production qty for selected range shift
+    today_start, today_end = selected_range_start_utc, selected_range_end_utc
 
     # ✅ Get all machines
     all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
@@ -171,67 +172,46 @@ def wipdasboard(request):
     machine_total_count = 0
     machine_total_rejected = 0
 
-    # Use OEE calculation for both today_actual_production and machine totals
+    # Fast summary path: lightweight trace aggregation only.
+    # Avoid per-machine OEE/API calls here to keep wipdashboard load snappy.
     if all_machines:
         try:
-            oee_today = []
-            oee_today = [
-                calculate_bulk_oee_metrics_day(
-                    db, all_machines, today_start, today_end, 22.5 * 60
-                )
+            summary_pipeline = [
+                {
+                    "$match": {
+                        "timestamp": {"$gte": today_start, "$lt": today_end},
+                        "flag": {"$in": [0, 1]},
+                    }
+                },
+                {
+                    "$group": {
+                        "_id": None,
+                        "total_count": {"$sum": {"$ifNull": ["$work_order_count", 0]}},
+                        "total_rejected": {"$sum": {"$ifNull": ["$rejected_count", 0]}},
+                    }
+                },
             ]
-
-            # Calculate today_actual_production from OEE results
-            today_actual_production = sum(
-                m.get("total_count", 0) - m.get("rejected_count", 0) for m in oee_today
+            summary_doc = next(trace_collection.aggregate(summary_pipeline), None)
+            machine_total_count = (
+                summary_doc.get("total_count", 0) if summary_doc else 0
             )
-
-            # Reuse OEE results for machine totals (no need to recalculate)
-            machine_total_count = sum(m.get("total_count", 0) for m in oee_today)
-            machine_total_rejected = sum(m.get("rejected_count", 0) for m in oee_today)
-
+            machine_total_rejected = (
+                summary_doc.get("total_rejected", 0) if summary_doc else 0
+            )
+            today_actual_production = max(
+                0, machine_total_count - machine_total_rejected
+            )
         except Exception:
-            # Fallback to a lightweight trace-based computation to avoid heavy API/aggregation timeouts
-            try:
-                fallback = trace_collection.aggregate(
-                    [
-                        {
-                            "$match": {
-                                "timestamp": {"$gte": today_start, "$lt": today_end},
-                                "flag": {"$in": [0, 1]},
-                            }
-                        },
-                        {
-                            "$group": {
-                                "_id": None,
-                                "production": {
-                                    "$sum": {
-                                        "$subtract": [
-                                            "$work_order_count",
-                                            "$rejected_count",
-                                        ]
-                                    }
-                                },
-                            }
-                        },
-                    ]
-                )
-                fallback_doc = next(fallback, None)
-                today_actual_production = max(
-                    0, fallback_doc.get("production", 0) if fallback_doc else 0
-                )
-            except Exception:
-                today_actual_production = 0
+            today_actual_production = 0
 
     # Base match filter
     match_stage = {"flag": {"$in": [0, 1]}}
 
     # Date filter
-    if start_date and end_date:
-        start_dt, _ = get_8am_shift_window(start_date)  # ← CHANGED
-        _, end_dt = get_8am_shift_window(end_date)  # ← CHANGED
-
-        match_stage["timestamp"] = {"$gte": start_dt, "$lt": end_dt}
+    match_stage["timestamp"] = {
+        "$gte": selected_range_start_utc,
+        "$lt": selected_range_end_utc,
+    }
 
     # Part filter
     if selected_part:
@@ -461,17 +441,17 @@ def wipdasboard(request):
     # Uses 8 AM to 8 AM IST window
     pre_packing_count = 0
 
-    # For 8AM-8AM IST window - use naive datetime directly (database stores IST naive)
-    selected_date = datetime.strptime(start_date, "%Y-%m-%d").date()
-    ist_shift_start = datetime.combine(selected_date, time(8, 0, 0))
-    ist_shift_end = ist_shift_start + timedelta(days=1)
+    # Same IST bounds as run_wip_daily (aware IST → consistent with Packing_Trace / pre_packing)
+    ist_shift_start = selected_range_start_ist
+    ist_shift_end = selected_range_end_ist
+    ist_shift_start_naive = selected_range_start_ist.replace(tzinfo=None)
+    ist_shift_end_naive = selected_range_end_ist.replace(tzinfo=None)
 
-    # Query pre_packing collection with IST naive datetime
     try:
         pre_packing_query = {
             "submitted_at": {
-                "$gte": ist_shift_start,
-                "$lt": ist_shift_end,
+                "$gte": ist_shift_start_naive,
+                "$lt": ist_shift_end_naive,
             }
         }
 
@@ -501,10 +481,7 @@ def wipdasboard(request):
     packing_trace_count = 0
     try:
         packing_trace_query = {
-            "created_date": {
-                "$gte": ist_shift_start,
-                "$lt": ist_shift_end,
-            },
+            "created_date": {"$gte": ist_shift_start_naive, "$lt": ist_shift_end_naive},
             "scanned_codes": {"$exists": True, "$ne": []},
         }
 
@@ -557,12 +534,8 @@ def wipdasboard(request):
 
     daily_planning_data = list(daily_planning_collection.find(daily_planning_query))
 
-    if start_date and end_date:
-        act_start_dt, _ = get_8am_shift_window(start_date)  # ← CHANGED
-        _, act_end_dt = get_8am_shift_window(end_date)  # ← CHANGED
-    else:
-        act_start_dt = shift_start  # Use main shift_start
-        act_end_dt = shift_end  # Use main shift_end
+    act_start_dt = selected_range_start_utc
+    act_end_dt = selected_range_end_utc
 
     machine_actual_pipeline = [
         {
@@ -591,9 +564,13 @@ def wipdasboard(request):
     machine_plan_actual = []
 
     # First, add all machines from daily planning (with their planned qty)
+    # Prefer output_per_day (daily plan slice for the chart); schedule_qty/total_qty
+    # are often monthly/total commitments and inflate bars vs legacy dashboard.
     for plan in daily_planning_data:
         machine_name = plan.get("machine", "")
-        planned_qty = plan.get("output_per_day", 0) or 0
+        planned_qty = int(plan.get("output_per_day", 0) or 0)
+        if not planned_qty:
+            planned_qty = int(plan.get("schedule_qty") or plan.get("total_qty") or 0)
 
         # Find actual qty for this machine
         actual_qty = 0
