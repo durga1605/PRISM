@@ -47,6 +47,49 @@ def get_shift_from_ist_time(current_dt: datetime):
     return "Unknown", current_dt.date()
 
 
+def resolve_shift_anchor_date(shift: str, now_ist: datetime):
+    """
+    Calendar date stored on shiftwise rows (midnight IST of shift-start day).
+
+    Shift 2 crosses midnight: before 08:00 IST the anchor is the previous calendar day
+    (shift started 16:30 yesterday, ends 01:00 today).
+    """
+    t = now_ist.time()
+    d = now_ist.date()
+    if shift == "Shift 1":
+        return d
+    if shift == "Shift 2":
+        if t >= dtime(16, 30):
+            return d
+        return d - timedelta(days=1)
+    if shift == "Shift 3":
+        if t < dtime(8, 0):
+            return d
+        return d
+    return d
+
+
+def get_shift_window_ist(shift: str, anchor_date):
+    """Return (start_ist, end_ist, total_minutes) for a shift on anchor_date (IST)."""
+    IST = ZoneInfo("Asia/Kolkata")
+    base = datetime.combine(anchor_date, dtime(0, 0), tzinfo=IST)
+    if shift == "Shift 1":
+        start = base.replace(hour=8, minute=0, second=0, microsecond=0)
+        end = base.replace(hour=16, minute=30, second=0, microsecond=0)
+    elif shift == "Shift 2":
+        start = base.replace(hour=16, minute=30, second=0, microsecond=0)
+        end = (base + timedelta(days=1)).replace(
+            hour=1, minute=0, second=0, microsecond=0
+        )
+    elif shift == "Shift 3":
+        start = base.replace(hour=1, minute=0, second=0, microsecond=0)
+        end = base.replace(hour=8, minute=0, second=0, microsecond=0)
+    else:
+        raise ValueError(f"Unknown shift: {shift}")
+    minutes = int((end - start).total_seconds() / 60)
+    return start, end, minutes
+
+
 def calculate_bulk_oee_metrics(
     db, machines, start_date_obj, end_date_obj, total_time_minutes
 ):
@@ -502,80 +545,75 @@ def save_shiftwise_oee(self, shift=None):
 
     if shift:
         current_shift = shift
-        if shift == "Shift 2":
-            t = now.time()
-            if t >= dtime(16, 30):
-                today_date = now.date()
-            elif t < dtime(8, 0):
-                today_date = (now - timedelta(days=1)).date()
-            else:
-                today_date = now.date()
-        else:
-            today_date = now.date()
+        anchor_date = resolve_shift_anchor_date(shift, now)
     else:
-        current_shift, today_date = get_shift_from_ist_time(now)
+        current_shift, anchor_date = get_shift_from_ist_time(now)
+
+    start_ist, end_ist, total_time_minutes = get_shift_window_ist(
+        current_shift, anchor_date
+    )
+
+    # Do not save before the shift window ends (e.g. Shift 2 cron must run after 01:00)
+    if now < end_ist:
+        return (
+            f"Skipped shiftwise save — {current_shift} not finished yet "
+            f"(ends {end_ist.isoformat()})"
+        )
 
     report_day_start_utc = datetime.combine(
-        today_date, dtime(0, 0), tzinfo=IST
+        anchor_date, dtime(0, 0), tzinfo=IST
     ).astimezone(timezone.utc)
+    start_date_obj = start_ist.astimezone(timezone.utc)
+    end_date_obj = end_ist.astimezone(timezone.utc)
+
+    print(
+        f"Shiftwise {current_shift} anchor={anchor_date} "
+        f"window IST {start_ist} → {end_ist}"
+    )
 
     for plant_code in settings.PLANT_CODES:
         try:
             db = get_db_connection_machine(plant_code)
-
-            base_ist = datetime.combine(today_date, dtime(0, 0), tzinfo=IST)
-
-            if current_shift == "Shift 1":
-                start_ist = base_ist.replace(hour=8, minute=0, second=0, microsecond=0)
-                end_ist = base_ist.replace(hour=16, minute=30, second=0, microsecond=0)
-                total_time_minutes = int((end_ist - start_ist).total_seconds() / 60)
-
-            elif current_shift == "Shift 2":
-                start_ist = base_ist.replace(
-                    hour=16, minute=30, second=0, microsecond=0
-                )
-                end_ist = (base_ist + timedelta(days=1)).replace(
-                    hour=1, minute=0, second=0, microsecond=0
-                )
-                total_time_minutes = int((end_ist - start_ist).total_seconds() / 60)
-
-            elif current_shift == "Shift 3":
-                start_ist = base_ist.replace(hour=1, minute=0, second=0, microsecond=0)
-                end_ist = base_ist.replace(hour=8, minute=0, second=0, microsecond=0)
-                total_time_minutes = int((end_ist - start_ist).total_seconds() / 60)
-            else:
-                print(f"Unknown shift: {current_shift}")
-                continue
-
-            start_date_obj = start_ist.astimezone(timezone.utc)
-            end_date_obj = end_ist.astimezone(timezone.utc)
+            trace_col = "work_order_entry" if plant_code == "034" else "PCB_Trace"
 
             all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
             previous_shift_part_count = {machine: 0 for machine in all_machines}
 
-            previous_shift_start = start_date_obj - timedelta(days=1)
-            previous_shift_end = start_date_obj
             shiftwise_collection = db["PMS_shiftwise_oee"]
-
-            for machine in all_machines:
-                previous_shift_data = shiftwise_collection.find_one(
-                    {
-                        "machine": machine,
-                        "date": {
-                            "$gte": previous_shift_start,
-                            "$lt": previous_shift_end,
-                        },
-                        "shift": {"$ne": current_shift},
-                    }
-                )
-
-                if previous_shift_data:
-                    previous_shift_part_count[machine] = previous_shift_data.get(
-                        "total_parts", 0
+            prev_shift_name = (
+                "Shift 1"
+                if current_shift == "Shift 2"
+                else ("Shift 2" if current_shift == "Shift 3" else None)
+            )
+            if prev_shift_name:
+                prev_anchor = anchor_date
+                if current_shift == "Shift 3":
+                    prev_anchor = anchor_date - timedelta(days=1)
+                prev_report_date = datetime.combine(
+                    prev_anchor, dtime(0, 0), tzinfo=IST
+                ).astimezone(timezone.utc)
+                for machine in all_machines:
+                    previous_shift_data = shiftwise_collection.find_one(
+                        {
+                            "machine": machine,
+                            "date": prev_report_date,
+                            "shift": prev_shift_name,
+                        }
                     )
+                    if previous_shift_data:
+                        previous_shift_part_count[machine] = previous_shift_data.get(
+                            "total_parts", 0
+                        )
 
-            oee_results = calculate_bulk_oee_metrics(
-                db, all_machines, start_date_obj, end_date_obj, total_time_minutes
+            oee_results = calculate_bulk_oee_metrics_day(
+                db=db,
+                machines=all_machines,
+                start_date_obj=start_date_obj,
+                end_date_obj=end_date_obj,
+                total_time_minutes=total_time_minutes,
+                trace_collection=trace_col,
+                allow_api_fallback=False,
+                use_window_runtime=True,
             )
 
             shift_collection = db["PMS_shiftwise_oee"]
@@ -600,9 +638,13 @@ def save_shiftwise_oee(self, shift=None):
                     "overall_oee": result["overall_oee"],
                     "total_parts": result["total_count"],
                     "downtime": result["unplanned_downtime"],
-                    "created_at": datetime.now(IST),
+                    "runtime_minutes": round(result.get("runtime_minutes", 0), 2),
                     "cycle_time_minutes": result["cycle_time_minutes"],
                     "cycle_time_seconds": result["cycle_time_seconds"],
+                    "data_source": result.get("data_source", "No Data"),
+                    "business_start": start_ist,
+                    "business_end": end_ist,
+                    "created_at": datetime.now(IST),
                 }
 
                 shift_collection.update_one(

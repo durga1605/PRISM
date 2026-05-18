@@ -1,0 +1,94 @@
+const _meta = document.getElementById("wipreport-meta").dataset;
+const WIPREPORT_FILTER_URL = _meta.urlFilter;
+
+$(document).ready(function () {
+  function setTodayDates() {
+    var today = new Date();
+    var yyyy = today.getFullYear();
+    var mm = String(today.getMonth() + 1).padStart(2, "0");
+    var dd = String(today.getDate()).padStart(2, "0");
+    var todayStr = yyyy + "-" + mm + "-" + dd;
+    $('input[name="start_date"]').val(todayStr);
+    $('input[name="end_date"]').val(todayStr);
+  }
+
+  function getTodayFileName() {
+    let today = new Date().toISOString().split("T")[0];
+    return today + "_Workorder_Report";
+  }
+
+  setTodayDates();
+
+  $("#filterBtn").click(function () {
+    var formData = $("#filterForm").serialize();
+    $("#loading").removeClass("d-none");
+    $.ajax({
+      url: WIPREPORT_FILTER_URL,
+      type: "POST",
+      data: formData,
+      dataType: "json",
+      headers: {
+        "X-CSRFToken": getCSRFToken(),
+      },
+      success: function (data) {
+        var tableBody = $("#wipreport tbody");
+        tableBody.empty();
+        if (data.wipreport.length === 0) {
+          tableBody.append(
+            '<tr><td colspan="8" class="text-center">No data found</td></tr>',
+          );
+        } else {
+          $.each(data.wipreport, function (index, trace) {
+            var date = trace.timestamp ? trace.timestamp.substring(0, 10) : "";
+            var row = `
+                                <tr>
+                                    <td>${date}</td>
+                                    <td>${trace.shift || "-"}</td>
+                                    <td>${trace.machine_id || ""}</td>
+                                    <td>${trace.machine_description || ""}</td>
+                                    <td>${trace.work_order || ""}</td>
+                                    <td>${trace.work_order_count || ""}</td>
+                                    <td>${trace.ok_qty || ""}</td>
+                                    <td>${trace.rejected_count || 0}</td>
+                                </tr>`;
+            tableBody.append(row);
+          });
+        }
+        $("#total-count").text("Total Count: " + (data.total_count || 0));
+      },
+      complete: function () {
+        $("#loading").addClass("d-none");
+      },
+      error: function () {
+        $("#loading").addClass("d-none");
+        alert("Error occurred while loading data.");
+      },
+    });
+  });
+
+  $("#clearBtn").click(function () {
+    $("#filterForm")[0].reset();
+    setTodayDates();
+    $("#filterBtn").click();
+  });
+
+  $("#generateExcel").click(function (e) {
+    e.preventDefault();
+    var table = document.getElementById("wipreport");
+    var wb = XLSX.utils.table_to_book(table, { sheet: "Workorder Report" });
+    XLSX.writeFile(wb, getTodayFileName() + ".xlsx");
+  });
+
+  $("#generatePdf").click(function (e) {
+    e.preventDefault();
+    var element = document.getElementById("report-section");
+    var opt = {
+      margin: 0.5,
+      filename: getTodayFileName() + ".pdf",
+      image: { type: "jpeg", quality: 0.98 },
+      html2canvas: { scale: 2 },
+      jsPDF: { unit: "in", format: "a4", orientation: "landscape" },
+    };
+    html2pdf().from(element).set(opt).save();
+  });
+});

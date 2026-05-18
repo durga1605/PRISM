@@ -215,9 +215,29 @@ Dashboard_OEEproject = [
         name="furnace_cycle",
     ),
     path(
-        "furnace_charge_data/",
+        "furnace/ajax/utilization/",
+        furnace_dashboard.furnace_utilization_data,
+        name="furnace_utilization_data",
+    ),
+    path(
+        "furnace/ajax/energy/",
+        furnace_dashboard.furnace_energy_data,
+        name="furnace_energy_data",
+    ),
+    path(
+        "furnace/ajax/charge/",
         furnace_dashboard.furnace_charge_data,
         name="furnace_charge_data",
+    ),
+    path(
+        "furnace/ajax/loading/",
+        furnace_dashboard.furnace_loading_data,
+        name="furnace_loading_data",
+    ),
+    path(
+        "furnace/ajax/cycle/",
+        furnace_dashboard.furnace_cycle_data,
+        name="furnace_cycle_data",
     ),
     path("heat_treatment/", heattreatment.heattreatment, name="heat_treatment"),
     path(

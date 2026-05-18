@@ -1,8 +1,11 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
-<link rel="stylesheet" href="{% static 'internal/css/Furnace/utilization_analysis.css' %}">
-{% block body %}
 
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/utilization_analysis.css' %}">
+{% endblock %}
+
+{% block body %}
 <div class="container-fluid furnace-page">
     <div class="furnace-title-row">
         <div>

@@ -62,11 +62,11 @@ def wipreport_filter(request):
         process_name = request.POST.get("process_name")
         machine_id = request.POST.get("machine_id")
         work_order = request.POST.get("work_order")
+        shift = (request.POST.get("shift") or "").strip()
 
-        # If user provided any non-date filter (machine_id, work_order, process_name)
-        # and did not provide dates, we intentionally do NOT restrict by date so
-        # the user can see all related data for that criteria.
-        has_non_date_filter = any([process_name, machine_id, work_order])
+        # If user provided any non-date filter and did not provide dates, do not
+        # restrict by date so the user can see all related data for that criteria.
+        has_non_date_filter = any([process_name, machine_id, work_order, shift])
 
         date_filter = {}
         # Parse provided dates and set time to start/end of day
@@ -95,6 +95,8 @@ def wipreport_filter(request):
             filters["machine_id"] = machine_id
         if work_order:
             filters["work_order"] = work_order
+        if shift:
+            filters["shift"] = shift
 
         data = list(collection.find(filters, {"_id": 0}))
         for item in data:

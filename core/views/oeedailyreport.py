@@ -8,6 +8,7 @@ from django.http import JsonResponse
 from zoneinfo import ZoneInfo
 
 from core.views.machinedashboard import get_planned_actual_qty_map
+from core.tasks import merge_daywise_oee_records
 
 
 def _record_business_window_utc_plan_date(record):
@@ -68,7 +69,10 @@ def _enrich_planned_actual_on_records(records, db, plant_code):
     trace_col = "work_order_entry" if plant_code == "034" else "PCB_Trace"
     groups = defaultdict(list)
     for idx, rec in enumerate(records):
-        if _numeric_or_zero(rec.get("planned")) != 0 or _numeric_or_zero(rec.get("actual")) != 0:
+        if (
+            _numeric_or_zero(rec.get("planned")) != 0
+            or _numeric_or_zero(rec.get("actual")) != 0
+        ):
             continue
         ss, ee, ps = _record_business_window_utc_plan_date(rec)
         if ss is None or ee is None or not ps:
@@ -145,7 +149,7 @@ def oeedailyreport(request):
 
         # If this is an AJAX request, return JSON (for client-side filtering)
         if request.headers.get("x-requested-with") == "XMLHttpRequest":
-            records = list(machine_report.find(query))
+            records = merge_daywise_oee_records(list(machine_report.find(query)))
             _enrich_planned_actual_on_records(records, db, plant_code)
             oee_results = []
             for r in records:
@@ -195,8 +199,8 @@ def oeedailyreport(request):
             query["created_at"] = {"$eq": today_str}
             start_date = end_date = today_str
 
-    # --- Fetch OEE records ---
-    records = list(machine_report.find(query))
+    # --- Fetch OEE records (merge day + night segments per machine/date) ---
+    records = merge_daywise_oee_records(list(machine_report.find(query)))
     _enrich_planned_actual_on_records(records, db, plant_code)
 
     # Convert Mongo results into clean dicts for server-render

@@ -169,26 +169,10 @@ def calculate_mtlink_shift_part_count(logs, local_start, local_end, local_tz):
     return total
 
 
-def get_stroke_count_8am_to_8am(db, machines, trace_collection="PCB_Trace"):
-    """
-    Get stroke count per machine for production shift:
-    Today 8:00 AM IST → Tomorrow 8:00 AM IST
-
-    - Ignores zero stroke records
-    - Returns 0 for machines with no data
-    """
-
-    IST = timezone(timedelta(hours=5, minutes=30))
-    now_ist = datetime.now(IST)
-
-    today_8am_ist = now_ist.replace(hour=8, minute=0, second=0, microsecond=0)
-    if now_ist.hour < 8:
-        today_8am_ist -= timedelta(days=1)
-
-    tomorrow_8am_ist = today_8am_ist + timedelta(days=1)
-
-    start_utc = today_8am_ist.astimezone(timezone.utc)
-    end_utc = tomorrow_8am_ist.astimezone(timezone.utc)
+def get_stroke_count_for_window(
+    db, machines, start_utc, end_utc, trace_collection="PCB_Trace"
+):
+    """Stroke counts for an explicit UTC window (used by daywise segments)."""
 
     stroke_count_map = {machine: 0 for machine in machines}
 
@@ -243,6 +227,27 @@ def get_stroke_count_8am_to_8am(db, machines, trace_collection="PCB_Trace"):
             stroke_count_map[doc["_id"]] = doc["total_stroke"]
 
     return stroke_count_map
+
+
+def get_stroke_count_8am_to_8am(db, machines, trace_collection="PCB_Trace"):
+    """
+    Get stroke count per machine for production shift:
+    Today 8:00 AM IST → Tomorrow 8:00 AM IST
+    """
+    IST = timezone(timedelta(hours=5, minutes=30))
+    now_ist = datetime.now(IST)
+
+    today_8am_ist = now_ist.replace(hour=8, minute=0, second=0, microsecond=0)
+    if now_ist.hour < 8:
+        today_8am_ist -= timedelta(days=1)
+
+    tomorrow_8am_ist = today_8am_ist + timedelta(days=1)
+
+    start_utc = today_8am_ist.astimezone(timezone.utc)
+    end_utc = tomorrow_8am_ist.astimezone(timezone.utc)
+    return get_stroke_count_for_window(
+        db, machines, start_utc, end_utc, trace_collection
+    )
 
 
 def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
@@ -610,15 +615,15 @@ def get_api_part_and_cycle_time(
     return result
 
 
-def _clamp_oee_pct(value, lo=0.0, hi=100.0):
-    """OEE components (A, P, Q) are 0–100%; stops huge % when runtime denominator tiny."""
+def _clamp_oee_pct(value, lo=0.0):
+    """OEE % — floor at 0 only; no upper cap (dashboard shows actual calculated %)."""
     try:
         v = float(value)
     except (TypeError, ValueError):
         return 0.0
     if v != v:
         return 0.0
-    return max(lo, min(hi, v))
+    return max(lo, v)
 
 
 def calculate_bulk_oee_metrics_day(
@@ -629,10 +634,12 @@ def calculate_bulk_oee_metrics_day(
     total_time_minutes,
     trace_collection="PCB_Trace",
     allow_api_fallback=True,
+    use_window_runtime=False,
 ):
 
     IST = timezone(timedelta(hours=5, minutes=30))
     now_ist = datetime.now(IST)
+    now_utc = now_ist.astimezone(timezone.utc)
 
     start_day_ist = start_date_obj.astimezone(IST).date()
     end_day_ist = end_date_obj.astimezone(IST).date()
@@ -700,8 +707,9 @@ def calculate_bulk_oee_metrics_day(
     # =====================
     # Cell docs
     # =====================
+    cell_cache_key = f"cell_docs:{shift_start.isoformat()}:{shift_end.isoformat()}"
     cell_docs = cache.get_or_set(
-        "cell_docs",
+        cell_cache_key,
         lambda: list(
             db["PMS_oee_cell"].find(
                 {"processes.process.createdAt": {"$gte": shift_start, "$lt": shift_end}}
@@ -710,7 +718,9 @@ def calculate_bulk_oee_metrics_day(
         60,
     )
 
-    stroke_count_map = get_stroke_count_8am_to_8am(db, machines, trace_collection)
+    stroke_count_map = get_stroke_count_for_window(
+        db, machines, shift_start, shift_end, trace_collection
+    )
 
     local_now = datetime.now(IST)
     process_cycle_from_cell = build_process_cycle_time_map(cell_docs)
@@ -843,7 +853,12 @@ def calculate_bulk_oee_metrics_day(
         # =====================
         good_count = max(0, total_part_count - rejected_count)
 
-        if is_today:
+        if use_window_runtime:
+            effective_end = min(end_date_obj, now_utc)
+            actual_runtime_seconds = max(
+                0, (effective_end - start_date_obj).total_seconds()
+            )
+        elif is_today:
             actual_runtime_seconds = actual_runtime_seconds_today
         else:
             actual_runtime_seconds = (total_time_minutes * 60) - (
@@ -874,7 +889,6 @@ def calculate_bulk_oee_metrics_day(
         quality = _clamp_oee_pct(quality)
 
         overall_oee = round((availability * performance * quality) / 10000, 2)
-        overall_oee = min(100.0, overall_oee)
 
         downtime_cost = round((unplanned_minutes / 60) * cost_data.get(machine, 0), 2)
         rejection_loss = round(rejected_count * part_cost_data.get(machine, 0), 2)
@@ -1378,7 +1392,6 @@ def machine_dashboard(request):
                 (overall_availability * overall_performance * overall_quality) / 10000,
                 2,
             )
-            overall_oee = min(100.0, overall_oee)
 
             overall_summary = {
                 "availability": overall_availability,

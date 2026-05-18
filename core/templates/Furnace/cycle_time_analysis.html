@@ -1,8 +1,11 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
-<link rel="stylesheet" href="{% static 'internal/css/Furnace/cycle_time_analysis.css' %}">
-{% block body %}
 
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/cycle_time_analysis.css' %}">
+{% endblock %}
+
+{% block body %}
 <div class="container-fluid cycle-page">
     <div class="cycle-shell">
         <h1 class="ct-title">Cycle Time Analysis</h1>

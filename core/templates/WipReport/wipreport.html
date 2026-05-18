@@ -1,90 +1,11 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=5">
+{% endblock %}
+
 {% block body %}
-
-<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}">
-
-<style>
-    .btn-download {
-
-        border: solid 1px #e6e6e6;
-        border-radius: 2px;
-        display: inline-block;
-        height: 60px;
-        line-height: 60px;
-        margin-left: 10px;
-        position: relative;
-        text-align: center;
-        vertical-align: middle;
-        width: 80px;
-        text-decoration: none;
-    }
-
-    .btn-download span {
-        background: #27376f;
-        border-radius: 4px;
-        color: #ffffff;
-        display: inline-block;
-        font-size: 10px;
-        font-weight: 700;
-        line-height: normal;
-        padding: 3px 8px;
-        position: relative;
-        text-transform: uppercase;
-        z-index: 1;
-    }
-
-    .btn-download span:last-child {
-        margin-left: -15px;
-    }
-
-    .btn-download::before,
-    .btn-download::after {
-        background: #ffffff;
-        border: solid 2px #9fb4cc;
-        border-radius: 4px;
-        content: '';
-        display: block;
-        height: 20px;
-        left: 50%;
-        margin: -10px 0 0 -10px;
-        position: absolute;
-        top: 50%;
-        width: 20px;
-    }
-
-    .btn-download:hover::before,
-    .btn-download:hover::after {
-        background: #e2e8f0;
-    }
-
-    .btn-download::before {
-        margin: -16px 0 0 -4px;
-    }
-
-    .btn-download:hover {
-        background: #e2e8f0;
-        border-color: #9fb4cc;
-    }
-
-    .btn-download:active {
-        background: #dae0e8;
-        box-shadow: inset 0 2px 2px rgba(0, 0, 0, .25);
-    }
-
-    .btn-download span:first-child {
-        display: none;
-    }
-
-    .btn-download:hover span:first-child {
-        display: inline-block;
-    }
-
-    .btn-download:hover span:last-child {
-        display: none;
-    }
-</style>
-
 
 <div class="container-fluid">
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
@@ -106,11 +27,19 @@
 
     <!-- Filter Form -->
     <form id="filterForm" class="row g-2 mb-1">
-        <div class="col-md-3">
+        <div class="col-md-2">
             <input type="date" name="start_date" class="form-control" placeholder="Start Date">
         </div>
-        <div class="col-md-3">
+        <div class="col-md-2">
             <input type="date" name="end_date" class="form-control" placeholder="End Date">
+        </div>
+        <div class="col-md-2">
+            <select name="shift" class="form-control">
+                <option value="">All Shifts</option>
+                <option value="Shift 1">Shift 1</option>
+                <option value="Shift 2">Shift 2</option>
+                <option value="Shift 3">Shift 3</option>
+            </select>
         </div>
         <div class="col-md-2">
             <input type="text" name="machine_id" class="form-control" placeholder="Machine ID" oninput="this.value = this.value.replace(/\s+/g, '')">
@@ -118,14 +47,14 @@
         <div class="col-md-2">
             <input type="text" name="work_order" class="form-control" placeholder="Work Order" oninput="this.value = this.value.replace(/\s+/g, '')">
         </div>
-        <div class="col-md-2">
-            <button type="button" id="filterBtn" class="btn btn-outline-primary me-2">Filter</button>
+        <div class="col-md-2 d-flex flex-wrap justify-content-end align-items-center gap-2">
+            <button type="button" id="filterBtn" class="btn btn-outline-primary">Filter</button>
             <button type="button" id="clearBtn" class="btn btn-outline-danger">Clear</button>
         </div>
     </form>
 
     <!-- Loading Indicator -->
-    <div id="loading" class="text-center fw-bold mb-3" style="display: none;">
+    <div id="loading" class="text-center fw-bold mb-3 d-none">
         WO Report Loading...
     </div>
 
@@ -133,39 +62,43 @@
     <div class="table-responsive mt-4" id="report-section">
         <div class="d-flex justify-content-between align-items-center mb-2">
             <div class="logo-normal">
-                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid" style="max-height: 30px;">
+                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" width="70" class="img-fluid report-img-max-h-30">
             </div>
             <h3 class="font-weight-bolder mb-2">WORK ORDER REPORT</h3>
             <div class="logo-normal">
-                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid" style="max-height: 30px;">
+                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" width="70" class="img-fluid report-img-max-h-30">
             </div>
         </div>
-        <table class="table border" id="wipreport">
-            <thead class="table-primary">
-                <tr>
-                    <th>Date</th>
-                    <th>Machine ID</th>
-                    <th>Process Description</th>
-                    <th>Work Order</th>
-                    <th>WO Qty</th>
-                    <th>Ok Qty</th>
-                    <th>Rejected Qty</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for trace in wipreport %}
-                <tr>
-                    <td>{{ trace.timestamp|slice:":10" }}</td>
-                    <td>{{ trace.machine_id }}</td>
-                    <td>{{ trace.machine_description }}</td>
-                    <td>{{ trace.work_order }}</td>
-                    <td>{{ trace.work_order_count }}</td>
-                    <td>{{ trace.ok_qty }}</td>
-                    <td>{{ trace.rejected_count|default:"0" }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        <div class="wipreport-table-wrap table-responsive">
+            <table class="table table-bordered mb-0" id="wipreport">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Shift</th>
+                        <th>Machine ID</th>
+                        <th>Process Description</th>
+                        <th>Work Order</th>
+                        <th>WO Qty</th>
+                        <th>Ok Qty</th>
+                        <th>Rejected Qty</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for trace in wipreport %}
+                    <tr>
+                        <td>{{ trace.timestamp|slice:":10" }}</td>
+                        <td>{{ trace.shift|default:"-" }}</td>
+                        <td>{{ trace.machine_id }}</td>
+                        <td>{{ trace.machine_description }}</td>
+                        <td>{{ trace.work_order }}</td>
+                        <td>{{ trace.work_order_count }}</td>
+                        <td>{{ trace.ok_qty }}</td>
+                        <td>{{ trace.rejected_count|default:"0" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
 
@@ -175,99 +108,7 @@
 <script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
 
-<script>
-    $(document).ready(function () {
-        // set date inputs to today's date by default
-        function setTodayDates() {
-            var today = new Date();
-            var yyyy = today.getFullYear();
-            var mm = String(today.getMonth() + 1).padStart(2, '0');
-            var dd = String(today.getDate()).padStart(2, '0');
-            var todayStr = yyyy + '-' + mm + '-' + dd;
-            $('input[name="start_date"]').val(todayStr);
-            $('input[name="end_date"]').val(todayStr);
-        }
-
-        function getTodayFileName() {
-            let today = new Date().toISOString().split('T')[ 0 ];
-            return today + "_Workorder_Report";
-        }
-
-        setTodayDates();
-
-        $('#filterBtn').click(function () {
-            var formData = $('#filterForm').serialize();
-            $('#loading').show();
-            $.ajax({
-                url: "{% url 'wipreport_filter' %}",
-                type: "POST",
-                data: formData,
-                dataType: 'json',
-                headers: {
-                    'X-CSRFToken': getCSRFToken()
-                },
-                success: function (data) {
-                    var tableBody = $('#wipreport tbody');
-                    tableBody.empty();
-                    if (data.wipreport.length === 0) {
-                        tableBody.append('<tr><td colspan="7" class="text-center">No data found</td></tr>');
-                    } else {
-                        $.each(data.wipreport, function (index, trace) {
-                            var date = trace.timestamp ? trace.timestamp.substring(0, 10) : '';
-                            var row = `
-                                <tr>
-                                    <td>${date}</td>
-                                    <td>${trace.machine_id || ''}</td>
-                                    <td>${trace.machine_description || ''}</td>
-                                    <td>${trace.work_order || ''}</td>
-                                    <td>${trace.work_order_count || ''}</td>
-                                    <td>${trace.ok_qty || ''}</td>
-                                    <td>${trace.rejected_count || 0}</td>
-                                </tr>`;
-                            tableBody.append(row);
-                        });
-                    }
-                    // Update total count
-                    $('#total-count').text('Total Count: ' + (data.total_count || 0));
-                },
-                complete: function () {
-                    $('#loading').hide();
-                },
-                error: function () {
-                    $('#loading').hide();
-                    alert('Error occurred while loading data.');
-                }
-            });
-        });
-
-        $('#clearBtn').click(function () {
-            // reset other fields and set dates back to today
-            $('#filterForm')[ 0 ].reset();
-            setTodayDates();
-            $('#filterBtn').click();
-        });
-
-        $('#generateExcel').click(function (e) {
-            e.preventDefault(); // 👈 Prevent <a> default behavior
-            var table = document.getElementById("wipreport");
-            var wb = XLSX.utils.table_to_book(table, { sheet: "Workorder Report" });
-            XLSX.writeFile(wb, getTodayFileName() + ".xlsx");
-        });
-
-        $('#generatePdf').click(function (e) {
-            e.preventDefault(); // 👈 Prevent <a> default behavior
-            var element = document.getElementById("report-section");
-            var opt = {
-                margin: 0.5,
-                filename: getTodayFileName() + ".pdf",
-                image: { type: 'jpeg', quality: 0.98 },
-                html2canvas: { scale: 2 },
-                jsPDF: { unit: 'in', format: 'a4', orientation: 'landscape' }
-            };
-            html2pdf().from(element).set(opt).save();
-        });
-
-    });
-</script>
+<div id="wipreport-meta" data-url-filter="{% url 'wipreport_filter' %}" hidden></div>
+<script src="{% static 'internal/js/WipReport/wipreport.js' %}"></script>
 
 {% endblock body %}

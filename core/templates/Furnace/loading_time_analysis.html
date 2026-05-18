@@ -1,8 +1,11 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
-<link rel="stylesheet" href="{% static 'internal/css/Furnace/loading_time_analysis.css' %}">
-{% block body %}
 
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/loading_time_analysis.css' %}">
+{% endblock %}
+
+{% block body %}
 <div class="container-fluid loading-page">
     <div class="loading-shell">
         <h1 class="lt-title">Loading Time Analysis</h1>

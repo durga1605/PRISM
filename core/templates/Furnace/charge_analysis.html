@@ -1,8 +1,11 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
-<link rel="stylesheet" href="{% static 'internal/css/Furnace/charge_analysis.css' %}">
-{% block body %}
 
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/charge_analysis.css' %}">
+{% endblock %}
+
+{% block body %}
 <div class="container-fluid charge-page">
     <div class="charge-shell">
         <h1 class="ca-title">Charge Analysis</h1>

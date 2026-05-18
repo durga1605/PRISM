@@ -1,7 +1,8 @@
 from django.shortcuts import redirect, render
 from django.contrib import messages
 from core.mongo_connection import get_db_connection_machine
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, time as dtime
+from zoneinfo import ZoneInfo
 
 
 def oeereport(request):
@@ -32,18 +33,16 @@ def oeereport(request):
 
         if start_date and end_date:
             try:
-                if isinstance(mongo_date, datetime):
-                    # Mongo stores datetime
-                    start_dt = datetime.strptime(start_date, "%Y-%m-%d")
-                    end_dt = (
-                        datetime.strptime(end_date, "%Y-%m-%d")
-                        + timedelta(days=1)
-                        - timedelta(seconds=1)
-                    )
-                    query["created_at"] = {"$gte": start_dt, "$lte": end_dt}
-                else:
-                    # Mongo stores string
-                    query["created_at"] = {"$gte": start_date, "$lte": end_date}
+                IST = ZoneInfo("Asia/Kolkata")
+                sd = datetime.strptime(start_date, "%Y-%m-%d").date()
+                ed = datetime.strptime(end_date, "%Y-%m-%d").date()
+                start_anchor = datetime.combine(sd, dtime(0, 0), tzinfo=IST)
+                end_anchor = datetime.combine(ed, dtime(23, 59, 59, 999999), tzinfo=IST)
+                # Shift rows keyed by business `date` (midnight IST), not only created_at
+                query["date"] = {
+                    "$gte": start_anchor,
+                    "$lte": end_anchor,
+                }
             except Exception as e:
                 print("Date filter error:", e)
 
@@ -54,18 +53,15 @@ def oeereport(request):
             query["shift"] = selected_shift
 
     else:
-        # --- Default: show today's data ---
-        today = datetime.now()
-        if isinstance(mongo_date, datetime):
-            start_dt = today.replace(hour=0, minute=0, second=0, microsecond=0)
-            end_dt = today.replace(hour=23, minute=59, second=59, microsecond=999999)
-            query["created_at"] = {"$gte": start_dt, "$lte": end_dt}
-            # For UI default
-            start_date = end_date = today.strftime("%Y-%m-%d")
-        else:
-            today_str = today.strftime("%Y-%m-%d")
-            query["created_at"] = {"$eq": today_str}
-            start_date = end_date = today_str
+        # --- Default: yesterday + today business dates (Shift 2 night appears on prior date) ---
+        IST = ZoneInfo("Asia/Kolkata")
+        today_ist = datetime.now(IST).date()
+        yesterday_ist = today_ist - timedelta(days=1)
+        start_anchor = datetime.combine(yesterday_ist, dtime(0, 0), tzinfo=IST)
+        end_anchor = datetime.combine(today_ist, dtime(23, 59, 59, 999999), tzinfo=IST)
+        query["date"] = {"$gte": start_anchor, "$lte": end_anchor}
+        start_date = yesterday_ist.strftime("%Y-%m-%d")
+        end_date = today_ist.strftime("%Y-%m-%d")
 
     # --- Fetch OEE records ---
     records = list(machine_report.find(query))

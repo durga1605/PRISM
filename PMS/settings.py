@@ -8,7 +8,7 @@ import os
 from dotenv import load_dotenv
 import sys
 from core.oeetask import save_shiftwise_oee, save_wip_daily
-from core.tasks import save_daywise_oee
+from core.tasks import save_daywise_oee_day, save_daywise_oee_night
 
 load_dotenv()
 
@@ -132,10 +132,10 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=16, minute=30),
         "kwargs": {"shift": "Shift 1"},
     },
-    # Shift 2: 4:30 PM to 1:00 AM — save shortly after 01:00 IST so the window is complete
+    # Shift 2: 16:30–01:00 IST — save after shift ends
     "save-shiftwise-oee-shift2": {
         "task": "shiftwiseoee",
-        "schedule": crontab(hour=0, minute=55),
+        "schedule": crontab(hour=1, minute=5),
         "kwargs": {"shift": "Shift 2"},
     },
     # Shift 3: 1:00 AM to 8:00 AM (save at 8:00 AM)
@@ -149,8 +149,13 @@ CELERY_BEAT_SCHEDULE = {
         "task": "core.tasks.save_wip_daily",
         "schedule": crontab(hour=7, minute=57),
     },
-    "save-daywise-oee": {
-        "task": "core.tasks.save_daywise_oee",
+    # Daywise OEE: day 08:00-23:55 at 23:55; night 00:00-08:00 at 07:55 (IST)
+    "save-daywise-oee-day": {
+        "task": "core.tasks.save_daywise_oee_day",
+        "schedule": crontab(hour=23, minute=55),
+    },
+    "save-daywise-oee-night": {
+        "task": "core.tasks.save_daywise_oee_night",
         "schedule": crontab(hour=7, minute=55),
     },
     # "save-data-every-5-sec": {
