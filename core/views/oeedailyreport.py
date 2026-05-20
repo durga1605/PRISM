@@ -50,6 +50,16 @@ def _record_business_window_utc_plan_date(record):
     )
 
 
+def _row_has_meaningful_data(record):
+    return (
+        float(record.get("overall_oee") or 0) > 0
+        or int(record.get("total_parts") or 0) > 0
+        or int(record.get("actual") or 0) > 0
+        or int(record.get("planned") or 0) > 0
+        or float(record.get("downtime") or 0) > 0
+    )
+
+
 def _numeric_or_zero(v):
     if v is None:
         return 0
@@ -57,6 +67,61 @@ def _numeric_or_zero(v):
         return int(float(v))
     except (TypeError, ValueError):
         return 0
+
+
+def _format_date_for_display(date_field):
+    if isinstance(date_field, datetime):
+        if date_field.tzinfo:
+            return date_field.astimezone(ZoneInfo("Asia/Kolkata")).strftime("%Y-%m-%d")
+        return date_field.strftime("%Y-%m-%d")
+    if isinstance(date_field, str) and len(date_field) >= 10:
+        return date_field[:10]
+    return date_field
+
+
+def _records_to_oee_results(records):
+    """Map Mongo rows to UI payload (one row per machine per business day)."""
+    out = []
+    for r in records:
+        date_field = r.get("date")
+        date_str = _format_date_for_display(date_field)
+        created_at = r.get("created_at")
+        if date_str:
+            created_at_str = date_str
+        elif isinstance(created_at, datetime):
+            created_at_str = created_at.isoformat()
+        else:
+            created_at_str = created_at
+
+        out.append(
+            {
+                "machine": r.get("machine"),
+                "availability": r.get("availability"),
+                "performance": r.get("performance"),
+                "quality": r.get("quality"),
+                "overall_oee": r.get("overall_oee"),
+                "downtime": r.get("downtime"),
+                "total_count": r.get("total_parts"),
+                "planned": r.get("planned") or 0,
+                "actual": r.get("actual") or 0,
+                "shift": r.get("shift"),
+                "created_at": created_at_str,
+                "date": date_str,
+            }
+        )
+    return out
+
+
+def _business_date_query(start_date, end_date, mongo_date):
+    """Filter by business `date` field (midnight IST on production day)."""
+    IST = ZoneInfo("Asia/Kolkata")
+    sd = datetime.strptime(start_date, "%Y-%m-%d").date()
+    ed = datetime.strptime(end_date, "%Y-%m-%d").date()
+    if isinstance(mongo_date, datetime):
+        start_dt = datetime.combine(sd, dtime(0, 0), tzinfo=IST)
+        end_dt = datetime.combine(ed, dtime(23, 59, 59, 999999), tzinfo=IST)
+        return {"date": {"$gte": start_dt, "$lte": end_dt}}
+    return {"date": {"$gte": start_date, "$lte": end_date}}
 
 
 def _enrich_planned_actual_on_records(records, db, plant_code):
@@ -69,10 +134,7 @@ def _enrich_planned_actual_on_records(records, db, plant_code):
     trace_col = "work_order_entry" if plant_code == "034" else "PCB_Trace"
     groups = defaultdict(list)
     for idx, rec in enumerate(records):
-        if (
-            _numeric_or_zero(rec.get("planned")) != 0
-            or _numeric_or_zero(rec.get("actual")) != 0
-        ):
+        if _numeric_or_zero(rec.get("planned")) != 0:
             continue
         ss, ee, ps = _record_business_window_utc_plan_date(rec)
         if ss is None or ee is None or not ps:
@@ -91,13 +153,26 @@ def _enrich_planned_actual_on_records(records, db, plant_code):
             if records[i].get("machine")
         }
         pa_map = get_planned_actual_qty_map(
-            db, machines, ss, ee, ps, trace_col, total_by
+            db,
+            machines,
+            ss,
+            ee,
+            ps,
+            trace_col,
+            total_by,
+            plant_code=plant_code,
         )
         for i in indices:
             m = records[i].get("machine")
             pa = pa_map.get(m, {"planned": 0, "actual": 0})
-            records[i]["planned"] = pa["planned"]
-            records[i]["actual"] = pa["actual"]
+            if _numeric_or_zero(records[i].get("planned")) == 0:
+                records[i]["planned"] = pa["planned"]
+            # Actual always follows OEE part count (same as machine dashboard)
+            tp = int(records[i].get("total_parts") or 0)
+            if tp > 0:
+                records[i]["actual"] = tp
+            elif _numeric_or_zero(records[i].get("actual")) == 0:
+                records[i]["actual"] = pa["actual"]
 
 
 def oeedailyreport(request):
@@ -128,16 +203,7 @@ def oeedailyreport(request):
 
         if start_date and end_date:
             try:
-                IST = ZoneInfo("Asia/Kolkata")
-                if isinstance(mongo_date, datetime):
-                    sd = datetime.strptime(start_date, "%Y-%m-%d").date()
-                    ed = datetime.strptime(end_date, "%Y-%m-%d").date()
-                    start_dt = datetime.combine(sd, dtime(0, 0), tzinfo=IST)
-                    end_dt = datetime.combine(ed, dtime(23, 59, 59, 999999), tzinfo=IST)
-                    query["created_at"] = {"$gte": start_dt, "$lte": end_dt}
-                else:
-                    query["created_at"] = {"$gte": start_date, "$lte": end_date}
-
+                query.update(_business_date_query(start_date, end_date, mongo_date))
             except Exception as e:
                 print("Date filter error:", e)
 
@@ -150,78 +216,20 @@ def oeedailyreport(request):
         # If this is an AJAX request, return JSON (for client-side filtering)
         if request.headers.get("x-requested-with") == "XMLHttpRequest":
             records = merge_daywise_oee_records(list(machine_report.find(query)))
+            records = [r for r in records if _row_has_meaningful_data(r)]
             _enrich_planned_actual_on_records(records, db, plant_code)
-            oee_results = []
-            for r in records:
-                # Serialize date fields safely
-                created_at = r.get("created_at")
-                date_field = r.get("date")
-                created_at_str = (
-                    created_at.isoformat()
-                    if isinstance(created_at, datetime)
-                    else created_at
-                )
-                date_str = (
-                    date_field.isoformat()
-                    if isinstance(date_field, datetime)
-                    else date_field
-                )
-
-                oee_results.append(
-                    {
-                        "machine": r.get("machine"),
-                        "availability": r.get("availability"),
-                        "performance": r.get("performance"),
-                        "quality": r.get("quality"),
-                        "overall_oee": r.get("overall_oee"),
-                        "downtime": r.get("downtime"),
-                        "total_count": r.get("total_parts"),
-                        "planned": r.get("planned") or 0,
-                        "actual": r.get("actual") or 0,
-                        "shift": r.get("shift"),
-                        "created_at": created_at_str,
-                        "date": date_str,
-                    }
-                )
-            return JsonResponse({"oee_results": oee_results})
+            return JsonResponse({"oee_results": _records_to_oee_results(records)})
 
     else:
-        # --- Default: show today's data ---
-        today = datetime.now() - timedelta(days=1)
-        if isinstance(mongo_date, datetime):
-            start_dt = today.replace(hour=0, minute=0, second=0, microsecond=0)
-            end_dt = today.replace(hour=23, minute=59, second=59, microsecond=999999)
-            query["created_at"] = {"$gte": start_dt, "$lte": end_dt}
-            # For UI default
-            start_date = end_date = today.strftime("%Y-%m-%d")
-        else:
-            today_str = today.strftime("%Y-%m-%d")
-            query["created_at"] = {"$eq": today_str}
-            start_date = end_date = today_str
+        yesterday = (datetime.now(ZoneInfo("Asia/Kolkata")) - timedelta(days=1)).date()
+        yesterday_str = yesterday.strftime("%Y-%m-%d")
+        query.update(_business_date_query(yesterday_str, yesterday_str, mongo_date))
+        start_date = end_date = yesterday_str
 
-    # --- Fetch OEE records (merge day + night segments per machine/date) ---
     records = merge_daywise_oee_records(list(machine_report.find(query)))
+    records = [r for r in records if _row_has_meaningful_data(r)]
     _enrich_planned_actual_on_records(records, db, plant_code)
-
-    # Convert Mongo results into clean dicts for server-render
-    oee_results = []
-    for r in records:
-        oee_results.append(
-            {
-                "machine": r.get("machine"),
-                "availability": r.get("availability"),
-                "performance": r.get("performance"),
-                "quality": r.get("quality"),
-                "overall_oee": r.get("overall_oee"),
-                "downtime": r.get("downtime"),
-                "total_count": r.get("total_parts"),
-                "planned": r.get("planned") or 0,
-                "actual": r.get("actual") or 0,
-                "shift": r.get("shift"),
-                "created_at": r.get("created_at"),
-                "date": r.get("date"),
-            }
-        )
+    oee_results = _records_to_oee_results(records)
 
     # --- Get all machines & shifts for dropdowns ---
     all_machines = machine_report.distinct("machine")

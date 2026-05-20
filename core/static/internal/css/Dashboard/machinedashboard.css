@@ -116,6 +116,12 @@ h3 {
     min-height: 300px;
 }
 
+/* Keep toolbar above Highcharts SVG (absolute z-1 was covered by chart title/clip) */
+.machine-oee-chart-toolbar {
+    position: relative;
+    z-index: 10;
+}
+
 /* Match chart-min-h-300; template used chart-h-300 without rule → 0 height on some builds */
 .chart-h-300 {
     min-height: 300px;

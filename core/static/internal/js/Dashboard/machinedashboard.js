@@ -78,8 +78,8 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!valEl || !progEl) return;
       let pct = parseFloat(String(valEl.textContent).replace("%", "").trim());
       if (Number.isNaN(pct)) pct = 0;
-      pct = Math.max(0, pct);
-      progEl.style.width = `${Math.min(100, pct)}%`;
+      pct = Math.min(100, Math.max(0, pct));
+      progEl.style.width = `${pct}%`;
     });
   }
   syncSummaryProgressBars();
@@ -176,16 +176,10 @@ document.addEventListener("DOMContentLoaded", function () {
       "#f45b5b",
       "#91e8e1",
     ];
-    const OEE_CHART_Y_MAX = 150;
-    const coloredChartData = chartData.map((d, i) => {
-      const actualOee = Number(d.y) || 0;
-      return {
-        ...d,
-        actualOee,
-        y: Math.min(OEE_CHART_Y_MAX, actualOee),
-        color: colors[i % colors.length],
-      };
-    });
+    const coloredChartData = chartData.map((d, i) => ({
+      ...d,
+      color: colors[i % colors.length],
+    }));
 
     // Helper to format minutes as "Xhr Ymin" when >= 60, else "Xmin"
     function formatMinutesAsHours(mins) {
@@ -204,8 +198,6 @@ document.addEventListener("DOMContentLoaded", function () {
       chart: {
         type: "column",
         backgroundColor: savedTheme === "dark" ? "#222738" : "#ffffff",
-        clip: false,
-        spacingTop: 24,
       },
       title: {
         text: "Machine Overall Equipment Effectiveness (OEE)",
@@ -230,11 +222,7 @@ document.addEventListener("DOMContentLoaded", function () {
       },
       yAxis: {
         min: 0,
-        max: OEE_CHART_Y_MAX,
-        endOnTick: false,
-        startOnTick: true,
-        tickPositions: [0, 100, OEE_CHART_Y_MAX],
-        maxPadding: 0,
+        max: 110,
         title: {
           text: "OEE Percentage (%)",
           style: { fontWeight: "bold" },
@@ -272,7 +260,6 @@ document.addEventListener("DOMContentLoaded", function () {
         useHTML: true,
         formatter: function () {
           const d = this.point.options;
-          const oeePct = d.actualOee ?? d.y;
           const getStatus = (value) => {
             if (value >= 100) return "🏆 Good-Class";
             if (value >= 65) return "✅ Good";
@@ -288,10 +275,10 @@ document.addEventListener("DOMContentLoaded", function () {
                                 ${d.name}
                             </div>
                             <div style="background: ${
-                              oeePct >= 65 ? "#d4edda" : "#f8d7da"
+                              d.y >= 65 ? "#d4edda" : "#f8d7da"
                             }; padding: 8px; border-radius: 4px; margin-bottom: 8px;">
-                                <strong>OEE: ${oeePct}%</strong><br/>
-                                <small>Status: ${getStatus(oeePct)}</small>
+                                <strong>OEE: ${d.y}%</strong><br/>
+                                <small>Status: ${getStatus(d.y)}</small>
                             </div>
                             <table style="width: 100%; font-size: 12px;">
                                 <tr><td>Availability:</td><td style="text-align: right"><strong>${
@@ -314,12 +301,7 @@ document.addEventListener("DOMContentLoaded", function () {
           cursor: "pointer",
           dataLabels: {
             enabled: true,
-            formatter: function () {
-              const actual = this.point.actualOee ?? this.y;
-              return `${Highcharts.numberFormat(actual, 2)}%`;
-            },
-            crop: false,
-            overflow: "allow",
+            format: "{y}%",
             style: {
               fontSize: "11px",
               fontWeight: "bold",
@@ -363,12 +345,10 @@ document.addEventListener("DOMContentLoaded", function () {
         {
           name: "Overall OEE",
           data: coloredChartData,
-          threshold: null,
           colors: coloredChartData.map((d) => {
-            const v = d.actualOee ?? d.y;
-            if (v >= 100) return "#28a745"; // Green for excellent
-            if (v >= 65) return "#ffc107"; // Yellow for good
-            if (v >= 30) return "#fd7e14"; // Orange for average
+            if (d.y >= 100) return "#28a745"; // Green for excellent
+            if (d.y >= 65) return "#ffc107"; // Yellow for good
+            if (d.y >= 30) return "#fd7e14"; // Orange for average
             return "#dc3545"; // Red for poor
           }),
         },

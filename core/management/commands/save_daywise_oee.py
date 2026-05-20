@@ -5,8 +5,9 @@ from core.tasks import run_daywise_oee
 
 class Command(BaseCommand):
     help = (
-        "Save daywise OEE day segment (08:00-23:55 IST). "
-        "Schedule via crontab at 23:55 IST."
+        "Save daywise OEE: day segment (08:00-23:55) and full 08:00-08:00 summary "
+        "for the daily report (matches machine dashboard). "
+        "With --date, also saves the night segment for a complete business day."
     )
 
     def add_arguments(self, parser):
@@ -15,15 +16,19 @@ class Command(BaseCommand):
             type=str,
             default=None,
             metavar="YYYY-MM-DD",
-            help="Business date (default: auto from calendar day at 23:55).",
+            help="Business date for backfill (saves day + night + full). "
+            "Omit for tonight's 23:55 run (day + full snapshot).",
         )
 
     def handle(self, *args, **options):
         business_date = options.get("date")
+        segments = ["day", "night"] if business_date else ["day"]
         run_daywise_oee(
-            segments=["day"],
+            segments=segments,
             business_date_override=business_date or None,
         )
         self.stdout.write(
-            self.style.SUCCESS("Daywise OEE day segment saved successfully")
+            self.style.SUCCESS(
+                "Daywise OEE saved (full 08:00-08:00 summary for daily report)"
+            )
         )

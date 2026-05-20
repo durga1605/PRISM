@@ -5,8 +5,8 @@ from core.tasks import run_daywise_oee
 
 class Command(BaseCommand):
     help = (
-        "Save daywise OEE night segment (00:00-08:00 IST). "
-        "Schedule via crontab at 07:55 IST."
+        "Save night segment (00:00-07:55 IST) and full 08:00-08:00 summary for the report. "
+        "Schedule at 07:55 IST."
     )
 
     def add_arguments(self, parser):
@@ -27,4 +27,3 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS("Daywise OEE night segment saved successfully")
         )
-

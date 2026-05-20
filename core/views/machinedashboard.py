@@ -175,6 +175,7 @@ def get_stroke_count_for_window(
     """Stroke counts for an explicit UTC window (used by daywise segments)."""
 
     stroke_count_map = {machine: 0 for machine in machines}
+    alias_map = build_machine_alias_map(db, machines)
 
     if trace_collection == "work_order_entry":
         pipeline = [
@@ -206,8 +207,11 @@ def get_stroke_count_for_window(
             },
         ]
         for doc in db[trace_collection].aggregate(pipeline):
-            if doc["_id"] in stroke_count_map:
-                stroke_count_map[doc["_id"]] = doc["total_stroke"]
+            canonical = _resolve_canonical_machine(alias_map, doc.get("_id"), machines)
+            if canonical:
+                stroke_count_map[canonical] = stroke_count_map.get(canonical, 0) + (
+                    doc.get("total_stroke") or 0
+                )
     else:
         pipeline = [
             {
@@ -327,12 +331,13 @@ def get_trace_count_map(
     db, machines, start_date_obj, end_date_obj, collection_name="PCB_Trace"
 ):
     trace_data = {machine: 0 for machine in machines}
+    alias_map = build_machine_alias_map(db, machines)
 
     pipeline = [
         {
             "$match": {
                 "timestamp": {"$gte": start_date_obj, "$lt": end_date_obj},
-                "flag": 0,
+                "flag": {"$in": [0, 1]},
                 "$or": [
                     {"machine_id": {"$in": machines}},
                     {"machine_name": {"$in": machines}},
@@ -359,8 +364,9 @@ def get_trace_count_map(
     ]
 
     for d in db[collection_name].aggregate(pipeline):
-        if d["_id"] in trace_data:
-            trace_data[d["_id"]] = d["total"]
+        canonical = _resolve_canonical_machine(alias_map, d.get("_id"), machines)
+        if canonical:
+            trace_data[canonical] = trace_data.get(canonical, 0) + (d.get("total") or 0)
 
     return trace_data
 
@@ -818,6 +824,7 @@ def calculate_bulk_oee_metrics_day(
         has_data = (
             total_part_count > 0
             or trace_data.get(machine, 0) > 0
+            or today_stroke_count > 0
             or cycle_time_available
         )
 
@@ -1507,12 +1514,13 @@ def machine_dashboard(request):
     for machine in filtered_machines:
         planned_qty = daily_plan_map.get(machine, plan_map.get(machine, 0) or 0)
 
-        actual_qty = actual_map.get(machine, 0)
-        if actual_qty == 0:
-            for res in oee_results:
-                if res.get("machine") == machine:
-                    actual_qty = res.get("total_count", 0) or 0
-                    break
+        actual_qty = 0
+        for res in oee_results:
+            if res.get("machine") == machine:
+                actual_qty = int(res.get("total_count") or 0)
+                break
+        if actual_qty <= 0:
+            actual_qty = actual_map.get(machine, 0) or 0
 
         planned_vs_actual.append(
             {
@@ -1559,6 +1567,269 @@ def _safe_int_qty(value, default=0):
         return default
 
 
+def _norm_machine_key(name):
+    return (name or "").strip().upper()
+
+
+def _normalize_machine_code(value):
+    """KM-TU-12 / km tu 12 / KM_TU_12 -> KMTU12"""
+    text = str(value or "").strip().upper()
+    return re.sub(r"[^A-Z0-9]", "", text)
+
+
+def _machine_match_keys(value):
+    base = _normalize_machine_code(value)
+    keys = set()
+    if not base:
+        return keys
+    keys.add(base)
+    if base.startswith("KM") and len(base) > 4:
+        keys.add(base[2:])
+    return keys
+
+
+def build_machine_alias_map(db, machines):
+    """
+    Map machine_name / machine_id / cell_id variants to canonical machine_name.
+    """
+    machines = [m for m in (machines or []) if m]
+    alias = {}
+    for m in machines:
+        for key in _machine_match_keys(m):
+            alias[key] = m
+        alias[_norm_machine_key(m)] = m
+    if not machines:
+        return alias
+    try:
+        for doc in db["PMS_machine_info"].find(
+            {"machine_name": {"$in": machines}},
+            {"machine_name": 1, "machine_id": 1, "cell_id": 1},
+        ):
+            canonical = doc.get("machine_name")
+            if not canonical:
+                continue
+            for field in ("machine_name", "machine_id", "cell_id"):
+                val = doc.get(field)
+                if val:
+                    for key in _machine_match_keys(val):
+                        alias[key] = canonical
+                    alias[_norm_machine_key(val)] = canonical
+    except Exception:
+        pass
+    return alias
+
+
+def _resolve_canonical_machine(alias_map, raw_id, machines):
+    if not raw_id:
+        return None
+    if raw_id in machines:
+        return raw_id
+    for key in _machine_match_keys(raw_id):
+        if key in alias_map:
+            return alias_map[key]
+    return alias_map.get(_norm_machine_key(raw_id))
+
+
+def _row_planned_for_date(row, target_day, target_month_title):
+    date_values = row.get("Date_Values", {}) or {}
+    dates_list = row.get("Dates", []) or []
+    if str(target_day) in date_values or target_day in date_values:
+        return True
+    if f"{target_day:02d}-{target_month_title}" in date_values:
+        return True
+    for date_item in dates_list:
+        date_str = str(date_item).strip()
+        if str(target_day) == date_str.split("-")[0]:
+            return True
+    return False
+
+
+def _plan_date_candidates(plan_date_str):
+    candidates = [plan_date_str]
+    try:
+        y, m, d = [int(x) for x in plan_date_str.split("-")]
+        candidates.append(date(y, m, d))
+        candidates.append(datetime(y, m, d, tzinfo=ZoneInfo("Asia/Kolkata")))
+        candidates.append(datetime(y, m, d))
+    except (ValueError, TypeError):
+        pass
+    return candidates
+
+
+def get_monthly_planned_qty_map(db, machines, plan_date_str):
+    """
+    Planned qty per machine from uploaded PMS_timing_sprocket_planning (monthly sheet).
+    """
+    machines = [m for m in (machines or []) if m]
+    out = {m: 0 for m in machines}
+    if not machines:
+        return out
+
+    try:
+        plan_date = datetime.strptime(plan_date_str, "%Y-%m-%d").date()
+    except (ValueError, TypeError):
+        return out
+
+    target_day = plan_date.day
+    month_title = plan_date.strftime("%b").title()
+    alias_map = build_machine_alias_map(db, machines)
+    aggregated = {}
+
+    try:
+        plan = db["PMS_timing_sprocket_planning"].find_one(
+            {
+                "$or": [
+                    {
+                        "planning_month": month_title.upper(),
+                        "planning_year": plan_date.year,
+                    },
+                    {
+                        "planning_month": plan_date.strftime("%B").upper(),
+                        "planning_year": plan_date.year,
+                    },
+                ]
+            },
+            sort=[("uploaded_at", -1)],
+        )
+        if not plan:
+            return out
+
+        for row in plan.get("data", []):
+            if not _row_planned_for_date(row, target_day, month_title):
+                continue
+            mn = (
+                row.get("Machine_Number")
+                or row.get("Machine_ID")
+                or row.get("Customer")
+                or row.get("machine")
+            )
+            canonical = _resolve_canonical_machine(alias_map, mn, machines)
+            if not canonical:
+                continue
+            row_qty = _safe_int_qty(
+                row.get("Output_Per_Day") or row.get("planned_qty_per_day"), 0
+            )
+            if not row_qty:
+                row_qty = _safe_int_qty(
+                    row.get("Schedule_Qty")
+                    or row.get("Scheduled_Qty")
+                    or row.get("Total_Qty")
+                    or row.get("total_planned_qty"),
+                    0,
+                )
+            aggregated[canonical] = aggregated.get(canonical, 0) + row_qty
+    except Exception:
+        pass
+
+    for machine, qty in aggregated.items():
+        out[machine] = qty
+    return out
+
+
+def get_trace_planned_qty_map(
+    db, machines, shift_start_utc, shift_end_utc, trace_collection
+):
+    """Max planned/work-order qty per machine from trace in the window."""
+    machines = [m for m in (machines or []) if m]
+    out = {m: 0 for m in machines}
+    if not machines:
+        return out
+
+    alias_map = build_machine_alias_map(db, machines)
+    try:
+        pipeline = [
+            {
+                "$match": {
+                    "timestamp": {"$gte": shift_start_utc, "$lt": shift_end_utc},
+                    "flag": 0,
+                }
+            },
+            {
+                "$group": {
+                    "_id": {"$ifNull": ["$machine_name", "$machine_id"]},
+                    "planned_qty": {
+                        "$max": {
+                            "$ifNull": [
+                                "$planned_qty",
+                                {"$ifNull": ["$work_order_qty", 0]},
+                            ]
+                        }
+                    },
+                }
+            },
+        ]
+        for doc in db[trace_collection].aggregate(pipeline):
+            canonical = _resolve_canonical_machine(alias_map, doc.get("_id"), machines)
+            if not canonical:
+                continue
+            qty = _safe_int_qty(doc.get("planned_qty"), 0)
+            if qty > out[canonical]:
+                out[canonical] = qty
+    except Exception:
+        pass
+    return out
+
+
+def get_daily_planned_qty_map(db, machines, plan_date_str, plant_code=None):
+    """
+    Per-machine planned qty for a business date:
+    PMS_daily_planning, then monthly timing sheet fallback.
+    """
+    machines = [m for m in (machines or []) if m]
+    out = {m: 0 for m in machines}
+    if not machines:
+        return out
+
+    alias_map = build_machine_alias_map(db, machines)
+    aggregated = {}
+
+    date_clause = {"plan_date": {"$in": _plan_date_candidates(plan_date_str)}}
+    queries = []
+    if plant_code:
+        queries.append(
+            {
+                "$and": [
+                    date_clause,
+                    {"plant_code": plant_code},
+                ]
+            }
+        )
+    queries.append(date_clause)
+
+    try:
+        seen_ids = set()
+        for query in queries:
+            for doc in db["PMS_daily_planning"].find(query):
+                doc_id = doc.get("_id")
+                if doc_id in seen_ids:
+                    continue
+                seen_ids.add(doc_id)
+                mn = (
+                    doc.get("machine")
+                    or doc.get("machine_name")
+                    or doc.get("machine_id")
+                )
+                canonical = _resolve_canonical_machine(alias_map, mn, machines)
+                if not canonical:
+                    continue
+                row_qty = _safe_int_qty(doc.get("output_per_day"), 0)
+                if not row_qty:
+                    row_qty = _safe_int_qty(
+                        doc.get("schedule_qty") or doc.get("total_qty"), 0
+                    )
+                aggregated[canonical] = aggregated.get(canonical, 0) + row_qty
+    except Exception:
+        pass
+
+    monthly = get_monthly_planned_qty_map(db, machines, plan_date_str)
+    for machine in machines:
+        daily_qty = aggregated.get(machine, 0)
+        monthly_qty = monthly.get(machine, 0)
+        out[machine] = daily_qty if daily_qty > 0 else monthly_qty
+
+    return out
+
+
 def get_planned_actual_qty_map(
     db,
     machines,
@@ -1567,6 +1838,8 @@ def get_planned_actual_qty_map(
     plan_date_str,
     trace_collection,
     total_count_by_machine=None,
+    plant_code=None,
+    daily_planned_map=None,
 ):
     """
     Per-machine planned vs actual qty — same logic as machine dashboard
@@ -1574,8 +1847,8 @@ def get_planned_actual_qty_map(
 
     - Planned: PMS_daily_planning.output_per_day when present for plan_date_str,
       else first planned_qty (else work_order_qty) from trace in the window.
-    - Actual: sum of work_order_count in trace for the window; if zero, falls back
-      to total_count_by_machine[machine] (OEE part count / MBD path).
+    - Actual: OEE total_count (MBD/trace/API) when provided; else WIP-style trace
+      sum (one work_order_count per work order, then summed per machine).
     """
     machines = [m for m in (machines or []) if m]
     total_count_by_machine = total_count_by_machine or {}
@@ -1583,124 +1856,59 @@ def get_planned_actual_qty_map(
     if not machines:
         return out
 
-    plan_map = {}
-    try:
-        plan_pipeline = [
-            {
-                "$match": {
-                    "timestamp": {"$gte": shift_start_utc, "$lt": shift_end_utc},
-                    "flag": 0,
-                    "$or": [
-                        {"machine_id": {"$in": machines}},
-                        {"machine_name": {"$in": machines}},
-                    ],
-                }
-            },
-            {"$sort": {"timestamp": 1}},
-            {
-                "$group": {
-                    "_id": {
-                        "$ifNull": [
-                            {
-                                "$cond": [
-                                    {"$in": ["$machine_name", machines]},
-                                    "$machine_name",
-                                    None,
-                                ]
-                            },
-                            "$machine_id",
-                        ]
-                    },
-                    "planned_qty": {
-                        "$first": {"$ifNull": ["$planned_qty", "$work_order_qty"]}
-                    },
-                }
-            },
-        ]
-        plan_data = list(db[trace_collection].aggregate(plan_pipeline))
-        plan_map = {
-            p["_id"]: p.get("planned_qty")
-            for p in plan_data
-            if p.get("_id") in machines
-        }
-    except Exception:
-        plan_map = {}
+    if daily_planned_map is None:
+        daily_planned_map = get_daily_planned_qty_map(
+            db, machines, plan_date_str, plant_code=plant_code
+        )
 
-    daily_plan_map = {}
-    try:
-        plan_date_candidates = [plan_date_str]
-        try:
-            y, m, d = [int(x) for x in plan_date_str.split("-")]
-            plan_date_candidates.append(date(y, m, d))
-            plan_date_candidates.append(
-                datetime(y, m, d, tzinfo=ZoneInfo("Asia/Kolkata"))
-            )
-            plan_date_candidates.append(datetime(y, m, d))
-        except (ValueError, TypeError):
-            pass
+    trace_planned_map = get_trace_planned_qty_map(
+        db, machines, shift_start_utc, shift_end_utc, trace_collection
+    )
 
-        for doc in db["PMS_daily_planning"].find(
-            {"plan_date": {"$in": plan_date_candidates}}
-        ):
-            mn = doc.get("machine")
-            if not mn:
-                continue
-            row_qty = _safe_int_qty(doc.get("output_per_day"), 0)
-            if not row_qty:
-                row_qty = _safe_int_qty(
-                    doc.get("schedule_qty") or doc.get("total_qty"), 0
-                )
-            daily_plan_map[mn] = daily_plan_map.get(mn, 0) + row_qty
-    except Exception:
-        pass
-
+    alias_map = build_machine_alias_map(db, machines)
     actual_map = {}
     try:
+        # One count per work order (same as WIP dashboard) — not sum of every trace row
         actual_pipeline = [
             {
                 "$match": {
                     "timestamp": {"$gte": shift_start_utc, "$lt": shift_end_utc},
                     "flag": {"$in": [0, 1]},
-                    "$or": [
-                        {"machine_id": {"$in": machines}},
-                        {"machine_name": {"$in": machines}},
-                    ],
                 }
             },
             {
                 "$group": {
                     "_id": {
-                        "$ifNull": [
-                            {
-                                "$cond": [
-                                    {"$in": ["$machine_name", machines]},
-                                    "$machine_name",
-                                    None,
-                                ]
-                            },
-                            "$machine_id",
-                        ]
+                        "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
+                        "work_order": "$work_order",
                     },
-                    "actual_qty": {
-                        "$sum": {
-                            "$ifNull": ["$stroke_count", "$work_order_count"],
-                        }
-                    },
+                    "work_order_count": {"$first": "$work_order_count"},
+                }
+            },
+            {
+                "$group": {
+                    "_id": "$_id.machine",
+                    "actual_qty": {"$sum": "$work_order_count"},
                 }
             },
         ]
         for doc in db[trace_collection].aggregate(actual_pipeline):
-            if doc.get("_id") in machines:
-                actual_map[doc["_id"]] = doc.get("actual_qty", 0) or 0
+            canonical = _resolve_canonical_machine(alias_map, doc.get("_id"), machines)
+            if canonical:
+                actual_map[canonical] = actual_map.get(canonical, 0) + (
+                    doc.get("actual_qty", 0) or 0
+                )
     except Exception:
         pass
 
     for machine in machines:
-        planned_src = daily_plan_map.get(machine, plan_map.get(machine, 0))
-        planned_qty = _safe_int_qty(planned_src, 0)
-        actual_qty = _safe_int_qty(actual_map.get(machine, 0), 0)
-        if actual_qty == 0:
-            actual_qty = _safe_int_qty(total_count_by_machine.get(machine, 0), 0)
+        planned_qty = _safe_int_qty(daily_planned_map.get(machine, 0), 0)
+        if planned_qty <= 0:
+            planned_qty = _safe_int_qty(trace_planned_map.get(machine, 0), 0)
+        # Prefer OEE part count (machine dashboard); trace is fallback only
+        actual_qty = _safe_int_qty(total_count_by_machine.get(machine, 0), 0)
+        if actual_qty <= 0:
+            actual_qty = _safe_int_qty(actual_map.get(machine, 0), 0)
         out[machine] = {"planned": planned_qty, "actual": actual_qty}
 
     return out
