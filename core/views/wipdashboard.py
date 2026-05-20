@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, time
+from datetime import datetime, timedelta, time, timezone as dt_timezone
 from django.shortcuts import render, redirect
 from core.mongo_connection import get_db_connection_machine
 import json
@@ -8,6 +8,8 @@ from django.http import JsonResponse
 from django.utils import timezone
 from core.views.machinedashboard import calculate_bulk_oee_metrics_day
 from core.views.machinedashboard import get_shift_window_for_date
+from core.oeetask import get_8am_shift_window_wip
+from core.packing_trace_utils import count_packing_trace_fg
 
 
 def get_8am_shift_window(selected_date_str):
@@ -496,52 +498,18 @@ def wipdasboard(request):
     except Exception as e:
         logger.error(f"[ERROR] pre_packing: {e}")
 
-    # Get sum of scanned_codes from Packing_Trace collection (for shift window 8AM-8AM IST)
-    # This will be shown in "Total Production FG" card
+    # Total Production FG: count of Packing_Trace records (8AM–8AM IST)
     packing_trace_count = 0
     try:
-        packing_trace_query = {
-            "created_date": {
-                "$gte": ist_shift_start,
-                "$lt": ist_shift_end,
-            },
-            "scanned_codes": {"$exists": True, "$ne": []},
-        }
+        _, _, shift_start_ist, shift_end_ist = get_8am_shift_window_wip(start_date)
 
-        packing_trace_pipeline = [
-            {"$match": packing_trace_query},
-            {
-                "$project": {
-                    "filtered_codes": {
-                        "$filter": {
-                            "input": "$scanned_codes",
-                            "as": "code",
-                            "cond": {
-                                "$not": {
-                                    "$regexMatch": {"input": "$$code", "regex": "^LGB"}
-                                }
-                            },
-                        }
-                    }
-                }
-            },
-            {"$project": {"count": {"$size": "$filtered_codes"}}},
-            {"$group": {"_id": None, "total": {"$sum": "$count"}}},
-        ]
-
-        result = list(packing_trace_collection.aggregate(packing_trace_pipeline))
-        packing_trace_count = result[0]["total"] if result else 0
-
-        # Get sample to verify format
-        sample_packing = packing_trace_collection.find_one(packing_trace_query)
-        if sample_packing:
-            logger.error(
-                f"[DEBUG] Sample created_date: {sample_packing.get('created_date')}"
-            )
-            logger.error(
-                f"[DEBUG] Sample created_date type: {type(sample_packing.get('created_date'))}"
-            )
-
+        packing_trace_count = count_packing_trace_fg(
+            packing_trace_collection,
+            ist_shift_start,
+            ist_shift_end,
+            utc_start=shift_start_ist.astimezone(dt_timezone.utc),
+            utc_end=shift_end_ist.astimezone(dt_timezone.utc),
+        )
     except Exception as e:
         logger.error(f"[ERROR] Packing_Trace: {e}")
 

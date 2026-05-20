@@ -45,10 +45,12 @@ def partno_list(request, project_id):
             if plant and "plant_name" in plant:
                 plant_name = plant["plant_name"]
 
+        project_cell_name = project.get("cell_name")
         partnos = list(partnos_collection.find({"project_id": ObjectId(project_id)}))
         for part in partnos:
             part_id = str(part["_id"])
             part["id"] = part_id
+            part["customer_name"] = part.get("cell_name") or project_cell_name
             # Check if any cells exist for this part number
             has_cells = cells_collection.find_one({"partno_id": part_id}) is not None
             part["has_cells"] = has_cells  # Add the flag
@@ -106,6 +108,10 @@ def add_partno(request, project_id):
                 sap_plant_code = plant_code["sap_plant_code"]
             else:
                 sap_plant_code = None
+
+            cell_id = project.get("cell_id")
+            cell_name = project.get("cell_name")
+
             if existing_part:
                 log_event(
                     request,
@@ -123,12 +129,15 @@ def add_partno(request, project_id):
                     "sap_plant_code": sap_plant_code,
                     "project_name": project_name,
                     "project_id": ObjectId(project_id),
+                    "cell_id": cell_id,
+                    "cell_name": cell_name,
                 }
             )
             log_event(
                 request,
                 1,
-                f"Added part '{part_number} - {part_name}' to project '{project_name}'.",
+                f"Added part '{part_number} - {part_name}' to project '{project_name}' "
+                f"(cell: {cell_name or 'n/a'}).",
             )
             return JsonResponse(
                 {"success": True, "message": "Part number added successfully!"}

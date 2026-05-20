@@ -12,6 +12,7 @@ from core.views.machinedashboard import (
     get_daily_planned_qty_map,
     get_planned_actual_qty_map,
 )
+from core.packing_trace_utils import count_packing_trace_fg
 
 
 def get_8am_shift_window_wip(selected_date):
@@ -879,39 +880,14 @@ def save_wip_daily(self):
                 pre_packing_result[0]["total_qr"] if pre_packing_result else 0
             )
 
-            # 3. Total Production FG from Packing_Trace
-            packing_trace_pipeline = [
-                {
-                    "$match": {
-                        "created_date": {"$gte": shift_start_ist, "$lt": shift_end_ist},
-                        "scanned_codes": {"$exists": True, "$ne": []},
-                    }
-                },
-                {
-                    "$project": {
-                        "filtered_codes": {
-                            "$filter": {
-                                "input": "$scanned_codes",
-                                "as": "code",
-                                "cond": {
-                                    "$not": {
-                                        "$regexMatch": {
-                                            "input": "$$code",
-                                            "regex": "^LGB",
-                                        }
-                                    }
-                                },
-                            }
-                        }
-                    }
-                },
-                {"$project": {"count": {"$size": "$filtered_codes"}}},
-                {"$group": {"_id": None, "total": {"$sum": "$count"}}},
-            ]
-            packing_result = list(
-                packing_trace_collection.aggregate(packing_trace_pipeline)
+            # 3. Total Production FG from Packing_Trace (must match wipdashboard.py)
+            total_fg = count_packing_trace_fg(
+                packing_trace_collection,
+                shift_start_ist.replace(tzinfo=None),
+                shift_end_ist.replace(tzinfo=None),
+                utc_start=shift_start_ist.astimezone(timezone.utc),
+                utc_end=shift_end_ist.astimezone(timezone.utc),
             )
-            total_fg = packing_result[0]["total"] if packing_result else 0
 
             # 4. Revenue loss from rejections
             rejection_pipeline = [
@@ -1128,7 +1104,7 @@ def save_wip_daily(self):
                 "created_at": datetime.now(ZoneInfo("Asia/Kolkata")),
                 "plant_code": plant_code,
                 # Summary metrics
-                "total_work_order": total_work_order,
+                "total_work_order": total_fg,
                 "total_rejected": total_rejected,
                 "total_production": total_production,
                 "total_part_count": total_part_count,

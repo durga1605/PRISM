@@ -11,6 +11,7 @@ from core.views.machinedashboard import (
     get_planned_actual_qty_map,
 )
 from core.oeetask import get_8am_shift_window_wip
+from core.packing_trace_utils import count_packing_trace_fg
 
 IST = ZoneInfo("Asia/Kolkata")
 DAYWISE_SEGMENT_CHOICES = ("day", "night")
@@ -605,38 +606,16 @@ def run_wip_daily(business_date_override=None):
                 pre_packing_result[0]["total_qr"] if pre_packing_result else 0
             )
 
-            # 3. Total Production FG from Packing_Trace (must match wipdashboard.py packing_trace_pipeline)
-            packing_trace_query = {
-                "created_date": {"$gte": shift_start_ist, "$lt": shift_end_ist},
-                "scanned_codes": {"$exists": True, "$ne": []},
-            }
-            packing_trace_pipeline = [
-                {"$match": packing_trace_query},
-                {
-                    "$project": {
-                        "filtered_codes": {
-                            "$filter": {
-                                "input": "$scanned_codes",
-                                "as": "code",
-                                "cond": {
-                                    "$not": {
-                                        "$regexMatch": {
-                                            "input": "$$code",
-                                            "regex": "^LGB",
-                                        }
-                                    }
-                                },
-                            }
-                        }
-                    }
-                },
-                {"$project": {"count": {"$size": "$filtered_codes"}}},
-                {"$group": {"_id": None, "total": {"$sum": "$count"}}},
-            ]
-            packing_result = list(
-                packing_trace_collection.aggregate(packing_trace_pipeline)
+            # 3. Total Production FG from Packing_Trace (must match wipdashboard.py)
+            from datetime import timezone as dt_timezone
+
+            total_fg = count_packing_trace_fg(
+                packing_trace_collection,
+                shift_start_ist.replace(tzinfo=None),
+                shift_end_ist.replace(tzinfo=None),
+                utc_start=shift_start_ist.astimezone(dt_timezone.utc),
+                utc_end=shift_end_ist.astimezone(dt_timezone.utc),
             )
-            total_fg = packing_result[0]["total"] if packing_result else 0
 
             # Fetch daily_planning_data for machine_plan_actual
             daily_planning_collection = db["PMS_daily_planning"]
@@ -851,7 +830,7 @@ def run_wip_daily(business_date_override=None):
                 "created_at": datetime.now(ZoneInfo("Asia/Kolkata")),
                 "plant_code": plant_code,
                 # Summary metrics
-                "total_work_order": total_work_order,
+                "total_work_order": total_fg,
                 "total_rejected": total_rejected,
                 "total_production": total_production,
                 "total_part_count": total_part_count,

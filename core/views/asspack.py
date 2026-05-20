@@ -6,6 +6,49 @@ from core.mongo_connection import get_db_connection_machine
 from django.contrib import messages
 
 
+def _packing_qr_key(value):
+    """Return a hashable QR string from gen_label_qr or a scanned_codes entry."""
+    if value is None:
+        return None
+    if isinstance(value, dict):
+        for field in ("scanned_code", "qr", "code", "gen_label_qr", "barcode"):
+            raw = value.get(field)
+            if raw is not None:
+                text = str(raw).strip()
+                if text:
+                    return text
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _packing_iter_scanned_qrs(doc):
+    for entry in doc.get("scanned_codes") or []:
+        key = _packing_qr_key(entry)
+        if key:
+            yield key
+
+
+def _packing_doc_has_scanned_qr(doc, qr_search):
+    needle = (qr_search or "").strip()
+    if not needle:
+        return False
+    return needle in set(_packing_iter_scanned_qrs(doc))
+
+
+def _packing_build_qr_maps(docs):
+    qr_map = {}
+    parent_map = {}
+    for doc in docs:
+        parent = _packing_qr_key(doc.get("gen_label_qr"))
+        if not parent:
+            continue
+        qr_map[parent] = doc
+        for code in _packing_iter_scanned_qrs(doc):
+            parent_map[code] = parent
+    return qr_map, parent_map
+
+
 def assemblyreport_filter(request):
     """AJAX filter"""
     if request.method != "POST":
@@ -326,14 +369,7 @@ def packing_report_page(request):
     # --------------------------------------------------
     # Build QR maps
     # --------------------------------------------------
-    qr_map = {
-        doc["gen_label_qr"]: doc for doc in filtered_docs if doc.get("gen_label_qr")
-    }
-
-    parent_map = {}
-    for doc in filtered_docs:
-        for code in doc.get("scanned_codes", []):
-            parent_map[code] = doc.get("gen_label_qr")
+    qr_map, parent_map = _packing_build_qr_maps(filtered_docs)
 
     # --------------------------------------------------
     # QR SEARCH (BOX → ALL COVERS → ALL ITEMS)
@@ -347,7 +383,7 @@ def packing_report_page(request):
             doc = qr_map.get(qr)
             if not doc:
                 return
-            for child_qr in doc.get("scanned_codes", []):
+            for child_qr in _packing_iter_scanned_qrs(doc):
                 if child_qr not in included_qrs:
                     collect_descendants(child_qr)
 
@@ -363,27 +399,27 @@ def packing_report_page(request):
 
         # Case 2: Item QR search
         for doc in filtered_docs:
-            if qr_search in doc.get("scanned_codes", []):
-                current = doc.get("gen_label_qr")
+            if _packing_doc_has_scanned_qr(doc, qr_search):
+                current = _packing_qr_key(doc.get("gen_label_qr"))
                 while current:
                     included_qrs.add(current)
                     current = parent_map.get(current)
 
         # Reduce dataset
         filtered_docs = [
-            doc for doc in filtered_docs if doc.get("gen_label_qr") in included_qrs
+            doc
+            for doc in filtered_docs
+            if _packing_qr_key(doc.get("gen_label_qr")) in included_qrs
         ]
 
-        qr_map = {
-            doc["gen_label_qr"]: doc for doc in filtered_docs if doc.get("gen_label_qr")
-        }
+        qr_map, parent_map = _packing_build_qr_maps(filtered_docs)
 
     # --------------------------------------------------
     # Recursive tree builder
     # --------------------------------------------------
     def build_tree(doc):
         children = []
-        for code in doc.get("scanned_codes", []):
+        for code in _packing_iter_scanned_qrs(doc):
             child = qr_map.get(code)
             if child:
                 children.append(build_tree(child))
@@ -400,7 +436,9 @@ def packing_report_page(request):
     # Identify root QRs
     # --------------------------------------------------
     all_gen = set(qr_map.keys())
-    all_scanned = {code for d in filtered_docs for code in d.get("scanned_codes", [])}
+    all_scanned = set()
+    for d in filtered_docs:
+        all_scanned.update(_packing_iter_scanned_qrs(d))
 
     root_qrs = all_gen - all_scanned
 
@@ -532,14 +570,7 @@ def packing_report_filter(request):
     )
 
     # Build QR maps
-    qr_map = {
-        doc["gen_label_qr"]: doc for doc in filtered_docs if doc.get("gen_label_qr")
-    }
-
-    parent_map = {}
-    for doc in filtered_docs:
-        for code in doc.get("scanned_codes", []):
-            parent_map[code] = doc.get("gen_label_qr")
+    qr_map, parent_map = _packing_build_qr_maps(filtered_docs)
 
     # QR search
     if qr_search:
@@ -550,7 +581,7 @@ def packing_report_filter(request):
             doc = qr_map.get(qr)
             if not doc:
                 return
-            for child_qr in doc.get("scanned_codes", []):
+            for child_qr in _packing_iter_scanned_qrs(doc):
                 if child_qr not in included_qrs:
                     collect_descendants(child_qr)
 
@@ -562,23 +593,23 @@ def packing_report_filter(request):
                 current = parent_map.get(current)
 
         for doc in filtered_docs:
-            if qr_search in doc.get("scanned_codes", []):
-                current = doc.get("gen_label_qr")
+            if _packing_doc_has_scanned_qr(doc, qr_search):
+                current = _packing_qr_key(doc.get("gen_label_qr"))
                 while current:
                     included_qrs.add(current)
                     current = parent_map.get(current)
 
         filtered_docs = [
-            doc for doc in filtered_docs if doc.get("gen_label_qr") in included_qrs
+            doc
+            for doc in filtered_docs
+            if _packing_qr_key(doc.get("gen_label_qr")) in included_qrs
         ]
-        qr_map = {
-            doc["gen_label_qr"]: doc for doc in filtered_docs if doc.get("gen_label_qr")
-        }
+        qr_map, parent_map = _packing_build_qr_maps(filtered_docs)
 
     # Recursive build
     def build_tree(doc):
         children = []
-        for code in doc.get("scanned_codes", []):
+        for code in _packing_iter_scanned_qrs(doc):
             child = qr_map.get(code)
             if child:
                 children.append(build_tree(child))
@@ -596,7 +627,9 @@ def packing_report_filter(request):
         return node
 
     all_gen = set(qr_map.keys())
-    all_scanned = {code for d in filtered_docs for code in d.get("scanned_codes", [])}
+    all_scanned = set()
+    for d in filtered_docs:
+        all_scanned.update(_packing_iter_scanned_qrs(d))
 
     root_qrs = all_gen - all_scanned
     nested_docs = [build_tree(qr_map[qr]) for qr in root_qrs]
