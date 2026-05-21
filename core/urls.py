@@ -89,6 +89,12 @@ Dashboard_OEEproject = [
     ),
     path("project/", project.ProjectCreation, name="project"),
     path("projectlist/", project.Project_list, name="projectlist"),
+    path("customer_select/", project.customer_select, name="customer_select"),
+    path(
+        "set_selected_customer/",
+        project.set_selected_customer,
+        name="set_selected_customer",
+    ),
     path("add_partno/<str:project_id>/", partno.add_partno, name="add_partno"),
     path("partnos/<str:project_id>/", partno.partno_list, name="partno_list"),
     path("add_process/<str:partno_id>/", cell.add_process, name="add_process"),

@@ -31,15 +31,19 @@ def _record_business_window_utc_plan_date(record):
             plan_d.strftime("%Y-%m-%d"),
         )
 
-    df = record.get("date")
-    if isinstance(df, datetime):
-        if df.tzinfo is None:
-            df = df.replace(tzinfo=IST)
-        d = df.astimezone(IST).date()
-    elif isinstance(df, str) and len(df) >= 10:
-        d = datetime.strptime(df[:10], "%Y-%m-%d").date()
+    bd = record.get("business_date")
+    if isinstance(bd, str) and len(bd) >= 10:
+        d = datetime.strptime(bd[:10], "%Y-%m-%d").date()
     else:
-        return None, None, None
+        df = record.get("date")
+        if isinstance(df, datetime):
+            if df.tzinfo is None:
+                df = df.replace(tzinfo=IST)
+            d = df.astimezone(IST).date()
+        elif isinstance(df, str) and len(df) >= 10:
+            d = datetime.strptime(df[:10], "%Y-%m-%d").date()
+        else:
+            return None, None, None
 
     start_ist = datetime.combine(d, dtime(8, 0), tzinfo=IST)
     end_ist = start_ist + timedelta(days=1)
@@ -69,7 +73,9 @@ def _numeric_or_zero(v):
         return 0
 
 
-def _format_date_for_display(date_field):
+def _format_date_for_display(date_field, business_date_label=None):
+    if isinstance(business_date_label, str) and len(business_date_label) >= 10:
+        return business_date_label[:10]
     if isinstance(date_field, datetime):
         if date_field.tzinfo:
             return date_field.astimezone(ZoneInfo("Asia/Kolkata")).strftime("%Y-%m-%d")
@@ -84,7 +90,7 @@ def _records_to_oee_results(records):
     out = []
     for r in records:
         date_field = r.get("date")
-        date_str = _format_date_for_display(date_field)
+        date_str = _format_date_for_display(date_field, r.get("business_date"))
         created_at = r.get("created_at")
         if date_str:
             created_at_str = date_str
@@ -113,15 +119,25 @@ def _records_to_oee_results(records):
 
 
 def _business_date_query(start_date, end_date, mongo_date):
-    """Filter by business `date` field (midnight IST on production day)."""
+    """
+    Filter by production business day (e.g. 21-May).
+    New rows: `business_date` string + `date` at 08:00 IST.
+    Legacy rows: `date` at midnight IST.
+    """
     IST = ZoneInfo("Asia/Kolkata")
     sd = datetime.strptime(start_date, "%Y-%m-%d").date()
     ed = datetime.strptime(end_date, "%Y-%m-%d").date()
+    clauses = [{"business_date": {"$gte": start_date, "$lte": end_date}}]
     if isinstance(mongo_date, datetime):
-        start_dt = datetime.combine(sd, dtime(0, 0), tzinfo=IST)
-        end_dt = datetime.combine(ed, dtime(23, 59, 59, 999999), tzinfo=IST)
-        return {"date": {"$gte": start_dt, "$lte": end_dt}}
-    return {"date": {"$gte": start_date, "$lte": end_date}}
+        start_8 = datetime.combine(sd, dtime(8, 0), tzinfo=IST)
+        end_8 = datetime.combine(ed, dtime(8, 0), tzinfo=IST)
+        start_0 = datetime.combine(sd, dtime(0, 0), tzinfo=IST)
+        end_legacy = datetime.combine(ed, dtime(23, 59, 59, 999999), tzinfo=IST)
+        clauses.append({"date": {"$gte": start_8, "$lte": end_8}})
+        clauses.append({"date": {"$gte": start_0, "$lte": end_legacy}})
+    else:
+        clauses.append({"date": {"$gte": start_date, "$lte": end_date}})
+    return {"$or": clauses}
 
 
 def _enrich_planned_actual_on_records(records, db, plant_code):

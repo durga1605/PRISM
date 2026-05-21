@@ -14,6 +14,12 @@ from core.views.mainviews import mongo_login_required
 from django.contrib import messages
 from django.core.cache import cache
 from django.conf import settings
+from core.mbd_cycle_utils import (
+    finalize_mbd_cycle_time,
+    mbd_aggregate_cycle_time_seconds,
+    mbd_station_index_from_tag,
+    mbd_value_to_seconds,
+)
 
 
 def calculate_daily_part_count(
@@ -287,7 +293,7 @@ def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
         value = d.get("value")
 
         if source not in mbd_map:
-            mbd_map[source] = {"station_cycle_times": []}
+            mbd_map[source] = {"station_cycle_seconds": {}}
 
         if tag == "TOTAL PART COUNT":
             try:
@@ -296,33 +302,20 @@ def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
                 mbd_map[source]["part_count"] = 0
 
         elif tag == "MACHINE CYCLE TIME":
-            try:
-                raw_ms = float(value) if value else 0
-                cycle_time_min = (raw_ms / 1000) / 60
-                part_count = mbd_map[source].get("part_count", 0)
-
-                avg_cycle_time_min = (
-                    cycle_time_min / part_count if part_count > 0 else cycle_time_min
-                )
-
-                ct_seconds = avg_cycle_time_min * 60
-                mbd_map[source]["cycle_time"] = int(round(ct_seconds * 10))
-
-            except Exception:
-                mbd_map[source]["cycle_time"] = 0
+            part_count = mbd_map[source].get("part_count", 0)
+            mbd_map[source]["cycle_time"] = mbd_aggregate_cycle_time_seconds(
+                value, part_count
+            )
 
         elif tag.startswith("MACHINE CYCLE TIME STATION"):
-            try:
-                trimmed_val = int(str(value)[:3]) if value else 0
-                mbd_map[source]["station_cycle_times"].append(trimmed_val)
-            except Exception:
-                pass
+            station_idx = mbd_station_index_from_tag(tag)
+            if station_idx:
+                mbd_map[source]["station_cycle_seconds"][station_idx] = (
+                    mbd_value_to_seconds(value)
+                )
 
-    # finalize from station times if needed
     for source, data in mbd_map.items():
-        if "cycle_time" not in data:
-            stations = data.get("station_cycle_times", [])
-            data["cycle_time"] = sum(stations) // len(stations) if stations else 0
+        finalize_mbd_cycle_time(source, data)
 
     return mbd_map
 

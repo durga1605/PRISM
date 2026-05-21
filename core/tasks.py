@@ -38,10 +38,25 @@ def get_daywise_business_day(when=None):
     return (when - timedelta(days=1)).date()
 
 
+def get_daywise_document_date(business_day):
+    """
+    Stored `date` field: 08:00 IST on the business day (e.g. 21-May 08:00 for day 21).
+    Day, night (00:00–07:55 next calendar morning), and full 08:00–08:00 all use this key.
+    """
+    return datetime.combine(business_day, dtime(8, 0), tzinfo=IST)
+
+
+def get_daywise_date_label(business_day):
+    """YYYY-MM-DD label for queries (e.g. '2026-05-21')."""
+    return business_day.strftime("%Y-%m-%d")
+
+
 def get_daywise_segments(business_day):
     """
-    day:   08:00 → 23:55 IST (query end exclusive 23:56)
-    night: 00:00 → 07:55 next calendar day (query end exclusive 07:56)
+    All segments share the same business_date label (e.g. 21st):
+    day:   08:00–23:55 on calendar business_day
+    night: 00:00–07:55 on calendar business_day+1 (still stored under business_day)
+    full:  08:00 business_day → 08:00 next day (via get_shift_window_8am_ist)
     """
     day_start = datetime.combine(business_day, dtime(8, 0), tzinfo=IST)
     day_end = datetime.combine(business_day, dtime(23, 56), tzinfo=IST)
@@ -69,6 +84,9 @@ def get_daywise_segments(business_day):
 
 
 def _record_date_key(record):
+    bd = record.get("business_date")
+    if isinstance(bd, str) and len(bd) >= 10:
+        return datetime.strptime(bd[:10], "%Y-%m-%d").date()
     df = record.get("date")
     if isinstance(df, datetime):
         return df.astimezone(IST).date() if df.tzinfo else df.date()
@@ -255,6 +273,7 @@ def _save_daywise_full_summary(
         day_doc = {
             "machine": machine,
             "date": business_date,
+            "business_date": plan_date_str,
             "segment": DAYWISE_SEGMENT_FULL,
             "availability": result["availability"],
             "performance": result["performance"],
@@ -276,7 +295,7 @@ def _save_daywise_full_summary(
         day_collection.update_one(
             {
                 "machine": machine,
-                "date": business_date,
+                "business_date": plan_date_str,
                 "segment": DAYWISE_SEGMENT_FULL,
             },
             {"$set": day_doc},
@@ -315,7 +334,8 @@ def run_daywise_oee(segments=None, business_date_override=None):
         if bad:
             raise ValueError(f"Invalid segment(s): {bad}. Use 'day' and/or 'night'.")
 
-    business_date = datetime.combine(business_day, dtime(0, 0), tzinfo=IST)
+    business_date = get_daywise_document_date(business_day)
+    business_date_label = get_daywise_date_label(business_day)
     all_segments = get_daywise_segments(business_day)
     segments_list = [s for s in all_segments if s["segment"] in segments_to_run]
 
@@ -354,7 +374,17 @@ def run_daywise_oee(segments=None, business_date_override=None):
 
             if "day" in segments_to_run:
                 day_collection.delete_many(
-                    {"date": business_date, "segment": {"$exists": False}}
+                    {
+                        "business_date": business_date_label,
+                        "segment": {"$exists": False},
+                    }
+                )
+                day_collection.delete_many(
+                    {
+                        "date": business_date,
+                        "business_date": {"$exists": False},
+                        "segment": {"$exists": False},
+                    }
                 )
 
             for seg in segments_list:
@@ -413,6 +443,7 @@ def run_daywise_oee(segments=None, business_date_override=None):
                     day_doc = {
                         "machine": machine,
                         "date": business_date,
+                        "business_date": business_date_label,
                         "segment": seg["segment"],
                         "availability": result["availability"],
                         "performance": result["performance"],
@@ -434,7 +465,7 @@ def run_daywise_oee(segments=None, business_date_override=None):
                     day_collection.update_one(
                         {
                             "machine": machine,
-                            "date": business_date,
+                            "business_date": business_date_label,
                             "segment": seg["segment"],
                         },
                         {"$set": day_doc},

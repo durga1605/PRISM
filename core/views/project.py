@@ -2,6 +2,7 @@
 
 import traceback
 
+from django.http import JsonResponse
 from django.shortcuts import render, redirect
 from django.contrib import messages
 from core.mongo_connection import get_db_connection_machine
@@ -25,14 +26,66 @@ def Project_list(request):
         return redirect("signin")
     db = get_db_connection_machine(plant_code)
     project_collection = db["PMS_project"]
-    projects = project_collection.find()
+    selected_customer = (request.GET.get("customer_name") or "").strip()
+    if selected_customer:
+        request.session["selected_customer_name"] = selected_customer
+    else:
+        selected_customer = (
+            request.session.get("selected_customer_name") or ""
+        ).strip()
+
+    query = {"cell_name": selected_customer} if selected_customer else {}
+    projects = project_collection.find(query)
 
     project_list = []
     for project in projects:
         project["id"] = str(project.pop("_id"))
         project_list.append(project)
 
-    return render(request, "Project/projectlist.html", {"project_list": project_list})
+    return render(
+        request,
+        "Project/projectlist.html",
+        {"project_list": project_list, "selected_customer_name": selected_customer},
+    )
+
+
+@mongo_login_required
+def customer_select(request):
+    """Select customer card (cell master) before opening project list."""
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        messages.error(request, "Your session has expired. Please log in again.")
+        return redirect("signin")
+
+    db = get_db_connection_machine(plant_code)
+    cell_collection = db["PMS_cellmaster"]
+    customers = sorted(
+        {
+            (doc.get("cell_name") or "").strip()
+            for doc in cell_collection.find({}, {"_id": 0, "cell_name": 1})
+            if (doc.get("cell_name") or "").strip()
+        }
+    )
+
+    return render(
+        request,
+        "Project/customer_select.html",
+        {"customer_cards": customers},
+    )
+
+
+@mongo_login_required
+def set_selected_customer(request):
+    """Persist selected customer (cell name) in session."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Invalid request method"}, status=405)
+
+    customer_name = (request.POST.get("customer_name") or "").strip()
+    if not customer_name:
+        return JsonResponse({"error": "No customer selected"}, status=400)
+
+    request.session["selected_customer_name"] = customer_name
+    return JsonResponse({"success": True})
 
 
 @mongo_login_required

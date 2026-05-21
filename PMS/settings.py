@@ -133,7 +133,7 @@ CELERY_BEAT_SCHEDULE = {
     # Shift 2: 4:30 PM to 1:00 AM (save at 1:00 AM next day)
     "save-shiftwise-oee-shift2": {
         "task": "shiftwiseoee",
-        "schedule": crontab(hour=23, minute=59),  # 1:00 AM
+        "schedule": crontab(hour=0, minute=55),  # 1:00 AM
         "kwargs": {"shift": "Shift 2"},
     },
     # Shift 3: 1:00 AM to 8:00 AM (save at 8:00 AM)

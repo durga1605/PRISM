@@ -1,0 +1,32 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Home/home.css' %}?v=4">
+{% endblock %}
+
+{% block body %}
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+<div class="container-fluid content-inner home-card-page py-0">
+    <div class="row justify-content-center">
+        {% for customer in customer_cards %}
+        <div class="col-md-3 mb-4">
+            <div class="card plant-card customer-card" data-customer-name="{{ customer }}">
+                <div class="card-body text-center">
+                    <h5 class="card-title">{{ customer }}</h5>
+                </div>
+            </div>
+        </div>
+        {% empty %}
+        <div class="col-12 text-center">
+            <span>No customer cards available in Cell Master.</span>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<div id="customer-select-meta" hidden data-url-set-customer="{% url 'set_selected_customer' %}" data-url-wip-dashboard="{% url 'wipdashboard' %}"></div>
+<script src="{% static 'internal/js/Project/customer_select.js' %}"></script>
+{% endblock body %}

@@ -13,6 +13,12 @@ from core.views.machinedashboard import (
     get_planned_actual_qty_map,
 )
 from core.packing_trace_utils import count_packing_trace_fg
+from core.mbd_cycle_utils import (
+    finalize_mbd_cycle_time,
+    mbd_aggregate_cycle_time_seconds,
+    mbd_station_index_from_tag,
+    mbd_value_to_seconds,
+)
 
 
 def get_8am_shift_window_wip(selected_date):
@@ -43,7 +49,7 @@ def get_shift_from_ist_time(current_dt: datetime):
     shift_1_end = dtime(16, 30)  # 4:30 PM
 
     shift_2_start = dtime(16, 30)  # 4:30 PM
-    shift_2_end = dtime(23, 59)  # 1:00 AM
+    shift_2_end = dtime(00, 55)  # 1:00 AM
 
     shift_3_start = dtime(23, 59)  # 1:00 AM
     shift_3_end = dtime(7, 55)  # 8:00 AM
@@ -59,6 +65,7 @@ def get_shift_from_ist_time(current_dt: datetime):
             return "Shift 2", next_day
         else:
             return "Shift 2", current_dt.date()
+        return "Shift 2", current_dt.date()
 
     elif shift_3_start <= current_time < shift_3_end:
         return "Shift 3", current_dt.date()
@@ -191,7 +198,7 @@ def calculate_bulk_oee_metrics(
         value = d.get("value")
 
         if source not in mbd_part_count_map:
-            mbd_part_count_map[source] = {"station_cycle_times": []}
+            mbd_part_count_map[source] = {"station_cycle_seconds": {}}
 
         if tag == "TOTAL PART COUNT":
             try:
@@ -200,40 +207,20 @@ def calculate_bulk_oee_metrics(
                 mbd_part_count_map[source]["part_count"] = 0
 
         elif tag == "MACHINE CYCLE TIME":
-            try:
-                raw_ms = float(value) if value else 0
-                print(raw_ms, "ssssssssssssssssss")
-                cycle_time_min = (raw_ms / 1000) / 60  # ms → sec → min
-                part_count = mbd_part_count_map[source].get("part_count", 0)
-
-                if part_count > 0:
-                    avg_cycle_time_min = cycle_time_min / part_count
-                else:
-                    avg_cycle_time_min = cycle_time_min  # fallback if no parts yet
-
-                # Store seconds form (since rest of code expects seconds)
-                mbd_part_count_map[source]["cycle_time"] = round(
-                    avg_cycle_time_min * 60, 2
-                )
-            except (ValueError, TypeError):
-                mbd_part_count_map[source]["cycle_time"] = 0
+            part_count = mbd_part_count_map[source].get("part_count", 0)
+            mbd_part_count_map[source]["cycle_time"] = mbd_aggregate_cycle_time_seconds(
+                value, part_count
+            )
 
         elif tag.startswith("MACHINE CYCLE TIME STATION"):
-            try:
-                trimmed_val = int(str(value)[:3]) if value else 0
-                mbd_part_count_map[source]["station_cycle_times"].append(trimmed_val)
-            except (ValueError, TypeError):
-                pass
+            station_idx = mbd_station_index_from_tag(tag)
+            if station_idx:
+                mbd_part_count_map[source]["station_cycle_seconds"][station_idx] = (
+                    mbd_value_to_seconds(value)
+                )
 
-    # Finalize station-based cycle time if direct one is missing
     for source, data in mbd_part_count_map.items():
-        if "cycle_time" not in data:
-            station_times = data.get("station_cycle_times", [])
-            if station_times:
-                avg_cycle = sum(station_times) // len(station_times)
-                mbd_part_count_map[source]["cycle_time"] = avg_cycle
-            else:
-                mbd_part_count_map[source]["cycle_time"] = 0
+        finalize_mbd_cycle_time(source, data)
 
     cell_docs = cache.get_or_set(
         "cell_docs",
@@ -519,22 +506,27 @@ def save_shiftwise_oee(self, shift=None):
     """
     Background task: Save OEE data shiftwise for ALL configured plants automatically.
     """
-    kolkata_time = datetime.now(ZoneInfo("Asia/Kolkata"))
-    now = kolkata_time.now()
+    ist = ZoneInfo("Asia/Kolkata")
+    now = datetime.now(ist)
 
     # If shift is provided, use it; otherwise auto-detect
     if shift:
         current_shift = shift
-        # For Shift 2, if it's after midnight, adjust the date
-        if shift == "Shift 2" and now.time() >= time(0, 0) and now.time() < time(1, 0):
+        # Shift 2 save at 01:05 belongs to calendar day that started at 16:30
+        if (
+            shift == "Shift 2"
+            and now.time() >= dtime(0, 0)
+            and now.time() < dtime(7, 0)
+        ):
             today_date = (now - timedelta(days=1)).date()
         else:
             today_date = now.date()
     else:
-        # Auto-detect shift if not provided
-        current_shift, today_date = get_shift_from_ist_time(kolkata_time)
+        current_shift, today_date = get_shift_from_ist_time(now)
 
-    # Convert today_date to datetime for time operations
+    # Business date at midnight IST (matches report filters)
+    business_date = datetime.combine(today_date, dtime(0, 0), tzinfo=ist)
+    # UTC anchor used for shift window hour math (existing behaviour)
     today_datetime = datetime.combine(today_date, datetime.min.time()).replace(
         tzinfo=timezone.utc
     )
@@ -559,9 +551,7 @@ def save_shiftwise_oee(self, shift=None):
                 start_date_obj = today_datetime.replace(
                     hour=16, minute=30, second=0, microsecond=0
                 )
-                end_date_obj = start_date_obj + timedelta(
-                    hours=12, minutes=55, second=0, microsecond=0
-                )
+                end_date_obj = start_date_obj + timedelta(hours=12, minutes=55)
                 total_time_minutes = 8.5 * 60  # 8.5 hours
 
             elif current_shift == "Shift 3":
@@ -626,7 +616,7 @@ def save_shiftwise_oee(self, shift=None):
 
                 shift_doc = {
                     "machine": machine,
-                    "date": today_datetime,
+                    "date": business_date,
                     "shift": current_shift,
                     "availability": result["availability"],
                     "performance": result["performance"],
@@ -634,7 +624,7 @@ def save_shiftwise_oee(self, shift=None):
                     "overall_oee": result["overall_oee"],
                     "total_parts": result["total_count"],
                     "downtime": result["unplanned_downtime"],
-                    "created_at": datetime.now(),
+                    "created_at": datetime.now(ist),
                     "cycle_time_minutes": result["cycle_time_minutes"],
                     "cycle_time_seconds": result["cycle_time_seconds"],
                 }
@@ -642,7 +632,7 @@ def save_shiftwise_oee(self, shift=None):
                 shift_collection.update_one(
                     {
                         "machine": machine,
-                        "date": today_datetime,
+                        "date": business_date,
                         "shift": current_shift,
                     },
                     {"$set": shift_doc},
