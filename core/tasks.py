@@ -637,16 +637,13 @@ def run_wip_daily(business_date_override=None):
                 pre_packing_result[0]["total_qr"] if pre_packing_result else 0
             )
 
-            # 3. Total Production FG from Packing_Trace (must match wipdashboard.py)
-            from datetime import timezone as dt_timezone
+            # 3. Total Production FG — sum packing report Items for calendar day
+            from core.views.asspack import count_packing_fg_items
 
-            total_fg = count_packing_trace_fg(
-                packing_trace_collection,
-                shift_start_ist.replace(tzinfo=None),
-                shift_end_ist.replace(tzinfo=None),
-                utc_start=shift_start_ist.astimezone(dt_timezone.utc),
-                utc_end=shift_end_ist.astimezone(dt_timezone.utc),
-            )
+            raw_packing_docs = list(packing_trace_collection.find({}, {"_id": 0}))
+            fg_start = datetime.combine(business_day, dtime.min)
+            fg_end = datetime.combine(business_day, dtime.max)
+            total_fg = count_packing_fg_items(raw_packing_docs, fg_start, fg_end)
 
             # Fetch daily_planning_data for machine_plan_actual
             daily_planning_collection = db["PMS_daily_planning"]
@@ -861,7 +858,7 @@ def run_wip_daily(business_date_override=None):
                 "created_at": datetime.now(ZoneInfo("Asia/Kolkata")),
                 "plant_code": plant_code,
                 # Summary metrics
-                "total_work_order": total_fg,
+                "total_work_order": total_work_order,
                 "total_rejected": total_rejected,
                 "total_production": total_production,
                 "total_part_count": total_part_count,

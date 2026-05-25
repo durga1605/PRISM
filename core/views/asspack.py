@@ -1,9 +1,29 @@
-from django.shortcuts import render, redirect
+from datetime import datetime, time
+
+from bson import ObjectId
 from django.contrib import messages
 from django.http import JsonResponse
-from datetime import datetime, time
+from django.shortcuts import redirect, render
+from django.utils import timezone
+
 from core.mongo_connection import get_db_connection_machine
-from django.contrib import messages
+
+
+def _json_safe_value(value):
+    """Make MongoDB documents safe for json_script / JsonResponse."""
+    if isinstance(value, ObjectId):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: _json_safe_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_safe_value(v) for v in value]
+    return value
+
+
+def _json_safe_docs(docs):
+    return [_json_safe_value(doc) for doc in docs]
 
 
 def _packing_qr_key(value):
@@ -47,6 +67,99 @@ def _packing_build_qr_maps(docs):
         for code in _packing_iter_scanned_qrs(doc):
             parent_map[code] = parent
     return qr_map, parent_map
+
+
+def _normalize_packing_doc_dates(docs):
+    for doc in docs:
+        dt = doc.get("created_date") or doc.get("submitted_at")
+        if isinstance(dt, dict) and "$date" in dt:
+            try:
+                dt = datetime.fromisoformat(dt["$date"].replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                dt = None
+        elif isinstance(dt, str):
+            try:
+                dt = datetime.fromisoformat(dt.replace("Z", "+00:00"))
+            except ValueError:
+                dt = None
+        elif not isinstance(dt, datetime):
+            dt = None
+        if isinstance(dt, datetime) and dt.tzinfo is not None:
+            dt = timezone.localtime(dt).replace(tzinfo=None)
+        doc["created_date"] = dt
+
+
+def _packing_created_dt(doc):
+    created = doc.get("created_date")
+    if isinstance(created, datetime) and created.tzinfo is not None:
+        return timezone.localtime(created).replace(tzinfo=None)
+    return created
+
+
+def _packing_doc_in_range(doc, start_dt, end_dt):
+    created = _packing_created_dt(doc)
+    if not created:
+        return True
+    if start_dt and created < start_dt:
+        return False
+    if end_dt and created > end_dt:
+        return False
+    return True
+
+
+def _packing_is_label_qr(code):
+    """Box/cover label QRs (LGB...) are not finished-good item scans."""
+    key = _packing_qr_key(code)
+    return bool(key and key.upper().startswith("LGB"))
+
+
+def _packing_item_count_on_doc(doc):
+    return sum(
+        1 for raw in doc.get("scanned_codes") or [] if not _packing_is_label_qr(raw)
+    )
+
+
+def _packing_count_tree_items(doc, qr_map, visited):
+    """Count item QRs on leaf nodes (matches packing report Items badges)."""
+    parent = _packing_qr_key(doc.get("gen_label_qr"))
+    if not parent or parent in visited:
+        return 0
+    visited.add(parent)
+
+    child_docs = []
+    for code in _packing_iter_scanned_qrs(doc):
+        child = qr_map.get(code)
+        if child and _packing_qr_key(child.get("gen_label_qr")) != parent:
+            child_docs.append(child)
+
+    if child_docs:
+        return sum(
+            _packing_count_tree_items(child, qr_map, visited) for child in child_docs
+        )
+    return _packing_item_count_on_doc(doc)
+
+
+def count_packing_fg_items(raw_docs, start_dt=None, end_dt=None):
+    """
+    Total finished-good items packed in the date range — same as summing
+    all \"Items: N\" badges on the packing report for that day.
+    """
+    _normalize_packing_doc_dates(raw_docs)
+    docs = [doc for doc in raw_docs if doc.get("gen_label_qr")]
+    qr_map, _parent_map = _packing_build_qr_maps(docs)
+    all_gen = set(qr_map.keys())
+    all_scanned = set()
+    for doc in docs:
+        all_scanned.update(_packing_iter_scanned_qrs(doc))
+    root_qrs = all_gen - all_scanned
+
+    total = 0
+    for root_qr in root_qrs:
+        root = qr_map.get(root_qr)
+        if not root or not _packing_doc_in_range(root, start_dt, end_dt):
+            continue
+        total += _packing_count_tree_items(root, qr_map, set())
+    return total
 
 
 def assemblyreport_filter(request):
@@ -152,20 +265,31 @@ def asspack(request):
     }
 
     prepacking_data = list(
-        prepacking_collection.find(prepacking_query).sort("submitted_at", -1)
+        prepacking_collection.find(prepacking_query, {"_id": 0}).sort(
+            "submitted_at", -1
+        )
     )
 
     for doc in prepacking_data:
         if isinstance(doc.get("submitted_at"), datetime):
             doc["submitted_at"] = doc["submitted_at"].strftime("%d-%m-%Y %H:%M")
 
+    today_str = today.strftime("%Y-%m-%d")
+
     # ---------------- Render single template ----------------
     return render(
         request,
         "PackingAssemblyreport/askpack.html",
         {
-            "assembly_data": assembly_data,
-            "prepacking_data": prepacking_data,
+            "assembly_data": _json_safe_docs(assembly_data),
+            "prepacking_data": _json_safe_docs(prepacking_data),
+            "filters": {
+                "operator_id": "",
+                "process_name": "",
+                "start_date": today_str,
+                "end_date": today_str,
+                "qr_search": "",
+            },
         },
     )
 
@@ -655,4 +779,4 @@ def packing_report_filter(request):
 
     formatted = [format_node(n) for n in nested_docs]
 
-    return JsonResponse({"nested_docs": formatted})
+    return JsonResponse({"nested_docs": _json_safe_docs(formatted)})

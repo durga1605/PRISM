@@ -1,18 +1,25 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
-
-{% block page_css %}
-<link rel="stylesheet" href="{% static 'internal/css/Home/home.css' %}?v=3">
-{% endblock %}
-
 {% block body %}
+<style>
+    .plant-card {
+        border: 2px solid #28376e;
+        transition: transform 0.2s ease;
+    }
 
-<div class="container-fluid content-inner home-card-page py-0">
+    .plant-card:hover {
+        transform: scale(1.05);
+        background-color: #f0f8ff;
+        cursor: pointer;
+    }
+</style>
+
+<div class="container-fluid content-inner mt-5 py-0">
     <div class="row justify-content-center">
         <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
         <!-- Bosch - Kpalayam -->
         <div class="col-md-3 mb-4">
-            <div class="card plant-card" data-plant="041" data-plant-name="Kpalayam - Bosch Plant">
+            <div class="card plant-card" data-plant="041">
                 <div class="card-body text-center">
                     <h5 class="card-title">Kpalayam - Bosch Plant</h5>
                 </div>
@@ -21,7 +28,7 @@
 
         <!-- Bosch - Corporate -->
         <div class="col-md-3 mb-4">
-            <div class="card plant-card" data-plant="002" data-plant-name="COE Plant">
+            <div class="card plant-card" data-plant="002">
                 <div class="card-body text-center">
                     <h5 class="card-title">COE Plant</h5>
                 </div>
@@ -30,7 +37,7 @@
 
         <!-- Pongalur Plant -->
         <div class="col-md-3 mb-4">
-            <div class="card plant-card" data-plant="034" data-plant-name="Pongalur Plant">
+            <div class="card plant-card" data-plant="034">
                 <div class="card-body text-center">
                     <h5 class="card-title">Pongalur Plant</h5>
                 </div>
@@ -38,7 +45,7 @@
         </div>
 
         <div class="col-md-3 mb-4">
-            <div class="card plant-card" data-plant="003" data-plant-name="Annur Plant">
+            <div class="card plant-card" data-plant="003">
                 <div class="card-body text-center">
                     <h5 class="card-title">Annur Plant</h5>
                 </div>
@@ -46,14 +53,14 @@
         </div>
 
         <div class="col-md-3 mb-4">
-            <div class="card plant-card" data-plant="143" data-plant-name="Vallam Plant">
+            <div class="card plant-card" data-plant="143">
                 <div class="card-body text-center">
                     <h5 class="card-title">Vallam Plant</h5>
                 </div>
             </div>
         </div>
         <div class="col-md-3 mb-4">
-            <div class="card plant-card" data-plant="123" data-plant-name="P-Palayam Plant">
+            <div class="card plant-card" data-plant="123">
                 <div class="card-body text-center">
                     <h5 class="card-title">P-Palayam Plant</h5>
                 </div>
@@ -63,7 +70,38 @@
 </div>
 
 <script src="{% static 'internal/js/csrf.js' %}"></script>
-<div id="home-plant-meta" hidden data-url-set-plant="{% url 'set_plant_code' %}" data-url-customer-select="{% url 'customer_select' %}"></div>
-<script src="{% static 'internal/js/Home/home.js' %}"></script>
+
+<script>
+    // Get CSRF token from hidden input
+    function getCSRFToken() {
+        return document.getElementById("csrfToken").value;
+    }
+
+    // Handle card click events
+    document.querySelectorAll(".plant-card").forEach((card) => {
+        card.addEventListener("click", () => {
+            const plantCode = card.getAttribute("data-plant");
+
+            fetch("/set_plant_code/", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "X-CSRFToken": getCSRFToken(),
+                },
+                body: `plant_code=${plantCode}`,
+            })
+                .then((res) => res.json())
+                .then((res) => {
+                    if (res.success) {
+                        window.location.href = "/wipdashboard/";
+                    } else {
+                        alert("Failed to set plant code.");
+                    }
+                })
+                .catch(() => alert("Network error while setting plant code."));
+        });
+    });
+</script>
+
 
 {% endblock %}
