@@ -1,17 +1,22 @@
+"""Package/module `core.management.commands.send_tool_calibration_completed_mail`."""
+
 from django.core.management.base import BaseCommand
 
 from core.tasks import run_tool_calibration_completed_mail
 
 
 class Command(BaseCommand):
+    """Django management command."""
     help = "Send weekly completed tool calibration mail digest per plant"
 
     def handle(self, *args, **options):
+        """Django management command."""
         result = run_tool_calibration_completed_mail()
         _report(self, result, label="Completed tool calibration")
 
 
 def _report(cmd, result, label):
+    """Execute the management command."""
     sent = result.get("sent", [])
     failed = result.get("failed", [])
 

@@ -17,77 +17,7 @@
 
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
-
-<script>
-    const table = new Tabulator("#completedTable", {
-        layout: "fitColumns",
-        placeholder: "No Completed Calibrations",
-        pagination: true,
-        paginationSize: 10,
-        columns: [
-            { title: "Tool No", field: "tool_number" },
-            { title: "Calibration Date", field: "calibration_date" },
-            { title: "Service By", field: "service_by" },
-            { title: "Issued Location", field: "issued_location" },
-            { title: "Duration (min)", field: "duration" },
-
-            {
-                title: "Approval Status",
-                field: "approval_status",
-                hozAlign: "center",
-                formatter: function (cell) {
-                    const value = cell.getValue();
-
-                    if (value === "Approved") {
-                        return `
-                            <span class="badge bg-success">
-                                Approved
-                            </span>
-                        `;
-                    } else {
-                        return `
-                            <span class="badge bg-warning text-dark">
-                                Pending
-                            </span>
-                        `;
-                    }
-                }
-            },
-
-            {
-                title: "File",
-                field: "file",
-                formatter: function (c) {
-                    return c.getValue()
-                        ? `<a href="${c.getValue()}" target="_blank" class="btn btn-sm btn-secondary">View</a>`
-                        : "-";
-                }
-            },
-
-            {
-                title: "Action",
-                hozAlign: "center",
-                formatter: function () {
-                    return `
-                        <button class="btn btn-sm btn-primary view-all">
-                            View All
-                        </button>
-                    `;
-                },
-
-                cellClick: function (e, cell) {
-                    const row = cell.getRow().getData();
-
-                    window.location.href =
-                        `/master/calibration-history/${row.tool_number}/`;
-                }
-            }
-        ]
-    });
-
-    $.get(window.location.pathname + "?ajax=1", function (r) {
-        table.setData(r.rows);
-    });
-</script>
+<div id="tc-completed-meta" class="d-none" data-url-calibration-history-by-tool-tpl="{% url 'calibration_history_by_tool' 'PLACEHOLDER' %}"></div>
+<script src="{% static 'internal/js/ToolCalibration/completed_calibrations.js' %}"></script>
 
 {% endblock %}

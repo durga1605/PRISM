@@ -1,3 +1,4 @@
+"""Package/module `core.oeetask`."""
 from celery import shared_task
 from core.mongo_connection import get_db_connection_machine
 import time
@@ -7,18 +8,7 @@ from requests.auth import HTTPBasicAuth
 from datetime import datetime, timedelta, timezone, time as dtime
 from django.conf import settings
 from zoneinfo import ZoneInfo
-from core.views.machinedashboard import (
-    calculate_bulk_oee_metrics_day,
-    get_daily_planned_qty_map,
-    get_planned_actual_qty_map,
-)
-from core.packing_trace_utils import count_packing_trace_fg
-from core.mbd_cycle_utils import (
-    finalize_mbd_cycle_time,
-    mbd_aggregate_cycle_time_seconds,
-    mbd_station_index_from_tag,
-    mbd_value_to_seconds,
-)
+from core.views.machinedashboard import calculate_bulk_oee_metrics_day
 
 
 def get_8am_shift_window_wip(selected_date):
@@ -42,6 +32,7 @@ def get_8am_shift_window_wip(selected_date):
 
 
 def get_shift_from_ist_time(current_dt: datetime):
+    """Get Shift From Ist Time."""
     current_time = current_dt.time()
 
     # Define shift timings
@@ -49,7 +40,7 @@ def get_shift_from_ist_time(current_dt: datetime):
     shift_1_end = dtime(16, 30)  # 4:30 PM
 
     shift_2_start = dtime(16, 30)  # 4:30 PM
-    shift_2_end = dtime(00, 55)  # 1:00 AM
+    shift_2_end = dtime(23, 59)  # 1:00 AM
 
     shift_3_start = dtime(23, 59)  # 1:00 AM
     shift_3_end = dtime(7, 55)  # 8:00 AM
@@ -59,12 +50,6 @@ def get_shift_from_ist_time(current_dt: datetime):
         return "Shift 1", current_dt.date()
 
     elif shift_2_start <= current_time < shift_2_end:
-        # For Shift 2, if time is after midnight, use next day's date
-        if current_time >= time(0, 0):  # After midnight (00:00)
-            next_day = current_dt.date() + timedelta(days=1)
-            return "Shift 2", next_day
-        else:
-            return "Shift 2", current_dt.date()
         return "Shift 2", current_dt.date()
 
     elif shift_3_start <= current_time < shift_3_end:
@@ -78,6 +63,7 @@ def calculate_bulk_oee_metrics(
     db, machines, start_date_obj, end_date_obj, total_time_minutes
 ):
 
+    """Calculate Bulk Oee Metrics."""
     plant_production_hour = 22.5
     IST = timezone(timedelta(hours=5, minutes=30))
     kolkata_time = datetime.now(ZoneInfo("Asia/Kolkata"))
@@ -198,7 +184,7 @@ def calculate_bulk_oee_metrics(
         value = d.get("value")
 
         if source not in mbd_part_count_map:
-            mbd_part_count_map[source] = {"station_cycle_seconds": {}}
+            mbd_part_count_map[source] = {"station_cycle_times": []}
 
         if tag == "TOTAL PART COUNT":
             try:
@@ -207,20 +193,40 @@ def calculate_bulk_oee_metrics(
                 mbd_part_count_map[source]["part_count"] = 0
 
         elif tag == "MACHINE CYCLE TIME":
-            part_count = mbd_part_count_map[source].get("part_count", 0)
-            mbd_part_count_map[source]["cycle_time"] = mbd_aggregate_cycle_time_seconds(
-                value, part_count
-            )
+            try:
+                raw_ms = float(value) if value else 0
+                print(raw_ms, "ssssssssssssssssss")
+                cycle_time_min = (raw_ms / 1000) / 60  # ms → sec → min
+                part_count = mbd_part_count_map[source].get("part_count", 0)
+
+                if part_count > 0:
+                    avg_cycle_time_min = cycle_time_min / part_count
+                else:
+                    avg_cycle_time_min = cycle_time_min  # fallback if no parts yet
+
+                # Store seconds form (since rest of code expects seconds)
+                mbd_part_count_map[source]["cycle_time"] = round(
+                    avg_cycle_time_min * 60, 2
+                )
+            except (ValueError, TypeError):
+                mbd_part_count_map[source]["cycle_time"] = 0
 
         elif tag.startswith("MACHINE CYCLE TIME STATION"):
-            station_idx = mbd_station_index_from_tag(tag)
-            if station_idx:
-                mbd_part_count_map[source]["station_cycle_seconds"][station_idx] = (
-                    mbd_value_to_seconds(value)
-                )
+            try:
+                trimmed_val = int(str(value)[:3]) if value else 0
+                mbd_part_count_map[source]["station_cycle_times"].append(trimmed_val)
+            except (ValueError, TypeError):
+                pass
 
+    # Finalize station-based cycle time if direct one is missing
     for source, data in mbd_part_count_map.items():
-        finalize_mbd_cycle_time(source, data)
+        if "cycle_time" not in data:
+            station_times = data.get("station_cycle_times", [])
+            if station_times:
+                avg_cycle = sum(station_times) // len(station_times)
+                mbd_part_count_map[source]["cycle_time"] = avg_cycle
+            else:
+                mbd_part_count_map[source]["cycle_time"] = 0
 
     cell_docs = cache.get_or_set(
         "cell_docs",
@@ -513,11 +519,7 @@ def save_shiftwise_oee(self, shift=None):
     if shift:
         current_shift = shift
         # Shift 2 save at 01:05 belongs to calendar day that started at 16:30
-        if (
-            shift == "Shift 2"
-            and now.time() >= dtime(0, 0)
-            and now.time() < dtime(7, 0)
-        ):
+        if shift == "Shift 2" and now.time() >= dtime(0, 0) and now.time() < dtime(7, 0):
             today_date = (now - timedelta(days=1)).date()
         else:
             today_date = now.date()
@@ -651,11 +653,9 @@ def save_shiftwise_oee(self, shift=None):
     return f"Shiftwise OEE saved for all plants - Shift: {current_shift}"
 
 
-@shared_task(name="daywise_oee_old", bind=True)
-def save_daywise_oee_old(self):
-    """
-    DEPRECATED: use core.tasks.save_daywise_oee_day / save_daywise_oee_night.
-    """
+@shared_task(name="daywise_oee", bind=True)
+def save_daywise_oee(self):
+    """Save Daywise Oee."""
     kolkata_now = datetime.now(ZoneInfo("Asia/Kolkata"))
     current_time = kolkata_now.time()
 
@@ -691,7 +691,6 @@ def save_daywise_oee_old(self):
         try:
             db = get_db_connection_machine(plant_code)
             all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
-            trace_col = "work_order_entry" if plant_code == "034" else "PCB_Trace"
 
             oee_results = calculate_bulk_oee_metrics_day(
                 db=db,
@@ -699,39 +698,12 @@ def save_daywise_oee_old(self):
                 start_date_obj=start_date_obj,
                 end_date_obj=end_date_obj,
                 total_time_minutes=total_time_minutes,
-                trace_collection=trace_col,
-            )
-
-            plan_date_str = business_day.strftime("%Y-%m-%d")
-            total_by_machine = {
-                r["machine"]: r.get("total_count", 0) for r in oee_results
-            }
-            daily_planned_map = get_daily_planned_qty_map(
-                db, all_machines, plan_date_str, plant_code=plant_code
-            )
-            planned_actual_map = get_planned_actual_qty_map(
-                db,
-                all_machines,
-                start_date_obj,
-                end_date_obj,
-                plan_date_str,
-                trace_col,
-                total_by_machine,
-                plant_code=plant_code,
-                daily_planned_map=daily_planned_map,
             )
 
             day_collection = db["daily_oee_report"]
 
             for result in oee_results:
                 machine = result["machine"]
-                pa = planned_actual_map.get(machine, {"planned": 0, "actual": 0})
-                planned_qty = int(daily_planned_map.get(machine) or 0)
-                if planned_qty <= 0:
-                    planned_qty = int(pa.get("planned") or 0)
-                actual_qty = int(result.get("total_count") or 0)
-                if actual_qty <= 0:
-                    actual_qty = int(pa.get("actual") or 0)
 
                 day_doc = {
                     "machine": machine,
@@ -740,9 +712,7 @@ def save_daywise_oee_old(self):
                     "performance": result["performance"],
                     "quality": result["quality"],
                     "overall_oee": result["overall_oee"],
-                    "total_parts": actual_qty,
-                    "planned": planned_qty,
-                    "actual": actual_qty,
+                    "total_parts": result["total_count"],
                     "downtime": result["unplanned_downtime"],
                     "created_at": datetime.now(ZoneInfo("Asia/Kolkata")),
                     "cycle_time_minutes": result["cycle_time_minutes"],

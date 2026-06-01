@@ -237,6 +237,7 @@ def get_processes_by_part(request):
 
 @require_POST
 def get_machines_by_process(request):
+    """Get Machines By Process."""
     db = plant_code = ""
     if not plant_code:
         plant_code = request.session.get("plant_code")

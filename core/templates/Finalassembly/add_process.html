@@ -1,12 +1,12 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 
-{% block body %}
-
-<!-- Add Process Page Styling -->
-<link rel="stylesheet" href="{% static 'plugins/slimselect/slimselect.min1.css' %}">
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 <link rel="stylesheet" href="{% static 'internal/css/finalassembly/add_process.css' %}">
+{% endblock %}
 
+{% block body %}
 <div class="container-fluid px-3">
     <div class="row justify-content-center mt-2">
         <!-- Card for Form -->
@@ -89,35 +89,12 @@
         </div>
     </div>
 </div>
+{% endblock %}
 
+{% block page_scripts %}
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
-<script src="{% static 'plugins/slimselect/slimselect.min2.js' %}"></script>
-
-<script>
-    // Initialize SlimSelect for Plant Dropdown
-    $(document).ready(function () {
-        new SlimSelect({
-            select: '#plant_name'  // Ensure this matches the ID in your HTML
-        });
-
-        // Initialize DataTable for subprocess list with pagination, sorting, and search
-
-        $(document).ready(function () {
-            $('#subprocessTable').DataTable({
-                paging: true,
-                searching: true,
-                ordering: true,
-                info: true,
-                responsive: true,
-            });
-        });
-
-        // Enable tooltips for action buttons
-        var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
-        var tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
-            return new bootstrap.Tooltip(tooltipTriggerEl);
-        });
-    });
-</script>
-
+<script src="{% static 'assets/js/Datatable/dataTables.js' %}"></script>
+<script src="{% static 'assets/js/Datatable/dataTables.bootstrap5.js' %}"></script>
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+<script src="{% static 'internal/js/Finalassembly/add_process.js' %}?v=2"></script>
 {% endblock %}

@@ -1,0 +1,22 @@
+.bgcolor {
+    background: #30305f;
+    color: white;
+}
+
+.btn-light-blue {
+    background-color: #2fb5e2;
+    color: #000;
+}
+
+.btn-light-blue:hover,
+.btn-light-blue:focus,
+.btn-light-blue:active {
+    background-color: #2fb5e2;
+    color: #000;
+    box-shadow: none;
+}
+
+h4 {
+    font-size: 1.1rem;
+    color: rgb(86, 145, 194);
+}

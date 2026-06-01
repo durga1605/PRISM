@@ -1,80 +1,82 @@
-.form-label,
-.form-control,
-.btn,
-.table {
-    font-size: 0.85rem;
-}
+/* --- style block 1 (from template) --- */
+.btn-download {
+        border: solid 1px #e6e6e6;
+        border-radius: 2px;
+        display: inline-block;
+        height: 60px;
+        line-height: 60px;
+        margin-left: 10px;
+        position: relative;
+        text-align: center;
+        vertical-align: middle;
+        width: 80px;
+        text-decoration: none;
+    }
 
-.form-control {
-    padding: 0.25rem 0.5rem;
-    height: auto;
-}
+    .btn-download span {
+        background: #27376f;
+        border-radius: 4px;
+        color: #ffffff;
+        display: inline-block;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: normal;
+        padding: 3px 8px;
+        position: relative;
+        text-transform: uppercase;
+        z-index: 1;
+    }
 
-.btn {
-    padding: 0.3rem 0.6rem;
-}
+    .btn-download span:last-child {
+        margin-left: -15px;
+    }
 
-.card,
-.container {
-    padding: 0.8rem;
-    background: #ffffff;
-    border-radius: 8px;
-    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-}
+    .btn-download::before,
+    .btn-download::after {
+        background: #ffffff;
+        border: solid 2px #9fb4cc;
+        border-radius: 4px;
+        content: '';
+        display: block;
+        height: 20px;
+        left: 50%;
+        margin: -10px 0 0 -10px;
+        position: absolute;
+        top: 50%;
+        width: 20px;
+    }
 
-.row {
-    margin-bottom: 0.5rem;
-}
+    .btn-download:hover::before,
+    .btn-download:hover::after {
+        background: #e2e8f0;
+    }
 
-.container-fluid {
-    padding: 1rem;
-}
+    .btn-download::before {
+        margin: -16px 0 0 -4px;
+    }
 
-h3,
-h2 {
-    font-size: 1.1rem;
-    color: rgb(86, 145, 194);
-    font-weight: 600;
-}
+    .btn-download:hover {
+        background: #e2e8f0;
+        border-color: #9fb4cc;
+    }
 
-.dataTables_wrapper .dataTables_filter,
-.dataTables_wrapper .dataTables_paginate {
-    float: right;
-}
+    .btn-download:active {
+        background: #dae0e8;
+        box-shadow: inset 0 2px 2px rgba(0, 0, 0, .25);
+    }
 
-.dataTables_wrapper .dataTables_info,
-.dataTables_wrapper .dataTables_length {
-    margin-top: 10px;
-    font-size: 13px;
-    color: #555;
-}
+    .btn-download span:first-child {
+        display: none;
+    }
 
-.table th,
-.table td {
-    padding: 0.5rem;
-    text-align: left;
-}
+    .btn-download:hover span:first-child {
+        display: inline-block;
+    }
 
-.tooltip-inner {
-    background-color: #4B888C;
-    color: white;
-    font-size: 0.75rem;
-    padding: 6px 10px;
-    border-radius: 5px;
-}
+    .btn-download:hover span:last-child {
+        display: none;
+    }
 
-.tooltip.bs-tooltip-top .arrow::before {
-    border-top-color: #4B888C;
-}
-
-.tooltip.bs-tooltip-bottom .arrow::before {
-    border-bottom-color: #4B888C;
-}
-
-.tooltip.bs-tooltip-left .arrow::before {
-    border-left-color: #4B888C;
-}
-
-.tooltip.bs-tooltip-right .arrow::before {
-    border-right-color: #4B888C;
-}
+    #report-section {
+        overflow: visible !important;
+    }

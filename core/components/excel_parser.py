@@ -1,3 +1,5 @@
+"""Package/module `core.components.excel_parser`."""
+
 import re
 import pandas as pd
 import numpy as np

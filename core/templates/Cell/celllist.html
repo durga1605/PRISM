@@ -1,45 +1,11 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
+<link rel="stylesheet" href="{% static 'internal/css/Cell/celllist.css' %}">
 {% block body %}
-
-<style>
-    .container {
-        background: #ffffff;
-        border-radius: 8px;
-        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-        padding: 10px;
-    }
-
-    h3 {
-        color: rgb(86, 145, 194);
-        font-weight: 600;
-        margin-bottom: 20px;
-        font-size: larger;
-    }
-
-    .dataTables_wrapper .dataTables_filter {
-        float: right;
-    }
-
-    .dataTables_wrapper .dataTables_paginate {
-        float: right;
-    }
-
-    .dataTables_wrapper .dataTables_info {
-        margin-top: 10px;
-        font-size: 13px;
-        color: #555;
-    }
-
-    .dataTables_wrapper .dataTables_length {
-        margin-top: 10px;
-    }
-</style>
 
 <div class="container mt-1">
     <h3 class="text-center text-uppercase">Cell DETAILS</h3>
     <div class="table-responsive" id="cellTable">
-
 
         <table class="table">
             <thead>
@@ -80,18 +46,6 @@
 
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 
-
-<script>
-    $(document).ready(function () {
-        $('table').DataTable({  
-            paging: true,
-            searching: true,
-            ordering: true,
-            info: true,
-            responsive: true
-        });
-    });
-
-</script>
+<script src="{% static 'internal/js/Cell/celllist.js' %}"></script>
 
 {% endblock body %}

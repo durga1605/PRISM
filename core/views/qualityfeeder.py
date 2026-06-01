@@ -1,3 +1,5 @@
+"""Package/module `core.views.qualityfeeder`."""
+
 import json
 import traceback
 from django.shortcuts import render, redirect
@@ -9,6 +11,7 @@ from django.contrib import messages
 
 
 def quality_feeder(request):
+    """Quality Feeder."""
     plant_code = ""
     if not plant_code:
         plant_code = request.session.get("plant_code")
@@ -27,6 +30,7 @@ def quality_feeder(request):
 
 
 def qualityfeeder_filter(request):
+    """Qualityfeeder Filter."""
     if request.method == "POST":
         plant_code = request.session.get("plant_code")
         if not plant_code:
@@ -71,6 +75,7 @@ def qualityfeeder_filter(request):
 
 
 def approve_workorder(request):
+    """Approve Workorder."""
     try:
         if request.method == "POST":
             print(request.POST, "qqqqqqqqqqqqqqqqqqqq")

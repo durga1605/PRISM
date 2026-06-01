@@ -5,17 +5,19 @@
 
 <head>
   {% include "layouts/head.html" %}
+  <link href="{% static 'assets/bootstrap-icons.css' %}?v=3" rel="stylesheet">
 </head>
 
-<body>
-  <div id="global-loading" class="global-loading" aria-hidden="true" style="display:none;">
+<body class="{% if not show_sidebar %}prism-no-sidebar{% endif %}">
+  <div id="global-loading" class="global-loading d-none" aria-hidden="true">
     <div class="spinner" role="status" aria-label="Loading"></div>
   </div>
 
+  {% if show_sidebar %}
   {% include 'layouts/navbar.html' %}
+  {% endif %}
 
-
-  <main class="main-content background-curve">
+  <main class="main-content background-curve{% if not show_sidebar %} main-content--full{% endif %}">
 
     {% include 'layouts/header.html' %}
     {% block body %}

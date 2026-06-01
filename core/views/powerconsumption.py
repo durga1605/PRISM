@@ -1,3 +1,5 @@
+"""Package/module `core.views.powerconsumption`."""
+
 from datetime import datetime, timedelta
 from django.shortcuts import render, redirect
 from django.contrib import messages
@@ -12,6 +14,7 @@ import math
 
 
 def power_consumption(request):
+    """Power Consumption."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         messages.error(request, "Session expired. Please login again.")
@@ -49,6 +52,7 @@ def _sanitize_number(value, default=0.0, ndigits=None):
 
 def power_kpi_data(request):
 
+    """Power Kpi Data."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "Session expired"}, status=401)
@@ -91,6 +95,7 @@ def power_kpi_data(request):
 
 
 def power_ajax_machine(request):
+    """Power Ajax Machine."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "Session expired"}, status=401)
@@ -163,6 +168,7 @@ def power_ajax_machine(request):
 
 
 def power_ajax_hourly(request):
+    """Power Ajax Hourly."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "Session expired"}, status=401)
@@ -247,6 +253,7 @@ def power_ajax_hourly(request):
 
 
 def power_ajax_daily(request):
+    """Power Ajax Daily."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "Session expired"}, status=401)
@@ -306,6 +313,7 @@ def power_ajax_daily(request):
 
 
 def power_ajax_seconds(request):
+    """Power Ajax Seconds."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "Session expired"}, status=401)

@@ -1,0 +1,52 @@
+/* --- style block 1 (from template) --- */
+.table thead.thead th {
+  background-color: #20356f !important;
+  color: #ffffff !important;
+  text-align: center;
+  font-weight: 600;
+}
+
+/* 100% zoom: wide DataTable must not expand past viewport (Hope-UI sidebar + main) */
+main.main-content:has(.qualityfeeder-root) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.qualityfeeder-root {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Scroll only the table region; keeps filter row full width */
+.qualityfeeder-table-panel {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* DataTables 2 + scrollX */
+#wipreport_wrapper,
+.qualityfeeder-table-panel .dt-container {
+  max-width: 100% !important;
+}
+
+.qualityfeeder-table-panel div.dt-scroll-body {
+  overflow-x: auto !important;
+}
+
+/* Long strings: lower intrinsic min-width so table fits more often */
+.qualityfeeder-table-panel table.dataTable td,
+.qualityfeeder-table-panel table#wipreport td {
+  white-space: normal;
+  vertical-align: middle;
+}
+
+.qualityfeeder-table-panel table th:nth-child(6),
+.qualityfeeder-table-panel table td:nth-child(6) {
+  max-width: 16rem;
+  word-break: break-word;
+}

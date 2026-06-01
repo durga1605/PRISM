@@ -19,31 +19,6 @@
 </div>
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
-
-<script>
-    const table = new Tabulator("#passTable", {
-        layout: "fitColumns",
-        placeholder: "No Pass Calibration Records",
-
-        columns: [
-            { title: "Tool No", field: "tool_number" },
-            { title: "Calibration Date", field: "calibration_date" },
-            { title: "Service By", field: "service_by" },
-            { title: "Issued Location", field: "issued_location" },
-            { title: "Duration (min)", field: "duration" },
-            { title: "Approved By", field: "approved_by" },
-            {
-                title: "File",
-                field: "file",
-                formatter: c =>
-                    c.getValue()
-                        ? `<a href="${c.getValue()}" target="_blank" class="btn btn-sm btn-secondary">View</a>`
-                        : "-"
-            }
-        ]
-    });
-
-    $.get(window.location.pathname + "?ajax=1", r => table.setData(r.rows));
-</script>
+<script src="{% static 'internal/js/ToolCalibration/pass_calibrations.js' %}"></script>
 
 {% endblock %}

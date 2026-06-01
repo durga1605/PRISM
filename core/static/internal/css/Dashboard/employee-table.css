@@ -1,0 +1,31 @@
+/* --- style block 1 (from template) --- */
+.container {
+        background: #ffffff;
+        border-radius: 8px;
+        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        padding: 20px;
+    }
+
+    h2 {
+        color: rgb(86, 145, 194);
+        font-weight: 700;
+        margin-bottom: 20px;
+    }
+
+    .dataTables_wrapper .dataTables_filter {
+        float: right;
+    }
+
+    .dataTables_wrapper .dataTables_paginate {
+        float: right;
+    }
+
+    .dataTables_wrapper .dataTables_info {
+        margin-top: 10px;
+        font-size: 13px;
+        color: #555;
+    }
+
+    .dataTables_wrapper .dataTables_length {
+        margin-top: 10px;
+    }

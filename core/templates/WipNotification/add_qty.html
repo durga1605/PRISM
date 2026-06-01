@@ -2,47 +2,9 @@
 
 {% load static %}
 
+<link rel="stylesheet" href="{% static 'internal/css/WipNotification/add_qty.css' %}">
 {% block body %}
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
-
-<style>
-    h3 {
-        color: rgb(86, 145, 194);
-        font-weight: 700;
-        margin-bottom: 20px;
-    }
-  
-
-    .form-container {
-        max-width: 900px;
-        margin: 0 auto;
-    }
-
-    .form-group {
-        display: flex;
-        align-items: center;
-        margin-bottom: 20px;
-    }
-
-    .form-group label {
-        width: 40%;
-        font-weight: 600;
-        font-size: 14px;
-        color: #4b4b4b;
-        margin-right: 15px;
-        text-align: left;
-    }
-
-    .form-group .form-control {
-        flex: 1;
-        border-radius: 4px;
-    }
-
-    .btn {
-        font-size: 14px;
-        padding: 8px 16px;
-    }
-</style>
 
 <div class="container-fluid content-inner mt-n5 py-0">
     <div class="container mt-5">
@@ -86,11 +48,6 @@
 </div>
 
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
-<script>
-    new SlimSelect({
-        select: '#partno'
-    });
-    
-</script>
+<script src="{% static 'internal/js/WipNotification/add_qty.js' %}"></script>
 
 {% endblock body %}

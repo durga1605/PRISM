@@ -1,49 +1,10 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
+<link rel="stylesheet" href="{% static 'internal/css/Tool/tool.css' %}">
 {% block body %}
 
 <!-- SweetAlert2 CDN -->
 <script src="{% static 'assets/js/sweetalert2@11.js' %}"></script>
-
-<style>
-    h3 {
-        color: rgb(86, 145, 194);
-        font-weight: 600;
-        margin-bottom: 20px;
-        font-size: larger;
-    }
-
-    .form-label {
-        font-size: 0.85rem;
-    }
-
-    .form-control {
-        font-size: 0.85rem;
-        padding: 0.25rem 0.5rem;
-        height: auto;
-    }
-
-    .btn {
-        font-size: 0.8rem;
-        padding: 0.3rem 0.6rem;
-    }
-
-    .card {
-        padding: 0.8rem;
-    }
-
-    .row {
-        margin-bottom: 0.5rem;
-    }
-
-    .container-fluid {
-        padding: 1rem;
-    }
-
-    h3 {
-        font-size: 1.1rem;
-    }
-</style>
 
 <div class="container-fluid content-inner mt-n5 p-3">
     <!-- Project Header -->
@@ -61,7 +22,7 @@
             <div class="row mt-3">
                 <div class="row mt-3">
                     <div class="col text-end">
-                        <button type="button" class="btn btn-outline-primary btn-sm" onclick="openToolSearch()">
+                        <button type="button" class="btn btn-outline-primary btn-sm" id="tool-master-fetch-btn">
                             <i class="fa-solid fa-search"></i> Fetch Tool Details
                         </button>
                     </div>
@@ -112,77 +73,7 @@
     </div>
 </div>
 
-<script>
-    function openToolSearch() {
-        fetch("{% url 'get_all_tools' %}")
-            .then(r => r.json())
-            .then(data => {
-                if (!data || data.success !== true) {
-                    Swal.fire("Error", "Invalid SAP response", "error");
-                    return;
-                }
-
-                let tools = data.data || [];
-
-                if (tools.length === 0) {
-                    Swal.fire("No Tools Found", "SAP returned empty table", "warning");
-                    return;
-                }
-
-                const container = document.getElementById("component-containers");
-                container.innerHTML = "";
-
-                tools.forEach(tool => {
-                    const html = `
-                <div class="card p-2 component-container">
-                    <div class="row component-row">
-
-                        <div class="col-lg-3">
-                            <label class="form-label fw-bold">Tool No</label>
-                            <input type="text" class="form-control" name="tool_no[]" value="${tool.tool_no}">
-                        </div>
-
-                        <div class="col-lg-3">
-                            <label class="form-label fw-bold">Product No</label>
-                            <input type="text" class="form-control" name="tool_name[]" value="${tool.product}">
-                        </div>
-
-                        <div class="col-lg-2">
-                            <label class="form-label fw-bold">Tool Life (Count)</label>
-                            <input type="text" class="form-control" name="cycle_time[]" value="">
-                        </div>
-
-                        <div class="col-md-2">
-                            <label class="form-label fw-bold">Status</label>
-                            <select class="form-control" name="status[]">
-                                <option value="Active" ${tool.status === "Active" ? "selected" : ""}>Available</option>
-                                <option value="Inactive" ${tool.status === "Inactive" ? "selected" : ""}>Discard</option>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-                `;
-                    container.insertAdjacentHTML("beforeend", html);
-                });
-
-                Swal.fire({
-                    icon: "success",
-                    title: "Loaded",
-                    text: "SAP Tool Details Loaded",
-                    timer: 1000,
-                    showConfirmButton: false
-                });
-            })
-            .catch(err => {
-                console.error(err);
-                Swal.fire("Error", "Failed to fetch tool details", "error");
-            });
-    }
-
-
-</script>
-
-
-
+<div id="tool-master-meta" class="d-none" data-url-get-all-tools="{% url 'get_all_tools' %}"></div>
+<script src="{% static 'internal/js/Tool/tool_master.js' %}"></script>
 
 {% endblock body %}

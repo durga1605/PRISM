@@ -13,6 +13,7 @@ import traceback
 
 @mongo_login_required
 def add_machine(request):
+    """Add Machine."""
     plant_code = request.session.get("plant_code")
 
     if not plant_code:
@@ -110,6 +111,7 @@ def Machinelist(request):
 
 @mongo_login_required
 def get_sap_workcenters(request):
+    """Get Sap Workcenters."""
     try:
         plant_code = request.session.get("plant_code")
         print("Session Plant Code:", plant_code)

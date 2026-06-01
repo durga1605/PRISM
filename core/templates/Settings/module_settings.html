@@ -1,0 +1,150 @@
+{% extends 'dashboard/layout.html' %}
+
+{% load static %}
+
+
+
+{% block page_css %}
+
+<link rel="stylesheet" href="{% static 'internal/css/Settings/module_settings.css' %}">
+
+{% endblock %}
+
+
+
+{% block body %}
+
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+
+
+<div class="container-fluid content-inner mt-2 py-0 module-settings-page"
+
+  data-api-toggle="{% url 'module_settings_toggle' %}"
+
+  data-plant-code="{{ plant_code }}">
+
+
+
+  <div class="row mb-3">
+
+    <div class="col-12 d-flex flex-wrap align-items-center justify-content-between gap-2">
+
+      <h4 class="mb-0 fw-semibold">Module Settings</h4>
+
+      {% if plant_code %}
+
+      <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2">
+
+        {{ plant_name }} &middot; {{ plant_code }}
+
+      </span>
+
+      {% endif %}
+
+    </div>
+
+  </div>
+
+
+
+  {% if plant_code %}
+
+  <div class="row mb-3">
+
+    <div class="col-12">
+
+      <div class="alert alert-info mb-0 py-2 small">
+
+        Toggles below apply only to <strong>{{ plant_name }}</strong>.
+
+        Other plants keep their own navbar settings.
+
+        To configure another site, go to
+
+        <a href="{% url 'plant_data_screen' %}" class="alert-link">Home</a>
+
+        and select that plant first.
+
+      </div>
+
+    </div>
+
+  </div>
+
+  {% endif %}
+
+
+
+  <div class="row g-3" id="moduleSettingsGrid">
+
+    {% for mod in modules %}
+
+    <div class="col-sm-6 col-md-4 col-lg-3">
+
+      <div class="card module-settings-card h-100 shadow-sm border-0"
+
+        data-module-key="{{ mod.key }}">
+
+        <div class="card-body d-flex flex-column">
+
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+
+            <div>
+
+              <h6 class="mb-1 fw-semibold module-settings-label">{{ mod.label }}</h6>
+
+              <p class="mb-0 text-muted small">Code : {{ mod.code }}</p>
+
+            </div>
+
+            <div class="form-check form-switch module-settings-switch">
+
+              <input class="form-check-input module-toggle" type="checkbox" role="switch"
+
+                id="mod-{{ mod.key }}" data-module-key="{{ mod.key }}"
+
+                {% if mod.enabled %}checked{% endif %}>
+
+            </div>
+
+          </div>
+
+          <p class="mt-auto mb-0 small module-settings-status {% if mod.enabled %}text-success{% else %}text-secondary{% endif %}">
+
+            {% if mod.enabled %}Enabled in navbar{% else %}Hidden from navbar{% endif %}
+
+          </p>
+
+        </div>
+
+      </div>
+
+    </div>
+
+    {% empty %}
+
+    <div class="col-12">
+
+      <p class="text-muted">No modules configured.</p>
+
+    </div>
+
+    {% endfor %}
+
+  </div>
+
+</div>
+
+
+
+{% endblock %}
+
+
+
+{% block page_scripts %}
+
+<script src="{% static 'internal/js/Settings/module_settings.js' %}"></script>
+
+{% endblock %}
+

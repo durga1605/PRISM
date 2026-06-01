@@ -5,19 +5,20 @@
 
 <head>
   {% include "layouts/head.html" %}
-  <link href="{% static 'assets/bootstrap-icons/bootstrap-icons.css' %}" rel="stylesheet">
-  {% block extra_css %}{% endblock %}
+  <link href="{% static 'assets/bootstrap-icons.css' %}?v=3" rel="stylesheet">
+  {% block page_css %}{% endblock %}
 </head>
 
-<body>
-  {% comment %} <div id="global-loading" class="global-loading" style="display:none;">
-    <div class="dot-loader" aria-label="Loading"></div>
-  </div> {% endcomment %}
+<body class="{% if not show_sidebar %}prism-no-sidebar{% endif %}">
+{% comment %} <div id="global-loading" class="global-loading d-none">
+  <div class="dot-loader" aria-label="Loading"></div>
+</div> {% endcomment %}
 
+  {% if show_sidebar %}
   {% include 'layouts/navbar.html' %}
+  {% endif %}
 
-
-  <main class="main-content background-curve">
+  <main class="main-content background-curve{% if not show_sidebar %} main-content--full{% endif %}">
 
     {% include 'layouts/header.html' %}
     {% block body %}
@@ -30,6 +31,7 @@
   {% include "layouts/canvas.html" %}
 
   {% include "layouts/scripts.html" %}
+  {% block page_scripts %}{% endblock page_scripts %}
 
 </body>
 

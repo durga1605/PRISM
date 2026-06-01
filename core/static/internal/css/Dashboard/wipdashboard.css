@@ -79,3 +79,117 @@ h3 {
 font-weight: bold;
 font-size: 0.9rem;
 }
+
+.bg-soft-cyan-wip {
+    background-color: #cffafe;
+}
+
+.wipdash-accent-cyan {
+    color: #09aadb;
+}
+
+.wipdash-caption-tight {
+    font-size: 0.8rem;
+}
+
+.wipdash-wipin-label {
+    color: #16a34a;
+    font-size: 0.8rem;
+}
+
+.bg-soft-purple-wip {
+    background-color: #ede9fe;
+}
+
+.wipdash-violet {
+    color: #6026e7;
+}
+
+.bg-soft-green-wip {
+    background-color: #dcfce7;
+}
+
+.wipdash-green-counter {
+    color: #16a34a;
+}
+
+.wipdash-green-caption {
+    color: #16a34a;
+    font-size: 0.8rem;
+}
+  
+.machine-card {
+    height: 40px;
+    cursor: pointer;
+    transition: transform 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.machine-card .card-header {
+    padding: 6px 8px;
+}
+
+.machine-wrapper {
+    position: relative;
+}
+
+.machine-details-popup {
+    display: none;
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    width: 260px;
+    background: #ffffff;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    padding: 5px 5px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    z-index: 9999;
+    margin-bottom: 8px;
+}
+
+.machine-card:hover + .machine-details-popup,
+.machine-details-popup:hover {
+    display: block;
+}
+
+.machine-details-popup p,
+.machine-details-popup small {
+    font-size: 0.75rem !important;
+}
+
+.machine-details-popup .badge {
+    font-size: 0.65rem;
+    padding: 2px 4px;
+}
+
+.machine-details-popup hr {
+    margin: 4px 0 !important;
+}
+
+#loading-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10500;
+}
+
+#loading-overlay .spinner {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    border: 8px solid rgba(255, 255, 255, 0.15);
+    border-top-color: #ffffff;
+    animation: wipdash-spin 0.8s linear infinite;
+}
+
+@keyframes wipdash-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}

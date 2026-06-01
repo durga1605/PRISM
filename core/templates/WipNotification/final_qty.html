@@ -2,47 +2,9 @@
 
 {% load static %}
 
+<link rel="stylesheet" href="{% static 'internal/css/WipNotification/final_qty.css' %}">
 {% block body %}
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
-
-<style>
-    h3 {
-        color: rgb(86, 145, 194);
-        font-weight: 700;
-        margin-bottom: 20px;
-    }
-  
-
-    .form-container {
-        max-width: 900px;
-        margin: 0 auto;
-    }
-
-    .form-group {
-        display: flex;
-        align-items: center;
-        margin-bottom: 20px;
-    }
-
-    .form-group label {
-        width: 40%;
-        font-weight: 600;
-        font-size: 14px;
-        color: #4b4b4b;
-        margin-right: 15px;
-        text-align: left;
-    }
-
-    .form-group .form-control {
-        flex: 1;
-        border-radius: 4px;
-    }
-
-    .btn {
-        font-size: 14px;
-        padding: 8px 16px;
-    }
-</style>
 
 <div class="container-fluid content-inner mt-n5 py-0">
     <div class="container mt-5">
@@ -95,36 +57,7 @@
 </div>
 
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
-<script>
-    new SlimSelect({
-        select: '#partno'
-    });
-    
-</script>
-<script>
-   document.getElementById('partno').addEventListener('change', function () {
-    const partId = this.value;
-
-    if (partId) {
-        fetch(`/get-part-details/?part_id=${partId}`)
-            .then(response => response.json())
-            .then(data => {
-                if (data.error) {
-                    alert(data.error);
-                } else {
-                    // Update the display field
-                    document.getElementById('total_qty_display').value = data.total_qty || 0;
-                    // Update the hidden input field
-                    document.getElementById('total_qty').value = data.total_qty || 0;
-
-                    document.getElementById('planned_qty').value = data.planned_qty || 0;
-                }
-            })
-            .catch(error => console.error('Error fetching part details:', error));
-    }
-});
-
-</script>
-
+<div id="final-qty-meta" class="d-none" data-url-part-details="/get-part-details/"></div>
+<script src="{% static 'internal/js/WipNotification/final_qty.js' %}"></script>
 
 {% endblock body %}

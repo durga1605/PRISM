@@ -18,37 +18,6 @@
 </div>
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
-
-<script>
-    console.log("Initializing Rejection Table...");
-
-    const rejectTable = new Tabulator("#rejectTable", {
-        layout: "fitColumns",
-        placeholder: "No Rejection Calibration Records",
-
-        columns: [
-            { title: "Date", field: "calibration_date" },
-            { title: "Service By", field: "service_by" },
-            { title: "Issued Location", field: "issued_location" },
-            { title: "Duration (min)", field: "duration" },
-            { title: "Approved By", field: "approved_by" },
-            {
-                title: "File",
-                field: "file",
-                formatter: cell => {
-                    const url = cell.getValue();
-                    return url
-                        ? `<a href="${url}" target="_blank" class="btn btn-sm btn-secondary">View</a>`
-                        : "-";
-                }
-            }
-        ]
-    });
-
-    $.get(window.location.pathname + "?ajax=1", function (resp) {
-        console.log("AJAX DATA:", resp);
-        rejectTable.setData(resp.rows);
-    });
-</script>
+<script src="{% static 'internal/js/ToolCalibration/reject_calibrations.js' %}"></script>
 
 {% endblock %}

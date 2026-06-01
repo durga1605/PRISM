@@ -1,0 +1,25 @@
+.bgcolor {
+    background: #30305f;
+    color: white;
+}
+
+.btn-check:checked+.btn {
+    background-color: #0d6efd;
+    color: white;
+    border-color: #0d6efd;
+}
+
+.btn-check:checked+.btn.btn-outline-success {
+    background-color: #198754;
+    border-color: #198754;
+}
+
+.btn:hover {
+    transform: scale(1.05);
+    transition: all 0.2s ease-in-out;
+}
+
+h3 {
+    font-size: 1.1rem;
+    color: rgb(86, 145, 194);
+}

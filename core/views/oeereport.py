@@ -1,14 +1,100 @@
-from django.shortcuts import redirect, render
-from django.contrib import messages
-from core.mongo_connection import get_db_connection_machine
+"""Package/module `core.views.oeereport`."""
+
 from datetime import datetime, timedelta, time as dtime
 from zoneinfo import ZoneInfo
 
+from django.contrib import messages
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
+
+from core.mongo_connection import get_db_connection_machine
+
+ist = ZoneInfo("Asia/Kolkata")
+MAX_REPORT_DAYS = 31
+MAX_ROWS = 5000
+SHIFT_OPTIONS = ["Shift 1", "Shift 2", "Shift 3"]
+
+OEE_PROJECTION = {
+    "_id": 0,
+    "machine": 1,
+    "availability": 1,
+    "performance": 1,
+    "quality": 1,
+    "overall_oee": 1,
+    "downtime": 1,
+    "total_parts": 1,
+    "shift": 1,
+    "created_at": 1,
+    "date": 1,
+}
+
+
+def _default_range():
+    """Default Range."""
+    today = datetime.now(ist).date()
+    yesterday = today - timedelta(days=1)
+    return yesterday.strftime("%Y-%m-%d"), today.strftime("%Y-%m-%d")
+
+
+def _date_range_query(start_date, end_date):
+    """Default Range."""
+    start_d = datetime.strptime(start_date, "%Y-%m-%d").date()
+    end_d = datetime.strptime(end_date, "%Y-%m-%d").date()
+    if end_d < start_d:
+        raise ValueError("End date must be on or after start date.")
+    if (end_d - start_d).days > MAX_REPORT_DAYS:
+        raise ValueError(f"Date range cannot exceed {MAX_REPORT_DAYS} days.")
+    start_bound = datetime.combine(start_d, dtime(0, 0), tzinfo=ist)
+    end_exclusive = datetime.combine(end_d + timedelta(days=1), dtime(0, 0), tzinfo=ist)
+    created_end = datetime.combine(end_d, dtime(23, 59, 59), tzinfo=ist)
+    return {
+        "$or": [
+            {"date": {"$gte": start_bound, "$lt": end_exclusive}},
+            {"date": {"$gte": start_date, "$lte": end_date}},
+            {"created_at": {"$gte": start_bound, "$lte": created_end}},
+        ]
+    }
+
+
+def _fmt_field(value):
+    """Fmt Field."""
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value
+
+
+def _serialize_record(record):
+    """Serialize Record."""
+    return {
+        "machine": record.get("machine"),
+        "availability": record.get("availability"),
+        "performance": record.get("performance"),
+        "quality": record.get("quality"),
+        "overall_oee": record.get("overall_oee"),
+        "downtime": record.get("downtime"),
+        "total_count": record.get("total_parts") or 0,
+        "shift": record.get("shift"),
+        "created_at": _fmt_field(record.get("created_at")),
+        "date": _fmt_field(record.get("date")),
+    }
+
+
+def _fetch_oee_records(machine_report, query):
+    """Serialize Record."""
+    cursor = (
+        machine_report.find(query, OEE_PROJECTION)
+        .sort([("date", -1), ("shift", 1), ("machine", 1)])
+        .limit(MAX_ROWS + 1)
+    )
+    records = list(cursor)
+    truncated = len(records) > MAX_ROWS
+    if truncated:
+        records = records[:MAX_ROWS]
+    return [_serialize_record(r) for r in records], truncated
+
 
 def oeereport(request):
-    """
-    Renders the OEE Dashboard with filter options and report data.
-    """
+    """OEE Shiftwise Report — same layout/query pattern as daily report."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")
@@ -17,81 +103,56 @@ def oeereport(request):
     db = get_db_connection_machine(plant_code)
     machine_report = db["PMS_shiftwise_oee"]
 
+    start_date, end_date = _default_range()
+    selected_machine = selected_shift = None
     query = {}
-    start_date = end_date = selected_machine = selected_shift = None
+    truncated = False
+    oee_results = []
 
-    # --- Detect date type in MongoDB (datetime or string) ---
-    sample_record = machine_report.find_one()
-    mongo_date = sample_record.get("created_at") if sample_record else None
+    all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
+    all_shifts = SHIFT_OPTIONS
 
     if request.method == "POST":
-        # --- Filters applied ---
-        start_date = request.POST.get("start_date")
-        end_date = request.POST.get("end_date")
-        selected_machine = request.POST.get("machine")
-        selected_shift = request.POST.get("shift")
+        start_date = request.POST.get("start_date") or start_date
+        end_date = request.POST.get("end_date") or end_date
+        selected_machine = (request.POST.get("machine") or "").strip() or None
+        selected_shift = (request.POST.get("shift") or "").strip() or None
 
-        if start_date and end_date:
-            try:
-                IST = ZoneInfo("Asia/Kolkata")
-                sd = datetime.strptime(start_date, "%Y-%m-%d").date()
-                ed = datetime.strptime(end_date, "%Y-%m-%d").date()
-                start_anchor = datetime.combine(sd, dtime(0, 0), tzinfo=IST)
-                end_anchor = datetime.combine(ed, dtime(23, 59, 59, 999999), tzinfo=IST)
-                # Shift rows keyed by business `date` (midnight IST), not only created_at
-                query["date"] = {
-                    "$gte": start_anchor,
-                    "$lte": end_anchor,
-                }
-            except Exception as e:
-                print("Date filter error:", e)
+        try:
+            query.update(_date_range_query(start_date, end_date))
+        except ValueError as exc:
+            if request.headers.get("x-requested-with") == "XMLHttpRequest":
+                return JsonResponse({"error": str(exc)}, status=400)
+            messages.error(request, str(exc))
+            start_date, end_date = _default_range()
+            query = _date_range_query(start_date, end_date)
 
         if selected_machine:
             query["machine"] = selected_machine
-
         if selected_shift:
             query["shift"] = selected_shift
 
+        if request.headers.get("x-requested-with") == "XMLHttpRequest":
+            try:
+                oee_results, truncated = _fetch_oee_records(machine_report, query)
+            except Exception as exc:
+                return JsonResponse({"error": str(exc)}, status=500)
+            payload = {"oee_results": oee_results}
+            if truncated:
+                payload["truncated"] = True
+                payload["max_rows"] = MAX_ROWS
+            return JsonResponse(payload)
     else:
-        # --- Default: yesterday + today business dates (Shift 2 night appears on prior date) ---
-        IST = ZoneInfo("Asia/Kolkata")
-        today_ist = datetime.now(IST).date()
-        yesterday_ist = today_ist - timedelta(days=1)
-        start_anchor = datetime.combine(yesterday_ist, dtime(0, 0), tzinfo=IST)
-        end_anchor = datetime.combine(today_ist, dtime(23, 59, 59, 999999), tzinfo=IST)
-        query["date"] = {"$gte": start_anchor, "$lte": end_anchor}
-        start_date = yesterday_ist.strftime("%Y-%m-%d")
-        end_date = today_ist.strftime("%Y-%m-%d")
-
-    # --- Fetch OEE records ---
-    records = list(machine_report.find(query))
-
-    # Convert Mongo results into clean dicts
-    oee_results = []
-    for r in records:
-        oee_results.append(
-            {
-                "machine": r.get("machine"),
-                "availability": r.get("availability"),
-                "performance": r.get("performance"),
-                "quality": r.get("quality"),
-                "overall_oee": r.get("overall_oee"),
-                "downtime": r.get("downtime"),
-                "total_count": r.get("total_parts"),
-                "shift": r.get("shift"),
-                "created_at": r.get("created_at"),
-            }
-        )
-
-    # --- Get all machines & shifts for dropdowns ---
-    all_machines = machine_report.distinct("machine")
-    all_shifts = machine_report.distinct("shift")
+        query = _date_range_query(start_date, end_date)
+        oee_results, truncated = _fetch_oee_records(machine_report, query)
 
     return render(
         request,
         "Report/oeereport.html",
         {
             "oee_results": oee_results,
+            "report_truncated": truncated,
+            "max_rows": MAX_ROWS,
             "all_machines": all_machines,
             "all_shifts": all_shifts,
             "selected_machine": selected_machine,

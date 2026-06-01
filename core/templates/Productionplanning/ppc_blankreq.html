@@ -2,19 +2,8 @@
 {% load static %}
 {% block body %}
 
+<link rel="stylesheet" href="{% static 'internal/css/Productionplanning/ppc_blankreq.css' %}">
 <link rel="stylesheet" href="{% static 'internal/css/Dailyplan/addtodayplan.css' %}">
-
-<style>
-    .calc-field {
-        border: 1px solid #15fd0d;
-        font-weight: 600;
-    }
-
-    .readonly-field {
-        background-color: #f8faf9;
-        font-weight: 600;
-    }
-</style>
 
 <div class="container-fluid mt-4">
 
@@ -74,7 +63,6 @@
                 </tbody>
             </table>
 
-
             <div class="card-body">
                 <div class="row g-3">
                     <div class="col-md-3">
@@ -96,135 +84,20 @@
                 </div>
             </div>
 
-
         </div>
         <div class="card-body text-end">
-            <button class="btn btn-primary" onclick="showMonthPlan()">Month Wise Planning</button>
+            <button type="button" class="btn btn-primary" id="ppc-btn-month-plan">Month Wise Planning</button>
         </div>
     </div>
 </div>
 
-
 <div class="card d-none" id="planningCard">
     <div class="card-header text-end">
-        <button class="btn btn-success btn-sm" onclick="addMonth()">+ Add Month</button>
+        <button type="button" class="btn btn-success btn-sm" id="ppc-btn-add-month">+ Add Month</button>
     </div>
     <div class="card-body" id="planningBody"></div>
 </div>
 
-<!-- ================= CALCULATION SCRIPT ================= -->
-<script>
-    function calculateValues() {
-        let planned = +planned_qty.value || 0;
-        let backlog = +backlog_mktg.value || 0;
-        let safety = +safety_stock.value || 0;
-        let openFG = +open_fg.value || 0;
-        let minWip = +min_wip_req.value || 0;
-        let openWip = +open_wip.value || 0;
-
-        mkg_req.value = planned + backlog;
-        transfer_planning.value = mkg_req.value - openFG + safety;
-        total_blanks_req.value = +transfer_planning.value + minWip;
-        blanks_req.value = total_blanks_req.value - openWip;
-    }
-    ["backlog_mktg", "open_fg", "min_wip_req", "open_wip"].forEach(id => {
-        document.getElementById(id).addEventListener("input", calculateValues);
-    });
-</script>
-
-<!-- ================= MONTH + WEEK LOGIC ================= -->
-<script>
-    let totalBlanks = 0;
-    let currentMonth = 0;
-
-    function showMonthPlan() {
-        totalBlanks = +blanks_req.value || 0;
-        if (totalBlanks <= 0) {
-            alert("Calculate Blanks Req first");
-            return;
-        }
-        currentMonth = 0;
-        planningBody.innerHTML = "";
-        planningCard.classList.remove("d-none");
-        addMonth();
-    }
-
-    function getAllocated() {
-        let sum = 0;
-        document.querySelectorAll(".month-input").forEach(m => sum += +m.value || 0);
-        return sum;
-    }
-
-    function addMonth() {
-        let remaining = totalBlanks - getAllocated();
-        if (remaining <= 0) {
-            alert("Reduce Month Qty before adding new month");
-            return;
-        }
-
-        currentMonth++;
-        planningBody.insertAdjacentHTML("beforeend", `
-        <div class="card mb-3">
-                <div class="card-header">
-                    <div class="row align-items-center">
-                        <div class="col-md-2 fw-bold">
-                            Month ${currentMonth}
-                        </div>
-                        <div class="col-md-10">
-                            <label>Blanks Req</label>
-                            <input class="form-control month-input"
-                                data-month="${currentMonth}"
-                                value="${remaining}"
-                                oninput="showWeeks(${currentMonth})">
-                        </div>
-                    </div>
-                </div>
-                <div class="card-body">
-
-                <div class="row g-3 d-none" id="weeks-${currentMonth}">
-                    ${createWeeks(currentMonth)}
-                </div>
-            </div>
-        </div>
-    `);
-        showWeeks(currentMonth);
-    }
-
-    function createWeeks(month) {
-        let html = "";
-        for (let w = 1; w <= 4; w++) {
-            html += `
-            <div class="col-md-3">
-                <label>Week ${w}</label>
-                <input class="form-control week-input"
-                       data-month="${month}"
-                       ${w === 4 ? "readonly" : ""}
-                       oninput="balanceWeeks(${month})">
-            </div>`;
-        }
-        return html;
-    }
-
-    function showWeeks(month) {
-        document.getElementById(`weeks-${month}`).classList.remove("d-none");
-        balanceWeeks(month);
-    }
-
-    function balanceWeeks(month) {
-        let monthQty = +document.querySelector(`.month-input[data-month="${month}"]`).value || 0;
-        let weeks = document.querySelectorAll(`.week-input[data-month="${month}"]`);
-        let used = 0;
-
-        weeks.forEach((w, i) => {
-            if (i < weeks.length - 1) {
-                let v = +w.value || 0;
-                let rem = monthQty - used;
-                if (v > rem) { w.value = rem; v = rem; }
-                used += v;
-            }
-        });
-        weeks[weeks.length - 1].value = Math.max(monthQty - used, 0);
-    }
-</script>
+<script src="{% static 'internal/js/Productionplanning/ppc_blankreq.js' %}"></script>
 
 {% endblock %}

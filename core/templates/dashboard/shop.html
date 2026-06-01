@@ -1,28 +1,9 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
+<link rel="stylesheet" href="{% static 'internal/css/dashboard/shop.css' %}">
 {% block body %}
 
-
-    <style>
-        table {
-            width: 80%;
-            margin: 20px auto;
-            border-collapse: collapse;
-            background: white;
-        }
-        th, td {
-            padding: 10px;
-            border: 1px solid #ccc;
-        }
-        th {
-            background: #1a397e;
-            color: white;
-        }
-        tr:nth-child(even) {
-            background: #f9f9f9;
-        }
-    </style>
-
+    
 
     <h2 class="text-center">Dashboard</h2>
 
@@ -48,8 +29,5 @@
             {% endfor %}
         </tbody>
     </table>
-
-
-
 
 {% endblock body %}

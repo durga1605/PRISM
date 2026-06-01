@@ -1,40 +1,9 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 
+<link rel="stylesheet" href="{% static 'internal/css/Report/wip_report.css' %}">
 {% block body %}
 <link rel="stylesheet" href="{% static 'internal/css/Report/oeereport.css' %}">
-
-<style>
-    .summary-card {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        border-radius: 10px;
-        padding: 20px;
-        color: white;
-        margin-bottom: 20px;
-    }
-
-    .summary-card h3 {
-        font-size: 2rem;
-        margin: 0;
-        font-weight: bold;
-    }
-
-    .summary-card p {
-        margin: 0;
-        opacity: 0.9;
-    }
-
-    .table-custom {
-        background: white;
-        border-radius: 10px;
-        overflow: hidden;
-    }
-
-    .table-custom thead {
-        background: #27376f;
-        color: white;
-    }
-</style>
 
 <div class="container-fluid content-inner py-0">
 
@@ -67,25 +36,25 @@
     {% if summary %}
     <div class="row mb-4">
         <div class="col-md-3">
-            <div class="summary-card" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
+            <div class="summary-card summary-card--workorders">
                 <p>Total Work Orders</p>
                 <h3>{{ summary.total_work_order|default:0 }}</h3>
             </div>
         </div>
         <div class="col-md-3">
-            <div class="summary-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
+            <div class="summary-card summary-card--production">
                 <p>Total Production</p>
                 <h3>{{ summary.total_production|default:0 }}</h3>
             </div>
         </div>
         <div class="col-md-3">
-            <div class="summary-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">
+            <div class="summary-card summary-card--planned">
                 <p>Planned Qty</p>
                 <h3>{{ summary.planned_qty|default:0 }}</h3>
             </div>
         </div>
         <div class="col-md-3">
-            <div class="summary-card" style="background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);">
+            <div class="summary-card summary-card--fg">
                 <p>Total FG</p>
                 <h3>{{ summary.total_fg|default:0 }}</h3>
             </div>

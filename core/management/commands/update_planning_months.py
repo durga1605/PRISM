@@ -1,14 +1,18 @@
+"""Package/module `core.management.commands.update_planning_months`."""
 from django.core.management.base import BaseCommand
 from core.mongo_connection import get_db_connection_machine
 
 
 class Command(BaseCommand):
+    """Django management command."""
     help = "Update planning_month fields to 3-letter abbreviations"
 
     def add_arguments(self, parser):
+        """Add Arguments for this object."""
         parser.add_argument("plant_code", type=str, help="Plant code to update")
 
     def handle(self, *args, **options):
+        """Execute the management command."""
         plant_code = options["plant_code"]
 
         db = get_db_connection_machine(plant_code)

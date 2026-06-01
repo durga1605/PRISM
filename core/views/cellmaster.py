@@ -13,6 +13,7 @@ from core.utils import log_event
 
 
 def cellmaster(request):
+    """Cellmaster."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")
@@ -73,6 +74,7 @@ def cellmaster(request):
 
 
 def get_cell_name(request):
+    """Get Cell Name."""
     cell_id = request.GET.get("cell_id")
 
     if not cell_id:

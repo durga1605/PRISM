@@ -196,57 +196,11 @@
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
 
-<script>
-    $(document).ready(function () {
-        $('#coilItemTable').DataTable();
-    });
+<div id="coil-item-meta"
+    data-url-update-coil-item-template="{% url 'update_coil_item' '0' %}"
+    hidden></div>
+<script type="application/json" id="coil-item-messages">[{% for message in messages %}"{{ message|escapejs }}"{% if not forloop.last %},{% endif %}{% endfor %}]</script>
 
-    $(document).on("click", ".editBtn", function () {
-
-        let id = $(this).data("id");
-
-        $("#editName").val($(this).data("name"));
-        $("#editDescription").val($(this).data("description"));
-        $("#editBarcode").val($(this).data("barcode"));
-        $("#editLifetime").val($(this).data("lifetime"));
-
-        let urlTemplate = "{% url 'update_coil_item' '0' %}";
-        let finalUrl = urlTemplate.replace("0", id);
-
-        $("#editForm").attr("action", finalUrl);
-
-        new bootstrap.Modal(document.getElementById('editItemModal')).show();
-    });
-
-    $(document).on("click", ".deleteBtn", function () {
-        let url = $(this).data("url");
-
-        Swal.fire({
-            title: 'Are you sure?',
-            text: "This coil item will be deleted!",
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonColor: '#d33',
-            confirmButtonText: 'Yes, delete it!'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                window.location.href = url;
-            }
-        });
-    });
-</script>
-
-{% if messages %}
-<script>
-    {% for message in messages %}
-    Swal.fire({
-        icon: 'success',
-        title: '{{ message }}',
-        timer: 2000,
-        showConfirmButton: false
-    });
-    {% endfor %}
-</script>
-{% endif %}
+<script src="{% static 'internal/js/Tool/coil_tool_items.js' %}"></script>
 
 {% endblock %}

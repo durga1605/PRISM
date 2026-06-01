@@ -1,4 +1,4 @@
-import json
+"""Package/module `core.views.wip_report`."""
 
 from django.shortcuts import redirect, render
 from django.contrib import messages
@@ -204,7 +204,6 @@ def wip_report_detail(request):
         "Report/wip_report_detail.html",
         {
             "table_data": table_data,
-            "table_data_json": json.dumps(table_data, default=str),
             "start_date": start_date,
             "end_date": end_date,
             "part_filter": part_filter or "",

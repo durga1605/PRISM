@@ -1,3 +1,5 @@
+"""Package/module `core.views.devicestatus`."""
+
 import platform
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +18,7 @@ from core.views.mainviews import mongo_login_required
 # Ping device
 # ---------------------------------------------------
 def check_device_online(device):
+    """Check Device Online."""
     is_windows = platform.system().lower() == "windows"
     param = "-n" if is_windows else "-c"
 
@@ -47,6 +50,7 @@ def check_device_online(device):
 
 def DeviceList(request):
 
+    """Devicelist."""
     plant_code = request.session.get("plant_code")
     role_id = request.session.get("role_id")
 
@@ -95,6 +99,7 @@ def DeviceList(request):
 @csrf_protect
 def add_device(request):
 
+    """Add Device."""
     if request.method == "POST":
         plant_code = request.session.get("plant_code")
         role_id = request.session.get("role_id")

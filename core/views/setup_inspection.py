@@ -1,3 +1,5 @@
+"""Package/module `core.views.setup_inspection`."""
+
 import json
 import traceback
 from django.shortcuts import render, redirect
@@ -8,6 +10,7 @@ from django.contrib import messages
 
 
 def setup_inspection_report(request):
+    """Setup Inspection Report."""
     plant_code = ""
     if not plant_code:
         plant_code = request.session.get("plant_code")
@@ -45,6 +48,7 @@ def setup_inspection_report(request):
 
 
 def setup_inspection_filter(request):
+    """Setup Inspection Filter."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -89,6 +93,7 @@ def setup_inspection_filter(request):
 
 
 def approve_setup_workorder(request):
+    """Approve Setup Workorder."""
     try:
         if request.method == "POST":
 

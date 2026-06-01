@@ -1,21 +1,12 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
+
 {% block body %}
 
+<link rel="stylesheet" href="{% static 'internal/css/ToolCalibration/process_master.css' %}">
 <link rel="stylesheet" href="{% static 'assets/vendor/sweetalert/sweetalert2.css' %}">
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
-<style>
-    .card-header-custom {
-        padding: 10px 15px;
-        border-radius: 6px 6px 0 0;
-        font-weight: 600;
-    }
 
-    .btn-xs {
-        font-size: 0.75rem;
-        padding: 4px 8px;
-    }
-</style>
 <div class="container-fluid content-inner mt-n5 p-3">
     <div class="row mt-4">
 
@@ -61,162 +52,18 @@
     </div>
 </div>
 
+<div
+    id="process-master-meta"
+    class="d-none"
+    data-csrf-token="{{ csrf_token }}"
+    data-url-process-master="{% url 'process_master' %}"
+    data-url-update-process="/master/process/update/"
+    data-url-delete-process="/master/process/delete/"
+></div>
+
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
 <script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
-
-<script>
-    const csrftoken = "{{ csrf_token }}";
-
-    /* ========= TABLE ========= */
-    const table = new Tabulator("#processTable", {
-        layout: "fitColumns",
-        placeholder: "No Process Found",
-
-        columns: [
-            { title: "S.NO", formatter: "rownum", width: 70 },
-            { title: "PROCESS NAME", field: "process_name" },
-            {
-                title: "ACTION",
-                hozAlign: "center",
-                formatter: () => `
-                <button class="btn btn-primary btn-xs edit">Edit</button>
-                <button class="btn btn-danger btn-xs delete ms-1">Delete</button>
-            `,
-                cellClick: (e, cell) => {
-                    const row = cell.getRow();
-                    const data = row.getData();
-
-                    if (e.target.classList.contains("edit")) editProcess(row, data);
-                    if (e.target.classList.contains("delete")) deleteProcess(row, data);
-                }
-            }
-        ]
-    });
-
-    /* ========= LOAD ========= */
-    function loadProcesses() {
-        $.get("{% url 'process_master' %}?ajax=1", r => table.setData(r.rows));
-    }
-    loadProcesses();
-
-    /* ========= ADD INPUT ========= */
-    $("#processInputs").on("click", ".add-btn", function () {
-        $("#processInputs").append(`
-        <div class="input-group mb-2 process-row">
-            <input type="text" class="form-control form-control-sm process-input"
-                   placeholder="ENTER PROCESS NAME">
-            <button type="button" class="btn btn-danger remove-btn">×</button>
-        </div>
-    `);
-    });
-
-    $("#processInputs").on("click", ".remove-btn", function () {
-        $(this).closest(".process-row").remove();
-    });
-
-    /* ========= SAVE ========= */
-    $("#saveProcessBtn").click(() => {
-        const processes = [];
-
-        $(".process-input").each(function () {
-            if (this.value.trim()) {
-                processes.push({ process_name: this.value.trim() });
-            }
-        });
-
-        if (!processes.length) {
-            Swal.fire("Required", "Enter at least one process", "warning");
-            return;
-        }
-
-        fetch("{% url 'process_master' %}", {
-            method: "POST",
-            headers: {
-                "X-CSRFToken": csrftoken,
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({ processes })
-        }).then(() => {
-            Swal.fire("Saved", "Processes saved successfully", "success");
-            $("#processInputs").html(`
-            <div class="input-group mb-2 process-row">
-                <input type="text" class="form-control form-control-sm process-input"
-                       placeholder="ENTER PROCESS NAME">
-                <button type="button" class="btn btn-success add-btn">+</button>
-            </div>
-        `);
-            loadProcesses();
-        });
-    });
-
-    /* ========= EDIT ========= */
-    function editProcess(row, data) {
-        Swal.fire({
-            title: "Edit Process",
-            input: "text",
-            inputValue: data.process_name,
-            showCancelButton: true,
-            confirmButtonText: "Update",
-            confirmButtonColor: "#198754",
-            didOpen: () => {
-                const input = Swal.getInput();
-                input.value = input.value.toUpperCase();
-
-                input.addEventListener("input", () => {
-                    input.value = input.value.toUpperCase();
-                });
-            },
-            preConfirm: value => {
-                if (!value) {
-                    Swal.showValidationMessage("Process name required");
-                }
-                return value.toUpperCase();
-            }
-        }).then(r => {
-            if (!r.isConfirmed) return;
-
-            fetch("{% url 'update_process' %}", {
-                method: "POST",
-                headers: {
-                    "X-CSRFToken": csrftoken,
-                    "Content-Type": "application/x-www-form-urlencoded"
-                },
-                body: `id=${data.id}&process_name=${r.value}`
-            }).then(() => {
-                row.update({ process_name: r.value });
-                Swal.fire("Updated", "Process updated successfully", "success");
-            });
-        });
-    }
-    /* ========= DELETE ========= */
-    function deleteProcess(row, data) {
-        Swal.fire({
-            title: "Delete Process?",
-            icon: "warning",
-            showCancelButton: true,
-            confirmButtonText: "Delete",
-        }).then(r => {
-            if (!r.isConfirmed) return;
-
-            fetch("{% url 'delete_process' %}", {
-                method: "POST",
-                headers: {
-                    "X-CSRFToken": csrftoken,
-                    "Content-Type": "application/x-www-form-urlencoded"
-                },
-                body: `id=${data.id}`
-            }).then(() => {
-                row.delete();
-                Swal.fire("Deleted", "", "success");
-            });
-        });
-    }
-    document.addEventListener("input", function (e) {
-        if (e.target.classList.contains("process-input")) {
-            e.target.value = e.target.value.toUpperCase();
-        }
-    });
-</script>
+<script src="{% static 'internal/js/ToolCalibration/process_master.js' %}"></script>
 
 {% endblock %}

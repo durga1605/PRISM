@@ -44,6 +44,7 @@ def prepacking_list(request):
 
 @mongo_login_required
 def view_prepacking_process(request, project_id):
+    """View Prepacking Process."""
     print("view_prepacking_process called with project_id:", project_id)
     """Render the view for a specific prepacking process by project ID."""
     plant_code = ""
@@ -217,6 +218,7 @@ def handle_json_exceptions(func):
     """
 
     def wrapper(*args, **kwargs):
+        """Wrapper."""
         try:
             return func(*args, **kwargs)
         except json.JSONDecodeError:

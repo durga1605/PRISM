@@ -60,54 +60,8 @@
 
 </div>
 
-<script>
-   document.getElementById('partno').addEventListener('change', function () {
-    const partnoId = this.value;
-
-    
-    if (partnoId) {
-        fetch('', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRFToken': '{{ csrf_token }}', 
-            },
-            body: JSON.stringify({ partno_id: partnoId }) 
-        })
-        .then(response => {
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-            return response.json();
-        })
-        .then(data => {
-            
-            document.getElementById('total_qty').textContent = data.total_qty;
-            document.getElementById('planned_qty').textContent = data.planned_qty;
-            document.getElementById('total_balance').textContent = data.total_balance;
-            document.getElementById('sales_balance').textContent = data.sales_balance;
-            document.getElementById('montly_sales').textContent = data.sales_balance;
-
-            const tableBody = document.getElementById('data-table');
-            tableBody.innerHTML = '';
-            data.data.forEach(item => {
-                const row = `
-                    <tr>
-                        <td>${item.partno.part_name}</td>
-                        <td>${item.total_qty}</td>
-                        <td>${item.planned_qty_per_month}</td>
-                        <td>${item.sales_qty}</td>
-                        <td>${item.montly_sales}</td>
-                    </tr>
-                `;
-                tableBody.innerHTML += row;
-            });
-        })
-        .catch(error => {
-            console.error('Error:', error);
-        });
-    }
-});
-
-</script>
+<div id="wip-notification-dashboard-meta" class="d-none"
+    data-post-url="{{ request.path }}"
+    data-csrf-token="{{ csrf_token }}"></div>
+<script src="{% static 'internal/js/WipNotification/wipdashboard.js' %}"></script>
 {% endblock %}

@@ -41,6 +41,7 @@ def mongo_login_required(view_func):
 
     @wraps(view_func)
     def _wrapped_view(request, *args, **kwargs):
+        """Wrapped View."""
         if not hasattr(request, "session") or "user_id" not in request.session:
             return redirect(f"/?next={request.path}")
         return view_func(request, *args, **kwargs)

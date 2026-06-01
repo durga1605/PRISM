@@ -1,9 +1,11 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 
-{% block body %}
-<link href="{% static 'assets/js/DataTables/bootstrap.min.css' %}" rel="stylesheet">
+{% block page_css %}
 <link rel="stylesheet" href="{% static 'internal/css/prepacking/prepacking_list.css' %}">
+{% endblock %}
+
+{% block body %}
 <div class="container mt-5">
     <div class="card">
         <div class="card-header d-flex justify-content-center bgcolor">
@@ -26,7 +28,7 @@
                         <td>
                             {% if process.id %}
                             <a href="{% url 'view_prepacking' project_id=process.id %}" class="btn btn-sm btn-success">
-                                <i class="bi bi-eye-fill"></i> View
+                                <i class="fa fa-eye" aria-hidden="true"></i> View
                             </a>
                             {% else %}
                             <span class="text-muted">Invalid ID</span>
@@ -39,21 +41,11 @@
         </div>
     </div>
 </div>
+{% endblock %}
 
-<script src="{% static 'assets/js/DataTables/dataTables.bootstrap5.js' %}"></script>
-<script src="{% static 'bootstrap/jquery-3.7.0.min.js' %}"></script>
-<script src="{% static 'bootstrap/bootstrap.bundle.min.js' %}"></script>
-<script src="{% static 'plugins/datatable/datatables.min.js' %}"></script>
-<script src="{% static 'bootstrap/dataTables.bootstrap5.min.js' %}"></script>
-
-<script>
-    $(document).ready(function () {
-        $('#subprocessTable').DataTable({
-            responsive: true,
-            language: {
-                emptyTable: "No subprocesses found."
-            }
-        });
-    });
-</script>
+{% block page_scripts %}
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/js/Datatable/dataTables.js' %}"></script>
+<script src="{% static 'assets/js/Datatable/dataTables.bootstrap5.js' %}"></script>
+<script src="{% static 'internal/js/Prepacking/pre_packing_list.js' %}?v=2"></script>
 {% endblock %}

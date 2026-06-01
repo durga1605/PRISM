@@ -1,0 +1,46 @@
+/* --- style block 1 (from template) --- */
+#workorder-component {
+        border: 1px solid #ddd;
+        padding: 20px;
+        margin: 20px;
+        background-color: #f9f9f9;
+        border-radius: 8px;
+        max-width: 500px;
+        margin: auto;
+    }
+
+    #workorder-form {
+        display: flex;
+        flex-direction: column;
+    }
+
+    #workorder-form input,
+    #workorder-form textarea {
+        margin-bottom: 10px;
+        padding: 8px;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+    }
+
+    #workorder-form textarea {
+        resize: vertical;
+    }
+
+    #save-workorder-btn {
+        padding: 10px;
+        background-color: #4CAF50;
+        color: white;
+        border: none;
+        cursor: pointer;
+        border-radius: 4px;
+        font-weight: bold;
+    }
+
+    #save-workorder-btn:hover {
+        background-color: #45a049;
+    }
+
+    #workorder-status {
+        margin-top: 10px;
+        font-weight: bold;
+    }

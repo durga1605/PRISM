@@ -1,15 +1,9 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 {% block body %}
+<link rel="stylesheet" href="{% static 'internal/css/Quality/setup_inspection.css' %}">
 <link rel="stylesheet" href="{% static 'internal/css/Dailyplan/addtodayplan.css' %}">
-<style>
-    .table thead.thead th {
-        background-color: #20356f !important;
-        color: #ffffff !important;
-        text-align: center;
-        font-weight: 600;
-    }
-</style>
+
 <div class="container-fluid">
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
@@ -35,7 +29,7 @@
     </form>
 
     <!-- Loading -->
-    <div id="loading" style="display:none;text-align:center;font-weight:bold;">
+    <div id="loading" class="d-none text-center fw-bold">
         Report Loading...
     </div>
 
@@ -65,19 +59,17 @@
                     <td>{{ row.setup_count }}</td>
                     <td>
                         <input type="text"
-                            class="form-control approved-count-input"
+                            class="form-control approved-count-input input-w-80"
                             value="{{ row.approved_count|default:'0' }}"
-                            style="width:80px;"
                             inputmode="numeric"
                             onkeydown="return blockInvalidKeys(event)"
                             oninput="allowOnlyNumbers(this)"
                             {% if row.status == 'Approved' %}readonly{% endif %}>
                     </td>
 
-
                     <td>
-                        <input type="number" class="form-control rejected-count-input"
-                            value="{{ row.rejected_count|default:'0' }}" style="width:80px;" readonly>
+                        <input type="number" class="form-control rejected-count-input input-w-80"
+                            value="{{ row.rejected_count|default:'0' }}" readonly>
                     </td>
 
                     <td>
@@ -98,241 +90,11 @@
     </div>
 </div>
 
-<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
-<script src="{% static 'internal/js/csrf.js' %}"></script>
-
-<script>
-
-    function blockInvalidKeys(e) {
-        if (['-', '+', '.', 'e', 'E'].includes(e.key)) {
-            return false;
-        }
-        return true;
-    }
-
-    function allowOnlyNumbers(input) {
-        input.value = input.value.replace(/[^0-9]/g, '');
-    }
-
-    $(document).ready(function () {
-
-        // Initialize DataTable
-        var table = $('#setupTable').DataTable({
-            paging: true,
-            searching: true,
-            ordering: true,
-            order: [[0, 'desc']] 
-        });
-        
-
-        /* ================================
-        AUTO CALCULATE REJECTED COUNT
-        ================================= */
-
-        $(document).on('input', '.approved-count-input', function () {
-
-            var row = $(this).closest('tr');
-            var approved = parseInt($(this).val()) || 0;
-            var setupCount = parseInt(row.find('td').eq(4).text()) || 0;
-
-            if (approved > setupCount) {
-                Swal.fire({
-                    icon: 'error',
-                    title: 'Invalid Input',
-                    text: 'Approved count cannot be greater than Setup count'
-                });
-
-                $(this).val(setupCount);
-                row.find('.rejected-count-input').val(0);
-                return;
-            }
-
-            var rejected = setupCount - approved;
-            row.find('.rejected-count-input').val(rejected);
-        });
-
-        /* ================================
-        FILTER
-        ================================= */
-
-        $('#filterBtn').click(function () {
-
-            var formData = $('#filterForm').serialize();
-            $('#loading').show();
-
-            $.ajax({
-                url: "{% url 'setup_inspection_filter' %}",
-                type: "POST",
-                data: formData,
-                dataType: "json",
-                headers: { 'X-CSRFToken': getCSRFToken() },
-
-                success: function (data) {
-
-                    table.clear();
-
-                    if (data.setup_report.length === 0) {
-                        table.row.add([
-                            'No data found', '', '', '', '', '', '', ''
-                        ]).draw();
-                    }
-                    else {
-
-                        $.each(data.setup_report, function (i, row) {
-
-                            var isApproved = row.status === 'Approved';
-                            var date = row.timestamp ? row.timestamp.substring(0, 10) : '';
-
-                            table.row.add([
-                                date,
-                                row.operator_id || '',
-                                row.machine_id || '',
-                                row.work_order || '',
-                                row.setup_count || '',
-
-                                `<input type="text"
-                                    class="form-control approved-count-input"
-                                    value="${row.approved_count || 0}"
-                                    style="width:80px;"
-                                    inputmode="numeric"
-                                    onkeydown="return blockInvalidKeys(event)"
-                                    oninput="allowOnlyNumbers(this)"
-                                    ${isApproved ? 'readonly' : ''}>`,
-
-
-                                `<input type="number"
-                                    class="form-control rejected-count-input"
-                                    value="${row.rejected_count || 0}"
-                                    style="width:80px;"
-                                    readonly>`,
-
-                                isApproved ?
-                                    `<button class="btn btn-secondary btn-sm" disabled>Approved</button>` :
-                                    `<button type="button"
-                                            class="btn btn-success btn-sm approval-btn"
-                                            data-workorder="${row.work_order}"
-                                            data-machine_id="${row.machine_id}"
-                                            data-date="${date}">
-                                        Approval
-                                    </button>`
-                            ]);
-                        });
-
-                        table.draw();
-                    }
-                },
-
-                complete: function () {
-                    $('#loading').hide();
-                },
-
-                error: function () {
-                    $('#loading').hide();
-                    Swal.fire('Error', 'Error loading setup inspection data', 'error');
-                }
-            });
-        });
-
-        /* ================================
-        CLEAR
-        ================================= */
-
-        $('#clearBtn').click(function () {
-            $('#filterForm')[0].reset();
-            $('#filterBtn').click();
-        });
-
-        /* ================================
-        APPROVAL ACTION
-        ================================= */
-
-        $(document).on('click', '.approval-btn', function () {
-
-            var button = $(this);
-            var row = button.closest('tr');
-
-            var workOrder = button.data('workorder');
-            var machine_id = button.data('machine_id');
-            var date = button.data('date');
-
-            var setupCount = parseInt(row.find('td').eq(4).text()) || 0;
-            var approvedCount = parseInt(row.find('.approved-count-input').val()) || 0;
-            var rejectedCount = parseInt(row.find('.rejected-count-input').val()) || 0;
-
-            if (approvedCount === 0 && rejectedCount === 0) {
-                Swal.fire('Error', 'Please enter Approved Count before approval', 'error');
-                return;
-            }
-
-            Swal.fire({
-                title: 'Confirm Approval?',
-                html: `
-                    <b>Setup Count:</b> ${setupCount}<br>
-                    <b>Approved Count:</b> ${approvedCount}<br>
-                    <b>Rejected Count:</b> ${rejectedCount}
-                `,
-                icon: 'question',
-                showCancelButton: true,
-                confirmButtonText: 'Yes, Approve',
-                cancelButtonText: 'Cancel'
-            }).then((result) => {
-
-                if (!result.isConfirmed) return;
-
-                button.prop('disabled', true).text('Processing...');
-                $('#loading').show();
-
-                $.ajax({
-                    url: "{% url 'approve_setup_workorder' %}",
-                    type: "POST",
-                    headers: { 'X-CSRFToken': getCSRFToken() },
-                    data: {
-                        work_order: workOrder,
-                        machine_id: machine_id,
-                        date: date,
-                        setup_count: setupCount,
-                        approved_count: approvedCount,
-                        rejected_count: rejectedCount
-                    },
-
-                    success: function (response) {
-
-                        Swal.fire({
-                            icon: 'success',
-                            title: 'Approved',
-                            text: response.message || 'Approval successful',
-                            timer: 1500,
-                            showConfirmButton: false
-                        });
-
-                        button.removeClass('btn-success')
-                            .addClass('btn-secondary')
-                            .text('Approved')
-                            .prop('disabled', true);
-
-                        row.find('.approved-count-input').prop('readonly', true);
-                    },
-
-                    error: function (xhr) {
-
-                        button.prop('disabled', false).text('Approval');
-
-                        Swal.fire(
-                            'Error',
-                            xhr.responseJSON?.error || 'Approval failed',
-                            'error'
-                        );
-                    },
-
-                    complete: function () {
-                        $('#loading').hide();
-                    }
-                });
-
-            });
-        });
-
-    });
-</script>
-
 {% endblock body %}
+
+{% block page_scripts %}
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<div id="setup-inspection-meta" hidden data-url-filter="{% url 'setup_inspection_filter' %}"
+    data-url-approve="{% url 'approve_setup_workorder' %}"></div>
+<script src="{% static 'internal/js/Quality/setup_inspection.js' %}"></script>
+{% endblock page_scripts %}

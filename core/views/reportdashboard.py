@@ -1,3 +1,4 @@
+"""Package/module `core.views.reportdashboard`."""
 from datetime import datetime, date, timedelta
 from django.shortcuts import render, redirect
 from django.http import JsonResponse
@@ -6,6 +7,7 @@ import json
 
 
 def reportdashboard(request):
+    """Reportdashboard."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
@@ -39,7 +41,6 @@ def reportdashboard(request):
         elif selected_shift == "3":  # Shift 3: 1:00 AM - 7:59 AM
             start_time = "01:00"
             end_time = "07:59"
-
     # ---------- DEFAULT TO CURRENT MONTH WHEN EMPTY ----------
     today = date.today()
     first_of_month = today.replace(day=1)
@@ -62,6 +63,7 @@ def reportdashboard(request):
 
     # ---------- SHIFT TIME RANGE FUNCTION ----------
     def get_shift_time_range(date_str, shift):
+        """Get Shift Time Range."""
         if shift == "1":  # 8:00 AM - 4:29 PM (same day)
             return (
                 datetime.strptime(f"{date_str} 08:00", "%Y-%m-%d %H:%M"),
@@ -98,6 +100,7 @@ def reportdashboard(request):
 
     # ---------- MACHINE FILTER ----------
     def build_machine_or_filter():
+        """Build Machine Or Filter."""
         if selected_machine:
             return [
                 {"machine_name": selected_machine},
@@ -192,7 +195,6 @@ def reportdashboard(request):
         stroke_match = {"timestamp": {"$gte": overall_start_dt, "$lte": overall_end_dt}}
         if machine_or:
             stroke_match["$or"] = machine_or
-
         stroke = list(
             stroke_col.aggregate(
                 [

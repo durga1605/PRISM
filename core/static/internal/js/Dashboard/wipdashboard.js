@@ -354,9 +354,54 @@ document.addEventListener("DOMContentLoaded", function () {
         '#partFilterForm button[type="submit"]',
     );
     const clearButton = document.getElementById("clear-filters-btn");
+    const processSelect = document.getElementById("process-select");
+    const partSelect = document.getElementById("part-select");
+    const allPartOptions = partSelect ? partSelect.innerHTML : "";
     function setButtonsDisabled(state) {
         if (applyButton) applyButton.disabled = state;
         if (clearButton) clearButton.disabled = state;
+    }
+
+    function rebuildPartOptions(parts) {
+        if (!partSelect) return;
+        const safeParts = Array.isArray(parts) ? parts : [];
+        const options = ['<option value="">All parts</option>'];
+        safeParts.forEach((part) => {
+            if (part) {
+                options.push(`<option value="${part}">${part}</option>`);
+            }
+        });
+        partSelect.innerHTML = options.join("");
+        partSelect.value = "";
+    }
+
+    // Dynamically filter parts based on selected process
+    if (processSelect && partSelect) {
+        processSelect.addEventListener("change", function () {
+            const selectedProcess = (processSelect.value || "").trim();
+            if (!selectedProcess) {
+                partSelect.innerHTML = allPartOptions;
+                partSelect.value = "";
+                return;
+            }
+
+            const partsUrl = `/wipdashboard/get-parts-for-process/?process=${encodeURIComponent(selectedProcess)}`;
+            fetch(partsUrl, {
+                method: "GET",
+                headers: {
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+            })
+                .then((resp) => resp.json())
+                .then((data) => {
+                    rebuildPartOptions(data.parts || []);
+                })
+                .catch((err) => {
+                    console.error("Failed to load parts for process", err);
+                    partSelect.innerHTML = allPartOptions;
+                    partSelect.value = "";
+                });
+        });
     }
 
     // --- AJAX filter submission (prevent full page reload) ---
@@ -509,6 +554,13 @@ document.addEventListener("DOMContentLoaded", function () {
                     if (document.getElementById("part-select"))
                         document.getElementById("part-select").value =
                             data.selected_part || "";
+                    if (document.getElementById("process-select"))
+                        document.getElementById("process-select").value =
+                            data.selected_process || "";
+                    if (!data.selected_process && partSelect) {
+                        partSelect.innerHTML = allPartOptions;
+                        partSelect.value = "";
+                    }
 
                     // Update counters + datasets + machines similar to apply handler
                     if (document.getElementById("total_production"))

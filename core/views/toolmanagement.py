@@ -12,6 +12,7 @@ from django.contrib import messages
 
 
 def tool_management_home(request):
+    """Tool Management Home."""
     return render(
         request,
         "Tool/tool_mainlayout.html",
@@ -20,6 +21,7 @@ def tool_management_home(request):
 
 @mongo_login_required
 def parent_table_view(request):
+    """Parent Table View."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -56,6 +58,7 @@ def parent_table_view(request):
 @csrf_exempt
 @mongo_login_required
 def add_parent_tool(request):
+    """Add Parent Tool."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_parent_master"]
@@ -100,6 +103,7 @@ def add_parent_tool(request):
 @csrf_exempt
 @mongo_login_required
 def update_parent_tool(request, id):
+    """Update Parent Tool."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -143,6 +147,7 @@ def update_parent_tool(request, id):
 
 @mongo_login_required
 def delete_parent_tool(request, parent_id):
+    """Delete Parent Tool."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -163,6 +168,7 @@ def delete_parent_tool(request, parent_id):
 
 @mongo_login_required
 def assemble_parent(request, parent_id):
+    """Assemble Parent."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -187,6 +193,7 @@ def assemble_parent(request, parent_id):
 @csrf_exempt
 @mongo_login_required
 def assemble_parent_tool(request, id):
+    """Assemble Parent Tool."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -220,6 +227,7 @@ def assemble_parent_tool(request, id):
 
 @mongo_login_required
 def child_table_view(request):
+    """Child Table View."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -254,6 +262,7 @@ def child_table_view(request):
 @csrf_exempt
 @mongo_login_required
 def add_child_tool(request):
+    """Add Child Tool."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_child_master"]
@@ -283,6 +292,7 @@ def add_child_tool(request):
 @csrf_exempt
 @mongo_login_required
 def update_child_tool(request, id):
+    """Update Child Tool."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -307,6 +317,7 @@ def update_child_tool(request, id):
 
 @mongo_login_required
 def delete_child_tool(request, child_id):
+    """Delete Child Tool."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -326,6 +337,7 @@ def delete_child_tool(request, child_id):
 @csrf_exempt
 @mongo_login_required
 def add_child_item(request, id):
+    """Add Child Item."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_child_items"]
@@ -353,6 +365,7 @@ def add_child_item(request, id):
 @csrf_exempt
 @mongo_login_required
 def update_child_item(request, id):
+    """Update Child Item."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_child_items"]
@@ -385,6 +398,7 @@ def update_child_item(request, id):
 
 @mongo_login_required
 def child_items_view(request, id):
+    """Child Items View."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -433,6 +447,7 @@ def child_items_view(request, id):
 
 @mongo_login_required
 def delete_child_item(request, id):
+    """Delete Child Item."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_child_items"]
@@ -449,6 +464,7 @@ def delete_child_item(request, id):
 
 @mongo_login_required
 def coil_table_view(request):
+    """Coil Table View."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_coil_master"]
@@ -484,6 +500,7 @@ def coil_table_view(request):
 @csrf_exempt
 @mongo_login_required
 def add_coil(request):
+    """Add Coil."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_coil_master"]
@@ -513,6 +530,7 @@ def add_coil(request):
 @csrf_exempt
 @mongo_login_required
 def update_coil(request, id):
+    """Update Coil."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_coil_master"]
@@ -535,6 +553,7 @@ def update_coil(request, id):
 
 @mongo_login_required
 def delete_coil(request, coil_id):
+    """Delete Coil."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -547,6 +566,7 @@ def delete_coil(request, coil_id):
 
 @mongo_login_required
 def coil_items_view(request, id):
+    """Coil Items View."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -587,6 +607,7 @@ def coil_items_view(request, id):
 @csrf_exempt
 @mongo_login_required
 def add_coil_item(request, id):
+    """Add Coil Item."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_coil_items"]
@@ -617,6 +638,7 @@ def add_coil_item(request, id):
 @csrf_exempt
 @mongo_login_required
 def update_coil_item(request, id):
+    """Update Coil Item."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_coil_items"]
@@ -649,6 +671,7 @@ def update_coil_item(request, id):
 
 @mongo_login_required
 def delete_coil_item(request, id):
+    """Delete Coil Item."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_coil_items"]
@@ -665,6 +688,7 @@ def delete_coil_item(request, id):
 
 @mongo_login_required
 def parent_assemble_view(request, id):
+    """Parent Assemble View."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 

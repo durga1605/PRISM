@@ -78,32 +78,7 @@
     </div>
 </div>
 
-<script>
-    document.addEventListener('DOMContentLoaded', () => {
-        const cellIdInput = document.querySelector('input[name="cell_id"]');
-        const cellNameInput = document.querySelector('#cell_name');
-
-        if (!cellIdInput || !cellNameInput) return;
-
-        cellIdInput.addEventListener('input', () => {
-            const cellId = cellIdInput.value.trim();
-
-            if (!cellId) {
-                cellNameInput.value = '';
-                return;
-            }
-
-            fetch(`/get_cell_name/?cell_id=${cellId}`)
-                .then(res => res.json())
-                .then(data => {
-                    cellNameInput.value = data.cell_name || '';
-                })
-                .catch(() => {
-                    cellNameInput.value = '';
-                });
-        });
-    });
-
-</script>
+<div id="cell-master-meta" class="d-none" data-url-get-cell-name="{% url 'get_cell_name' %}"></div>
+<script src="{% static 'internal/js/Cellmaster/cellmaster.js' %}"></script>
 
 {% endblock %}

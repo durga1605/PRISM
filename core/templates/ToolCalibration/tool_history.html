@@ -38,79 +38,9 @@
 <script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
 
-<script>
-    let activeMode = "production";
-    const productionTabBtn = document.getElementById("productionTabBtn");
-    const calibrationTabBtn = document.getElementById("calibrationTabBtn");
-
-    const productionColumns = [
-        { title: "S.No", formatter: "rownum", width: 70 },
-        { title: "Tool No", field: "tool_number" },
-        { title: "Production Qty", field: "qty" },
-        { title: "Production Date", field: "date" },
-        { title: "Saved At", field: "created_at" },
-    ];
-
-    const calibrationColumns = [
-        { title: "S.No", formatter: "rownum", width: 70 },
-        { title: "Tool No", field: "tool_number" },
-        { title: "Calibration Date", field: "calibration_date" },
-        { title: "Service By", field: "service_by" },
-        { title: "Issued Location", field: "issued_location" },
-        { title: "Status", field: "status" },
-        { title: "Duration (min)", field: "duration_minutes" },
-        { title: "Approved By", field: "approved_by" },
-        { title: "Saved At", field: "created_at" },
-    ];
-
-    const table = new Tabulator("#historyTable", {
-        layout: "fitColumns",
-        pagination: "local",
-        paginationSize: 10,
-        placeholder: "No history found",
-        columns: productionColumns,
-    });
-
-    function setActiveTab(mode) {
-        activeMode = mode;
-        productionTabBtn.classList.toggle("active", mode === "production");
-        calibrationTabBtn.classList.toggle("active", mode === "calibration");
-    }
-
-    function loadHistory(mode) {
-        setActiveTab(mode);
-        const nextColumns = mode === "production" ? productionColumns : calibrationColumns;
-        table.clearData();
-        table.redraw(true);
-
-        const applyColumns = table.setColumns(nextColumns);
-        const columnReady = applyColumns && typeof applyColumns.then === "function"
-            ? applyColumns
-            : Promise.resolve();
-
-        columnReady.then(() => {
-            table.redraw(true);
-            $.ajax({
-                url: `{% url 'tool_history_page' tool_number %}?ajax=1&mode=${mode}&_=${Date.now()}`,
-                method: "GET",
-                cache: false,
-                success: function (resp) {
-                    table.setData(resp.rows || []);
-                    table.redraw(true);
-                },
-                error: function () {
-                    table.setData([]);
-                    table.redraw(true);
-                }
-            });
-        });
-    }
-
-    productionTabBtn.addEventListener("click", () => loadHistory("production"));
-    calibrationTabBtn.addEventListener("click", () => loadHistory("calibration"));
-
-    window.addEventListener("load", () => loadHistory("production"));
-
-</script>
+<div id="tool-history-meta"
+    data-url-history-base="{% url 'tool_history_page' tool_number %}"
+    hidden></div>
+<script src="{% static 'internal/js/ToolCalibration/tool_history.js' %}"></script>
 
 {% endblock %}

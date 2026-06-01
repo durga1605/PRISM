@@ -13,7 +13,8 @@
     <div class="row g-3 mb-3" id="cell-cards-container">
         {% for project in project_cards %}
         <div class="col-12 col-sm-6 col-md-4 col-lg-3">
-            <a href="{% url 'machine_dashboard' %}?project={{ project|urlencode }}" class="text-decoration-none cell-selector-card">
+            <a href="{% url 'machine_dashboard' %}?project={{ project|urlencode }}"
+                class="text-decoration-none cell-selector-card">
                 <div class="cell-selector-card-body">
                     <div class="cell-selector-name">{{ project }}</div>
                 </div>

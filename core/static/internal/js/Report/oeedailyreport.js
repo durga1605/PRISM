@@ -5,6 +5,7 @@ const RIGHT_LOGO_URL = _meta.urlLogoRight;
 
 let leftLogoBase64 = null;
 let rightLogoBase64 = null;
+let logosLoading = null;
 
 function loadImageAsBase64(url) {
   return new Promise((resolve, reject) => {
@@ -22,45 +23,108 @@ function loadImageAsBase64(url) {
   });
 }
 
-$(document).ready(function () {
-  function setTodayDates() {
-    const today = new Date();
-    const yyyy = today.getFullYear();
-    const mm = String(today.getMonth() + 1).padStart(2, "0");
-    const dd = String(today.getDate()).padStart(2, "0");
-    const todayStr = `${yyyy}-${mm}-${dd}`;
-    $("#start-date").val(todayStr);
-    $("#end-date").val(todayStr);
+function ensureLogosLoaded() {
+  if (leftLogoBase64 && rightLogoBase64) {
+    return Promise.resolve();
   }
-  setTodayDates();
+  if (!logosLoading) {
+    logosLoading = Promise.all([
+      loadImageAsBase64(LEFT_LOGO_URL),
+      loadImageAsBase64(RIGHT_LOGO_URL),
+    ]).then(([left, right]) => {
+      leftLogoBase64 = left;
+      rightLogoBase64 = right;
+    });
+  }
+  return logosLoading;
+}
+
+function readInitialData() {
+  const el = document.getElementById("oee-initial-data");
+  if (!el || !el.textContent) {
+    return [];
+  }
+  try {
+    return JSON.parse(el.textContent);
+  } catch (e) {
+    return [];
+  }
+}
+
+function setDefaultDates() {
+  const start = _meta.defaultStart || "";
+  const end = _meta.defaultEnd || "";
+  if (start) {
+    $("#start-date").val(start);
+  }
+  if (end) {
+    $("#end-date").val(end);
+  }
+}
+
+function showTruncationWarning(truncated, maxRows) {
+  const existing = document.getElementById("oee-truncation-warning");
+  if (!truncated) {
+    if (existing) {
+      existing.remove();
+    }
+    return;
+  }
+  if (existing) {
+    return;
+  }
+  const alert = document.createElement("div");
+  alert.id = "oee-truncation-warning";
+  alert.className = "alert alert-warning py-2 mb-2";
+  alert.textContent = `Showing first ${maxRows} rows. Narrow the date range to see more.`;
+  const loading = document.getElementById("loading");
+  loading.parentNode.insertBefore(alert, loading);
+}
+
+const OEE_ROWS_PER_PAGE = 20;
+
+$(document).ready(function () {
+  setDefaultDates();
 
   const oeeTable = new Tabulator("#OeeDailyTable", {
     layout: "fitColumns",
     responsiveLayout: "collapse",
     placeholder: "No data found",
+    renderVertical: "basic",
+    autoResize: false,
     pagination: "local",
-    paginationSize: 25,
+    paginationSize: OEE_ROWS_PER_PAGE,
+    paginationSizeSelector: false,
     columns: [
       {
         title: "Date",
-        field: "created_at",
-        formatter: (c) => c.getValue()?.substring(0, 10),
+        field: "date",
+        formatter: (c) => {
+          const v = c.getValue() || c.getData().created_at;
+          return v ? String(v).substring(0, 10) : "";
+        },
       },
       { title: "Machine", field: "machine" },
       { title: "Overall OEE", field: "overall_oee", hozAlign: "center" },
       { title: "Availability (%)", field: "availability", hozAlign: "center" },
       { title: "Performance (%)", field: "performance", hozAlign: "center" },
       { title: "Quality (%)", field: "quality", hozAlign: "center" },
-      // { title: "Total Count", field: "total_count", hozAlign: "center" },
       { title: "Planned", field: "planned", hozAlign: "center" },
-      { title: "Actual", field: "actual", hozAlign: "center" },
+      { title: "Actual Count", field: "actual", hozAlign: "center" },
       { title: "Downtime (min)", field: "downtime", hozAlign: "center" },
     ],
   });
 
   function renderRows(data) {
-    oeeTable.replaceData(data || []);
+    try {
+      oeeTable.setData(data || []);
+    } catch (err) {
+      console.error("OEE table update failed:", err);
+      alert("Could not update the report table.");
+    }
   }
+
+  renderRows(readInitialData());
 
   $("#filterBtn").click(function () {
     $("#loading").removeClass("d-none");
@@ -75,20 +139,29 @@ $(document).ready(function () {
         "X-Requested-With": "XMLHttpRequest",
       },
       success: function (resp) {
+        if (resp.error) {
+          alert(resp.error);
+          return;
+        }
+        showTruncationWarning(resp.truncated, resp.max_rows);
         renderRows(resp.oee_results);
       },
       complete: function () {
         $("#loading").addClass("d-none");
       },
-      error: function () {
-        alert("Error loading report");
+      error: function (xhr) {
+        const msg =
+          xhr.responseJSON && xhr.responseJSON.error
+            ? xhr.responseJSON.error
+            : "Error loading report";
+        alert(msg);
       },
     });
   });
 
   $("#clearBtn").click(function () {
     $("#filterForm")[0].reset();
-    setTodayDates();
+    setDefaultDates();
     $("#filterBtn").click();
   });
 
@@ -99,45 +172,38 @@ $(document).ready(function () {
     });
   });
 
-  Promise.all([
-    loadImageAsBase64(LEFT_LOGO_URL),
-    loadImageAsBase64(RIGHT_LOGO_URL),
-  ]).then(([left, right]) => {
-    leftLogoBase64 = left;
-    rightLogoBase64 = right;
-  });
-
   $("#generatePdf").click(function (e) {
     e.preventDefault();
 
-    if (!leftLogoBase64 || !rightLogoBase64) {
-      alert("Logos are loading, try again");
-      return;
-    }
+    ensureLogosLoaded()
+      .then(function () {
+        oeeTable.download("pdf", "OEE_Daily_Report.pdf", {
+          orientation: "landscape",
+          title: " ",
+          autoTable: {
+            margin: { top: 65 },
+            styles: { fontSize: 8 },
+            headStyles: {
+              fillColor: [39, 55, 111],
+              textColor: 255,
+            },
+            didDrawPage: function (data) {
+              const doc = data.doc;
+              const pageWidth = doc.internal.pageSize.getWidth();
 
-    oeeTable.download("pdf", "OEE_Daily_Report.pdf", {
-      orientation: "landscape",
-      title: " ",
-      autoTable: {
-        margin: { top: 65 },
-        styles: { fontSize: 8 },
-        headStyles: {
-          fillColor: [39, 55, 111],
-          textColor: 255,
-        },
-        didDrawPage: function (data) {
-          const doc = data.doc;
-          const pageWidth = doc.internal.pageSize.getWidth();
+              doc.addImage(leftLogoBase64, "PNG", 20, 15, 55, 18);
+              doc.addImage(rightLogoBase64, "PNG", pageWidth - 75, 15, 55, 18);
 
-          doc.addImage(leftLogoBase64, "PNG", 20, 15, 55, 18);
-          doc.addImage(rightLogoBase64, "PNG", pageWidth - 75, 15, 55, 18);
-
-          doc.setFontSize(14);
-          doc.text("OEE DAILY REPORT", pageWidth / 2, 32, { align: "center" });
-        },
-      },
-    });
+              doc.setFontSize(14);
+              doc.text("OEE DAILY REPORT", pageWidth / 2, 32, {
+                align: "center",
+              });
+            },
+          },
+        });
+      })
+      .catch(function () {
+        alert("Could not load logos for PDF");
+      });
   });
-
-  $("#filterBtn").click();
 });

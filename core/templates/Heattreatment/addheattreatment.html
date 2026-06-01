@@ -1,45 +1,9 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
+<link rel="stylesheet" href="{% static 'internal/css/Heattreatment/addheattreatment.css' %}">
 {% block body %}
 
 <script src="{% static 'assets/js/sweetalert2@11.js' %}"></script>
-
-<style>
-    h3 {
-        color: rgb(86, 145, 194);
-        font-weight: 600;
-        margin-bottom: 20px;
-        font-size: 1.1rem;
-    }
-
-    .form-label {
-        font-size: 0.85rem;
-    }
-
-    .form-control {
-        font-size: 0.85rem;
-        padding: 0.25rem 0.5rem;
-        height: auto;
-    }
-
-    .btn {
-        font-size: 0.8rem;
-        padding: 0.3rem 0.6rem;
-    }
-
-    .card {
-        padding: 0.8rem;
-        margin-bottom: 1rem;
-    }
-
-    .row {
-        margin-bottom: 0.5rem;
-    }
-
-    .container-fluid {
-        padding: 1rem;
-    }
-</style>
 
 <div class="container-fluid content-inner mt-n5 p-3">
     <div class="row mt-4 align-items-center">
@@ -54,7 +18,7 @@
 
             <div class="row mt-3">
                 <div class="col text-end">
-                    <button type="button" class="btn btn-primary btn-sm" onclick="addProcess()">
+                    <button type="button" class="btn btn-primary btn-sm heat-add-process">
                         <i class="fa-solid fa-plus"></i> Add Process
                     </button>
                 </div>
@@ -73,209 +37,8 @@
     </div>
 </div>
 
-<script>
-    document.addEventListener("DOMContentLoaded", function () {
-        addProcess(); // Add one process initially
-    });
-
-    function createMachineRow(processIndex) {
-        return `
-            <div class="row machine-row">
-               <div class="col-lg-4">
-                    <label class="form-label fw-bold">Machine Name</label>
-                    <select class="form-control" name="machine_name_${processIndex}[]" required>
-                        <option value="">Select Machine</option>
-                        {% for machine in machines %}
-                            <option value="{{ machine }}">{{ machine }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="col-lg-3">
-                    <label class="form-label fw-bold">Status</label>
-                    <select class="form-control" name="status_${processIndex}[]" required>
-                        <option value="" selected disabled>Select</option>
-                        <option value="Active">Active</option>
-                        <option value="InActive">InActive</option>
-                    </select>
-                </div>
-                <div class="col-lg-3">
-                    <label class="form-label fw-bold">KG per Machine</label>
-                    <input type="number" step="0.01" class="form-control" name="capacity_kg_${processIndex}[]" placeholder="Enter KG" required />
-                </div>
-            
-                <div class="col-lg-2 d-flex align-items-end">
-                    <button type="button" class="btn btn-danger btn-sm" onclick="removeMachine(this)">
-                        <i class="fa-solid fa-trash"></i>
-                    </button>
-                </div>
-            </div>
-        `;
-    }
-
-    function addProcess() {
-        const containers = document.querySelectorAll(".component-container");
-        const lastSerial = containers.length;
-        const processIndex = lastSerial;
-
-        const container = document.createElement("div");
-        container.className = "card p-2 component-container";
-
-        container.innerHTML = `
-            <div class="row">
-                <div class="col-lg-2">
-                    <label class="form-label fw-bold">S. No</label>
-                    <input type="text" class="form-control" name="serial_no[]" value="${processIndex + 1}" readonly />
-                </div>
-                <div class="col-lg-5">
-                    <label class="form-label fw-bold">Process Name</label>
-                    <input type="text" class="form-control" name="process_name[]" placeholder="Enter Process Name" required />
-                </div>
-                <div class="col-lg-2 d-flex align-items-end justify-content-end">
-                    <button type="button" class="btn btn-danger btn-sm" onclick="removeContainer(this)">
-                        <i class="fa-solid fa-trash"></i> Remove Process
-                    </button>
-                </div>
-                <div class="col-lg-2 d-flex align-items-end justify-content-end">
-                    <button type="button" class="btn btn-success btn-sm" onclick="addMachine(this)">
-                        <i class="fa-solid fa-plus"></i> Add Machine
-                    </button>
-                </div>
-            </div>
-            <div class="machine-rows">
-                ${createMachineRow(processIndex)}
-            </div>
-        `;
-
-        document.getElementById("component-containers").appendChild(container);
-    }
-
-    function addMachine(button) {
-        const card = button.closest(".component-container");
-        const machineRows = card.querySelector(".machine-rows");
-        const processIndex = Array.from(document.querySelectorAll(".component-container")).indexOf(card);
-
-        const newRow = document.createElement("div");
-        newRow.innerHTML = createMachineRow(processIndex);
-        machineRows.appendChild(newRow.firstElementChild);
-    }
-
-    function removeMachine(button) {
-        const machineRows = button.closest(".machine-rows");
-        const rows = machineRows.querySelectorAll(".machine-row");
-
-        if (rows.length > 1) {
-            button.closest(".machine-row").remove();
-        } else {
-            Swal.fire({
-                icon: "warning",
-                title: "Required!",
-                text: "At least one machine entry is required.",
-            });
-        }
-    }
-
-    function removeContainer(button) {
-        const containers = document.querySelectorAll(".component-container");
-        if (containers.length > 1) {
-            button.closest(".component-container").remove();
-
-            // Reassign serials and name indexes
-            document.querySelectorAll(".component-container").forEach((card, index) => {
-                card.querySelector("input[name='serial_no[]']").value = index + 1;
-
-                card.querySelectorAll(".machine-row input, .machine-row select").forEach((field) => {
-                    const base = field.name.split("_")[0];
-                    field.name = `${base}_${index}[]`;
-                });
-            });
-        } else {
-            Swal.fire({
-                icon: "warning",
-                title: "Required!",
-                text: "At least one process entry is required.",
-            });
-        }
-    }
-
-    document.getElementById("projectForm").addEventListener("submit", function (event) {
-        event.preventDefault();
-
-        const processes = [];
-        const processContainers = document.querySelectorAll(".component-container");
-
-        for (const container of processContainers) {
-            const serialInput = container.querySelector("input[name='serial_no[]']");
-            const processInput = container.querySelector("input[name='process_name[]']");
-
-            if (!serialInput || !processInput) {
-                console.error("Missing process inputs.");
-                return;
-            }
-
-            const serial_no = serialInput.value;
-            const process_name = processInput.value;
-
-            const machineRows = container.querySelectorAll(".machine-row");
-            const machines = [];
-
-            for (const row of machineRows) {
-                const machine_name_input = row.querySelector("select[name^='machine_name_']");
-                const capacity_kg_input = row.querySelector("input[name^='capacity_kg_']");
-                const status_input = row.querySelector("select[name^='status_']");
-
-
-                if (!machine_name_input || !capacity_kg_input || !status_input) {
-                    console.error("Missing machine fields.");
-                    return;
-                }
-
-                machines.push({
-                    machine_name: machine_name_input.value,
-                    capacity_kg: capacity_kg_input.value,
-                    status: status_input.value,
-                });
-            }
-
-            processes.push({
-                serial_no,
-                process_name,
-                machines,
-            });
-        }
-
-        Swal.fire({
-            title: "Confirm Submission",
-            text: "Are you sure you want to submit this heat treatment process?",
-            icon: "question",
-            showCancelButton: true,
-            confirmButtonText: "Yes, Submit",
-            cancelButtonText: "Cancel",
-        }).then((result) => {
-            if (result.isConfirmed) {
-                fetch("{% url 'add_heattreatment' %}", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "X-CSRFToken": document.querySelector('[name=csrfmiddlewaretoken]').value,
-                    },
-                    body: JSON.stringify({
-                        heat_data: processes,
-                    }),
-                })
-                    .then((response) => {
-                        if (!response.ok) throw new Error("Network response was not ok");
-                        return response.json();
-                    })
-                    .then((data) => {
-                        Swal.fire("Success!", data.message || "Data saved!", "success");
-                    })
-                    .catch((error) => {
-                        Swal.fire("Error!", "There was a problem saving the data.", "error");
-                        console.error("Error:", error);
-                    });
-            }
-        });
-    });
-</script>
+{{ machines|json_script:"heat-add-machines-json" }}
+<div id="heat-add-meta" hidden data-url-submit="{% url 'add_heattreatment' %}"></div>
+<script src="{% static 'internal/js/Heattreatment/addheattreatment.js' %}"></script>
 
 {% endblock %}

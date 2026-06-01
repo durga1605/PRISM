@@ -61,17 +61,6 @@
 
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/js/plugins/datatables.min.js' %}"></script>
-<script>
-    $(document).ready(function () {
-        $('#Downtime').DataTable({
-            paging: true,
-            searching: true,
-            ordering: true,
-            info: true,
-            responsive: true
-        });
-        $('[data-toggle="tooltip"]').tooltip();
-    });
-</script>
+<script src="{% static 'internal/js/Downtime/downtimelist.js' %}"></script>
 
 {% endblock body %}

@@ -2,40 +2,8 @@
 
 {% load static %}
 
+<link rel="stylesheet" href="{% static 'internal/css/dashboard/employee-table.css' %}">
 {% block body %}
-<style>
-    .container {
-        background: #ffffff;
-        border-radius: 8px;
-        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-        padding: 20px;
-    }
-
-    h2 {
-        color: rgb(86, 145, 194);
-        font-weight: 700;
-        margin-bottom: 20px;
-    }
-
-    .dataTables_wrapper .dataTables_filter {
-        float: right;
-    }
-
-    .dataTables_wrapper .dataTables_paginate {
-        float: right;
-    }
-
-    .dataTables_wrapper .dataTables_info {
-        margin-top: 10px;
-        font-size: 13px;
-        color: #555;
-    }
-
-    .dataTables_wrapper .dataTables_length {
-        margin-top: 10px;
-    }
-</style>
-
 
 <div class="container mt-5">
     <h2 class="text-center">Employee Data</h2>
@@ -69,21 +37,8 @@
     </div>
 </div>
 
-<!-- Include required libraries in the correct order -->
-
-
-
-
-
-<script>
-    $(document).ready(function () {
-        $('#employeeTable').DataTable({
-            paging: true,
-            searching: true,
-            ordering: true,
-            info: true,
-            responsive: true
-        });
-    });
-</script>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/js/DataTables/datatables.min.js' %}"></script>
+<script src="{% static 'assets/js/jquerydatatable/dataTables.bootstrap5.min.js' %}"></script>
+<script src="{% static 'internal/js/dashboard/employee_table.js' %}"></script>
 {% endblock body %}

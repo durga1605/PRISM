@@ -1,3 +1,5 @@
+"""Package/module `core.views.Email`."""
+
 import json
 
 from django.http import JsonResponse
@@ -32,6 +34,7 @@ _CROSS_PLANT_CODE = "002"
 
 
 def _normalize_plant_code(value):
+    """Normalize Plant Code."""
     if value is None:
         return ""
     s = str(value).strip()
@@ -43,6 +46,7 @@ def _normalize_plant_code(value):
 
 
 def _get_selected_plant(request):
+    """Get Selected Plant."""
     plant_code = request.session.get("plant_code") or ""
     plant_code = _normalize_plant_code(plant_code)
     if not plant_code:
@@ -57,10 +61,12 @@ def _get_selected_plant(request):
 
 
 def _is_admin(request):
+    """Is Admin."""
     return str(request.session.get("role_id", "")) == _ADMIN_ROLE_ID
 
 
 def _can_access_all_plants(request):
+    """Is Admin."""
     """
     Business rule:
     - If selected plant is COE (002), allow all rows.
@@ -82,6 +88,7 @@ def _visible_plants(request):
 
 @mongo_login_required
 def email_page(request):
+    """Email Page."""
     plant_code, plant_name = _get_selected_plant(request)
     ctx = {
         "session_plant_code": plant_code,
@@ -94,6 +101,7 @@ def email_page(request):
 @mongo_login_required
 @require_GET
 def email_config_rows(request):
+    """Email Page."""
     category = (request.GET.get("category") or "").strip()
     if category not in ALLOWED_CATEGORIES:
         return JsonResponse({"error": "Invalid category"}, status=400)
@@ -148,6 +156,7 @@ def email_config_rows(request):
 @mongo_login_required
 @require_GET
 def email_config_detail(request):
+    """Email Config Detail."""
     category = (request.GET.get("category") or "").strip()
     requested_plant = _normalize_plant_code(request.GET.get("plant_code"))
     session_plant_code, session_plant_name = _get_selected_plant(request)
@@ -190,6 +199,7 @@ def email_config_detail(request):
 @mongo_login_required
 @require_POST
 def email_config_save(request):
+    """Email Config Save."""
     try:
         payload = json.loads(request.body.decode() or "{}")
     except json.JSONDecodeError:
@@ -260,6 +270,7 @@ def email_config_save(request):
 
 
 def _norm_email_field(v):
+    """Norm Email Field."""
     if v is None:
         return ""
     s = " ".join(str(v).split())

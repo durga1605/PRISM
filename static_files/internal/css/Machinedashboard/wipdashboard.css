@@ -1,0 +1,3 @@
+/* Deprecated: machine strip + popup + loader live in internal/css/Dashboard/wipdashboard.css.
+   The wipdashboard template used to link this file outside {% block body %}, which Django
+   does not render for child templates — those rules never reached the browser. */

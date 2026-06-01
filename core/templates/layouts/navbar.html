@@ -1,4 +1,5 @@
 {% load static %}
+{% load nav_tags %}
 
 
 <aside class="sidebar sidebar-default sidebar-white sidebar-base navs-rounded-all sidebar-mini">
@@ -7,12 +8,12 @@
 
             <div class="logo-main">
                 <div class="logo-normal">
-                    <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid" style="max-height: 30px;">
+                    <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid">
 
                 </div>
                 <div class="logo-mini">
                     <!-- Smaller gear for mini version -->
-                    <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid" style="max-height: 30px;">
+                    <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid">
 
                 </div>
             </div>
@@ -33,9 +34,10 @@
             <ul class="navbar-nav iq-main-menu" id="sidebar-menu">
                 <!--pms admin -->
                 {% if role_id == "9" %}
+                {% if nav_modules_enabled.tool_calibration %}
                 <li class="nav-item">
                     <a class="nav-link collapsed" data-bs-toggle="collapse" href="#tool_calib" role="button" aria-expanded="false">
-                        <i class="fa fa-user-shield me-2" style="font-size:18px;"></i>
+                        <i class="fa fa-user-shield me-2"></i>
                         <span class="item-name">Tool Calibration</span>
                         <i class="fa fa-chevron-down right-icon ms-auto"></i>
                     </a>
@@ -84,12 +86,14 @@
                     </ul>
                 </li>
                 {% endif %}
+                {% endif %}
                 <!--pms admin -->
                 {% if role_id == "4" %}
                 <!-- Project Section -->
+                {% if nav_modules_enabled.project %}
                 <li class="nav-item">
                     <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-project" role="button" aria-expanded="false" aria-controls="menu-project">
-                        <i class="fa fa-briefcase" style="font-size: 18px;"></i>
+                        <i class="fa fa-briefcase"></i>
                         <span class="item-name">Project</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -120,18 +124,18 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
 
+                {% if nav_modules_enabled.dashboard %}
                 <li class="nav-item">
-                    <a class="nav-link collapsed d-flex align-items-center justify-content-between" data-bs-toggle="collapse" href="#menu-dashboard" role="button" aria-expanded="false" aria-controls="menu-dashboard">
-                        <div>
-                            <i class="fas fa-chart-line"></i>
-                            <span class="item-name">Dashboard</span>
-                        </div>
-                        <i class="fas fa-chevron-down text-muted"></i>
+                    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-dashboard" role="button" aria-expanded="false" aria-controls="menu-dashboard">
+                        <i class="fas fa-chart-line"></i>
+                        <span class="item-name">Dashboard</span>
+                        <i class="right-icon fas fa-chevron-down"></i>
                     </a>
                     <ul class="sub-nav collapse" id="menu-dashboard" data-bs-parent="#sidebar-menu">
                         <li class="nav-item">
-                            <a class="nav-link" href="{% url 'machine_dashboard' %}">
+                            <a class="nav-link" href="{% url 'machine_dashboard_project_select' %}">
                                 <i class="fas fa-industry me-2 text-primary"></i>
                                 <span class="item-name">OEE Dashboard</span>
                             </a>
@@ -162,11 +166,13 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
 
                 <!-- Production Planning -->
+                {% if nav_modules_enabled.production_planning %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-plan" role="button" aria-expanded="false" aria-controls="menu-plan">
-                        <i class="fas fa-industry" style="font-size: 18px;"></i>
+                        <i class="fas fa-industry"></i>
                         <span class="item-name">Production Planning</span>
                         <i class="right-icon fas fa-chevron-down"></i>
                     </a>
@@ -197,11 +203,13 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
 
                 <!-- Downtime Section -->
+                {% if nav_modules_enabled.downtime %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-planning" role="button" aria-expanded="false" aria-controls="menu-planning">
-                        <i class="fa fa-calendar-check" style="font-size: 18px;"></i>
+                        <i class="fa fa-calendar-check"></i>
                         <span class="item-name">Downtime</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -220,31 +228,12 @@
                         </li>
                     </ul>
                 </li>
-                <li class="nav-item">
-                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-role" role="button" aria-expanded="false" aria-controls="menu-role">
-                        <i class="fa fa-user-shield" style="font-size: 18px;"></i>
-                        <span class="item-name">Role</span>
-                        <i class="right-icon fa fa-chevron-down"></i>
-                    </a>
-                    <ul class="sub-nav collapse" id="menu-role" data-bs-parent="#sidebar-menu">
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'createrole' %}">
-                                <i class="fa fa-user-cog text-success"></i>
-                                <span class="item-name">Create Role</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'assignrole' %}">
-                                <i class="fa fa-user-plus text-primary"></i>
-                                <span class="item-name">Assign Role</span>
-                            </a>
-                        </li>
-                    </ul>
-                </li>
+                {% endif %}
                 <!-- Add Machine -->
+                {% if nav_modules_enabled.machine %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-machine" role="button" aria-expanded="false" aria-controls="menu-machine">
-                        <i class="fa fa-gears" style="font-size: 18px;"></i>
+                        <i class="fa fa-gears"></i>
                         <span class="item-name">Machine</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -263,11 +252,14 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
 
+                {% include "layouts/navbar_costing.html" %}
                 <!-- Tool Management -->
+                {% if nav_modules_enabled.tool_management %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-tool" role="button" aria-expanded="false" aria-controls="menu-tool">
-                        <i class="fa fa-wrench" style="font-size: 18px;"></i>
+                        <i class="fa fa-wrench"></i>
                         <span class="item-name">Tool Management</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -280,9 +272,11 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.tool_calibration %}
                 <li class="nav-item">
                     <a class="nav-link collapsed" data-bs-toggle="collapse" href="#tool_calib" role="button" aria-expanded="false">
-                        <i class="fa fa-user-shield me-2" style="font-size:18px;"></i>
+                        <i class="fa fa-user-shield me-2"></i>
                         <span class="item-name">Tool Calibration</span>
                         <i class="fa fa-chevron-down right-icon ms-auto"></i>
                     </a>
@@ -330,11 +324,13 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
 
                 <!-- OEE Report Section -->
+                {% if nav_modules_enabled.report %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-oee" role="button" aria-expanded="false" aria-controls="menu-oee">
-                        <i class="fa fa-chart-bar" style="font-size: 18px;"></i>
+                        <i class="fa fa-chart-bar"></i>
                         <span class="item-name">Report</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -377,9 +373,11 @@
                         </li> {% endcomment %}
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.quality %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-quality" role="button" aria-expanded="false" aria-controls="menu-quality">
-                        <i class="fa fa-clipboard-check" style="font-size: 18px;"></i>
+                        <i class="fa fa-clipboard-check"></i>
                         <span class="item-name">Quality</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -402,10 +400,12 @@
 
                     </ul>
                 </li>
+                {% endif %}
 
+                {% if nav_modules_enabled.traceability %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-trace" role="button" aria-expanded="false" aria-controls="menu-trace">
-                        <i class="fa fa-project-diagram" style="font-size: 18px;"></i>
+                        <i class="fa fa-project-diagram"></i>
                         <span class="item-name">Traceability</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -418,10 +418,12 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
 
+                {% if nav_modules_enabled.packing %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-packing" role="button" aria-expanded="false" aria-controls="menu-packing">
-                        <i class="fa fa-calendar-check" style="font-size: 18px;"></i>
+                        <i class="fa fa-calendar-check"></i>
                         <span class="item-name">Packing</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -446,9 +448,11 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.final_assembly %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-finalass" role="button" aria-expanded="false" aria-controls="menu-finalass">
-                        <i class="fa fa-calendar-check" style="font-size: 18px;"></i>
+                        <i class="fa fa-calendar-check"></i>
                         <span class="item-name">Final Assembly</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -461,6 +465,50 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                <!-- Furnace -->
+                {% if nav_modules_enabled.furnace %}
+                <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-furnace" role="button" aria-expanded="false" aria-controls="menu-furnace">
+                        <i class="fa fa-fire"></i>
+                        <span class="item-name">Furnace</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-furnace" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_utilization' %}">
+                                <i class="fa fa-chart-line text-primary"></i>
+                                <span class="item-name">Utilization Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_energy' %}">
+                                <i class="fa fa-bolt text-warning"></i>
+                                <span class="item-name">Energy Monitoring</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_charge' %}">
+                                <i class="fa fa-weight-hanging text-info"></i>
+                                <span class="item-name">Charge Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_loading' %}">
+                                <i class="fa fa-truck-loading text-success"></i>
+                                <span class="item-name">Loading Time Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_cycle' %}">
+                                <i class="fa fa-sync-alt text-secondary"></i>
+                                <span class="item-name">Cycle Time Analysis</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% endif %}
+                {% if nav_modules_enabled.email %}
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'email' %}">
                         <i class="fa fa-envelope text-warning"></i>
@@ -468,15 +516,18 @@
                     </a>
                 </li>
                 {% endif %}
+                {% include "layouts/navbar_settings.html" %}
+                {% endif %}
 
 
 
                 <!--Plant Manager and Admin Role -->
                 {% if role_id == "2" %}
                 <!-- Project Section -->
+                {% if nav_modules_enabled.project %}
                 <li class="nav-item">
                     <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-project" role="button" aria-expanded="false" aria-controls="menu-project">
-                        <i class="fa fa-briefcase" style="font-size: 18px;"></i>
+                        <i class="fa fa-briefcase"></i>
                         <span class="item-name">Project</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -507,18 +558,18 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
 
+                {% if nav_modules_enabled.dashboard %}
                 <li class="nav-item">
-                    <a class="nav-link collapsed d-flex align-items-center justify-content-between" data-bs-toggle="collapse" href="#menu-dashboard" role="button" aria-expanded="false" aria-controls="menu-dashboard">
-                        <div>
-                            <i class="fas fa-chart-line"></i>
-                            <span class="item-name">Dashboard</span>
-                        </div>
-                        <i class="fas fa-chevron-down text-muted"></i>
+                    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-dashboard" role="button" aria-expanded="false" aria-controls="menu-dashboard">
+                        <i class="fas fa-chart-line"></i>
+                        <span class="item-name">Dashboard</span>
+                        <i class="right-icon fas fa-chevron-down"></i>
                     </a>
                     <ul class="sub-nav collapse" id="menu-dashboard" data-bs-parent="#sidebar-menu">
                         <li class="nav-item">
-                            <a class="nav-link" href="{% url 'machine_dashboard' %}">
+                            <a class="nav-link" href="{% url 'machine_dashboard_project_select' %}">
                                 <i class="fas fa-industry me-2 text-primary"></i>
                                 <span class="item-name">OEE Dashboard</span>
                             </a>
@@ -561,54 +612,13 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
 
-                <li class="nav-item">
-                    <a class="nav-link collapsed d-flex align-items-center justify-content-between" data-bs-toggle="collapse" href="#furnace-dashboard" role="button" aria-expanded="false" aria-controls="furnace-dashboard">
-                        <div>
-                            <i class="fas fa-chart-line"></i>
-                            <span class="item-name">Furnace Dashboard</span>
-                        </div>
-                        <i class="fas fa-chevron-down text-muted"></i>
-                    </a>
-                    <ul class="sub-nav collapse" id="furnace-dashboard" data-bs-parent="#sidebar-menu">
-                        <!-- <li class="nav-item">
-                            <a class="nav-link" href="{% url 'furnace_utilization' %}">
-                                <i class="fas fa-industry me-2 text-primary"></i>
-                                <span class="item-name">Furnace Utilization</span>
-                            </a>
-                        </li> -->
-
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'furnace_energy' %}">
-                                <i class="fas fa-bolt me-2 text-warning"></i>
-                                <span class="item-name">Energy Dashboard</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'furnace_charge' %}">
-                                <i class="fas fa-project-diagram me-2 text-success"></i>
-                                <span class="item-name">Charge Analysis</span>
-                            </a>
-                        </li>
-
-                        <!-- <li class="nav-item">
-                            <a class="nav-link" href="{% url 'furnace_loading' %}">
-                                <i class="fas fa-clock me-2 text-info"></i>
-                                <span class="item-name">Loading Time Analysis</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'furnace_cycle' %}">
-                                <i class="fas fa-hourglass-half me-2 text-primary"></i>
-                                <span class="item-name">Cycle Time Analysis</span>
-                            </a>
-                        </li> -->
-                    </ul>
-                </li>
                 <!-- Production Planning -->
+                {% if nav_modules_enabled.production_planning %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-plan" role="button" aria-expanded="false" aria-controls="menu-plan">
-                        <i class="fas fa-industry" style="font-size: 18px;"></i>
+                        <i class="fas fa-industry"></i>
                         <span class="item-name">Production Planning</span>
                         <i class="right-icon fas fa-chevron-down"></i>
                     </a>
@@ -639,11 +649,13 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
 
                 <!-- Downtime Section -->
+                {% if nav_modules_enabled.downtime %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-planning" role="button" aria-expanded="false" aria-controls="menu-planning">
-                        <i class="fa fa-calendar-check" style="font-size: 18px;"></i>
+                        <i class="fa fa-calendar-check"></i>
                         <span class="item-name">Downtime</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -662,34 +674,13 @@
                         </li>
                     </ul>
                 </li>
-
-                <!-- Role Management -->
-                <li class="nav-item">
-                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-role" role="button" aria-expanded="false" aria-controls="menu-role">
-                        <i class="fa fa-user-shield" style="font-size: 18px;"></i>
-                        <span class="item-name">Role</span>
-                        <i class="right-icon fa fa-chevron-down"></i>
-                    </a>
-                    <ul class="sub-nav collapse" id="menu-role" data-bs-parent="#sidebar-menu">
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'createrole' %}">
-                                <i class="fa fa-user-cog text-success"></i>
-                                <span class="item-name">Create Role</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'assignrole' %}">
-                                <i class="fa fa-user-plus text-primary"></i>
-                                <span class="item-name">Assign Role</span>
-                            </a>
-                        </li>
-                    </ul>
-                </li>
+                {% endif %}
 
                 <!-- Add Machine -->
+                {% if nav_modules_enabled.machine %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-machine" role="button" aria-expanded="false" aria-controls="menu-machine">
-                        <i class="fa fa-gears" style="font-size: 18px;"></i>
+                        <i class="fa fa-gears"></i>
                         <span class="item-name">Machine</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -708,10 +699,12 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
 
+                {% if nav_modules_enabled.cell_master %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-cell" role="button" aria-expanded="false" aria-controls="menu-cell">
-                        <i class="fa fa-th-large" style="font-size: 18px;"></i>
+                        <i class="fa fa-th-large"></i>
                         <span class="item-name">Cell Master</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -726,54 +719,13 @@
                         </li>
                     </ul>
                 </li>
-                <li class="nav-item">
-                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-cost" role="button" aria-expanded="false" aria-controls="menu-cost">
-                        <i class="fa fa-hand-holding-dollar" style="font-size: 18px;"></i>
-                        <span class="item-name">Machine Costing</span>
-                        <i class="right-icon fa fa-chevron-down"></i>
-                    </a>
-                    <ul class="sub-nav collapse" id="menu-cost" data-bs-parent="#sidebar-menu">
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'add_cost' %}">
-                                <i class="fa fa-plus text-success"></i>
-                                <span class="item-name">Add Machine Cost</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'machinecostreport' %}">
-                                <i class="fa fa-list-alt text-info"></i>
-                                <span class="item-name">Machine Cost Report</span>
-                            </a>
-                        </li>
-                    </ul>
-                </li>
-
-                <!-- Part Costing -->
-                <li class="nav-item">
-                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-part-cost" role="button" aria-expanded="false" aria-controls="menu-part-cost">
-                        <i class="fa fa-box" style="font-size: 18px;"></i>
-                        <span class="item-name">Part Costing</span>
-                        <i class="right-icon fa fa-chevron-down"></i>
-                    </a>
-                    <ul class="sub-nav collapse" id="menu-part-cost" data-bs-parent="#sidebar-menu">
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'addpartcost' %}">
-                                <i class="fa fa-plus text-success"></i>
-                                <span class="item-name">Add Part Cost</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'partcostreport' %}">
-                                <i class="fa fa-list-alt text-info"></i>
-                                <span class="item-name">Part Cost Report</span>
-                            </a>
-                        </li>
-                    </ul>
-                </li>
+                {% endif %}
+                {% include "layouts/navbar_costing.html" %}
                 <!-- Tool Management -->
+                {% if nav_modules_enabled.tool_management %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-tool" role="button" aria-expanded="false" aria-controls="menu-tool">
-                        <i class="fa fa-wrench" style="font-size: 18px;"></i>
+                        <i class="fa fa-wrench"></i>
                         <span class="item-name">Tool Management</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -786,9 +738,11 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.tool_calibration %}
                 <li class="nav-item">
                     <a class="nav-link collapsed" data-bs-toggle="collapse" href="#tool_calib" role="button" aria-expanded="false">
-                        <i class="fa fa-user-shield me-2" style="font-size:18px;"></i>
+                        <i class="fa fa-user-shield me-2"></i>
                         <span class="item-name">Tool Calibration</span>
                         <i class="fa fa-chevron-down right-icon ms-auto"></i>
                     </a>
@@ -836,18 +790,13 @@
                         </li>
                     </ul>
                 </li>
-
-                <li class="nav-item">
-                    <a class="nav-link" href="{% url 'devices' %}">
-                        <i class="fas fa-network-wired me-2"></i>
-                        <span class="item-name">Device Status</span>
-                    </a>
-                </li>
+                {% endif %}
 
                 <!-- OEE Report Section -->
+                {% if nav_modules_enabled.report %}
                 <li class="nav-item">
                     <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-oee" role="button" aria-expanded="false">
-                        <i class="fa fa-chart-pie me-2" style="font-size:18px;"></i>
+                        <i class="fa fa-chart-pie me-2"></i>
                         <span class="item-name">Report</span>
                         <i class="fa fa-chevron-down right-icon ms-auto"></i>
                     </a>
@@ -904,10 +853,12 @@
 
                     </ul>
                 </li>
+                {% endif %}
 
+                {% if nav_modules_enabled.quality %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-quality" role="button" aria-expanded="false" aria-controls="menu-quality">
-                        <i class="fa fa-clipboard-check" style="font-size: 18px;"></i>
+                        <i class="fa fa-clipboard-check"></i>
                         <span class="item-name">Quality</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -930,10 +881,12 @@
 
                     </ul>
                 </li>
+                {% endif %}
 
+                {% if nav_modules_enabled.traceability %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-trace" role="button" aria-expanded="false" aria-controls="menu-trace">
-                        <i class="fa fa-project-diagram" style="font-size: 18px;"></i>
+                        <i class="fa fa-project-diagram"></i>
                         <span class="item-name">Traceability</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -946,9 +899,11 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.packing %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-packing" role="button" aria-expanded="false" aria-controls="menu-packing">
-                        <i class="fa fa-calendar-check" style="font-size: 18px;"></i>
+                        <i class="fa fa-calendar-check"></i>
                         <span class="item-name">Packing</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -973,9 +928,11 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.final_assembly %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-finalass" role="button" aria-expanded="false" aria-controls="menu-finalass">
-                        <i class="fa fa-calendar-check" style="font-size: 18px;"></i>
+                        <i class="fa fa-calendar-check"></i>
                         <span class="item-name">Final Assembly</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -988,7 +945,51 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                <!-- Furnace -->
+                {% if nav_modules_enabled.furnace %}
+                <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-furnace" role="button" aria-expanded="false" aria-controls="menu-furnace">
+                        <i class="fa fa-fire"></i>
+                        <span class="item-name">Furnace</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-furnace" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_utilization' %}">
+                                <i class="fa fa-chart-line text-primary"></i>
+                                <span class="item-name">Utilization Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_energy' %}">
+                                <i class="fa fa-bolt text-warning"></i>
+                                <span class="item-name">Energy Monitoring</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_charge' %}">
+                                <i class="fa fa-weight-hanging text-info"></i>
+                                <span class="item-name">Charge Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_loading' %}">
+                                <i class="fa fa-truck-loading text-success"></i>
+                                <span class="item-name">Loading Time Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_cycle' %}">
+                                <i class="fa fa-sync-alt text-secondary"></i>
+                                <span class="item-name">Cycle Time Analysis</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% endif %}
 
+                {% if nav_modules_enabled.email %}
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'email' %}">
                         <i class="fa fa-envelope text-warning"></i>
@@ -996,12 +997,15 @@
                     </a>
                 </li>
                 {% endif %}
+                {% include "layouts/navbar_settings.html" %}
+                {% endif %}
 
                 <!-- Heat Treatment Section for Heat Treatment Role -->
                 {% if role_id == "5" %}
+                {% if nav_modules_enabled.project %}
                 <li class="nav-item">
                     <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-project" role="button" aria-expanded="false" aria-controls="menu-project">
-                        <i class="fa fa-briefcase" style="font-size: 18px;"></i>
+                        <i class="fa fa-briefcase"></i>
                         <span class="item-name">Project</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -1023,10 +1027,12 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
 
+                {% if nav_modules_enabled.report %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-oee" role="button" aria-expanded="false" aria-controls="menu-oee">
-                        <i class="fa fa-chart-pie" style="font-size: 18px;"></i>
+                        <i class="fa fa-chart-pie"></i>
                         <span class="item-name">Report</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -1040,61 +1046,22 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.email %}
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'email' %}">
                         <i class="fa fa-envelope text-warning"></i>
                         <span class="item-name">Email</span>
                     </a>
                 </li>
+                {% endif %}
 
                 {% endif %}
 
                 <!-- Costing Section for Costing Role -->
                 {% if role_id == "3" %}
-                <li class="nav-item">
-                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-cost" role="button" aria-expanded="false" aria-controls="menu-cost">
-                        <i class="fa fa-hand-holding-dollar" style="font-size: 18px;"></i>
-                        <span class="item-name">Machine Costing</span>
-                        <i class="right-icon fa fa-chevron-down"></i>
-                    </a>
-                    <ul class="sub-nav collapse" id="menu-cost" data-bs-parent="#sidebar-menu">
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'add_cost' %}">
-                                <i class="fa fa-plus text-success"></i>
-                                <span class="item-name">Add Machine Cost</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'machinecostreport' %}">
-                                <i class="fa fa-list-alt text-info"></i>
-                                <span class="item-name">Machine Cost Report</span>
-                            </a>
-                        </li>
-                    </ul>
-                </li>
-
-                <!-- Part Costing -->
-                <li class="nav-item">
-                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-part-cost" role="button" aria-expanded="false" aria-controls="menu-part-cost">
-                        <i class="fa fa-box" style="font-size: 18px;"></i>
-                        <span class="item-name">Part Costing</span>
-                        <i class="right-icon fa fa-chevron-down"></i>
-                    </a>
-                    <ul class="sub-nav collapse" id="menu-part-cost" data-bs-parent="#sidebar-menu">
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'addpartcost' %}">
-                                <i class="fa fa-plus text-success"></i>
-                                <span class="item-name">Add Part Cost</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'partcostreport' %}">
-                                <i class="fa fa-list-alt text-info"></i>
-                                <span class="item-name">Part Cost Report</span>
-                            </a>
-                        </li>
-                    </ul>
-                </li>
+                {% include "layouts/navbar_costing.html" %}
+                {% if nav_modules_enabled.email %}
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'email' %}">
                         <i class="fa fa-envelope text-warning"></i>
@@ -1102,20 +1069,20 @@
                     </a>
                 </li>
                 {% endif %}
+                {% endif %}
 
                 <!-- QualityAdmin Role -->
                 {% if role_id == "6" %}
+                {% if nav_modules_enabled.dashboard %}
                 <li class="nav-item">
-                    <a class="nav-link collapsed d-flex align-items-center justify-content-between" data-bs-toggle="collapse" href="#menu-dashboard" role="button" aria-expanded="false" aria-controls="menu-dashboard">
-                        <div>
-                            <i class="fas fa-chart-line"></i>
-                            <span class="item-name">Dashboard</span>
-                        </div>
-                        <i class="fas fa-chevron-down text-muted"></i>
+                    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-dashboard" role="button" aria-expanded="false" aria-controls="menu-dashboard">
+                        <i class="fas fa-chart-line"></i>
+                        <span class="item-name">Dashboard</span>
+                        <i class="right-icon fas fa-chevron-down"></i>
                     </a>
                     <ul class="sub-nav collapse" id="menu-dashboard" data-bs-parent="#sidebar-menu">
                         <li class="nav-item">
-                            <a class="nav-link" href="{% url 'machine_dashboard' %}">
+                            <a class="nav-link" href="{% url 'machine_dashboard_project_select' %}">
                                 <i class="fas fa-industry me-2 text-primary"></i>
                                 <span class="item-name">OEE Dashboard</span>
                             </a>
@@ -1134,9 +1101,11 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.quality %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-quality" role="button" aria-expanded="false" aria-controls="menu-quality">
-                        <i class="fa fa-clipboard-check" style="font-size: 18px;"></i>
+                        <i class="fa fa-clipboard-check"></i>
                         <span class="item-name">Quality</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -1159,27 +1128,29 @@
 
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.email %}
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'email' %}">
                         <i class="fa fa-envelope text-warning"></i>
                         <span class="item-name">Email</span>
                     </a>
                 </li>
+                {% endif %}
 
                 {% endif %}
 
                 {% if role_id == "7" %}
+                {% if nav_modules_enabled.dashboard %}
                 <li class="nav-item">
-                    <a class="nav-link collapsed d-flex align-items-center justify-content-between" data-bs-toggle="collapse" href="#menu-dashboard" role="button" aria-expanded="false" aria-controls="menu-dashboard">
-                        <div>
-                            <i class="fas fa-chart-line"></i>
-                            <span class="item-name">Dashboard</span>
-                        </div>
-                        <i class="fas fa-chevron-down text-muted"></i>
+                    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-dashboard" role="button" aria-expanded="false" aria-controls="menu-dashboard">
+                        <i class="fas fa-chart-line"></i>
+                        <span class="item-name">Dashboard</span>
+                        <i class="right-icon fas fa-chevron-down"></i>
                     </a>
                     <ul class="sub-nav collapse" id="menu-dashboard" data-bs-parent="#sidebar-menu">
                         <li class="nav-item">
-                            <a class="nav-link" href="{% url 'machine_dashboard' %}">
+                            <a class="nav-link" href="{% url 'machine_dashboard_project_select' %}">
                                 <i class="fas fa-industry me-2 text-primary"></i>
                                 <span class="item-name">OEE Dashboard</span>
                             </a>
@@ -1198,9 +1169,11 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.report %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-oee" role="button" aria-expanded="false" aria-controls="menu-oee">
-                        <i class="fa fa-chart-pie" style="font-size: 18px;"></i>
+                        <i class="fa fa-chart-pie"></i>
                         <span class="item-name">Report</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -1215,9 +1188,11 @@
 
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.traceability %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-trace" role="button" aria-expanded="false" aria-controls="menu-trace">
-                        <i class="fa fa-project-diagram" style="font-size: 18px;"></i>
+                        <i class="fa fa-project-diagram"></i>
                         <span class="item-name">Traceability</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -1230,9 +1205,11 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.packing %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-packing" role="button" aria-expanded="false" aria-controls="menu-packing">
-                        <i class="fa fa-calendar-check" style="font-size: 18px;"></i>
+                        <i class="fa fa-calendar-check"></i>
                         <span class="item-name">Packing</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -1257,9 +1234,11 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.final_assembly %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-finalass" role="button" aria-expanded="false" aria-controls="menu-finalass">
-                        <i class="fa fa-calendar-check" style="font-size: 18px;"></i>
+                        <i class="fa fa-calendar-check"></i>
                         <span class="item-name">Final Assembly</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -1272,6 +1251,50 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                <!-- Furnace -->
+                {% if nav_modules_enabled.furnace %}
+                <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-furnace" role="button" aria-expanded="false" aria-controls="menu-furnace">
+                        <i class="fa fa-fire"></i>
+                        <span class="item-name">Furnace</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-furnace" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_utilization' %}">
+                                <i class="fa fa-chart-line text-primary"></i>
+                                <span class="item-name">Utilization Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_energy' %}">
+                                <i class="fa fa-bolt text-warning"></i>
+                                <span class="item-name">Energy Monitoring</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_charge' %}">
+                                <i class="fa fa-weight-hanging text-info"></i>
+                                <span class="item-name">Charge Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_loading' %}">
+                                <i class="fa fa-truck-loading text-success"></i>
+                                <span class="item-name">Loading Time Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_cycle' %}">
+                                <i class="fa fa-sync-alt text-secondary"></i>
+                                <span class="item-name">Cycle Time Analysis</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% endif %}
+                {% if nav_modules_enabled.email %}
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'email' %}">
                         <i class="fa fa-envelope text-warning"></i>
@@ -1279,13 +1302,15 @@
                     </a>
                 </li>
                 {% endif %}
+                {% endif %}
 
 
                 {% if role_id == "8" %}
                 <!-- Tool Management -->
+                {% if nav_modules_enabled.tool_management %}
                 <li class="nav-item">
                     <a class="nav-link" data-bs-toggle="collapse" href="#menu-tool" role="button" aria-expanded="false" aria-controls="menu-tool">
-                        <i class="fa fa-wrench" style="font-size: 18px;"></i>
+                        <i class="fa fa-wrench"></i>
                         <span class="item-name">Tool Management</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
@@ -1298,9 +1323,11 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.tool_calibration %}
                 <li class="nav-item">
                     <a class="nav-link collapsed" data-bs-toggle="collapse" href="#tool_calib" role="button" aria-expanded="false">
-                        <i class="fa fa-user-shield me-2" style="font-size:18px;"></i>
+                        <i class="fa fa-user-shield me-2"></i>
                         <span class="item-name">Tool Calibration</span>
                         <i class="fa fa-chevron-down right-icon ms-auto"></i>
                     </a>
@@ -1348,12 +1375,15 @@
                         </li>
                     </ul>
                 </li>
+                {% endif %}
+                {% if nav_modules_enabled.email %}
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'email' %}">
                         <i class="fa fa-envelope text-warning"></i>
                         <span class="item-name">Email</span>
                     </a>
                 </li>
+                {% endif %}
                 {% endif %}
 
 

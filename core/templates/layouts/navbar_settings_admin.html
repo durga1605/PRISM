@@ -1,0 +1,19 @@
+{% load nav_tags %}
+{% if is_nav_admin %}
+<li class="nav-item">
+    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-settings" role="button"
+        aria-expanded="false" aria-controls="menu-settings">
+        <i class="fa fa-cog"></i>
+        <span class="item-name">Settings</span>
+        <i class="right-icon fa fa-chevron-down"></i>
+    </a>
+    <ul class="sub-nav collapse" id="menu-settings" data-bs-parent="#sidebar-menu">
+        <li class="nav-item">
+            <a class="nav-link" href="{% url 'module_settings' %}">
+                <i class="fa fa-sliders-h text-primary"></i>
+                <span class="item-name">Module Settings</span>
+            </a>
+        </li>
+    </ul>
+</li>
+{% endif %}

@@ -1,0 +1,405 @@
+/* --- style block 1 (from template) --- */
+:root {
+        --primary-color: #4f46e5;
+        --secondary-color: #6366f1;
+        --success-color: #10b981;
+        --warning-color: #f59e0b;
+        --danger-color: #ef4444;
+        --info-color: #0ea5e9;
+        --dark-color: #1f2937;
+        --light-bg: #f9fafb;
+        --card-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
+    }
+
+    .planning-container {
+        padding: 20px;
+        background: var(--light-bg);
+        min-height: calc(100vh - 60px);
+    }
+
+    .page-header {
+        background: white;
+        padding: 18px 22px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+        border: 1px solid #e5e7eb;
+    }
+
+    .page-header h2 {
+        margin: 0;
+        font-weight: 600;
+        font-size: 1.75rem;
+    }
+
+    .page-header p {
+        margin: 5px 0 0 0;
+        opacity: 0.9;
+    }
+
+    .card {
+        border: none;
+        border-radius: 12px;
+        box-shadow: var(--card-shadow);
+        margin-bottom: 20px;
+        transition: transform 0.2s;
+    }
+
+    .card:hover {
+        transform: translateY(-2px);
+    }
+
+    .card-header {
+        background: white;
+        border-bottom: 2px solid #e5e7eb;
+        padding: 15px 20px;
+        font-weight: 600;
+        color: var(--dark-color);
+        border-radius: 12px 12px 0 0 !important;
+    }
+
+    .upload-zone {
+        border: 2px dashed #d1d5db;
+        border-radius: 12px;
+        padding: 40px;
+        text-align: center;
+        background: #fafafa;
+        transition: all 0.3s;
+        cursor: pointer;
+    }
+
+    .upload-zone:hover {
+        border-color: var(--primary-color);
+        background: #f0f9ff;
+    }
+
+    .upload-zone.dragover {
+        border-color: var(--primary-color);
+        background: #e0e7ff;
+    }
+
+    .upload-icon {
+        font-size: 48px;
+        color: var(--primary-color);
+        margin-bottom: 15px;
+    }
+
+    .btn-primary {
+        background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+        border: none;
+        padding: 10px 25px;
+        border-radius: 8px;
+        font-weight: 500;
+        transition: all 0.3s;
+    }
+
+    .btn-primary:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(79, 70, 229, 0.4);
+    }
+
+    .btn-success {
+        background: linear-gradient(135deg, var(--success-color), #059669);
+        border: none;
+    }
+
+    .btn-danger {
+        background: linear-gradient(135deg, var(--danger-color), #dc2626);
+        border: none;
+    }
+
+    .stat-card {
+        background: white;
+        border-radius: 12px;
+        padding: 20px;
+        text-align: center;
+        box-shadow: var(--card-shadow);
+        transition: transform 0.2s;
+    }
+
+    .stat-card:hover {
+        transform: translateY(-4px);
+    }
+
+    .stat-icon {
+        width: 50px;
+        height: 50px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto 10px;
+        font-size: 24px;
+    }
+
+    .stat-value {
+        font-size: 28px;
+        font-weight: 700;
+        color: var(--dark-color);
+    }
+
+    .stat-label {
+        color: #6b7280;
+        font-size: 14px;
+    }
+
+    .data-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+    }
+
+    .data-table thead th {
+        background: #f3f4f6;
+        padding: 12px;
+        font-weight: 600;
+        color: var(--dark-color);
+        text-align: left;
+        border-bottom: 2px solid #e5e7eb;
+    }
+
+    .data-table tbody tr {
+        transition: background 0.2s;
+    }
+
+    .data-table tbody tr:hover {
+        background: #f9fafb;
+    }
+
+    .data-table td {
+        padding: 12px;
+        border-bottom: 1px solid #e5e7eb;
+    }
+
+    .status-badge {
+        font-weight: 600;
+        padding: 5px 10px;
+        font-size: 12px;
+    }
+
+    .status-completed {
+        background: #d1fae5;
+        color: #065f46;
+    }
+
+    .status-progress {
+        background: #fef3c7;
+        color: #92400e;
+    }
+
+    .status-pending {
+        background: #fee2e2;
+        color: #991b1b;
+    }
+
+    .progress-bar {
+        height: 8px;
+        border-radius: 4px;
+        background: #e5e7eb;
+    }
+
+    .progress-fill {
+        height: 100%;
+        border-radius: 4px;
+        transition: width 0.5s ease;
+    }
+
+    .filter-section {
+        background: white;
+        padding: 20px;
+        border-radius: 12px;
+        margin-bottom: 20px;
+        box-shadow: var(--card-shadow);
+    }
+
+    .form-control,
+    .form-select {
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+        padding: 10px 15px;
+    }
+
+    .form-control:focus,
+    .form-select:focus {
+        border-color: var(--primary-color);
+        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+    }
+
+    .loading-spinner {
+        display: inline-block;
+        width: 20px;
+        height: 20px;
+        border: 3px solid #f3f3f3;
+        border-top: 3px solid var(--primary-color);
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+        0% {
+            transform: rotate(0deg);
+        }
+
+        100% {
+            transform: rotate(360deg);
+        }
+    }
+
+    .toast-container {
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        z-index: 9999;
+    }
+
+    .custom-toast {
+        padding: 15px 20px;
+        border-radius: 8px;
+        margin-bottom: 10px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        animation: slideIn 0.3s ease;
+    }
+
+    @keyframes slideIn {
+        from {
+            transform: translateX(400px);
+            opacity: 0;
+        }
+
+        to {
+            transform: translateX(0);
+            opacity: 1;
+        }
+    }
+
+    .chart-container {
+        height: 300px;
+        padding: 15px;
+    }
+
+    .recent-uploads {
+        max-height: 400px;
+        overflow-y: auto;
+    }
+
+    .upload-item {
+        padding: 15px;
+        border-bottom: 1px solid #e5e7eb;
+        transition: background 0.2s;
+    }
+
+    .upload-item:hover {
+        background: #f9fafb;
+    }
+
+    .upload-item:last-child {
+        border-bottom: none;
+    }
+
+    .action-buttons {
+        display: flex;
+        gap: 8px;
+    }
+
+    .btn-sm {
+        padding: 6px 12px;
+        font-size: 13px;
+    }
+
+    .edit-machine-btn {
+        margin-left: 8px;
+        padding: 2px 8px;
+        font-size: 11px;
+        line-height: 1.2;
+    }
+
+    .tab-content {
+        padding: 20px 0;
+    }
+
+    .nav-tabs {
+        border-bottom: 2px solid #e5e7eb;
+    }
+
+    .nav-tabs .nav-link {
+        border: none;
+        color: #6b7280;
+        font-weight: 500;
+        padding: 12px 20px;
+    }
+
+    .nav-tabs .nav-link.active {
+        color: var(--primary-color);
+        border-bottom: 2px solid var(--primary-color);
+        background: transparent;
+    }
+
+    .nav-tabs .nav-link:hover {
+        border: none;
+        color: var(--primary-color);
+    }
+
+    .file-info {
+        background: #f0f9ff;
+        border-radius: 8px;
+        padding: 15px;
+        margin-top: 15px;
+    }
+
+    .file-info-item {
+        display: flex;
+        justify-content: space-between;
+        padding: 5px 0;
+    }
+
+    .empty-state {
+        text-align: center;
+        padding: 60px 20px;
+        color: #9ca3af;
+    }
+
+    .empty-state i {
+        font-size: 64px;
+        margin-bottom: 20px;
+    }
+
+    .data-table thead th {
+        background: #f9fafb;
+        font-size: 13px;
+        letter-spacing: .4px;
+        text-transform: uppercase;
+    }
+
+    .data-table tbody td {
+        font-size: 14px;
+    }
+
+    .data-table tbody tr:hover {
+        background: #f1f5f9;
+    }
+
+    .stat-card--planned-month {
+        background: linear-gradient(135deg, #e0e7ff, #c7d2fe);
+    }
+
+    .stat-icon--indigo {
+        background: #4f46e5;
+        color: white;
+    }
+
+    .stat-card--planned-day {
+        background: linear-gradient(135deg, #d1fae5, #a7f3d0);
+    }
+
+    .stat-icon--emerald {
+        background: #10b981;
+        color: white;
+    }
+
+    .stat-card--parts {
+        background: linear-gradient(135deg, #fef3c7, #fde68a);
+    }
+
+    .stat-icon--amber {
+        background: #f59e0b;
+        color: white;
+    }

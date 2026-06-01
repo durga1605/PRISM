@@ -1,3 +1,5 @@
+"""Package/module `core.views.tool_calibration`."""
+
 from collections import defaultdict
 import json
 import os
@@ -17,6 +19,7 @@ from bson.errors import InvalidId
 
 
 def tool_fixture_master_add(request):
+    """Tool Fixture Master Add."""
     plant_code = request.session.get("plant_code")
 
     if not plant_code:
@@ -137,6 +140,7 @@ def tool_fixture_master_add(request):
 
 def tool_fixture_master_list(request):
 
+    """Tool Fixture Master List."""
     plant_code = request.session.get("plant_code")
 
     if not plant_code:
@@ -245,6 +249,7 @@ def tool_fixture_master_list(request):
 
 def tool_entry_page(request, tool_number):
 
+    """Tool Entry Page."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["tool_fixture_master"]
@@ -294,6 +299,7 @@ def tool_entry_page(request, tool_number):
 
 def tool_history_page(request, tool_number):
 
+    """Tool History Page."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["tool_fixture_master"]
@@ -356,6 +362,7 @@ def tool_history_page(request, tool_number):
 
 def tool_calibration_page(request, tool_number):
 
+    """Tool Calibration Page."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -443,6 +450,7 @@ def tool_calibration_page(request, tool_number):
 
 
 def service_master(request):
+    """Service Master."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["service_master"]
@@ -476,6 +484,7 @@ def service_master(request):
 
 
 def comments_master(request):
+    """Comments Master."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["comments_master"]
@@ -507,6 +516,7 @@ def comments_master(request):
 
 
 def update_service(request):
+    """Update Service."""
     if request.method == "POST":
         plant_code = request.session.get("plant_code")
         db = get_db_connection_machine(plant_code)
@@ -523,6 +533,7 @@ def update_service(request):
 
 
 def delete_service(request):
+    """Delete Service."""
     if request.method == "POST":
         plant_code = request.session.get("plant_code")
         db = get_db_connection_machine(plant_code)
@@ -536,6 +547,7 @@ def delete_service(request):
 
 
 def update_comment(request):
+    """Update Comment."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["comments_master"]
@@ -550,6 +562,7 @@ def update_comment(request):
 
 
 def delete_comment(request):
+    """Delete Comment."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["comments_master"]
@@ -562,6 +575,7 @@ def delete_comment(request):
 
 
 def calibration_list_by_status(request, status):
+    """Calibration List By Status."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["tool_calibration_history"]
@@ -594,6 +608,7 @@ def calibration_list_by_status(request, status):
 
 
 def vendor_master(request):
+    """Vendor Master."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["vendors_master"]
@@ -635,6 +650,7 @@ def vendor_master(request):
 
 
 def update_vendor(request):
+    """Update Vendor."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["vendors_master"]
@@ -647,6 +663,7 @@ def update_vendor(request):
 
 
 def delete_vendor(request):
+    """Update Vendor."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["vendors_master"]
@@ -656,6 +673,7 @@ def delete_vendor(request):
 
 
 def process_master(request):
+    """Delete Vendor."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["process_master"]
@@ -697,6 +715,7 @@ def process_master(request):
 
 
 def update_process(request):
+    """Update Process."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["process_master"]
@@ -711,6 +730,7 @@ def update_process(request):
 
 
 def delete_process(request):
+    """Delete Process."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["process_master"]
@@ -720,6 +740,7 @@ def delete_process(request):
 
 
 def completed_calibration_list(request):
+    """Delete Process."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["tool_calibration_history"]
@@ -739,12 +760,7 @@ def completed_calibration_list(request):
         ]
 
         rows = []
-
         for d in col.aggregate(pipeline):
-
-            # Check if latest calibration is approved or pending
-            approval_status = "Approved" if d.get("approved_by") else "Pending"
-
             rows.append(
                 {
                     "tool_number": d.get("tool_number"),
@@ -753,7 +769,6 @@ def completed_calibration_list(request):
                     "issued_location": d.get("issued_location"),
                     "duration": d.get("duration_minutes"),
                     "approved_by": d.get("approved_by"),
-                    "approval_status": approval_status,  # NEW FIELD
                     "file": d.get("calibration_file"),
                 }
             )
@@ -764,6 +779,7 @@ def completed_calibration_list(request):
 
 
 def calibration_history_by_tool(request, tool_number):
+    """Calibration History By Tool."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     col = db["tool_calibration_history"]
@@ -801,6 +817,7 @@ def calibration_history_by_tool(request, tool_number):
 
 def approve_calibration(request):
     # Session-based auth
+    """Approve Calibration."""
     approved_by = request.session.get("employee_name")
     if not approved_by:
         return JsonResponse(
@@ -842,6 +859,7 @@ def approve_calibration(request):
 
 
 def tool_fixture_master_edit(request, id):
+    """Tool Fixture Master Edit."""
     plant_code = request.session.get("plant_code")
 
     if not plant_code:
@@ -963,6 +981,7 @@ def tool_fixture_master_edit(request, id):
 
 
 def tool_dashboard(request):
+    """Tool Dashboard."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")

@@ -3,8 +3,7 @@
 {% load static %}
 
 {% block body %}
-
-
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 
 <div class="conatiner-fluid content-inner mt-n5 py-0">
     <div class="container mt-4">
@@ -243,116 +242,9 @@
     </div>
 </div>
 
-
-
-
-<script>
-    $(document).ready(function () {
-        const plantSelect = $("#plant");
-        const machineSelect = $("#machineFilter");
-        let selectedMachines = {};
-        let machineSlimSelect = null;
-
-
-        new SlimSelect({
-            select: '#plant'
-        });
-        new SlimSelect({
-            select: '#cell'
-        });
-
-
-        machineSlimSelect = new SlimSelect({
-            select: '#machineFilter'
-        });
-
-
-        plantSelect.on("change", function () {
-            const selectedPlant = plantSelect.val();
-
-
-            machineSlimSelect.setData([
-                { text: "Select a Machine", value: "", disabled: true, selected: true }
-            ]);
-
-
-            $(".dashboard-card").hide();
-
-            $.ajax({
-                url: '/get-machines-by-plant/',
-                type: 'POST',
-                dataType: 'json',
-                data: {
-                    plant_code: selectedPlant
-                },
-                success: function (data) {
-                    if (data.machines && Array.isArray(data.machines)) {
-                        selectedMachines[selectedPlant] = data.machines;
-
-
-                        const machineOptions = data.machines.map(machine => ({
-                            text: machine.machine_name,
-                            value: machine.machine_name
-                        }));
-                        machineSlimSelect.setData([
-                            { text: "Select a Machine", value: "", disabled: true, selected: true },
-                            ...machineOptions
-                        ]);
-                    } else {
-                        alert("Error: Unable to fetch machine data.");
-                    }
-                },
-                error: function () {
-                    alert("An error occurred while fetching machines.");
-                }
-            });
-        });
-
-
-        machineSelect.on("change", function () {
-            const filterValue = machineSelect.val();
-
-            if (filterValue) {
-                filterMachine();
-                machineSlimSelect.set('');
-            }
-        });
-
-        function filterMachine() {
-            const filterValue = machineSelect.val();
-            const cards = $(".dashboard-card");
-            cards.each(function () {
-                $(this).hide();
-            });
-
-
-            if (filterValue) {
-                const selectedCard = $(".dashboard-card[data-machine='" + filterValue + "']");
-                if (selectedCard.length) {
-                    selectedCard.show();
-                }
-            }
-        }
-    });
-
-</script>
-<script>
-    $(document).ready(function () {
-
-        $(".progress-bar").each(function () {
-            const percentage = parseFloat($(this).attr("aria-valuenow"));
-            let progressBarWidth = "25%";
-
-            if (percentage >= 50) {
-                progressBarWidth = "50%";
-            } else if (percentage >= 100) {
-                progressBarWidth = "100%";
-            }
-
-            $(this).css("width", progressBarWidth);
-        });
-    });
-
-</script>
+<div id="dashboard-index-meta" class="d-none" data-url-get-machines-by-plant="/get-machines-by-plant/"></div>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+<script src="{% static 'internal/js/dashboard/dashboard_index.js' %}"></script>
 
 {% endblock body %}

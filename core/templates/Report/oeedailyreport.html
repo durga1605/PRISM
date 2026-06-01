@@ -1,63 +1,64 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 
-<link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}">
-{% block body %}
-<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}">
+{% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=6">
+{% endblock %}
 
-<div class="container-fluid content-inner py-0">
-    <div class="d-flex justify-content-between align-items-center">
-        <h3 class="text-center w-100 mb-0">OEE Daily Report</h3>
-    </div>
-
+{% block body %}
+<div class="container-fluid content-inner oeedaily-page">
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
-    <div class="d-flex justify-content-end align-items-center mb-2">
-        <button class="btn btn-sm btn-danger me-2" id="generatePdf">
-            <i class="bi bi-file-earmark-pdf"></i> PDF
-        </button>
-        <button class="btn btn-sm btn-success" id="generateExcel">
-            <i class="bi bi-file-earmark-excel"></i> Excel
-        </button>
-    </div>
+    <h3 class="oeedaily-page-title">OEE Daily Report</h3>
 
-    <!-- Filter Form -->
-    <form id="filterForm" class="row g-2 mb-1">
-        <div class="col-md-4">
-            <input type="date" name="start_date" id="start-date" class="form-control" placeholder="Start Date">
-        </div>
-        <div class="col-md-4">
-            <input type="date" name="end_date" id="end-date" class="form-control" placeholder="End Date">
-        </div>
-        <div class="col-md-2">
-            <input type="text" name="machine" class="form-control" placeholder="Machine ID" oninput="this.value = this.value.replace(/\s+/g, '')">
-        </div>
-
-        <div class="col-md-2">
-            <!-- FIXED IDs -->
-            <button type="button" id="filterBtn" class="btn btn-outline-primary me-2">Filter</button>
-            <button type="button" id="clearBtn" class="btn btn-outline-danger">Clear</button>
-        </div>
-    </form>
-
-    <div id="loading" class="text-center fw-bold mb-3" class="d-none">DAILY REPORT Loading...
-
-    </div>
-
-    <div class="mt-2" id="report-section">
-        <div class="d-flex justify-content-between align-items-center mb-2">
-            <div class="logo-normal">
-                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid" width="80" class="report-img-max-h-30">
+    <div class="oeedaily-toolbar">
+        <form id="filterForm" class="row g-2 oeedaily-filter-form">
+            {% csrf_token %}
+            <div class="col-md-4">
+                <input type="date" name="start_date" id="start-date" class="form-control" placeholder="Start Date">
             </div>
-            <h3 class="font-weight-bolder mb-2">OEE DAILY REPORT</h3>
+            <div class="col-md-4">
+                <input type="date" name="end_date" id="end-date" class="form-control" placeholder="End Date">
+            </div>
+            <div class="col-md-2">
+                <input type="text" name="machine" class="form-control" placeholder="Machine ID" oninput="this.value = this.value.replace(/\s+/g, '')">
+            </div>
+            <div class="col-md-2 d-flex flex-wrap gap-2">
+                <button type="button" id="filterBtn" class="btn btn-outline-primary">Filter</button>
+                <button type="button" id="clearBtn" class="btn btn-outline-danger">Clear</button>
+            </div>
+        </form>
+        <div class="oeedaily-export-btns">
+            <button class="btn btn-sm btn-danger" id="generatePdf" type="button">
+                <i class="bi bi-file-earmark-pdf"></i> PDF
+            </button>
+            <button class="btn btn-sm btn-success" id="generateExcel" type="button">
+                <i class="bi bi-file-earmark-excel"></i> Excel
+            </button>
+        </div>
+    </div>
+
+    {% if report_truncated %}
+    <div class="alert alert-warning py-2 mb-2">
+        Showing first {{ max_rows }} rows. Narrow the date range to see more.
+    </div>
+    {% endif %}
+
+    <div id="loading" class="text-center fw-bold mb-3 d-none">DAILY REPORT Loading...</div>
+
+    <div id="report-section">
+        <div class="oeedaily-report-header">
             <div class="logo-normal">
-                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid" width="80" class="report-img-max-h-30">
+                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid report-img-max-h-30">
+            </div>
+            <h3 class="oeedaily-table-title mb-0">OEE DAILY REPORT</h3>
+            <div class="logo-normal">
+                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid report-img-max-h-30">
             </div>
         </div>
         <div id="OeeDailyTable"></div>
     </div>
-
 </div>
 
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
@@ -68,7 +69,13 @@
 <script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
 
-<div id="oeedaily-meta" data-url-oeedaily="{% url 'oeedailyreport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon_Logo.png' %}" hidden></div>
-<script src="{% static 'internal/js/Report/oeedailyreport.js' %}"></script>
-
+<div id="oeedaily-meta"
+    data-url-oeedaily="{% url 'oeedailyreport' %}"
+    data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}"
+    data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}"
+    data-default-start="{{ start_date }}"
+    data-default-end="{{ end_date }}"
+    hidden></div>
+{{ oee_results|json_script:"oee-initial-data" }}
+<script src="{% static 'internal/js/Report/oeedailyreport.js' %}?v=10"></script>
 {% endblock %}

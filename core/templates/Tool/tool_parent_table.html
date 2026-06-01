@@ -171,72 +171,12 @@
 </div>
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
-<script>
-
-    $(document).ready(function () {
-        $('#parenttooltable').DataTable({
-            paging: true,
-            searching: true,
-            ordering: true,
-            info: true,
-            responsive: true,
-        });
-    });
-    $(document).on("click", ".editParentBtn", function (e) {
-        e.preventDefault();
-
-        let id = $(this).data("id");
-        let children = $(this).data("children");
-
-        $("#editParentName").val($(this).data("name"));
-        $("#editParentCode").val($(this).data("code"));
-
-        // Clear previous selection
-        $("#editChildSelect option").prop("selected", false);
-
-        if (children) {
-            let selectedIds = children.toString().split(",");
-            selectedIds.forEach(function(childId) {
-                $("#editChildSelect option[value='" + childId + "']").prop("selected", true);
-            });
-        }
-
-        let urlTemplate = "{% url 'update_parent_tool' '0' %}";
-        let finalUrl = urlTemplate.replace("0", id);
-        $("#editParentForm").attr("action", finalUrl);
-
-        $("#editParentModal").modal("show");
-    });
-    $(document).on("click", ".deleteParentBtn", function (e) {
-
-        e.preventDefault();   // 🔥 THIS FIXES YOUR PROBLEM
-
-        let url = $(this).data("url");
-
-        Swal.fire({
-            title: 'Are you sure?',
-            text: "This parent tool will be deleted!",
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonColor: '#d33',
-            confirmButtonText: 'Yes, delete it!'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                window.location.href = url;
-            }
-        });
-    });
-</script>
+<script src="{% static 'assets/js/DataTables/datatables.min.js' %}"></script>
+<script src="{% static 'assets/js/jquerydatatable/dataTables.bootstrap5.min.js' %}"></script>
+<div id="tool-parent-table-meta" class="d-none" data-url-update-parent-tool-tpl="{% url 'update_parent_tool' '0' %}"></div>
 {% if messages %}
-<script>
-{% for message in messages %}
-Swal.fire({
-    icon: 'success',
-    title: '{{ message }}',
-    showConfirmButton: false,
-    timer: 2000
-});
-{% endfor %}
-</script>
+<script type="application/json" id="tool-flash-messages">[{% for message in messages %}"{{ message|escapejs }}"{% if not forloop.last %},{% endif %}{% endfor %}]</script>
 {% endif %}
+<script src="{% static 'internal/js/Tool/tool_flash_messages.js' %}"></script>
+<script src="{% static 'internal/js/Tool/tool_parent_table.js' %}"></script>
 {% endblock %}

@@ -116,59 +116,13 @@
     </div>
 </div>
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
-<script>
-    $(document).ready(function () {
-        $('#coiltable').DataTable({
-            paging: true,
-            searching: true,
-            ordering: true,
-            info: true,
-            responsive: true,
-        });
-    });
-    $(document).on("click", ".editCoilBtn", function () {
-
-        let id = $(this).data("id");
-
-        $("#editCoilName").val($(this).data("name"));
-        $("#editCoilCode").val($(this).data("code"));
-
-        let urlTemplate = "{% url 'update_coil' '0' %}";
-        let finalUrl = urlTemplate.replace("0", id);
-
-        $("#editCoilForm").attr("action", finalUrl);
-
-        new bootstrap.Modal(document.getElementById('editCoilModal')).show();
-    });
-
-    $(document).on("click", ".deleteCoilBtn", function () {
-
-        let url = $(this).data("url");
-
-        Swal.fire({
-            title: 'Are you sure?',
-            text: "This coil will be deleted!",
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonColor: '#d33',
-            confirmButtonText: 'Yes, delete it!'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                window.location.href = url;
-            }
-        });
-    });
-</script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+<script src="{% static 'assets/js/DataTables/datatables.min.js' %}"></script>
+<script src="{% static 'assets/js/jquerydatatable/dataTables.bootstrap5.min.js' %}"></script>
+<div id="tool-coil-table-meta" class="d-none" data-url-update-coil-tpl="{% url 'update_coil' '0' %}"></div>
 {% if messages %}
-<script>
-    {% for message in messages %}
-    Swal.fire({
-        icon: 'success',
-        title: '{{ message }}',
-        timer: 2000,
-        showConfirmButton: false
-    });
-    {% endfor %}
-</script>
+<script type="application/json" id="tool-flash-messages">[{% for message in messages %}"{{ message|escapejs }}"{% if not forloop.last %},{% endif %}{% endfor %}]</script>
 {% endif %}
+<script src="{% static 'internal/js/Tool/tool_flash_messages.js' %}"></script>
+<script src="{% static 'internal/js/Tool/tool_coil_table.js' %}"></script>
 {% endblock %}

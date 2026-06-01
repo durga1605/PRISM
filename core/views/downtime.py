@@ -12,6 +12,16 @@ from core.mongo_connection import get_db_connection_machine
 from core.utils import log_event
 
 
+def _planned_minutes_int(raw):
+    """Mongo/UI may store minutes as '', None, or str — never crash int()."""
+    if raw is None or raw == "":
+        return 0
+    try:
+        return int(float(str(raw).strip()))
+    except (TypeError, ValueError):
+        return 0
+
+
 def Planneddowntime(request):
     """
     Renders the planned downtime entry page with a list of all machine processes.
@@ -64,7 +74,7 @@ def Plannedlist(request):
         key = (process["process_name"], entry_date)
 
         for downtime in process.get("planned_downtime", []):
-            minutes = int(downtime.get("minutes", 0))
+            minutes = _planned_minutes_int(downtime.get("minutes", 0))
             downtime_data[key]["total_minutes"] += minutes
             downtime_data[key]["entries"].append(
                 {"break_name": downtime.get("break_name", ""), "minutes": minutes}
@@ -129,11 +139,23 @@ def add_planned_downtime(request):
                     )
                 return JsonResponse({"success": True, "data": []})
 
-            # Add new downtime entries
-            downtime_entries = [
-                {"break_name": name, "minutes": minutes}
-                for name, minutes in zip(break_names, time_minutes)
-            ]
+            # Add new downtime entries (skip empty pairs; store minutes as int)
+            downtime_entries = []
+            for name, minutes in zip(break_names or [], time_minutes or []):
+                n = (str(name) if name is not None else "").strip()
+                m = _planned_minutes_int(minutes)
+                if not n or m <= 0:
+                    continue
+                downtime_entries.append({"break_name": n, "minutes": m})
+
+            if not downtime_entries:
+                return JsonResponse(
+                    {
+                        "success": False,
+                        "error": "At least one break with name and positive minutes required.",
+                    },
+                    status=400,
+                )
 
             existing_record = collection.find_one({"process_name": process_name})
 
@@ -348,6 +370,7 @@ def add_unplanned_downtime(request):
 
 
 def Unplannedlist(request):
+    """Unplannedlist."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")

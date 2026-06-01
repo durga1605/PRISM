@@ -1,3 +1,5 @@
+"""Package/module `core.views.test`."""
+
 obj = {
     "name": "durgadevi",
     "age": 22,

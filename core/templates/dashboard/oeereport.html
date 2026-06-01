@@ -1,33 +1,10 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 
+<link rel="stylesheet" href="{% static 'internal/css/dashboard/oeereport.css' %}">
 {% block body %}
 
-
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-        }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 20px;
-        }
-        th, td {
-            border: 1px solid #ddd;
-            padding: 8px;
-            text-align: left;
-        }
-        th {
-            background-color: #4B888C;
-            color: white;
-        }
-        a {
-            text-decoration: none;
-            color: #4B888C;
-        }
-    </style>
-
+    
 
     <h2>Machine Data List</h2>
 
@@ -53,8 +30,5 @@
             {% endfor %}
         </tbody>
     </table>
-
-
-
 
 {% endblock body %}

@@ -1,0 +1,92 @@
+/* --- style block 1 (from template) --- */
+.summary-boxes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 20px;
+    }
+
+    .info-card {
+        width: 280px;
+        height: 160px;
+        padding: 20px;
+        border-radius: 14px;
+        background: #FFF;
+        box-shadow: 0 3px 8px rgba(0, 0, 0, 0.08);
+        border-left: 6px solid #4B888C;
+    }
+
+    .info-card h5 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: bold;
+        color: #444;
+    }
+
+    .info-card .value {
+        margin-top: 8px;
+        font-size: 26px;
+        font-weight: 800;
+        color: #111;
+    }
+
+    .info-card .subtext {
+        font-size: 13px;
+        margin-top: 5px;
+        color: #666;
+    }
+
+    <style>.summary-boxes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 18px;
+    }
+
+    /* Smaller, colored cards */
+    .info-card {
+        width: 230px;
+        height: 130px;
+        padding: 15px 18px;
+        border-radius: 12px;
+        background: #ffffff;
+        box-shadow: 0 3px 6px rgba(0, 0, 0, 0.08);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        border-left: 6px solid transparent;
+        transition: 0.3s;
+    }
+
+    /* Colors */
+    .card-blue {
+        border-left-color: #3b82f6;
+        background: #eef5ff;
+    }
+
+    .card-green {
+        border-left-color: #10b981;
+        background: #ecfdf5;
+    }
+
+    .card-orange {
+        border-left-color: #fb923c;
+        background: #fff4e9;
+    }
+
+    /* Typography */
+    .info-card h5 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 700;
+        color: #333;
+    }
+
+    .info-card .value {
+        font-size: 22px;
+        font-weight: 800;
+        color: #111;
+    }
+
+    .info-card .subtext {
+        font-size: 12px;
+        color: #666;
+    }

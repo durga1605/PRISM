@@ -1,3 +1,5 @@
+"""Package/module `core.views.heattreatment`."""
+
 import datetime
 from datetime import datetime  # added so datetime.strptime works
 from django.shortcuts import redirect, render
@@ -12,6 +14,7 @@ from django.views.decorators.http import require_POST
 
 @csrf_exempt
 def add_heattreatment(request):
+    """Add Heattreatment."""
     if request.method == "POST":
         try:
             data = json.loads(request.body)
@@ -50,6 +53,7 @@ def add_heattreatment(request):
 
 
 def heattreatment(request):
+    """Heattreatment."""
     plant_code = request.session.get("plant_code")
     machine_names = []
 
@@ -88,6 +92,7 @@ def list_heattreatment(request):
 
 
 def heat_treatment_report(request):
+    """Heat Treatment Report."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         raise ValueError("Plant code is required")
@@ -161,6 +166,7 @@ def heat_treatment_report(request):
 @csrf_exempt
 @require_POST
 def heat_treatment_report_filter(request):
+    """Heat Treatment Report Filter."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "Session expired"}, status=401)

@@ -127,66 +127,12 @@
 </div>
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
-<script>
-
-    $(document).ready(function () {
-        $('#childToolTable').DataTable({
-            paging: true,
-            searching: true,
-            ordering: true,
-            info: true,
-            responsive: true,
-        });
-    });
-    $(document).on("click", ".deleteChildBtn", function (e) {
-
-        e.preventDefault();   // 🔥 prevents page reload
-
-        let url = $(this).data("url");
-
-        Swal.fire({
-            title: 'Are you sure?',
-            text: "This child tool will be deleted!",
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonColor: '#d33',
-            cancelButtonColor: '#6c757d',
-            confirmButtonText: 'Yes, delete it!'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                window.location.href = url;
-            }
-        });
-
-    });
-    $(document).on("click", ".editChildBtn", function (e) {
-        e.preventDefault();
-
-        let id = $(this).data("id");
-
-        $("#editChildName").val($(this).data("name"));
-        $("#editChildCode").val($(this).data("code"));
-
-        let urlTemplate = "{% url 'update_child_tool' '0' %}";
-        let finalUrl = urlTemplate.replace("0", id);
-
-        $("#editChildForm").attr("action", finalUrl);
-
-        $("#editChildModal").modal("show");
-    });
-
-</script>
-
+<script src="{% static 'assets/js/DataTables/datatables.min.js' %}"></script>
+<script src="{% static 'assets/js/jquerydatatable/dataTables.bootstrap5.min.js' %}"></script>
+<div id="tool-child-table-meta" class="d-none" data-url-update-child-tool-tpl="{% url 'update_child_tool' '0' %}"></div>
 {% if messages %}
-<script>
-    {% for message in messages %}
-    Swal.fire({
-        icon: 'success',
-        title: '{{ message }}',
-        showConfirmButton: false,
-        timer: 2000
-    });
-    {% endfor %}
-</script>
+<script type="application/json" id="tool-flash-messages">[{% for message in messages %}"{{ message|escapejs }}"{% if not forloop.last %},{% endif %}{% endfor %}]</script>
 {% endif %}
+<script src="{% static 'internal/js/Tool/tool_flash_messages.js' %}"></script>
+<script src="{% static 'internal/js/Tool/tool_child_table.js' %}"></script>
 {% endblock %}

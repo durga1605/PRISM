@@ -1,0 +1,79 @@
+/* Heat Treatment Report — aligned with Work Order Report (wipreport) theme */
+
+.ht-report-title {
+    color: #20356f;
+    font-weight: 700;
+    font-size: 1rem;
+}
+
+#report-section {
+    overflow: visible !important;
+    width: 100%;
+}
+
+#report-section .htreport-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+}
+
+#report-section table#heattable {
+    table-layout: fixed;
+    width: 100%;
+    max-width: 100%;
+    margin-bottom: 0;
+    font-size: 0.85rem;
+    border-collapse: collapse;
+}
+
+#report-section table#heattable thead {
+    white-space: normal;
+}
+
+#report-section table#heattable thead tr {
+    background-color: transparent !important;
+}
+
+#report-section table#heattable th,
+#report-section table#heattable td {
+    padding: 0.6rem 0.75rem;
+    vertical-align: middle;
+    text-align: center;
+    border: 1px solid #dee2e6;
+    white-space: normal;
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+}
+
+#report-section table#heattable thead th {
+    background-color: #20356f !important;
+    color: #ffffff !important;
+    font-weight: 700;
+    text-align: center;
+    border: 1px solid #ffffff !important;
+    box-shadow: inset 0 0 0 1px #20356f;
+}
+
+#report-section table#heattable tbody tr:nth-child(even) {
+    background-color: #f8f9fa;
+}
+
+#report-section table#heattable tbody tr:hover {
+    background-color: #e2e8f0;
+    transition: background-color 0.2s ease-in-out;
+}
+
+#report-section table#heattable .ht-report-list {
+    text-align: left;
+    font-size: 0.8rem;
+    line-height: 1.35;
+    margin-bottom: 0;
+}
+
+#filterForm input {
+    font-size: 12px;
+}
+
+#filterForm .btn {
+    white-space: nowrap;
+    min-width: 4.5rem;
+}

@@ -1,7 +1,7 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 
-{% block extra_css %}
+{% block page_css %}
 <link rel="stylesheet" href="{% static 'internal/css/Furnace/charge_analysis.css' %}">
 {% endblock %}
 
@@ -180,4 +180,4 @@
 <div id="charge-analysis-meta" hidden data-url-api="{% url 'furnace_charge_data' %}"></div>
 <script src="{% static 'internal/js/Furnace/charge_analysis.js' %}"></script>
 
-{% endblock body%}
+{% endblock %}

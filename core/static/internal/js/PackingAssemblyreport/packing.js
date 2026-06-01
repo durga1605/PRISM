@@ -7,36 +7,81 @@
 
   const PACKING_FILTER_URL = metaEl.dataset.urlFilter;
 
-  function normalizeQr(code) {
-    if (!code) {
-      return "";
+  function getCSRF() {
+    const el = document.getElementById("csrfToken");
+    if (el && el.value) {
+      return el.value;
     }
-    if (typeof code === "string") {
-      return code;
+    if (typeof getCSRFToken === "function") {
+      return getCSRFToken();
     }
-    if (typeof code === "object") {
-      return (
-        code.qr ||
-        code.qr_code ||
-        code.gen_label_qr ||
-        code.code ||
-        code.label ||
-        code.value ||
-        ""
-      );
-    }
-    return String(code);
+    return "";
   }
 
-  function setTodayDates() {
-    const d = new Date();
-    const today = [
-      d.getFullYear(),
-      String(d.getMonth() + 1).padStart(2, "0"),
-      String(d.getDate()).padStart(2, "0"),
-    ].join("-");
-    $("#packing-start-date").val(today);
-    $("#packing-end-date").val(today);
+  function escHtml(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderItemRows(items, showWeight) {
+    let rows = "";
+    (items || []).forEach(function (item, idx) {
+      if (item && typeof item === "object" && item.scanned_code) {
+        rows += `<tr>
+          <td>${idx + 1}</td>
+          <td>${escHtml(item.scanned_code)}</td>
+          ${showWeight ? `<td>${escHtml(item.weight)}</td>` : ""}
+        </tr>`;
+      } else {
+        rows += `<tr>
+          <td>${idx + 1}</td>
+          <td>${escHtml(item)}</td>
+          ${showWeight ? "<td></td>" : ""}
+        </tr>`;
+      }
+    });
+    return rows;
+  }
+
+  function renderCoverCard(cover, boxIndex, coverIndex, items) {
+    const showWeight = Boolean(cover.part_valid);
+    const codes = items || [];
+    const label =
+      cover.packing_type === "BOX" ? "Box Label" : "Cover Label";
+
+    return `
+      <div class="col-lg-4 col-md-6 col-sm-12">
+        <div class="card shadow-sm">
+          <div class="card-header cover-header p-2">
+            <button class="btn w-100 text-start collapsed" type="button"
+              data-bs-toggle="collapse" data-bs-target="#cover-${boxIndex}-${coverIndex}">
+              🧾 <strong>${label} - ${escHtml(cover.gen_label_qr)}</strong><br>
+              <span class="badge bg-primary">${escHtml(cover.packing_type)}</span>
+              <span class="badge bg-secondary ms-1">Items: ${codes.length}</span>
+            </button>
+          </div>
+          <div id="cover-${boxIndex}-${coverIndex}" class="collapse">
+            <div class="card-body p-2">
+              <div class="table-responsive">
+                <table class="table table-sm table-bordered mb-0">
+                  <thead class="table-light">
+                    <tr>
+                      <th class="packing-col-sno">S.NO</th>
+                      <th>Item QR Code</th>
+                      ${showWeight ? "<th>Weight</th>" : ""}
+                    </tr>
+                  </thead>
+                  <tbody>${renderItemRows(codes, showWeight)}</tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   function renderAccordion(docs) {
@@ -51,31 +96,31 @@
       const isCover = String(box.packing_type || "").toLowerCase() === "cover";
       const children = box.children || [];
       const directItems = box.scanned_codes || [];
-      const totalLabel = isCover
-        ? directItems.length
-        : children.length || directItems.length;
-      const totalHeading =
-        isCover || (!children.length && directItems.length)
-          ? "Total Items"
-          : "Total Covers";
+
+      let totalHeading = "Total Items";
+      let totalValue = directItems.length;
+      if (!isCover && children.length) {
+        totalHeading = "Total Covers";
+        totalValue = children.length;
+      }
 
       html += `
         <div class="accordion-item mb-3">
           <h2 class="accordion-header">
             <button class="accordion-button collapsed box-header" type="button"
               data-bs-toggle="collapse" data-bs-target="#box-${i}">
-              📦 <strong class="ms-2">Box Label - ${box.gen_label_qr || ""}</strong>
-              <span class="badge bg-primary ms-3">${box.packing_type || ""}</span>
-              <small class="text-muted ms-3">${box.created_date || ""}</small>
+              📦 <strong class="ms-2">Box Label - ${escHtml(box.gen_label_qr)}</strong>
+              <span class="badge bg-primary ms-3">${escHtml(box.packing_type)}</span>
+              <small class="text-muted ms-3">${escHtml(box.created_date)}</small>
             </button>
           </h2>
           <div id="box-${i}" class="accordion-collapse collapse">
             <div class="accordion-body">
               <div class="row mb-3">
-                <div class="col-md-3"><strong>Operator:</strong> ${box.operator_id || ""}</div>
-                <div class="col-md-3"><strong>Process:</strong> ${box.process_name || ""}</div>
-                <div class="col-md-3"><strong>Type:</strong> ${box.packing_type || ""}</div>
-                <div class="col-md-3"><strong>${totalHeading}:</strong> ${totalLabel}</div>
+                <div class="col-md-3"><strong>Operator:</strong> ${escHtml(box.operator_id)}</div>
+                <div class="col-md-3"><strong>Process:</strong> ${escHtml(box.process_name)}</div>
+                <div class="col-md-3"><strong>Type:</strong> ${escHtml(box.packing_type)}</div>
+                <div class="col-md-3"><strong>${totalHeading}:</strong> ${totalValue}</div>
               </div>
               <div class="row g-3 mt-2 ms-1">
       `;
@@ -107,46 +152,25 @@
     return html;
   }
 
-  function renderCoverCard(cover, boxIndex, coverIndex, items) {
-    const codes = (items || []).map(normalizeQr).filter(Boolean);
-    let rows = "";
-    codes.forEach(function (item, idx) {
-      rows += `<tr><td>${idx + 1}</td><td>${item}</td></tr>`;
-    });
-
-    return `
-      <div class="col-lg-4 col-md-6 col-sm-12">
-        <div class="card shadow-sm">
-          <div class="card-header cover-header p-2">
-            <button class="btn w-100 text-start collapsed" type="button"
-              data-bs-toggle="collapse" data-bs-target="#cover-${boxIndex}-${coverIndex}">
-              🧾 <strong>Cover Label - ${cover.gen_label_qr || ""}</strong><br>
-              <span class="badge bg-primary">${cover.packing_type || ""}</span>
-              <span class="badge bg-secondary ms-1">Items: ${codes.length}</span>
-            </button>
-          </div>
-          <div id="cover-${boxIndex}-${coverIndex}" class="collapse">
-            <div class="card-body p-2">
-              <div class="table-responsive">
-                <table class="table table-sm table-bordered mb-0">
-                  <thead class="table-light">
-                    <tr>
-                      <th style="width:60px;">S.NO</th>
-                      <th>Item QR Code</th>
-                    </tr>
-                  </thead>
-                  <tbody>${rows}</tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
   function showResults(html) {
     resultsEl.innerHTML = html;
+  }
+
+  function setTodayDates() {
+    const d = new Date();
+    const today = [
+      d.getFullYear(),
+      String(d.getMonth() + 1).padStart(2, "0"),
+      String(d.getDate()).padStart(2, "0"),
+    ].join("-");
+    const start = document.getElementById("packing-start-date");
+    const end = document.getElementById("packing-end-date");
+    if (start && !start.value) {
+      start.value = today;
+    }
+    if (end && !end.value) {
+      end.value = today;
+    }
   }
 
   function doFilter() {
@@ -154,10 +178,7 @@
     $.ajax({
       url: PACKING_FILTER_URL,
       type: "POST",
-      headers: {
-        "X-CSRFToken": getCSRFToken(),
-        "X-Requested-With": "XMLHttpRequest",
-      },
+      headers: { "X-CSRFToken": getCSRF() },
       data: $("#packingFilterForm").serialize(),
       dataType: "json",
       success: function (res) {
@@ -167,11 +188,11 @@
         }
         showResults(renderAccordion(res.nested_docs || []));
       },
+      error: function () {
+        alert("Something went wrong while filtering");
+      },
       complete: function () {
         $("#packingLoading").addClass("d-none");
-      },
-      error: function () {
-        alert("Error loading packing report");
       },
     });
   }
@@ -181,17 +202,13 @@
     doFilter();
   }
 
-  function onPackingTabShown() {
-    loadPackingReport();
-  }
-
   document
     .querySelector('[data-bs-target="#packingreport"]')
-    ?.addEventListener("shown.bs.tab", onPackingTabShown);
+    ?.addEventListener("shown.bs.tab", loadPackingReport);
 
-  $("#packingFilterBtn").click(doFilter);
+  $("#packingFilterBtn").on("click", doFilter);
 
-  $("#packingClearBtn").click(function () {
+  $("#packingClearBtn").on("click", function () {
     $("#packingFilterForm")[0].reset();
     setTodayDates();
     doFilter();

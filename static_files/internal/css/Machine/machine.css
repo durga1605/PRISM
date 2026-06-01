@@ -1,0 +1,23 @@
+/* --- style block 1 (from template) --- */
+h3 {
+        color: rgb(86, 145, 194);
+        font-weight: 600;
+        margin-bottom: 20px;
+        font-size: larger;
+    }
+
+    .form-label {
+        font-size: 0.85rem;
+    }
+
+    .form-control {
+        font-size: 0.85rem;
+        padding: 0.25rem;
+    }
+
+    .card {
+        margin-bottom: 15px;
+        border-radius: 8px;
+        padding: 12px;
+        box-shadow: 0px 1px 4px rgba(0, 0, 0, 0.1);
+    }

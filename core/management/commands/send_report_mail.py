@@ -1,12 +1,15 @@
+"""Package/module `core.management.commands.send_report_mail`."""
 from django.core.management.base import BaseCommand
 
 from core.tasks import REPORT_CATEGORY_TITLES, run_all_report_mails
 
 
 class Command(BaseCommand):
+    """Django management command."""
     help = "Send configured report category mails (single category or all)"
 
     def add_arguments(self, parser):
+        """Add Arguments for this object."""
         parser.add_argument(
             "--category",
             type=str,
@@ -18,6 +21,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        """Execute the management command."""
         category = (options.get("category") or "all").strip()
         if category == "all":
             selected = list(REPORT_CATEGORY_TITLES.keys())

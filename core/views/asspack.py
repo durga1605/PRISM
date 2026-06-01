@@ -1,12 +1,18 @@
-from datetime import datetime, time
+"""Package/module `core.views.asspack`."""
 
+from datetime import datetime, time
 from bson import ObjectId
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
-
+from django.core.paginator import Paginator
+from django.contrib import messages
+from django.views.decorators.http import require_POST
+from django.utils.dateparse import parse_date
 from core.mongo_connection import get_db_connection_machine
+
+# -------------------------- AJAX filter --------------------------
 
 
 def _json_safe_value(value):
@@ -23,6 +29,7 @@ def _json_safe_value(value):
 
 
 def _json_safe_docs(docs):
+    """Json Safe Docs."""
     return [_json_safe_value(doc) for doc in docs]
 
 
@@ -43,6 +50,7 @@ def _packing_qr_key(value):
 
 
 def _packing_iter_scanned_qrs(doc):
+    """Packing Iter Scanned Qrs."""
     for entry in doc.get("scanned_codes") or []:
         key = _packing_qr_key(entry)
         if key:
@@ -50,6 +58,7 @@ def _packing_iter_scanned_qrs(doc):
 
 
 def _packing_doc_has_scanned_qr(doc, qr_search):
+    """Packing Doc Has Scanned Qr."""
     needle = (qr_search or "").strip()
     if not needle:
         return False
@@ -57,6 +66,7 @@ def _packing_doc_has_scanned_qr(doc, qr_search):
 
 
 def _packing_build_qr_maps(docs):
+    """Packing Build Qr Maps."""
     qr_map = {}
     parent_map = {}
     for doc in docs:
@@ -70,6 +80,7 @@ def _packing_build_qr_maps(docs):
 
 
 def _normalize_packing_doc_dates(docs):
+    """Normalize Packing Doc Dates."""
     for doc in docs:
         dt = doc.get("created_date") or doc.get("submitted_at")
         if isinstance(dt, dict) and "$date" in dt:
@@ -90,6 +101,7 @@ def _normalize_packing_doc_dates(docs):
 
 
 def _packing_created_dt(doc):
+    """Packing Created Dt."""
     created = doc.get("created_date")
     if isinstance(created, datetime) and created.tzinfo is not None:
         return timezone.localtime(created).replace(tzinfo=None)
@@ -97,6 +109,7 @@ def _packing_created_dt(doc):
 
 
 def _packing_doc_in_range(doc, start_dt, end_dt):
+    """Packing Doc In Range."""
     created = _packing_created_dt(doc)
     if not created:
         return True
@@ -114,6 +127,7 @@ def _packing_is_label_qr(code):
 
 
 def _packing_item_count_on_doc(doc):
+    """Packing Item Count On Doc."""
     return sum(
         1 for raw in doc.get("scanned_codes") or [] if not _packing_is_label_qr(raw)
     )
@@ -380,19 +394,11 @@ def prepackingreport_filter(request):
     return JsonResponse({"documents": documents})
 
 
-from datetime import datetime
-from django.core.paginator import Paginator
-from django.shortcuts import render, redirect
-from django.contrib import messages
-from django.utils.dateparse import parse_date
-from django.utils import timezone
-from core.mongo_connection import get_db_connection_machine
-
-
 def packing_report_page(request):
     # --------------------------------------------------
     # Session check
     # --------------------------------------------------
+    """Packing Report Page."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         messages.error(request, "Session expired. Please login again.")
@@ -462,6 +468,7 @@ def packing_report_page(request):
     # Base filter (WITHOUT QR)
     # --------------------------------------------------
     def base_match(doc):
+        """Base Match."""
         if operator_id and operator_id not in str(doc.get("operator_id", "")):
             return False
 
@@ -503,6 +510,7 @@ def packing_report_page(request):
 
         # Collect all descendants (Box → Cover → Item)
         def collect_descendants(qr):
+            """Collect Descendants."""
             included_qrs.add(qr)
             doc = qr_map.get(qr)
             if not doc:
@@ -542,6 +550,7 @@ def packing_report_page(request):
     # Recursive tree builder
     # --------------------------------------------------
     def build_tree(doc):
+        """Build Tree."""
         children = []
         for code in _packing_iter_scanned_qrs(doc):
             child = qr_map.get(code)
@@ -600,10 +609,6 @@ def packing_report_page(request):
             },
         },
     )
-
-
-# -------------------------- AJAX filter --------------------------
-from django.views.decorators.http import require_POST
 
 
 @require_POST
@@ -668,6 +673,7 @@ def packing_report_filter(request):
 
     # Base filter
     def base_match(doc):
+        """Base Match."""
         if operator_id and operator_id not in str(doc.get("operator_id", "")):
             return False
 
@@ -701,6 +707,7 @@ def packing_report_filter(request):
         included_qrs = set()
 
         def collect_descendants(qr):
+            """Collect Descendants."""
             included_qrs.add(qr)
             doc = qr_map.get(qr)
             if not doc:
@@ -732,6 +739,7 @@ def packing_report_filter(request):
 
     # Recursive build
     def build_tree(doc):
+        """Build Tree."""
         children = []
         for code in _packing_iter_scanned_qrs(doc):
             child = qr_map.get(code)
@@ -762,6 +770,7 @@ def packing_report_filter(request):
 
     # Convert datetimes to strings
     def format_node(node):
+        """Format Node."""
         out = {
             "gen_label_qr": node.get("gen_label_qr"),
             "packing_type": node.get("packing_type"),

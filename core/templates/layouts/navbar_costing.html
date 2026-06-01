@@ -1,0 +1,56 @@
+{% if nav_modules_enabled.costing %}
+<li class="nav-item">
+    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-costing" role="button"
+        aria-expanded="false" aria-controls="menu-costing">
+        <i class="fa fa-coins"></i>
+        <span class="item-name">Costing</span>
+        <i class="right-icon fa fa-chevron-down"></i>
+    </a>
+    <ul class="sub-nav collapse" id="menu-costing" data-bs-parent="#sidebar-menu">
+        <li class="nav-item">
+            <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-cost-machine" role="button"
+                aria-expanded="false" aria-controls="menu-cost-machine">
+                <i class="fa fa-hand-holding-dollar"></i>
+                <span class="item-name">Machine Costing</span>
+                <i class="right-icon fa fa-chevron-down"></i>
+            </a>
+            <ul class="sub-nav collapse" id="menu-cost-machine" data-bs-parent="#menu-costing">
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'add_cost' %}">
+                        <i class="fa fa-plus text-success"></i>
+                        <span class="item-name">Add Machine Cost</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'machinecostreport' %}">
+                        <i class="fa fa-list-alt text-info"></i>
+                        <span class="item-name">Machine Cost Report</span>
+                    </a>
+                </li>
+            </ul>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-part-cost" role="button"
+                aria-expanded="false" aria-controls="menu-part-cost">
+                <i class="fa fa-box"></i>
+                <span class="item-name">Part Costing</span>
+                <i class="right-icon fa fa-chevron-down"></i>
+            </a>
+            <ul class="sub-nav collapse" id="menu-part-cost" data-bs-parent="#menu-costing">
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'addpartcost' %}">
+                        <i class="fa fa-plus text-success"></i>
+                        <span class="item-name">Add Part Cost</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'partcostreport' %}">
+                        <i class="fa fa-list-alt text-info"></i>
+                        <span class="item-name">Part Cost Report</span>
+                    </a>
+                </li>
+            </ul>
+        </li>
+    </ul>
+</li>
+{% endif %}

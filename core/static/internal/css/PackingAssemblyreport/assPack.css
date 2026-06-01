@@ -1,0 +1,35 @@
+/* Packing & Assembly tabbed reports — shared with oeedailyreport.css */
+
+.asspack-page .asspack-tabs .nav-link {
+    color: #20356f;
+    font-weight: 600;
+}
+
+.asspack-page .asspack-tabs .nav-link.active {
+    background-color: #20356f;
+    color: #fff;
+}
+
+.asspack-page .report-section {
+    overflow: visible !important;
+    width: 100%;
+    margin-top: 0.5rem;
+}
+
+.asspack-page #report-section {
+    overflow: visible !important;
+}
+
+/* Packing accordion results */
+.asspack-page .packing-results {
+    width: 100%;
+}
+
+.asspack-page .packing-results .box-header {
+    background: #f0f6ff;
+    font-weight: 600;
+}
+
+.asspack-page .packing-results .cover-header {
+    background: #f8f9fa;
+}

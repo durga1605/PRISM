@@ -1,3 +1,5 @@
+"""Package/module `core.views.wipdashboard`."""
+
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -19,6 +21,7 @@ def get_8am_shift_window(selected_date_str):
 
 
 def wipdasboard(request):
+    """Wipdasboard."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")

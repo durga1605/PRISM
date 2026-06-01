@@ -19,6 +19,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "runserver":
     DEBUG = True
 
 INSTALLED_APPS = [
+    "csp",
     "core",
     "django.contrib.admin",
     "django.contrib.auth",
@@ -33,10 +34,27 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "csp.middleware.CSPMiddleware", # ✅ ADDED CSP MIDDLEWARE
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+CONTENT_SECURITY_POLICY = {
+    "DIRECTIVES": {
+        "base-uri": ["'self'"],
+        "connect-src": ["'self'"],
+        "default-src": ["'self'"],
+        "font-src": ["'self'", "data:"],
+        "frame-src": ["'self'"],
+        "img-src": ["'self'", "data:"],
+        "object-src": ["'none'"],
+        "script-src": ["'self'"],
+        # Hope UI / Bootstrap set element styles at runtime; icon fonts use data: URIs
+        "style-src": ["'self'", "'unsafe-inline'"],
+    }
+}
+
 
 ROOT_URLCONF = "PMS.urls"
 
@@ -53,6 +71,8 @@ TEMPLATES = [
                 "core.context_processors.employee_name",
                 "core.context_processors.user_role",
                 "core.context_processors.plant_code",
+                "core.context_processors.show_sidebar",
+                "core.context_processors.nav_modules",
             ],
         },
     },
@@ -98,7 +118,8 @@ TIME_ZONE = "Asia/Kolkata"
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "/static_files/"
-STATIC_ROOT = f"{BASE_DIR}/static_files/"
+STATIC_ROOT = BASE_DIR / "static_files"
+STATICFILES_DIRS = [BASE_DIR / "core" / "static"]
 MEDIA_URL = "/media/"
 MEDIA_ROOT = f"{BASE_DIR}/media/"
 APILOGIN = config("APILOGIN")
@@ -130,10 +151,10 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=16, minute=30),
         "kwargs": {"shift": "Shift 1"},
     },
-    # Shift 2: 4:30 PM to 1:00 AM (save at 1:00 AM next day)
+    # Shift 2: 16:30–01:00 IST — save after shift ends
     "save-shiftwise-oee-shift2": {
         "task": "shiftwiseoee",
-        "schedule": crontab(hour=0, minute=55),  # 1:00 AM
+        "schedule": crontab(hour=12, minute=55),
         "kwargs": {"shift": "Shift 2"},
     },
     # Shift 3: 1:00 AM to 8:00 AM (save at 8:00 AM)
@@ -147,13 +168,8 @@ CELERY_BEAT_SCHEDULE = {
         "task": "core.tasks.save_wip_daily",
         "schedule": crontab(hour=7, minute=57),
     },
-    # Daywise OEE: day 08:00-23:55 at 23:55; night 00:00-07:55 at 07:55 (IST)
-    "save-daywise-oee-day": {
-        "task": "core.tasks.save_daywise_oee_day",
-        "schedule": crontab(hour=23, minute=55),
-    },
-    "save-daywise-oee-night": {
-        "task": "core.tasks.save_daywise_oee_night",
+    "save-daywise-oee": {
+        "task": "core.tasks.save_daywise_oee",
         "schedule": crontab(hour=7, minute=55),
     },
     # "save-data-every-5-sec": {

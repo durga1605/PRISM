@@ -1,57 +1,62 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'internal/css/PackingAssemblyreport/assPack.css' %}?v=6">
+<link rel="stylesheet" href="{% static 'internal/css/PackingAssemblyreport/packing.css' %}?v=2">
+{% endblock %}
+
 {% block body %}
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
-<div class="tab">
-    <!-- TAB BUTTONS -->
-    <ul class="nav nav-pills justify-content-center mb-3" role="tablist">
-
+<div class="container-fluid content-inner oeedaily-page asspack-page">
+    <ul class="nav nav-pills justify-content-center mb-3 asspack-tabs" role="tablist">
         <li class="nav-item mx-1">
-            <button class="nav-link  text-blue" data-bs-toggle="tab" data-bs-target="#assemblyreport" type="button"
-                role="tab">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#assemblyreport" type="button" role="tab">
                 Assembly Report
             </button>
-
-
         </li>
-
         <li class="nav-item mx-1">
-
-
-            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#prepackingreport" type="button"
-                role="tab">
+            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#prepackingreport" type="button" role="tab">
                 Prepacking Report
             </button>
         </li>
-
         <li class="nav-item mx-1">
-            <button class="nav-link  text-blue" data-bs-toggle="tab" data-bs-target="#packingreport" type="button"
-                role="tab">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#packingreport" type="button" role="tab">
                 Packing Report
             </button>
         </li>
-
     </ul>
 
-    <!-- TAB CONTENT -->
     <div class="tab-content">
-
-        <!-- Assembly -->
-        <div class="tab-pane fade " id="assemblyreport" role="tabpanel">
+        <div class="tab-pane fade" id="assemblyreport" role="tabpanel">
             {% include 'PackingAssemblyreport/assembly.html' %}
         </div>
-
-        <!-- Packing -->
-        <div class="tab-pane fade " id="packingreport" role="tabpanel">
+        <div class="tab-pane fade" id="packingreport" role="tabpanel">
             {% include 'PackingAssemblyreport/packing.html' %}
         </div>
-
-        <!-- Prepacking (DEFAULT ACTIVE) -->
         <div class="tab-pane fade show active" id="prepackingreport" role="tabpanel">
             {% include 'PackingAssemblyreport/prepacking.html' %}
         </div>
     </div>
 </div>
 
+{{ assembly_data|json_script:"assembly-initial-data" }}
+{{ prepacking_data|json_script:"prepacking-initial-data" }}
+
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-tabulator.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
+<script src="{% static 'internal/js/PackingAssemblyreport/assembly.js' %}?v=4"></script>
+<script src="{% static 'internal/js/PackingAssemblyreport/prepacking_partial.js' %}?v=3"></script>
+<script src="{% static 'internal/js/PackingAssemblyreport/packing.js' %}?v=5"></script>
 {% endblock %}

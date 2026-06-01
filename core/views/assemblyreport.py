@@ -1,3 +1,5 @@
+"""Package/module `core.views.assemblyreport`."""
+
 from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.http import JsonResponse
@@ -90,4 +92,6 @@ def assemblyreport_filter(request):
 
 
 def packingassemblyreport(request):
+    """Packingassemblyreport."""
     return render(request, "PackingAssemblyreport/packingassemblyreport.html")
+"""Packingassemblyreport."""

@@ -1,4 +1,5 @@
 {% load static %}
+<link rel="stylesheet" href="{% static 'internal/css/layouts/csp-common.css' %}">
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>PRISM</title>
@@ -18,6 +19,7 @@
 
 <!-- Custom Css -->
 <link rel="stylesheet" href="{% static 'assets/css/custom.min.css' %}" />
+<link rel="stylesheet" href="{% static 'internal/css/layouts/navbar.css' %}?v=18">
 
 <!-- Dark Css -->
 <link rel="stylesheet" href="{% static 'assets/css/dark.min.css' %}" />
@@ -32,22 +34,3 @@
 <link rel="stylesheet" href="{% static 'assets/css/fall.min.css' %}" />
 <link rel="stylesheet" href="{% static 'assets/css/loading.css' %}" />
 
-<style>
-    .sidebar .nav-link {
-        font-size: 14px;
-    }
-
-    .sidebar .nav-link i {
-        font-size: 14px;
-    }
-
-    .sidebar-header .logo-title {
-        font-size: 15px;
-    }
-
-    .sidebar-header .icon svg {
-        width: 20px;
-        height: 20px;
-    }
-
-</style>

@@ -1,6 +1,10 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Email/Email.css' %}?v=2">
+{% endblock %}
+
 {% block body %}
 <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
@@ -151,87 +155,19 @@
       </div>
       <div class="modal-footer border-0 justify-content-center flex-wrap gap-2 pb-3">
         <button type="button" class="btn btn-success px-4" id="ecSaveBtn">Save</button>
-        <button type="button" class="btn px-4 text-white" id="ecCancelBtn" data-bs-dismiss="modal"
-          style="background-color:#3f2c7a;border:none;">Cancel</button>
+        <button type="button" class="btn px-4 text-white btn-email-cancel" id="ecCancelBtn" data-bs-dismiss="modal">Cancel</button>
       </div>
     </div>
   </div>
 </div>
 
-<style>
-  .email-page .email-main-tabs {
-    border-bottom: 1px solid #dee2e6;
-    background: #f8f9fc;
-    padding: 0.5rem 0.75rem 0;
-    border-radius: 0.5rem 0.5rem 0 0;
-  }
+<div id="email-page-meta" hidden data-session-plant="{{ session_plant_code|default:''|escape }}"
+    data-session-plant-name="{{ session_plant_name|default:''|escape }}"
+    data-email-is-admin="{% if is_admin %}true{% else %}false{% endif %}"></div>
+{% endblock %}
 
-  .email-page .email-main-tabs .nav-link {
-    color: #5c6bc0;
-    font-weight: 600;
-    border: none;
-    border-radius: 0.375rem 0.375rem 0 0;
-    padding: 0.5rem 1.1rem;
-  }
-
-  .email-page .email-main-tabs .nav-link:hover {
-    color: #283593;
-  }
-
-  .email-page .email-main-tabs .nav-link.active {
-    background: #fff;
-    color: #0d47a1;
-    border: 1px solid #dee2e6;
-    border-bottom-color: #fff;
-    margin-bottom: -1px;
-  }
-
-  .email-page .email-sub-tabs {
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    background: #fff;
-    padding: 0.6rem 0.75rem;
-    border: 1px solid #dee2e6;
-    border-top: none;
-    border-radius: 0 0 0.5rem 0.5rem;
-  }
-
-  .email-page .email-sub-tabs .nav-link {
-    font-size: 0.875rem;
-    color: #5c6bc0;
-    border-radius: 1.25rem;
-    padding: 0.35rem 0.85rem;
-  }
-
-  .email-page .email-sub-tabs .nav-link.active {
-    background: #e8eaf6;
-    color: #0d47a1;
-    font-weight: 600;
-  }
-
-  .email-page .email-panel-body {
-    min-height: 4rem;
-    background: #fff;
-    border: 1px solid #dee2e6;
-    border-top: none;
-  }
-
-  .dataTables_wrapper .dataTables_length,
-  .dataTables_wrapper .dataTables_filter {
-    padding: 0.5rem 0.5rem 0 0.5rem;
-  }
-
-  .dataTables_wrapper .dataTables_info,
-  .dataTables_wrapper .dataTables_paginate {
-    padding: 0.5rem 0.5rem 0.5rem 0.5rem;
-  }
-</style>
-
-<script>
-  window.SESSION_PLANT = "{{ session_plant_code|default:''|escapejs }}";
-  window.SESSION_PLANT_NAME = "{{ session_plant_name|default:''|escapejs }}";
-  window.EMAIL_IS_ADMIN = {% if is_admin %}true{% else %}false{% endif %};
-</script>
+{% block page_scripts %}
+<script src="{% static 'internal/js/Email/email_page_globals.js' %}"></script>
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/js/Datatable/dataTables.js' %}"></script>
 <script src="{% static 'assets/js/Datatable/dataTables.bootstrap5.js' %}"></script>

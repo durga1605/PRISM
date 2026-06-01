@@ -3,21 +3,9 @@
 
 {% block body %}
 
+<link rel="stylesheet" href="{% static 'internal/css/ToolCalibration/edit_toolmaster.css' %}">
 <link rel="stylesheet" href="{% static 'assets/vendor/sweetalert/sweetalert2.css' %}">
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
-
-<style>
-    h3 {
-        color: rgb(86, 145, 194);
-        font-weight: 600;
-        margin-bottom: 20px;
-        font-size: 1.1rem;
-    }
-
-    .form-control {
-        font-size: 0.85rem;
-    }
-</style>
 
 <div class="container-fluid content-inner mt-3 p-3">
 
@@ -153,27 +141,6 @@
 
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
-
-<script>
-    // SlimSelect
-    document.querySelectorAll("select").forEach(select => {
-        new SlimSelect({ select });
-    });
-
-    // Vendor Toggle
-    const issuedTo = document.getElementById("issuedTo");
-    const vendorDiv = document.getElementById("vendorDiv");
-
-    issuedTo.addEventListener("change", function () {
-        vendorDiv.classList.toggle("d-none", this.value !== "VENDOR");
-    });
-
-    // Uppercase TEXT inputs
-    document.addEventListener("input", function (e) {
-        if (e.target.matches('input[type="text"], textarea')) {
-            e.target.value = e.target.value.toUpperCase();
-        }
-    });
-</script>
+<script src="{% static 'internal/js/ToolCalibration/edit_toolmaster.js' %}"></script>
 
 {% endblock %}

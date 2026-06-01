@@ -1,162 +1,8 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 
+<link rel="stylesheet" href="{% static 'internal/css/WipReport/wiptrace.css' %}">
 {% block body %}
-<style>
-    h3 {
-        color: #20356f;
-        font-weight: 700;
-        margin-bottom: 8px;
-        font-size: 1.25rem;
-    }
-
-    /* Timeline Container */
-    .timeline {
-        position: relative;
-        margin-left: 16px;
-        padding-left: 10px;
-        border-left: 2px solid #dee2e6;
-    }
-
-    /* Timeline Block */
-    .timeline-block {
-        position: relative;
-        padding-bottom: 14px;
-    }
-
-    /* Timeline Dot */
-    .timeline-dot {
-        position: absolute;
-        left: -26px;
-        top: 8px;
-        width: 12px;
-        height: 12px;
-        border-radius: 50%;
-        border: 2px solid #ffffff;
-        z-index: 1;
-    }
-
-    /* Status Colors */
-    .bg-success {
-        background-color: #28a745 !important;
-    }
-
-    .bg-warning {
-        background-color: #ffc107 !important;
-    }
-
-    .bg-info {
-        background-color: #17a2b8 !important;
-    }
-
-    .bg-secondary {
-        background-color: #6c757d !important;
-    }
-
-    /* Card Header */
-    .card-header h5 {
-        font-size: 0.95rem;
-        font-weight: 600;
-        margin-bottom: 0;
-    }
-
-    /* Timeline Content */
-    .timeline-content {
-        margin-left: 8px;
-    }
-
-    /* SINGLE LINE LAYOUT */
-    .timeline-line {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        white-space: nowrap;
-        overflow: hidden;
-    }
-
-    /* Process + Machine Text */
-    .timeline-line .text-truncate {
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-    /* Process Name */
-    .process-name {
-        font-size: 0.85rem;
-        font-weight: 600;
-        color: #212529;
-    }
-
-    /* Machine Name */
-    .machine-name {
-        font-size: 0.75rem;
-        color: #6c757d;
-    }
-
-    /* Status Badge */
-    .timeline-content .badge {
-        font-size: 0.65rem;
-        padding: 3px 6px;
-        font-weight: 600;
-    }
-
-    /* Date Text */
-    .timeline-content small {
-        font-size: 0.7rem;
-        color: #6c757d;
-    }
-
-    /* Current Step Animation */
-    .current-step {
-        animation: pulse 1.5s infinite;
-    }
-
-    @keyframes pulse {
-        0% {
-            box-shadow: 0 0 0 0 rgba(255, 193, 7, 0.6);
-        }
-
-        70% {
-            box-shadow: 0 0 0 8px rgba(255, 193, 7, 0);
-        }
-
-        100% {
-            box-shadow: 0 0 0 0 rgba(255, 193, 7, 0);
-        }
-    }
-
-    /* Legend Badges */
-    .badge {
-        font-size: 0.7rem;
-        padding: 4px 6px;
-    }
-
-    /* Responsive */
-    @media (max-width: 768px) {
-        h3 {
-            font-size: 1.1rem;
-        }
-
-        .timeline-dot {
-            left: -20px;
-            width: 10px;
-            height: 10px;
-        }
-
-        .process-name {
-            font-size: 0.8rem;
-        }
-
-        .machine-name {
-            font-size: 0.7rem;
-        }
-
-        .timeline-content .badge {
-            font-size: 0.6rem;
-        }
-    }
-</style>
 
 <div class="container-fluid px-3">
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}" />
@@ -200,7 +46,6 @@
         </div>
     </form>
 
-
     <!-- Status Legend -->
     <div class="mb-3 text-center">
         <span class="badge bg-success me-2">✅ Completed</span>
@@ -225,7 +70,6 @@
                             {{ item.Wo }}
                         </span>
                     </h5>
-
 
                 </div>
                 <div class="card-body px-4">

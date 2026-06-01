@@ -1,12 +1,15 @@
+"""Package/module `core.management.commands.send_tool_calibration_due_soon_mail`."""
 from django.core.management.base import BaseCommand
 
 from core.tasks import run_tool_calibration_due_soon_mail
 
 
 class Command(BaseCommand):
+    """Django management command."""
     help = "Send due-soon tool calibration mail digest per plant"
 
     def add_arguments(self, parser):
+        """Add Arguments for this object."""
         parser.add_argument(
             "--due-within-days",
             type=int,
@@ -15,6 +18,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        """Execute the management command."""
         result = run_tool_calibration_due_soon_mail(
             due_within_days=options["due_within_days"]
         )
@@ -22,6 +26,7 @@ class Command(BaseCommand):
 
 
 def _report(cmd, result, label):
+    """Report."""
     sent = result.get("sent", [])
     failed = result.get("failed", [])
 

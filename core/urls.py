@@ -63,6 +63,11 @@ from core.views.Email import (
     email_config_detail,
     email_config_save,
 )
+from core.views.module_settings import (
+    module_settings_page,
+    module_settings_list,
+    module_settings_toggle,
+)
 
 extraUrls = [
     # path("fileimport", mainviews.fileimport, name="fileimport"),
@@ -88,13 +93,9 @@ Dashboard_OEEproject = [
         name="machine_dashboard",
     ),
     path("project/", project.ProjectCreation, name="project"),
+    path("customer_select/", project.customer_select, name="customer_select"),
+    path("set_selected_customer/", project.set_selected_customer, name="set_selected_customer"),
     path("projectlist/", project.Project_list, name="projectlist"),
-    # path("customer_select/", project.customer_select, name="customer_select"),
-    # path(
-    #     "set_selected_customer/",
-    #     project.set_selected_customer,
-    #     name="set_selected_customer",
-    # ),
     path("add_partno/<str:project_id>/", partno.add_partno, name="add_partno"),
     path("partnos/<str:project_id>/", partno.partno_list, name="partno_list"),
     path("add_process/<str:partno_id>/", cell.add_process, name="add_process"),
@@ -679,6 +680,17 @@ Dashboard_OEEproject = [
     path("email/api/rows/", email_config_rows, name="email_config_rows"),
     path("email/api/detail/", email_config_detail, name="email_config_detail"),
     path("email/api/save/", email_config_save, name="email_config_save"),
+    path("settings/module/", module_settings_page, name="module_settings"),
+    path(
+        "settings/module/api/list/",
+        module_settings_list,
+        name="module_settings_list",
+    ),
+    path(
+        "settings/module/api/toggle/",
+        module_settings_toggle,
+        name="module_settings_toggle",
+    ),
 ]
 
 urlpatterns = [

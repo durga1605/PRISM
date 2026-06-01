@@ -2,24 +2,17 @@
 
 import requests
 from requests.auth import HTTPBasicAuth
-from datetime import datetime, timedelta, timezone, time, date
+from datetime import datetime, timedelta, timezone, time
 from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import hashlib
-from zoneinfo import ZoneInfo
 from django.shortcuts import render, redirect
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
 from django.contrib import messages
 from django.core.cache import cache
 from django.conf import settings
-from core.mbd_cycle_utils import (
-    finalize_mbd_cycle_time,
-    mbd_aggregate_cycle_time_seconds,
-    mbd_station_index_from_tag,
-    mbd_value_to_seconds,
-)
 
 
 def calculate_daily_part_count(
@@ -110,78 +103,28 @@ def calculate_daily_part_count(
     return total_count
 
 
-def calculate_mtlink_shift_part_count(logs, local_start, local_end, local_tz):
+def get_stroke_count_8am_to_8am(db, machines, trace_collection="PCB_Trace"):
     """
-    MT-Link part count for production shift 08:00–08:00 IST (= 02:30–02:30 UTC same calendar span).
+    Get stroke count per machine for production shift:
+    Today 8:00 AM IST → Tomorrow 8:00 AM IST
 
-    - Each log is kept only if its event time falls inside [local_start, local_end) in local_tz.
-      Event time = end, else timestamp, else start (same as legacy filter).
-    - Rows with value 0 are omitted entirely.
-    - Values are sorted by time; on a strict decrease (counter reset) a new segment starts.
-    - For each monotonic non-decreasing segment [v0..vn]: parts += (vn - v0 + 1).
-      Example: 167,168,169,170 → 170-167+1 = 4; then reset then 1 → +1 → total 5.
+    - Ignores zero stroke records
+    - Returns 0 for machines with no data
     """
-    if not logs or local_tz is None or local_start is None or local_end is None:
-        return 0
 
-    rows = []
-    for log in logs:
-        ts_raw = log.get("end") or log.get("timestamp") or log.get("start")
-        if not ts_raw:
-            continue
-        try:
-            ts_dt = datetime.fromisoformat(str(ts_raw).replace("Z", "+00:00"))
-        except Exception:
-            continue
-        ts_local = ts_dt.astimezone(local_tz)
-        if not (local_start <= ts_local < local_end):
-            continue
-        raw = log.get("value", None)
-        if raw is None:
-            continue
-        try:
-            if isinstance(raw, (int, float)):
-                v = int(raw)
-            else:
-                s = str(raw).strip()
-                if s == "":
-                    continue
-                v = int(float(s)) if "." in s else int(s)
-        except (ValueError, TypeError):
-            continue
-        if v == 0:
-            continue
-        rows.append((ts_dt.isoformat(), v))
+    IST = timezone(timedelta(hours=5, minutes=30))
+    now_ist = datetime.now(IST)
 
-    if not rows:
-        return 0
+    today_8am_ist = now_ist.replace(hour=8, minute=0, second=0, microsecond=0)
+    if now_ist.hour < 8:
+        today_8am_ist -= timedelta(days=1)
 
-    rows.sort(key=lambda x: x[0])
-    values = [v for _, v in rows]
+    tomorrow_8am_ist = today_8am_ist + timedelta(days=1)
 
-    segments = []
-    cur = [values[0]]
-    for i in range(1, len(values)):
-        if values[i] < values[i - 1]:
-            segments.append(cur)
-            cur = [values[i]]
-        else:
-            cur.append(values[i])
-    segments.append(cur)
-
-    total = 0
-    for seg in segments:
-        total += seg[-1] - seg[0] + 1
-    return total
-
-
-def get_stroke_count_for_window(
-    db, machines, start_utc, end_utc, trace_collection="PCB_Trace"
-):
-    """Stroke counts for an explicit UTC window (used by daywise segments)."""
+    start_utc = today_8am_ist.astimezone(timezone.utc)
+    end_utc = tomorrow_8am_ist.astimezone(timezone.utc)
 
     stroke_count_map = {machine: 0 for machine in machines}
-    alias_map = build_machine_alias_map(db, machines)
 
     if trace_collection == "work_order_entry":
         pipeline = [
@@ -213,11 +156,8 @@ def get_stroke_count_for_window(
             },
         ]
         for doc in db[trace_collection].aggregate(pipeline):
-            canonical = _resolve_canonical_machine(alias_map, doc.get("_id"), machines)
-            if canonical:
-                stroke_count_map[canonical] = stroke_count_map.get(canonical, 0) + (
-                    doc.get("total_stroke") or 0
-                )
+            if doc["_id"] in stroke_count_map:
+                stroke_count_map[doc["_id"]] = doc["total_stroke"]
     else:
         pipeline = [
             {
@@ -239,28 +179,8 @@ def get_stroke_count_for_window(
     return stroke_count_map
 
 
-def get_stroke_count_8am_to_8am(db, machines, trace_collection="PCB_Trace"):
-    """
-    Get stroke count per machine for production shift:
-    Today 8:00 AM IST → Tomorrow 8:00 AM IST
-    """
-    IST = timezone(timedelta(hours=5, minutes=30))
-    now_ist = datetime.now(IST)
-
-    today_8am_ist = now_ist.replace(hour=8, minute=0, second=0, microsecond=0)
-    if now_ist.hour < 8:
-        today_8am_ist -= timedelta(days=1)
-
-    tomorrow_8am_ist = today_8am_ist + timedelta(days=1)
-
-    start_utc = today_8am_ist.astimezone(timezone.utc)
-    end_utc = tomorrow_8am_ist.astimezone(timezone.utc)
-    return get_stroke_count_for_window(
-        db, machines, start_utc, end_utc, trace_collection
-    )
-
-
 def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
+    """Get Mbd Part And Cycle Map."""
     pipeline = [
         {
             "$match": {
@@ -293,7 +213,7 @@ def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
         value = d.get("value")
 
         if source not in mbd_map:
-            mbd_map[source] = {"station_cycle_seconds": {}}
+            mbd_map[source] = {"station_cycle_times": []}
 
         if tag == "TOTAL PART COUNT":
             try:
@@ -302,20 +222,33 @@ def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
                 mbd_map[source]["part_count"] = 0
 
         elif tag == "MACHINE CYCLE TIME":
-            part_count = mbd_map[source].get("part_count", 0)
-            mbd_map[source]["cycle_time"] = mbd_aggregate_cycle_time_seconds(
-                value, part_count
-            )
+            try:
+                raw_ms = float(value) if value else 0
+                cycle_time_min = (raw_ms / 1000) / 60
+                part_count = mbd_map[source].get("part_count", 0)
 
-        elif tag.startswith("MACHINE CYCLE TIME STATION"):
-            station_idx = mbd_station_index_from_tag(tag)
-            if station_idx:
-                mbd_map[source]["station_cycle_seconds"][station_idx] = (
-                    mbd_value_to_seconds(value)
+                avg_cycle_time_min = (
+                    cycle_time_min / part_count if part_count > 0 else cycle_time_min
                 )
 
+                ct_seconds = avg_cycle_time_min * 60
+                mbd_map[source]["cycle_time"] = int(round(ct_seconds * 10))
+
+            except Exception:
+                mbd_map[source]["cycle_time"] = 0
+
+        elif tag.startswith("MACHINE CYCLE TIME STATION"):
+            try:
+                trimmed_val = int(str(value)[:3]) if value else 0
+                mbd_map[source]["station_cycle_times"].append(trimmed_val)
+            except Exception:
+                pass
+
+    # finalize from station times if needed
     for source, data in mbd_map.items():
-        finalize_mbd_cycle_time(source, data)
+        if "cycle_time" not in data:
+            stations = data.get("station_cycle_times", [])
+            data["cycle_time"] = sum(stations) // len(stations) if stations else 0
 
     return mbd_map
 
@@ -323,14 +256,14 @@ def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
 def get_trace_count_map(
     db, machines, start_date_obj, end_date_obj, collection_name="PCB_Trace"
 ):
+    """Get Trace Count Map."""
     trace_data = {machine: 0 for machine in machines}
-    alias_map = build_machine_alias_map(db, machines)
 
     pipeline = [
         {
             "$match": {
                 "timestamp": {"$gte": start_date_obj, "$lt": end_date_obj},
-                "flag": {"$in": [0, 1]},
+                "flag": 0,
                 "$or": [
                     {"machine_id": {"$in": machines}},
                     {"machine_name": {"$in": machines}},
@@ -357,9 +290,8 @@ def get_trace_count_map(
     ]
 
     for d in db[collection_name].aggregate(pipeline):
-        canonical = _resolve_canonical_machine(alias_map, d.get("_id"), machines)
-        if canonical:
-            trace_data[canonical] = trace_data.get(canonical, 0) + (d.get("total") or 0)
+        if d["_id"] in trace_data:
+            trace_data[d["_id"]] = d["total"]
 
     return trace_data
 
@@ -367,6 +299,7 @@ def get_trace_count_map(
 def get_rejected_count_map(
     db, machines, start_date_obj, end_date_obj, collection_name="PCB_Trace"
 ):
+    """Get Rejected Count Map."""
     rejected_data = {machine: 0 for machine in machines}
 
     pipeline = [
@@ -407,6 +340,7 @@ def get_rejected_count_map(
 
 def get_unplanned_downtime_map(db, machines, shift_start, shift_end):
     # Initialize with zero for all machines
+    """Get Unplanned Downtime Map."""
     unplanned_total = {machine: 0 for machine in machines}
 
     unplanned_pipeline = [
@@ -503,7 +437,7 @@ def get_api_part_and_cycle_time(
     ct_seconds = 0
     api_used = False
 
-    # Shift 08:00–08:00 IST = 02:30–02:30 UTC (Asia/Kolkata +05:30).
+    # Define IST shift window
     start_ist = local_now.replace(hour=8, minute=0, second=0, microsecond=0)
     if local_now.hour < 8:
         start_ist -= timedelta(days=1)
@@ -527,8 +461,7 @@ def get_api_part_and_cycle_time(
         "end": shift_end_utc.isoformat().replace("+00:00", "Z"),
     }
 
-    logs_all = []
-    total_part_count = 0
+    logs = []
     for url in (api_url, api_url2):
         try:
             response = requests.get(
@@ -543,43 +476,46 @@ def get_api_part_and_cycle_time(
             response.raise_for_status()
             logs_json = response.json()
             logs = logs_json if isinstance(logs_json, list) else []
-            if not logs:
-                continue
-            total_part_count += calculate_mtlink_shift_part_count(
-                logs, start_ist, end_ist, IST
-            )
-            logs_all.extend(logs)
+            if logs:
+                break
         except Exception:
             continue
 
-    if not logs_all:
+    if not logs:
         z = (0, 0, False)
         cache.set(api_cache_key, z, 30)
         return z
+
+    # -----------------------------
+    # Part count calculation
+    # -----------------------------
+    total_part_count = calculate_daily_part_count(
+        logs,
+        start_date_obj,
+        start_date_obj + timedelta(days=1),
+        local_start=start_ist,
+        local_end=end_ist,
+        local_tz=IST,
+    )
 
     # -----------------------------
     # Cycle time calculation
     # -----------------------------
     valid_logs = []
 
-    for log in logs_all:
-        ts = log.get("end") or log.get("timestamp") or log.get("start")
+    for log in logs:
+        ts = log.get("end") or log.get("timestamp")
         if not ts:
             continue
         try:
-            ts_dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00")).astimezone(
-                IST
-            )
+            ts_dt = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone(IST)
         except Exception:
             continue
 
         if start_ist <= ts_dt < end_ist:
             valid_logs.append(log)
 
-    def _cycle_sort_key(x):
-        return x.get("timestamp") or x.get("end") or x.get("start") or ""
-
-    valid_logs_sorted = sorted(valid_logs, key=_cycle_sort_key)
+    valid_logs_sorted = sorted(valid_logs, key=lambda x: x.get("timestamp", ""))
 
     cycle_times = []
 
@@ -615,7 +551,7 @@ def get_api_part_and_cycle_time(
 
 
 def _clamp_oee_pct(value, lo=0.0):
-    """OEE % — floor at 0 only; no upper cap (dashboard shows actual calculated %)."""
+    """Floor OEE components at 0; no upper cap (chart shows true %, bar max 150)."""
     try:
         v = float(value)
     except (TypeError, ValueError):
@@ -633,20 +569,13 @@ def calculate_bulk_oee_metrics_day(
     total_time_minutes,
     trace_collection="PCB_Trace",
     allow_api_fallback=True,
-    use_window_runtime=False,
 ):
 
+    """Calculate Bulk Oee Metrics Day."""
     IST = timezone(timedelta(hours=5, minutes=30))
     now_ist = datetime.now(IST)
-    now_utc = now_ist.astimezone(timezone.utc)
 
-    start_day_ist = start_date_obj.astimezone(IST).date()
-    end_day_ist = end_date_obj.astimezone(IST).date()
-    # Daywise job at 7:55 IST uses business_day = yesterday but window ends today 08:00 — still need
-    # MT-Link API fallback for that window (old logic only matched start calendar day == today).
-    is_today = start_day_ist == now_ist.date() or (
-        end_day_ist == now_ist.date() and now_ist.time() < time(8, 0)
-    )
+    is_today = start_date_obj.astimezone(IST).date() == now_ist.date()
 
     # =====================
     # SHIFT WINDOW (8AM → 8AM)
@@ -706,9 +635,8 @@ def calculate_bulk_oee_metrics_day(
     # =====================
     # Cell docs
     # =====================
-    cell_cache_key = f"cell_docs:{shift_start.isoformat()}:{shift_end.isoformat()}"
     cell_docs = cache.get_or_set(
-        cell_cache_key,
+        "cell_docs",
         lambda: list(
             db["PMS_oee_cell"].find(
                 {"processes.process.createdAt": {"$gte": shift_start, "$lt": shift_end}}
@@ -717,9 +645,7 @@ def calculate_bulk_oee_metrics_day(
         60,
     )
 
-    stroke_count_map = get_stroke_count_for_window(
-        db, machines, shift_start, shift_end, trace_collection
-    )
+    stroke_count_map = get_stroke_count_8am_to_8am(db, machines, trace_collection)
 
     local_now = datetime.now(IST)
     process_cycle_from_cell = build_process_cycle_time_map(cell_docs)
@@ -741,6 +667,7 @@ def calculate_bulk_oee_metrics_day(
             )
 
             def _fetch_api_one(mm):
+                """Fetch Api One."""
                 try:
                     return mm, get_api_part_and_cycle_time(
                         mm, start_date_obj, IST, local_now, settings
@@ -817,7 +744,6 @@ def calculate_bulk_oee_metrics_day(
         has_data = (
             total_part_count > 0
             or trace_data.get(machine, 0) > 0
-            or today_stroke_count > 0
             or cycle_time_available
         )
 
@@ -853,12 +779,7 @@ def calculate_bulk_oee_metrics_day(
         # =====================
         good_count = max(0, total_part_count - rejected_count)
 
-        if use_window_runtime:
-            effective_end = min(end_date_obj, now_utc)
-            actual_runtime_seconds = max(
-                0, (effective_end - start_date_obj).total_seconds()
-            )
-        elif is_today:
+        if is_today:
             actual_runtime_seconds = actual_runtime_seconds_today
         else:
             actual_runtime_seconds = (total_time_minutes * 60) - (
@@ -1131,9 +1052,7 @@ def machine_dashboard(request):
     if cell_filter:
         machine_query["cell_id"] = cell_filter
 
-    all_machines = sorted(
-        db["PMS_machine_info"].distinct("machine_name", machine_query)
-    )
+    all_machines = sorted(db["PMS_machine_info"].distinct("machine_name", machine_query))
 
     # Always calculate for all machines to show OFF status machines
     if machine_filter:
@@ -1507,13 +1426,12 @@ def machine_dashboard(request):
     for machine in filtered_machines:
         planned_qty = daily_plan_map.get(machine, plan_map.get(machine, 0) or 0)
 
-        actual_qty = 0
-        for res in oee_results:
-            if res.get("machine") == machine:
-                actual_qty = int(res.get("total_count") or 0)
-                break
-        if actual_qty <= 0:
-            actual_qty = actual_map.get(machine, 0) or 0
+        actual_qty = actual_map.get(machine, 0)
+        if actual_qty == 0:
+            for res in oee_results:
+                if res.get("machine") == machine:
+                    actual_qty = res.get("total_count", 0) or 0
+                    break
 
         planned_vs_actual.append(
             {
@@ -1549,359 +1467,3 @@ def machine_dashboard(request):
     cache.set(dashboard_cache_key, context, cache_ttl)
 
     return render(request, "Machinedashboard/machinedashboard.html", context)
-
-
-def _safe_int_qty(value, default=0):
-    if value is None:
-        return default
-    try:
-        return int(float(value))
-    except (TypeError, ValueError):
-        return default
-
-
-def _norm_machine_key(name):
-    return (name or "").strip().upper()
-
-
-def _normalize_machine_code(value):
-    """KM-TU-12 / km tu 12 / KM_TU_12 -> KMTU12"""
-    text = str(value or "").strip().upper()
-    return re.sub(r"[^A-Z0-9]", "", text)
-
-
-def _machine_match_keys(value):
-    base = _normalize_machine_code(value)
-    keys = set()
-    if not base:
-        return keys
-    keys.add(base)
-    if base.startswith("KM") and len(base) > 4:
-        keys.add(base[2:])
-    return keys
-
-
-def build_machine_alias_map(db, machines):
-    """
-    Map machine_name / machine_id / cell_id variants to canonical machine_name.
-    """
-    machines = [m for m in (machines or []) if m]
-    alias = {}
-    for m in machines:
-        for key in _machine_match_keys(m):
-            alias[key] = m
-        alias[_norm_machine_key(m)] = m
-    if not machines:
-        return alias
-    try:
-        for doc in db["PMS_machine_info"].find(
-            {"machine_name": {"$in": machines}},
-            {"machine_name": 1, "machine_id": 1, "cell_id": 1},
-        ):
-            canonical = doc.get("machine_name")
-            if not canonical:
-                continue
-            for field in ("machine_name", "machine_id", "cell_id"):
-                val = doc.get(field)
-                if val:
-                    for key in _machine_match_keys(val):
-                        alias[key] = canonical
-                    alias[_norm_machine_key(val)] = canonical
-    except Exception:
-        pass
-    return alias
-
-
-def _resolve_canonical_machine(alias_map, raw_id, machines):
-    if not raw_id:
-        return None
-    if raw_id in machines:
-        return raw_id
-    for key in _machine_match_keys(raw_id):
-        if key in alias_map:
-            return alias_map[key]
-    return alias_map.get(_norm_machine_key(raw_id))
-
-
-def _row_planned_for_date(row, target_day, target_month_title):
-    date_values = row.get("Date_Values", {}) or {}
-    dates_list = row.get("Dates", []) or []
-    if str(target_day) in date_values or target_day in date_values:
-        return True
-    if f"{target_day:02d}-{target_month_title}" in date_values:
-        return True
-    for date_item in dates_list:
-        date_str = str(date_item).strip()
-        if str(target_day) == date_str.split("-")[0]:
-            return True
-    return False
-
-
-def _plan_date_candidates(plan_date_str):
-    candidates = [plan_date_str]
-    try:
-        y, m, d = [int(x) for x in plan_date_str.split("-")]
-        candidates.append(date(y, m, d))
-        candidates.append(datetime(y, m, d, tzinfo=ZoneInfo("Asia/Kolkata")))
-        candidates.append(datetime(y, m, d))
-    except (ValueError, TypeError):
-        pass
-    return candidates
-
-
-def get_monthly_planned_qty_map(db, machines, plan_date_str):
-    """
-    Planned qty per machine from uploaded PMS_timing_sprocket_planning (monthly sheet).
-    """
-    machines = [m for m in (machines or []) if m]
-    out = {m: 0 for m in machines}
-    if not machines:
-        return out
-
-    try:
-        plan_date = datetime.strptime(plan_date_str, "%Y-%m-%d").date()
-    except (ValueError, TypeError):
-        return out
-
-    target_day = plan_date.day
-    month_title = plan_date.strftime("%b").title()
-    alias_map = build_machine_alias_map(db, machines)
-    aggregated = {}
-
-    try:
-        plan = db["PMS_timing_sprocket_planning"].find_one(
-            {
-                "$or": [
-                    {
-                        "planning_month": month_title.upper(),
-                        "planning_year": plan_date.year,
-                    },
-                    {
-                        "planning_month": plan_date.strftime("%B").upper(),
-                        "planning_year": plan_date.year,
-                    },
-                ]
-            },
-            sort=[("uploaded_at", -1)],
-        )
-        if not plan:
-            return out
-
-        for row in plan.get("data", []):
-            if not _row_planned_for_date(row, target_day, month_title):
-                continue
-            mn = (
-                row.get("Machine_Number")
-                or row.get("Machine_ID")
-                or row.get("Customer")
-                or row.get("machine")
-            )
-            canonical = _resolve_canonical_machine(alias_map, mn, machines)
-            if not canonical:
-                continue
-            row_qty = _safe_int_qty(
-                row.get("Output_Per_Day") or row.get("planned_qty_per_day"), 0
-            )
-            if not row_qty:
-                row_qty = _safe_int_qty(
-                    row.get("Schedule_Qty")
-                    or row.get("Scheduled_Qty")
-                    or row.get("Total_Qty")
-                    or row.get("total_planned_qty"),
-                    0,
-                )
-            aggregated[canonical] = aggregated.get(canonical, 0) + row_qty
-    except Exception:
-        pass
-
-    for machine, qty in aggregated.items():
-        out[machine] = qty
-    return out
-
-
-def get_trace_planned_qty_map(
-    db, machines, shift_start_utc, shift_end_utc, trace_collection
-):
-    """Max planned/work-order qty per machine from trace in the window."""
-    machines = [m for m in (machines or []) if m]
-    out = {m: 0 for m in machines}
-    if not machines:
-        return out
-
-    alias_map = build_machine_alias_map(db, machines)
-    try:
-        pipeline = [
-            {
-                "$match": {
-                    "timestamp": {"$gte": shift_start_utc, "$lt": shift_end_utc},
-                    "flag": 0,
-                }
-            },
-            {
-                "$group": {
-                    "_id": {"$ifNull": ["$machine_name", "$machine_id"]},
-                    "planned_qty": {
-                        "$max": {
-                            "$ifNull": [
-                                "$planned_qty",
-                                {"$ifNull": ["$work_order_qty", 0]},
-                            ]
-                        }
-                    },
-                }
-            },
-        ]
-        for doc in db[trace_collection].aggregate(pipeline):
-            canonical = _resolve_canonical_machine(alias_map, doc.get("_id"), machines)
-            if not canonical:
-                continue
-            qty = _safe_int_qty(doc.get("planned_qty"), 0)
-            if qty > out[canonical]:
-                out[canonical] = qty
-    except Exception:
-        pass
-    return out
-
-
-def get_daily_planned_qty_map(db, machines, plan_date_str, plant_code=None):
-    """
-    Per-machine planned qty for a business date:
-    PMS_daily_planning, then monthly timing sheet fallback.
-    """
-    machines = [m for m in (machines or []) if m]
-    out = {m: 0 for m in machines}
-    if not machines:
-        return out
-
-    alias_map = build_machine_alias_map(db, machines)
-    aggregated = {}
-
-    date_clause = {"plan_date": {"$in": _plan_date_candidates(plan_date_str)}}
-    queries = []
-    if plant_code:
-        queries.append(
-            {
-                "$and": [
-                    date_clause,
-                    {"plant_code": plant_code},
-                ]
-            }
-        )
-    queries.append(date_clause)
-
-    try:
-        seen_ids = set()
-        for query in queries:
-            for doc in db["PMS_daily_planning"].find(query):
-                doc_id = doc.get("_id")
-                if doc_id in seen_ids:
-                    continue
-                seen_ids.add(doc_id)
-                mn = (
-                    doc.get("machine")
-                    or doc.get("machine_name")
-                    or doc.get("machine_id")
-                )
-                canonical = _resolve_canonical_machine(alias_map, mn, machines)
-                if not canonical:
-                    continue
-                row_qty = _safe_int_qty(doc.get("output_per_day"), 0)
-                if not row_qty:
-                    row_qty = _safe_int_qty(
-                        doc.get("schedule_qty") or doc.get("total_qty"), 0
-                    )
-                aggregated[canonical] = aggregated.get(canonical, 0) + row_qty
-    except Exception:
-        pass
-
-    monthly = get_monthly_planned_qty_map(db, machines, plan_date_str)
-    for machine in machines:
-        daily_qty = aggregated.get(machine, 0)
-        monthly_qty = monthly.get(machine, 0)
-        out[machine] = daily_qty if daily_qty > 0 else monthly_qty
-
-    return out
-
-
-def get_planned_actual_qty_map(
-    db,
-    machines,
-    shift_start_utc,
-    shift_end_utc,
-    plan_date_str,
-    trace_collection,
-    total_count_by_machine=None,
-    plant_code=None,
-    daily_planned_map=None,
-):
-    """
-    Per-machine planned vs actual qty — same logic as machine dashboard
-    "Planned vs Actual (QTY)" chart.
-
-    - Planned: PMS_daily_planning.output_per_day when present for plan_date_str,
-      else first planned_qty (else work_order_qty) from trace in the window.
-    - Actual: OEE total_count (MBD/trace/API) when provided; else WIP-style trace
-      sum (one work_order_count per work order, then summed per machine).
-    """
-    machines = [m for m in (machines or []) if m]
-    total_count_by_machine = total_count_by_machine or {}
-    out = {m: {"planned": 0, "actual": 0} for m in machines}
-    if not machines:
-        return out
-
-    if daily_planned_map is None:
-        daily_planned_map = get_daily_planned_qty_map(
-            db, machines, plan_date_str, plant_code=plant_code
-        )
-
-    trace_planned_map = get_trace_planned_qty_map(
-        db, machines, shift_start_utc, shift_end_utc, trace_collection
-    )
-
-    alias_map = build_machine_alias_map(db, machines)
-    actual_map = {}
-    try:
-        # One count per work order (same as WIP dashboard) — not sum of every trace row
-        actual_pipeline = [
-            {
-                "$match": {
-                    "timestamp": {"$gte": shift_start_utc, "$lt": shift_end_utc},
-                    "flag": {"$in": [0, 1]},
-                }
-            },
-            {
-                "$group": {
-                    "_id": {
-                        "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
-                        "work_order": "$work_order",
-                    },
-                    "work_order_count": {"$first": "$work_order_count"},
-                }
-            },
-            {
-                "$group": {
-                    "_id": "$_id.machine",
-                    "actual_qty": {"$sum": "$work_order_count"},
-                }
-            },
-        ]
-        for doc in db[trace_collection].aggregate(actual_pipeline):
-            canonical = _resolve_canonical_machine(alias_map, doc.get("_id"), machines)
-            if canonical:
-                actual_map[canonical] = actual_map.get(canonical, 0) + (
-                    doc.get("actual_qty", 0) or 0
-                )
-    except Exception:
-        pass
-
-    for machine in machines:
-        planned_qty = _safe_int_qty(daily_planned_map.get(machine, 0), 0)
-        if planned_qty <= 0:
-            planned_qty = _safe_int_qty(trace_planned_map.get(machine, 0), 0)
-        # Prefer OEE part count (machine dashboard); trace is fallback only
-        actual_qty = _safe_int_qty(total_count_by_machine.get(machine, 0), 0)
-        if actual_qty <= 0:
-            actual_qty = _safe_int_qty(actual_map.get(machine, 0), 0)
-        out[machine] = {"planned": planned_qty, "actual": actual_qty}
-
-    return out

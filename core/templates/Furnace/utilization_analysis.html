@@ -1,8 +1,8 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 
-{% block extra_css %}
-<link rel="stylesheet" href="{% static 'internal/css/Furnace/utilization_analysis.css' %}">
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/utilization_analysis.css' %}?v=1">
 {% endblock %}
 
 {% block body %}
@@ -90,7 +90,8 @@
         </div>
     </div>
 </div>
+{% endblock %}
 
-<script src="{% static 'internal/js/Furnace/utilization_analysis.js' %}"></script>
-
-{% endblock body%}
+{% block page_scripts %}
+<script src="{% static 'internal/js/Furnace/utilization_analysis.js' %}?v=1"></script>
+{% endblock %}

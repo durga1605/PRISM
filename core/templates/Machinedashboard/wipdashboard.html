@@ -1,99 +1,8 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
-
 {% block body %}
 
 <link rel="stylesheet" href="{% static 'internal/css/Dashboard/wipdashboard.css' %}">
-<style>
-	.machine-card {
-		height: 40px;
-		/* Reduced from 70px */
-		cursor: pointer;
-		transition: transform 0.2s ease;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		/* Optional: reduce internal spacing */
-	}
-
-	.machine-card .card-header {
-		padding: 6px 8px;
-		/* Reduce vertical and horizontal padding */
-	}
-
-	/* Wrapper must be relative to position popup correctly */
-	.machine-wrapper {
-		position: relative;
-	}
-
-	/* Popup box above card */
-	.machine-details-popup {
-		display: none;
-		position: absolute;
-		bottom: 100%;
-		/* Show ABOVE the card */
-		left: 0;
-		width: 260px;
-		background: #ffffff;
-		border: 1px solid #ddd;
-		border-radius: 6px;
-		padding: 5px 5px;
-		box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-		z-index: 9999;
-		margin-bottom: 8px;
-		/* Space between card and popup */
-	}
-
-	/* Show popup on card hover */
-	.machine-card:hover+.machine-details-popup,
-	.machine-details-popup:hover {
-		display: block;
-	}
-
-	/* Reduce inside size */
-	.machine-details-popup p,
-	.machine-details-popup small {
-		font-size: 0.75rem !important;
-	}
-
-	.machine-details-popup .badge {
-		font-size: 0.65rem;
-		padding: 2px 4px;
-	}
-
-	.machine-details-popup hr {
-		margin: 4px 0 !important;
-	}
-
-	#loading-overlay {
-		position: fixed;
-		inset: 0;
-		background: rgba(0, 0, 0, 0.35);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		z-index: 10500;
-	}
-
-	#loading-overlay .spinner {
-		width: 72px;
-		height: 72px;
-		border-radius: 50%;
-		border: 8px solid rgba(255, 255, 255, 0.15);
-		border-top-color: #ffffff;
-		animation: spin 0.8s linear infinite;
-	}
-
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
-		}
-	}
-
-	.d-none {
-		display: none !important;
-	}
-</style>
 
 <div class="container-fluid px-3">
 	<!-- loading overlay (hidden by default) -->
@@ -173,14 +82,14 @@
 			<div class="card shadow-sm">
 				<div class="card-body p-2">
 					<div class="d-flex align-items-center justify-content-between">
-						<div class="bg-soft-cyan rounded" style="background-color: #cffafe;">
+						<div class="bg-soft-cyan rounded bg-soft-cyan-wip">
 							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="#06b6d4">
 								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
 							</svg>
 						</div>
 						<div class="text-end">
-							<h1 id="daily_planned_qty" class="counter" style="color: #09aadb;">{{ daily_planned_qty }}</h1>
-							<p class="mb-0" style="color: #09aadb; font-size: 0.8rem;" id="daily-planned-qty-label">{{ current_date }} Planned Qty</p>
+							<h1 id="daily_planned_qty" class="counter wipdash-accent-cyan">{{ daily_planned_qty }}</h1>
+							<p class="mb-0 wipdash-accent-cyan wipdash-caption-tight" id="daily-planned-qty-label">{{ current_date }} Planned Qty</p>
 						</div>
 					</div>
 				</div>
@@ -197,7 +106,7 @@
 						</div>
 						<div class="text-end">
 							<h1 id="total_production" class="text-success counter">{{ total_production }}</h1>
-							<p class="mb-0" style="color: #16a34a; font-size: 0.8rem;">WIP In Count</p>
+							<p class="mb-0 wipdash-wipin-label">WIP In Count</p>
 						</div>
 					</div>
 				</div>
@@ -261,14 +170,14 @@
 			<div class="card shadow-sm">
 				<div class="card-body p-2">
 					<div class="d-flex align-items-center justify-content-between">
-						<div class="bg-soft-purple rounded" style="background-color: #ede9fe;">
+						<div class="bg-soft-purple rounded bg-soft-purple-wip">
 							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="#8b5cf6">
 								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
 							</svg>
 						</div>
 						<div class="text-end">
-							<h1 id="monthly_planned_qty" class="counter" style="color: #6026e7;">{{ monthly_planned_qty }}</h1>
-							<p class="mb-0" style="color: #6026e7; font-size: 0.8rem;">{{ current_month }} Planned Qty</p>
+							<h1 id="monthly_planned_qty" class="counter wipdash-violet">{{ monthly_planned_qty }}</h1>
+							<p class="mb-0 wipdash-violet wipdash-caption-tight">{{ current_month }} Planned Qty</p>
 						</div>
 					</div>
 				</div>
@@ -280,14 +189,14 @@
 			<div class="card shadow-sm">
 				<div class="card-body p-2">
 					<div class="d-flex align-items-center justify-content-between">
-						<div class="bg-soft-success rounded" style="background-color: #dcfce7;">
+						<div class="bg-soft-success rounded bg-soft-green-wip">
 							<svg class="icon-35" fill="none" viewBox="0 0 24 24" stroke="#16a34a">
 								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
 							</svg>
 						</div>
 						<div class="text-end">
-							<h1 id="today_actual_production" class="counter" style="color: #16a34a;">{{ today_actual_production }}</h1>
-							<p class="mb-0" style="color: #16a34a; font-size: 0.8rem;">{{ start_date }} Actual Qty</p>
+							<h1 id="today_actual_production" class="counter wipdash-green-counter">{{ today_actual_production }}</h1>
+							<p class="mb-0 wipdash-green-caption">{{ start_date }} Actual Qty</p>
 						</div>
 					</div>
 				</div>
@@ -361,6 +270,5 @@
 <script src="{% static 'assets/js/highcharts.js' %}"></script>
 <script src="{% static 'assets/js/accessibility.js' %}"></script>
 <script src="{% static 'internal/js/Dashboard/wipdashboard.js' %}"></script>
-
 
 {% endblock %}

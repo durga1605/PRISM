@@ -125,16 +125,7 @@
 </div>
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
-<script>
-
-    $(document).ready(function () {
-        $('#parentAssembleTable,#assembletool').DataTable({
-            paging: true,
-            searching: true,
-            ordering: true,
-            info: true,
-            responsive: true,
-        });
-    });
-</script>
+<script src="{% static 'assets/js/DataTables/datatables.min.js' %}"></script>
+<script src="{% static 'assets/js/jquerydatatable/dataTables.bootstrap5.min.js' %}"></script>
+<script src="{% static 'internal/js/Tool/parent_assemble.js' %}"></script>
 {% endblock %}

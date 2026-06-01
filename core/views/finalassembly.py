@@ -93,6 +93,7 @@ def index(request):
 
 @mongo_login_required
 def sub_process_list(request):
+    """Sub Process List."""
     print("In subprocess list view")
     """
     Display the list of sub-processes (alternative implementation).
@@ -120,6 +121,7 @@ def sub_process_list(request):
 
 @mongo_login_required
 def processseq(request, project_id):
+    """Processseq."""
     print("In process sequence view")
     """
     Display the process sequence page for a given project ID.
@@ -253,6 +255,7 @@ def _build_bapi_response(sub_process_name, process_result, bapi_status):
 
 @mongo_login_required
 def add_process(request):
+    """Add Process."""
     print("In add process view")
     """
     Add a new process to the sub_process collection for a selected plant.
@@ -371,6 +374,7 @@ def add_process(request):
 
 @mongo_login_required
 def add_process_list(request):
+    """Add Process List."""
     print("In add process list view")
     """
     Display the list of all processes.
@@ -390,6 +394,7 @@ def add_process_list(request):
 
 @mongo_login_required
 def add_process_sequence(request):
+    """Add Process Sequence."""
     print("In add process sequence view")
     """
     Add or retrieve process sequence for a given sub-process.
@@ -430,6 +435,7 @@ def add_process_sequence(request):
 
         @handle_json_exceptions
         def inner(request):
+            """Inner."""
             raw_body = request.body.decode("utf-8")
             data = json.loads(raw_body)
             process_name = data.get("process_name")
@@ -479,6 +485,7 @@ def add_process_sequence(request):
 
 @mongo_login_required
 def view_process(request, project_id):
+    """View Process."""
     print("In view process view")
     """
     View details of a specific sub-process and its sequence by project ID.
@@ -530,6 +537,7 @@ logger = logging.getLogger(__name__)
 @mongo_login_required
 def delete_process(request, project_id):
 
+    """Delete Process."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         raise ValueError("Plant code is required")

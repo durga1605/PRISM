@@ -1,3 +1,5 @@
+"""Package/module `core.backup.planning`."""
+
 import pandas as pd
 import json
 import traceback

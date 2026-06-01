@@ -1,3 +1,5 @@
+"""Package/module `core.views.demandmaster`."""
+
 from datetime import datetime, timedelta
 import json
 import traceback
@@ -13,6 +15,7 @@ from bson import ObjectId
 
 
 def demand_master(request):
+    """Demand Master."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     plants_col = db["sapplant"]
@@ -22,6 +25,7 @@ def demand_master(request):
 
 
 def get_demand_master_data(request):
+    """Demand Master."""
     if request.method != "POST":
         return JsonResponse({"status": False}, status=400)
 
@@ -58,6 +62,7 @@ def get_demand_master_data(request):
 @mongo_login_required
 @csrf_exempt
 def save_demand_master_data(request):
+    """Save Demand Master Data."""
     try:
         payload = json.loads(request.body)
         data = payload.get("data", [])
@@ -136,6 +141,7 @@ def save_demand_master_data(request):
 @mongo_login_required
 def ppcdemand(request):
 
+    """Ppcdemand."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")
@@ -159,6 +165,7 @@ def ppcdemand(request):
 
 @mongo_login_required
 def ppc_blankreq(request, id):
+    """Ppc Blankreq."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
@@ -169,6 +176,7 @@ def ppc_blankreq(request, id):
 
 @mongo_login_required
 def rmdemand(request):
+    """Ppc Blankreq."""
     """
     Retrieves all machines from the database and renders the machine list page.
     """

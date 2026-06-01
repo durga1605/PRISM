@@ -1,0 +1,10 @@
+/* --- style block 1 (from template) --- */
+.calc-field {
+        border: 1px solid #15fd0d;
+        font-weight: 600;
+    }
+
+    .readonly-field {
+        background-color: #f8faf9;
+        font-weight: 600;
+    }

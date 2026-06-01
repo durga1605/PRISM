@@ -1,3 +1,5 @@
+"""Package/module `core.views.wipreport`."""
+
 import json
 from django.contrib import messages
 import traceback
@@ -10,6 +12,7 @@ from collections import defaultdict
 
 
 def wipreport(request):
+    """Wipreport."""
     plant_code = ""
     if not plant_code:
         plant_code = request.session.get("plant_code")
@@ -44,6 +47,7 @@ def wipreport(request):
 
 
 def wipreport_filter(request):
+    """Wipreport Filter."""
     if request.method == "POST":
         plant_code = ""
         if not plant_code:
@@ -110,7 +114,45 @@ def wipreport_filter(request):
         return JsonResponse({"error": "Invalid request"}, status=400)
 
 
+def _coerce_trace_datetime(value):
+    """Normalize PCB_Trace datetime fields for status checks and templates."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, dict) and "$date" in value:
+        try:
+            return datetime.fromisoformat(value["$date"].replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+                try:
+                    return datetime.strptime(text[:19], fmt)
+                except ValueError:
+                    continue
+    return None
+
+
+def _parttrace_status(item, start_time, completed_time):
+    """Derive timeline badge from actual start/complete timestamps."""
+    if completed_time is not None:
+        return "completed"
+    if item.get("rejected_count") is not None:
+        return "completed"
+    if start_time is not None or item.get("timestamp"):
+        return "in progress"
+    return "pending"
+
+
 def parttrace(request):
+    """Parttrace."""
     plant_code = request.session.get("plant_code", "")
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")
@@ -162,21 +204,17 @@ def parttrace(request):
     timeline = {}
     for item in raw_data:
         part = item.get("Wo", item.get("work_order", "Unknown Part"))
-        # ---- STATUS DETERMINATION LOGIC ----
-        if "rejected_count" in item:
-            status = "completed"
-        elif item:
-            status = "in progress"
-        else:
-            status = "pending"
+        start_time = _coerce_trace_datetime(item.get("start_time"))
+        completed_time = _coerce_trace_datetime(item.get("completed_time"))
+        status = _parttrace_status(item, start_time, completed_time)
 
         process = {
             "process_name": item.get("machine_description", ""),
             "machine": item.get("machine_id", ""),
             "status": status,
-            "start_time": item.get("start_time"),
-            "completed_time": item.get("completed_time"),
-            "date": item.get("timestamp"),
+            "start_time": start_time,
+            "completed_time": completed_time,
+            "date": _coerce_trace_datetime(item.get("timestamp")),
             "operator": item.get("operator_id", ""),
         }
 

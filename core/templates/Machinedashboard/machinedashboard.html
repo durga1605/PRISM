@@ -33,7 +33,7 @@
                 <select name="cell" class="form-select form-select-sm" id="cell-select">
                     <option value="">All Cells</option>
                     {% for cell in all_cells %}
-                    <option value="{{ cell }}" '{% if cell == selected_cell %}' selected{% endif %}>
+                    <option value="{{ cell }}"{% if cell == selected_cell %} selected{% endif %}>
                         {{ cell }}
                     </option>
                     {% endfor %}
@@ -45,7 +45,7 @@
                 <select name="machine" class="form-select form-select-sm" id="machine-select">
                     <option value="">All Machines</option>
                     {% for machine in all_machines %}
-                    <option value="{{ machine }}" '{% if machine == selected_machine %}' selected{% endif %}>
+                    <option value="{{ machine }}"{% if machine == selected_machine %} selected{% endif %}>
                         {{ machine }}
                     </option>
                     {% endfor %}
@@ -180,13 +180,11 @@
     <!-- Charts Section -->
     <div class="row g-4 mt-1">
         <div class="col-lg-8 col-md-12">
-            <div class="machine-oee-chart-wrap mb-4">
-                <div class="d-flex justify-content-end align-items-center mb-2 machine-oee-chart-toolbar">
-                    <button type="button" id="refresh-chart" class="btn btn-outline-secondary btn-sm" title="Refresh charts">
-                        <i class="fas fa-sync-alt me-1"></i>
-                    </button>
-                </div>
-                <div id="machine-oee-chart" class="chart-min-h-300 position-relative"></div>
+            <div class="position-relative mb-4">
+                <button id="refresh-chart" class="btn btn-outline-secondary btn-sm position-absolute top-0 end-0 z-1">
+                    <i class="fas fa-sync-alt me-1"></i>
+                </button>
+                <div id="machine-oee-chart" class="chart-min-h-300"></div>
             </div>
         </div>
         <div class="col-lg-4 col-md-12">

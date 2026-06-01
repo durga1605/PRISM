@@ -1,0 +1,35 @@
+.bgcolor {
+    background: #30305f;
+    color: white;
+}
+
+.packing-item {
+    font-weight: bold;
+    color: #000;
+    border: 1px solid #dee2e6;
+    border-radius: 0.5rem;
+    padding: 1rem;
+    margin: 0.5rem 0.5rem 1rem 0.5rem;
+    background-color: #f8f9fa;
+    text-align: center;
+}
+
+.badge-custom {
+    background-color: rgb(21, 43, 170);
+    color: white;
+    font-weight: bold;
+    display: block;
+    margin-top: 0.5rem;
+}
+
+.packing-grid {
+    max-width: 1000px;
+    margin: auto;
+}
+
+
+h2,
+h3 {
+    font-size: 1.1rem;
+    color: rgb(86, 145, 194);
+}

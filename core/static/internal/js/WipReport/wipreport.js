@@ -39,7 +39,9 @@ $(document).ready(function () {
           );
         } else {
           $.each(data.wipreport, function (index, trace) {
-            var date = trace.timestamp ? trace.timestamp.substring(0, 10) : "";
+            var date = trace.timestamp
+              ? trace.timestamp.substring(0, 10)
+              : "";
             var row = `
                                 <tr>
                                     <td>${date}</td>

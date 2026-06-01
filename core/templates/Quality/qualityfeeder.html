@@ -2,18 +2,10 @@
 {% load static %}
 {% block body %}
 
+<link rel="stylesheet" href="{% static 'internal/css/Quality/qualityfeeder.css' %}">
 <link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}">
 
-<style>
-    .table thead.thead th {
-        background-color: #20356f !important;
-        color: #ffffff !important;
-        text-align: center;
-        font-weight: 600;
-    }
-</style>
-
-<div class="container-fluid">
+<div class="container-fluid qualityfeeder-root">
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
     <div class="d-flex justify-content-between align-items-center mb-2">
         <h3 class="text-center w-100 mb-0">Quality Feeder</h3>
@@ -35,13 +27,12 @@
         </div>
     </form>
 
-
     <!-- Loading indicator -->
-    <div id="loading" style="display: none; text-align: center; font-weight: bold; margin-bottom: 10px;">
+    <div id="loading" class="d-none text-center fw-bold mb-2">
         Report Loading...
     </div>
 
-    <div class="table-responsive mt-4">
+    <div class="qualityfeeder-table-panel mt-4">
         <table class="table border" id="wipreport">
             <thead class="thead">
                 <tr>
@@ -75,8 +66,8 @@
                     <td>{{ trace.partial_qty }}</td>
                     {% comment %} <td>0</td> {% endcomment %}
                     <td>{{ trace.rejected_count }}</td>
-                    <td><input type="number" class="form-control rework-count-input" value="{{ trace.rework_count|default:'0' }}" min="0" style="width:80px;" '{% if trace.status == ' Approved' %}' readonly{% endif %}></td>
-                    <td><input type="number" class="form-control rejection-qty-input" value="{{ trace.rejection_by_qa|default:'0' }}" min="0" style="width:80px;" readonly></td>
+                    <td><input type="number" class="form-control rework-count-input input-w-80" value="{{ trace.rework_count|default:'0' }}" min="0" {% if trace.status == 'Approved' %}readonly{% endif %}></td>
+                    <td><input type="number" class="form-control rejection-qty-input input-w-80" value="{{ trace.rejection_by_qa|default:'0' }}" min="0" readonly></td>
                     <td>
                         {% if trace.status == 'Approved' %}
                         <button type="button" class="btn btn-secondary btn-sm ms-1" disabled>Approved</button>
@@ -93,207 +84,11 @@
     </div>
 </div>
 
-<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
-<script src="{% static 'internal/js/csrf.js' %}"></script>
-<!-- Include SweetAlert -->
-<script>
-    $(document).ready(function () {
-        var table = $('#wipreport').DataTable({
-            paging: true,
-            searching: true,
-            ordering: true,
-            info: true,
-            responsive: true,
-            order: [ [ 0, 'asc' ] ]
-        });
-
-        // Auto-calculate rejection qty on rework count change
-        $(document).on('input', '.rework-count-input', function () {
-            var row = $(this).closest('tr');
-            var reworkCount = parseInt($(this).val()) || 0;
-            var rejectedCount = parseInt(row.find('td').eq(9).text()) || 0;
-            if (reworkCount > rejectedCount) {
-                Swal.fire({
-                    icon: 'error',
-                    title: 'Invalid Input',
-                    text: 'Rework Count cannot be greater than Total Rejected Qty!'
-                });
-                $(this).val(rejectedCount);
-                row.find('.rejection-qty-input').val(0);
-                return;
-            }
-            var rejectionQty = rejectedCount - reworkCount;
-            row.find('.rejection-qty-input').val(rejectionQty);
-        });
-
-        // Filter button click
-        $('#filterBtn').click(function () {
-            var formData = $('#filterForm').serialize();
-            $('#loading').show();
-            $.ajax({
-                url: "{% url 'qualityfeeder_filter' %}",
-                type: "POST",
-                data: formData,
-                dataType: 'json',
-                headers: {
-                    'X-CSRFToken': getCSRFToken()
-                },
-                success: function (data) {
-                    table.clear();
-                    if (data.wipreport.length === 0) {
-                        table.row.add([ 'No data found', '', '', '', '', '', '', '', '', '', '', '', '' ]).draw();
-                    } else {
-                        $.each(data.wipreport, function (index, trace) {
-                            var date = trace.timestamp ? trace.timestamp.substring(0, 10) : '';
-                            var isApproved = trace.status === 'Approved';
-
-                            table.row.add([
-                                date,
-                                trace.sap_plant_code || '',
-                                trace.material_code || '',
-                                trace.part_name || '',
-                                trace.machine_id || '',
-                                trace.machine_description || '',
-                                trace.work_order || '',
-                                trace.wo_qty || '',
-                                trace.partial_qty || '',
-                                trace.rejected_count || '',
-                                `<input type="number" class="form-control rework-count-input" value="${trace.rework_count || 0}" min="0" style="width:80px;" ${isApproved ? 'readonly' : ''}>`,
-                                `<input type="number" class="form-control rejection-qty-input" value="${trace.rejection_by_qa || 0}" min="0" style="width:80px;" readonly>`,
-                                isApproved ?
-                                    `<button type="button" class="btn btn-secondary btn-sm ms-1" disabled>Approved</button>` :
-                                    `<button type="button" class="btn btn-success btn-sm ms-1 approval-btn"
-                                          data-workorder="${trace.work_order || ''}"
-                                          data-plant="${trace.sap_plant_code || ''}"
-                                          data-material="${trace.material_code || ''}"
-                                          data-date="${date}"
-                                          data-description="${trace.machine_description || ''}"
-                                          data-machine_id="${trace.machine_id || ''}">
-                                          Approval
-                                      </button>`
-                            ]);
-                        });
-                        table.draw();
-                    }
-                },
-                complete: function () {
-                    $('#loading').hide();
-                },
-                error: function () {
-                    $('#loading').hide();
-                    Swal.fire({
-                        icon: 'error',
-                        title: 'Error',
-                        text: 'Error occurred while loading data.'
-                    });
-                }
-            });
-        });
-
-        // Clear button click
-        $('#clearBtn').click(function () {
-            $('#filterForm')[ 0 ].reset();
-            $('#filterBtn').click();
-        });
-
-        // Approval button click
-        $(document).on('click', '.approval-btn', function () {
-            var button = $(this);
-            var row = button.closest('tr');
-            var workOrder = button.data('workorder');
-            var machine_id = button.data('machine_id');
-            var plant = button.data('plant');
-            var material = button.data('material');
-            var date = button.data('date');
-            var description = button.data('description');
-            // Get values from table cells (td) by index
-            var wo_qty = parseInt(row.find('td').eq(7).text()) || 0;
-            var partial_qty = parseInt(row.find('td').eq(8).text()) || 0;
-            var rejectedCount = parseInt(row.find('td').eq(9).text()) || 0;
-            var reworkCount = parseInt(row.find('.rework-count-input').val()) || 0;
-            var rejectionQty = parseInt(row.find('.rejection-qty-input').val()) || 0;
-
-            if (!workOrder || !plant) {
-                Swal.fire({
-                    icon: 'error',
-                    title: 'Error',
-                    text: 'Missing data to approve.'
-                });
-                return;
-            }
-
-            // Show confirmation dialog
-            Swal.fire({
-                title: 'Are you sure?',
-                text: `You are about to save:\n- Rework Count: ${reworkCount}\n- Rejection Quantity: ${rejectionQty}\n\nThis action cannot be undone.`,
-                icon: 'question',
-                showCancelButton: true,
-                confirmButtonColor: '#3085d6',
-                cancelButtonColor: '#d33',
-                confirmButtonText: 'Yes, save it!',
-                cancelButtonText: 'Cancel'
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    // Disable the button immediately to prevent multiple clicks
-                    button.prop('disabled', true).text('Processing...');
-                    $('#loading').show();
-
-                    $.ajax({
-                        url: "{% url 'approve_workorder' %}",
-                        type: "POST",
-                        data: {
-                            work_order: workOrder,
-                            plant: plant,
-                            machine_id: machine_id,
-                            material: material,
-                            date: date,
-                            description: description,
-                            rejected_count: rejectedCount,
-                            wo_qty: wo_qty,
-                            partial_qty: partial_qty,
-                            rework_count: reworkCount,
-                            rejection_qty: rejectionQty
-                        },
-                        headers: { 'X-CSRFToken': getCSRFToken() },
-                        success: function (response) {
-                            Swal.fire({
-                                icon: 'success',
-                                title: 'Success',
-                                text: response.message || 'Approval successful!',
-                                timer: 2000,
-                                showConfirmButton: false
-                            });
-
-                            // Update button to show approved status
-                            button.removeClass('btn-success').addClass('btn-secondary')
-                                .text('Approved').prop('disabled', true);
-
-                            // Make rework count input readonly
-                            row.find('.rework-count-input').prop('readonly', true);
-
-                            // Optionally refresh the table after a delay
-                            setTimeout(function () {
-                                $('#filterBtn').click();
-                            }, 2000);
-                        },
-                        error: function (xhr) {
-                            // Re-enable the button on error
-                            button.prop('disabled', false).text('Approval');
-
-                            Swal.fire({
-                                icon: 'error',
-                                title: 'Error',
-                                text: xhr.responseJSON?.error || 'Error while approving.'
-                            });
-                        },
-                        complete: function () {
-                            $('#loading').hide();
-                        }
-                    });
-                }
-            });
-        });
-    });
-</script>
-
 {% endblock body %}
+
+{% block page_scripts %}
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<div id="qualityfeeder-meta" hidden data-url-filter="{% url 'qualityfeeder_filter' %}"
+    data-url-approve="{% url 'approve_workorder' %}"></div>
+<script src="{% static 'internal/js/Quality/qualityfeeder.js' %}"></script>
+{% endblock page_scripts %}

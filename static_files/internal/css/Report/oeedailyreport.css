@@ -1,0 +1,161 @@
+/* OEE Daily Report — layout matches dev reference (page title → toolbar → logo row → table) */
+
+/* Hope UI pulls .content-inner up under .iq-banner (-3rem); keep title below banner */
+.iq-banner:not(.hide) + .content-inner.oeedaily-page {
+    margin-top: 0 !important;
+    padding-top: 1.5rem !important;
+}
+
+.oeedaily-page {
+    padding-top: 1.5rem;
+    padding-bottom: 1.25rem;
+}
+
+.oeedaily-page-title {
+    width: 100%;
+    margin: 0.5rem 0 1.25rem;
+    padding: 0;
+    text-align: center;
+    color: #20356f;
+    font-weight: 600;
+    font-size: 1.35rem;
+    line-height: 1.3;
+}
+
+.oeedaily-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+}
+
+.oeedaily-filter-form {
+    flex: 1 1 520px;
+    margin-bottom: 0 !important;
+    min-width: 0;
+}
+
+.oeedaily-export-btns {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.5rem;
+    padding-top: 0.125rem;
+}
+
+#report-section,
+.asspack-page .report-section,
+#assembly-report-section,
+#prepacking-report-section,
+#packing-report-section {
+    overflow: visible !important;
+    width: 100%;
+    margin-top: 1rem;
+    padding-top: 0.25rem;
+}
+
+#report-section .oeedaily-report-header,
+.asspack-page .report-section .oeedaily-report-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 1rem 0 0.75rem;
+    padding: 0.5rem 0;
+    gap: 0.75rem;
+    width: 100%;
+}
+
+#report-section .oeedaily-table-title,
+.asspack-page .report-section .oeedaily-table-title {
+    color: #20356f;
+    font-weight: 700;
+    font-size: 1rem;
+    text-align: center;
+    flex: 1 1 auto;
+    margin: 0;
+}
+
+#report-section .logo-normal,
+.asspack-page .report-section .logo-normal {
+    flex: 0 0 auto;
+    max-width: 120px;
+}
+
+#report-section .logo-normal img,
+.asspack-page .report-section .logo-normal img {
+    max-height: 30px;
+    width: auto;
+    max-width: 100%;
+    object-fit: contain;
+    display: block;
+}
+
+/* Tabulator */
+#report-section .tabulator,
+.asspack-page .tabulator,
+#assembly-report-section .tabulator,
+#prepacking-report-section .tabulator,
+#packing-report-section .tabulator {
+    width: 100%;
+    font-size: 0.85rem;
+    border: 1px solid #dee2e6;
+    background-color: #ffffff;
+}
+
+#report-section .tabulator .tabulator-tableholder,
+.asspack-page .tabulator .tabulator-tableholder {
+    background-color: #ffffff;
+    min-height: 0 !important;
+}
+
+#report-section .tabulator .tabulator-footer,
+.asspack-page .tabulator .tabulator-footer {
+    border-top: 1px solid #dee2e6;
+    background-color: #ffffff;
+}
+
+#report-section .tabulator .tabulator-header .tabulator-col,
+.asspack-page .tabulator .tabulator-header .tabulator-col {
+    background-color: #20356f !important;
+    color: #ffffff !important;
+    border-right: 1px solid #ffffff;
+}
+
+#report-section .tabulator .tabulator-header .tabulator-col .tabulator-col-content,
+.asspack-page .tabulator .tabulator-header .tabulator-col .tabulator-col-content {
+    padding: 0.6rem 0.5rem;
+}
+
+#report-section .tabulator .tabulator-row .tabulator-cell,
+.asspack-page .tabulator .tabulator-row .tabulator-cell {
+    text-align: center;
+    padding: 0.5rem 0.4rem;
+    border-right: 1px solid #dee2e6;
+}
+
+#report-section .tabulator .tabulator-row:nth-child(even) .tabulator-cell,
+.asspack-page .tabulator .tabulator-row:nth-child(even) .tabulator-cell {
+    background-color: #f8f9fa;
+}
+
+#report-section .tabulator .tabulator-row:hover .tabulator-cell,
+.asspack-page .tabulator .tabulator-row:hover .tabulator-cell {
+    background-color: #e2e8f0;
+}
+
+#loading.d-none {
+    display: none !important;
+}
+
+@media (max-width: 991px) {
+    .oeedaily-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .oeedaily-export-btns {
+        justify-content: flex-end;
+    }
+}

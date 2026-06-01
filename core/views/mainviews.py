@@ -25,9 +25,11 @@ def SignOut(request):
     return redirect("signin")
 
 def Authpage(request):
+    """Authpage."""
     return render(request,"Authpage/authenticationpage.html")
 
 def Dbnotconned(request):
+    """Dbnotconned."""
     return render(request,"Authpage/dbnotconnected.html")
 
 
@@ -36,6 +38,7 @@ def mongo_login_required(view_func):
 
     @wraps(view_func)
     def _wrapped_view(request, *args, **kwargs):
+        """Wrapped View."""
         if "user_id" not in request.session:
             return redirect(f"/?next={request.path}")
         return view_func(request, *args, **kwargs)
@@ -48,7 +51,7 @@ def SignIn(request):
     """Renders the sign-in authentication page and handles login logic."""
 
     if request.session.get("user_id"):
-        return redirect(request.GET.get("next", "/project_select"))
+        return redirect(request.GET.get("next", "/project_select/"))
 
     employee_code = False
     if request.method == "POST":
@@ -270,7 +273,7 @@ def SignIn(request):
         "login/signin.html",
         {"employee_code": (employee_code or request.COOKIES.get("prev_qmsUser"))},
     )
-
+    
 
 # def fileimport(request):
 #     """Imports data from an Excel file and processes each row."""
