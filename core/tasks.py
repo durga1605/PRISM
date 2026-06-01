@@ -1,14 +1,18 @@
 """Package/module `core.tasks`."""
 
-from celery import shared_task
-from datetime import datetime, timedelta, timezone, time as dtime, date
+from datetime import date, datetime
+from datetime import time as dtime
+from datetime import timedelta, timezone
 from zoneinfo import ZoneInfo
+
+import requests
+from celery import shared_task
 from django.conf import settings
 from django.template.loader import render_to_string
-import requests
+
 from core.mongo_connection import get_db_connection_machine
-from core.views.machinedashboard import calculate_bulk_oee_metrics_day
 from core.oeetask import get_8am_shift_window_wip
+from core.views.machinedashboard import calculate_bulk_oee_metrics_day
 
 
 def run_daywise_oee():
@@ -154,17 +158,17 @@ def run_wip_daily(business_date_override=None):
             # Collections
             trace_collection = db["PCB_Trace"]
             cost_collection = db["PMS_partcosting"]
-            planning_collection = db["PMS_timing_sprocket_planning"]
+            # planning_collection = db["PMS_timing_sprocket_planning"]
             pre_packing_collection = db["pre_packing"]
             packing_trace_collection = db["Packing_Trace"]
 
             # Get month/year for planning query
-            month_abbrev = business_day.strftime("%b").upper()
-            month_full = business_day.strftime("%B")
-            year = business_day.year
+            # month_abbrev = business_day.strftime("%b").upper()
+            # month_full = business_day.strftime("%B")
+            # year = business_day.year
 
             # Get all machines
-            all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
+            # all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
 
             # ===== Calculate metrics =====
 

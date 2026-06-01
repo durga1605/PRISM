@@ -1,51 +1,50 @@
-"""Package/module `core.views.furnace_dashboard`."""
-
-from django.shortcuts import render
-from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
-from core.mongo_connection import get_db_connection_machine
-from datetime import datetime, timedelta, timezone
-import json
 import calendar
+import json
+from datetime import datetime, timedelta, timezone
+
+from django.http import JsonResponse
+from django.shortcuts import render
+from django.views.decorators.csrf import csrf_exempt
+
+from core.mongo_connection import get_db_connection_machine
 
 
 def get_plant_code(request):
-    """Get Plant Code."""
-    return request.session.get('plant_code', '')
+    return request.session.get("plant_code", "")
 
 
 def utilization_analysis(request):
-    """Get Plant Code."""
     plant_code = get_plant_code(request)
-    return render(request, "Furnace/utilization_analysis.html", {"plant_code": plant_code})
+    return render(
+        request, "Furnace/utilization_analysis.html", {"plant_code": plant_code}
+    )
 
 
 def energy_monitoring(request):
-    """Utilization Analysis."""
     plant_code = get_plant_code(request)
     return render(request, "Furnace/energy_monitoring.html", {"plant_code": plant_code})
 
 
 def charge_analysis(request):
-    """Energy Monitoring."""
     plant_code = get_plant_code(request)
     return render(request, "Furnace/charge_analysis.html", {"plant_code": plant_code})
 
 
 def loading_time_analysis(request):
-    """Charge Analysis."""
     plant_code = get_plant_code(request)
-    return render(request, "Furnace/loading_time_analysis.html", {"plant_code": plant_code})
+    return render(
+        request, "Furnace/loading_time_analysis.html", {"plant_code": plant_code}
+    )
 
 
 def cycle_time_analysis(request):
-    """Loading Time Analysis."""
     plant_code = get_plant_code(request)
-    return render(request, "Furnace/cycle_time_analysis.html", {"plant_code": plant_code})
+    return render(
+        request, "Furnace/cycle_time_analysis.html", {"plant_code": plant_code}
+    )
 
 
 def _to_epoch_seconds(value):
-    """Cycle Time Analysis."""
     if value is None:
         return None
     if isinstance(value, (int, float)):
@@ -60,14 +59,12 @@ def _to_epoch_seconds(value):
 
 
 def _safe_datetime(value):
-    """Safe Datetime."""
     if isinstance(value, datetime):
         return value
     return None
 
 
 def _display_dt(value):
-    """Display Dt."""
     dt = _safe_datetime(value)
     if not dt:
         return "-"
@@ -75,12 +72,10 @@ def _display_dt(value):
 
 
 def _normalize_machine(machine_name):
-    """Normalize Machine."""
     return (machine_name or "").strip().upper()
 
 
 def _month_bounds(month_key):
-    """Normalize Machine."""
     if not month_key:
         return None, None
     try:
@@ -96,7 +91,6 @@ def _month_bounds(month_key):
 
 
 def _find_opc_collection(db):
-    """Find Opc Collection."""
     preferred = [
         "opcua_data",
         "mqtt_data",
@@ -107,11 +101,22 @@ def _find_opc_collection(db):
     ]
     all_names = set(db.list_collection_names())
     names = [name for name in preferred if name in all_names]
-    probe_names = names if names else [name for name in all_names if "opc" in name.lower() or "mqtt" in name.lower()]
+    probe_names = (
+        names
+        if names
+        else [
+            name
+            for name in all_names
+            if "opc" in name.lower() or "mqtt" in name.lower()
+        ]
+    )
     for name in names:
         collection = db[name]
         sample = collection.find_one(
-            {"topic": {"$in": ["factory/opcua/SQF_1", "factory/opcua/SQF_2"]}, "message.name": {"$exists": True}},
+            {
+                "topic": {"$in": ["factory/opcua/SQF_1", "factory/opcua/SQF_2"]},
+                "message.name": {"$exists": True},
+            },
             {"_id": 0, "topic": 1, "message.name": 1},
             max_time_ms=1200,
         )
@@ -120,7 +125,10 @@ def _find_opc_collection(db):
     for name in probe_names:
         collection = db[name]
         sample = collection.find_one(
-            {"topic": {"$in": ["factory/opcua/SQF_1", "factory/opcua/SQF_2"]}, "message.name": {"$exists": True}},
+            {
+                "topic": {"$in": ["factory/opcua/SQF_1", "factory/opcua/SQF_2"]},
+                "message.name": {"$exists": True},
+            },
             {"_id": 0, "topic": 1, "message.name": 1},
             max_time_ms=1200,
         )
@@ -130,7 +138,6 @@ def _find_opc_collection(db):
 
 
 def _classify_charge_doc(doc, opc_collection, config):
-    """Classify Charge Doc."""
     machine = _normalize_machine(doc.get("scanned_machine"))
     topic_map = {
         "SQF-01": "factory/opcua/SQF_1",
@@ -159,7 +166,11 @@ def _classify_charge_doc(doc, opc_collection, config):
         "violations": 0,
         "violated_kpis": [],
         "why": "No CP breach found in charge window.",
-        "work_orders": [wo.get("workorder_no", "") for wo in doc.get("work_orders", []) if isinstance(wo, dict)],
+        "work_orders": [
+            wo.get("workorder_no", "")
+            for wo in doc.get("work_orders", [])
+            if isinstance(wo, dict)
+        ],
     }
 
     if not topic or not tags or not start_dt or not end_dt or opc_collection is None:
@@ -228,7 +239,8 @@ def _classify_charge_doc(doc, opc_collection, config):
                 result["violations"] = 1
                 result["violated_kpis"] = [tags["pv"]]
                 result["why"] = (
-                    f"{tags['pv']} exceeded threshold {threshold:.2f} for >= {int(config.get('window_minutes', 10))} minutes "
+                    f"{tags['pv']} exceeded threshold {threshold:.2f}"
+                    f"for >= {int(config.get('window_minutes', 10))} minutes "
                     f"(PV {value:.2f}, SP {current_sp:.2f})."
                 )
                 return result
@@ -244,7 +256,6 @@ def _classify_charge_doc(doc, opc_collection, config):
 
 @csrf_exempt
 def furnace_utilization_data(request):
-    """Furnace Utilization Data."""
     plant_code = get_plant_code(request)
     try:
         db = get_db_connection_machine(plant_code)
@@ -257,7 +268,6 @@ def furnace_utilization_data(request):
 
 @csrf_exempt
 def furnace_energy_data(request):
-    """Furnace Energy Data."""
     plant_code = get_plant_code(request)
     try:
         db = get_db_connection_machine(plant_code)
@@ -270,7 +280,6 @@ def furnace_energy_data(request):
 
 @csrf_exempt
 def furnace_charge_data(request):
-    """Furnace Charge Data."""
     plant_code = get_plant_code(request)
     try:
         db = get_db_connection_machine(plant_code)
@@ -295,8 +304,9 @@ def furnace_charge_data(request):
             "default_sp": payload.get("default_cp_sp", 90),
         }
 
-        query = {"scanned_machine": {"$in": ["SQF-01", "SQF-02"]}}
-        if machine_filter in {"SQF-01", "SQF-02"}:
+        query = {}
+
+        if machine_filter != "ALL":
             query["scanned_machine"] = machine_filter
 
         start_dt, end_dt = _month_bounds(month_key)
@@ -361,7 +371,6 @@ def furnace_charge_data(request):
 
 @csrf_exempt
 def furnace_loading_data(request):
-    """Furnace Loading Data."""
     plant_code = get_plant_code(request)
     try:
         db = get_db_connection_machine(plant_code)
@@ -374,7 +383,6 @@ def furnace_loading_data(request):
 
 @csrf_exempt
 def furnace_cycle_data(request):
-    """Furnace Cycle Data."""
     plant_code = get_plant_code(request)
     try:
         db = get_db_connection_machine(plant_code)

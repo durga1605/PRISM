@@ -1,15 +1,11 @@
 """Package/module `core.components.excel_parser`."""
 
 import re
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
+
 import pandas as pd
-import numpy as np
-from typing import Dict, List, Optional, Tuple, Any
 
-from tomlkit import datetime
-
-
-# Column name variations mapping
-# Maps canonical names to possible variations in Excel files
 COLUMN_MAPPINGS = {
     "customer": [
         "customer",
@@ -207,7 +203,6 @@ def detect_header_row(
     if df.empty:
         return 0, df
 
-    best_match_row = 0
     best_match_count = 0
     best_row_idx = 0
 
@@ -290,7 +285,7 @@ def detect_planning_sheet(
             if keyword_count >= 2:
                 return sheet_name, None
 
-        except Exception as e:
+        except Exception:
             continue
 
     # Fallback: return the first sheet that has data
@@ -299,7 +294,7 @@ def detect_planning_sheet(
             df = pd.read_excel(excel_file, sheet_name=sheet_name, header=None, nrows=5)
             if not df.empty and df.shape[1] > 3:
                 return sheet_name, None
-        except:
+        except Exception:
             continue
 
     # Last resort: return first sheet
@@ -312,13 +307,6 @@ def detect_planning_sheet(
 def read_excel_file(file_path: str) -> Tuple[Optional[pd.DataFrame], Dict[str, Any]]:
     """
     Read Excel file with automatic detection of format, sheet, and header.
-    Also reads the Week Commit sheet for dates.
-
-    Args:
-        file_path: Path to the Excel file (.xls or .xlsx)
-
-    Returns:
-        Tuple of (DataFrame, metadata_dict) or (None, error_info)
     """
     metadata = {
         "file_path": file_path,
@@ -383,7 +371,7 @@ def read_excel_file(file_path: str) -> Tuple[Optional[pd.DataFrame], Dict[str, A
                                     parsed = pd.to_datetime(val)
                                     if pd.notna(parsed):
                                         date_cols.append(col_idx)
-                            except:
+                            except Exception:
                                 pass
 
                     if len(date_cols) >= 3:  # At least 3 dates found
@@ -398,7 +386,7 @@ def read_excel_file(file_path: str) -> Tuple[Optional[pd.DataFrame], Dict[str, A
                                     parsed = pd.to_datetime(val)
                                     if pd.notna(parsed):
                                         dates.append(parsed)
-                            except:
+                            except Exception:
                                 pass
                         print(
                             f"[DEBUG] Found {len(dates)} dates in row {row_idx}: {dates[:3]}"
@@ -420,7 +408,7 @@ def read_excel_file(file_path: str) -> Tuple[Optional[pd.DataFrame], Dict[str, A
                                 parsed = pd.to_datetime(val)
                                 if pd.notna(parsed):
                                     valid_dates.append(parsed)
-                            except:
+                            except Exception:
                                 pass
                         if len(valid_dates) >= 5:  # At least 5 dates found
                             dates = valid_dates
@@ -460,13 +448,13 @@ def read_excel_file(file_path: str) -> Tuple[Optional[pd.DataFrame], Dict[str, A
             if header_row is not None:
                 # Use Week Commit sheet - it has the Total planned qty column!
                 sheet_name = week_commit_sheet
-                print(f"[DEBUG] Using Week Commit sheet for Total planned qty")
+                print("Using Week Commit sheet for Total planned qty")
 
         # If not found in Week Commit, detect the planning sheet
         if sheet_name is None or sheet_name == "":
             sheet_name, _ = detect_planning_sheet(excel_file)
 
-        print(f"[DEBUG] Detected sheet: {sheet_name}")
+        print(f" Detected sheet: {sheet_name}")
 
         if sheet_name is None:
             metadata["error"] = "Could not find planning data in any sheet"
@@ -565,20 +553,6 @@ def parse_planning_data(
     """
     Parse the planning data DataFrame into the required format.
 
-    Returns only unique Customer-Project combinations with monthly totals:
-    - Customer
-    - Project
-    - Mktg Schedule (Scheduled Qty)
-    - Total planned qty
-
-    Args:
-        df: DataFrame with planning data
-        planning_month: Month abbreviation (e.g., 'JAN', 'FEB')
-        planning_year: Year (e.g., 2026)
-        dates: List of dates from Week Commit sheet (ignored - we only want monthly totals)
-
-    Returns:
-        List of dictionaries with parsed planning data
     """
     if df is None or df.empty:
         return []
@@ -625,7 +599,7 @@ def parse_planning_data(
         )
 
     print(f"[DEBUG] Detected Total Planned Qty column: {total_planned_qty_col}")
-    print(f"[DEBUG] Column mapping:")
+    print("[DEBUG] Column mapping:")
     print(f"  customer_col: {customer_col}")
     print(f"  project_col: {project_col}")
     print(f"  mktg_schedule_col: {mktg_schedule_col}")
@@ -684,7 +658,8 @@ def parse_planning_data(
 
     print(f"[DEBUG] Column mapping - customer: {customer_col}, project: {project_col}")
     print(
-        f"[DEBUG] Column mapping - mktg_schedule: {mktg_schedule_col}, production_commit: {production_commit_col}"
+        f"[DEBUG] Column mapping - mktg_schedule: {mktg_schedule_col},"
+        f"production_commit: {production_commit_col}"
     )
 
     if customer_col:
@@ -815,7 +790,6 @@ def parse_planning_file(
     Returns:
         Tuple of (parsed_data_list, metadata_dict)
     """
-    import re
 
     metadata = {
         "file_path": file_path,
@@ -839,15 +813,12 @@ def parse_planning_file(
 
     # Set defaults
     if not planning_month:
-        from datetime import datetime
 
         planning_month = datetime.now().strftime("%b").upper()
     if not planning_year:
-        from datetime import datetime
 
         planning_year = datetime.now().year
 
-    # Read and parse the file
     df, read_metadata = read_excel_file(file_path)
 
     if read_metadata.get("error"):
@@ -988,7 +959,8 @@ def find_sheet_with_columns(
                 # If we found at least 3 of the 4 required columns, this is likely the header
                 if len(found_columns) >= 3:
                     print(
-                        f"[DEBUG] Found required columns in sheet '{sheet_name}' at row {row_idx}: {found_columns}"
+                        f"required columns in sheet '{sheet_name}'"
+                        f"at row {row_idx}: {found_columns}"
                     )
                     return sheet_name, row_idx
 
@@ -1004,23 +976,7 @@ def parse_planning_file_robust(
 ) -> Tuple[Optional[List[Dict]], Dict]:
     """
     Robust parser for production planning Excel files.
-
-    This parser:
-    - Scans ALL sheets to find the one with required columns
-    - Automatically detects header row
-    - Handles merged cells
-    - Returns only Customer, Project, Mktg Schedule, Total Planned Qty
-
-    Args:
-        file_path: Path to the Excel file
-        planning_month: Month abbreviation (e.g., 'JAN', 'FEB')
-        planning_year: Year (e.g., 2026)
-
-    Returns:
-        Tuple of (parsed_data_list, metadata_dict)
     """
-    from datetime import datetime
-    import re
 
     metadata = {
         "file_path": file_path,
@@ -1070,7 +1026,7 @@ def parse_planning_file_robust(
 
         if sheet_name is None:
             metadata["error"] = (
-                "Could not find sheet with required columns (Customer, Project, Mktg Schedule, Total Planned Qty)"
+                "Couldn't find sheet with col (Customer, Project, Mktg Schedule, Total Planned Qty)"
             )
             metadata["status"] = "error"
             return None, metadata
@@ -1152,7 +1108,7 @@ def parse_planning_file_robust(
         }
         month_number = month_map.get(planning_month.upper(), 1)
 
-        for idx, row in df.iterrows():
+        for _, row in df.iterrows():
             customer = str(row.get(customer_col, "")).strip()
             project = str(row.get(project_col, "")).strip()
 
@@ -1177,7 +1133,7 @@ def parse_planning_file_robust(
                     scheduled_qty = int(float(mktg_val))
                 else:
                     scheduled_qty = 0
-            except:
+            except Exception:
                 scheduled_qty = 0
 
             # Get planned qty
@@ -1189,7 +1145,7 @@ def parse_planning_file_robust(
                     planned_qty = int(float(planned_val))
                 else:
                     planned_qty = 0
-            except:
+            except Exception:
                 planned_qty = 0
 
             # Skip rows with no valid data
@@ -1252,7 +1208,8 @@ def quick_parse(
 
     return (
         data,
-        f"Success: {metadata.get('valid_rows', 0)} rows parsed from sheet '{metadata.get('detected_sheet')}'",
+        f"Success: {metadata.get('valid_rows', 0)} rows parsed from sheet"
+        f"'{metadata.get('detected_sheet')}'",
     )
 
 

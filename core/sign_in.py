@@ -3,13 +3,10 @@ Views for handling user sign-in, authentication,
 and session management in the Traceability application.
 """
 
-from functools import wraps
-from json import JSONDecodeError
 import traceback
+from functools import wraps
 
-import pymongo
 import requests
-
 from django.contrib import messages
 from django.contrib.auth import logout
 from django.shortcuts import redirect, render
@@ -133,7 +130,8 @@ def SignIn(request):
                             request,
                             "dberror.html",
                             {
-                                "error_message": "Database not connected. Please contact your administrator."
+                                "error_message": "Database not connected."
+                                "Please contact your administrator."
                             },
                         )
                 except ValueError:
@@ -141,7 +139,8 @@ def SignIn(request):
                         request,
                         "unauthorised.html",
                         {
-                            "error_message": f"Your plant code ({plant_code}) is not supported in the system. Please contact administrator."
+                            "error_message": f"Your plant code ({plant_code}) is"
+                            "not supported in the system. Please contact administrator."
                         },
                     )
                 collection = db["trace_users"]

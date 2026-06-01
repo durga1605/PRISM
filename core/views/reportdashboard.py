@@ -1,9 +1,11 @@
 """Package/module `core.views.reportdashboard`."""
-from datetime import datetime, date, timedelta
-from django.shortcuts import render, redirect
-from django.http import JsonResponse
-from core.mongo_connection import get_db_connection_machine
 import json
+from datetime import date, datetime, timedelta
+
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
+
+from core.mongo_connection import get_db_connection_machine
 
 
 def reportdashboard(request):

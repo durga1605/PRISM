@@ -1,13 +1,17 @@
 """Package/module `core.oeetask`."""
-from celery import shared_task
-from core.mongo_connection import get_db_connection_machine
-import time
-from django.core.cache import cache
-import requests
-from requests.auth import HTTPBasicAuth
-from datetime import datetime, timedelta, timezone, time as dtime
-from django.conf import settings
+
+from datetime import datetime
+from datetime import time as dtime
+from datetime import timedelta, timezone
 from zoneinfo import ZoneInfo
+
+import requests
+from celery import shared_task
+from django.conf import settings
+from django.core.cache import cache
+from requests.auth import HTTPBasicAuth
+
+from core.mongo_connection import get_db_connection_machine
 from core.views.machinedashboard import calculate_bulk_oee_metrics_day
 
 
@@ -62,13 +66,12 @@ def get_shift_from_ist_time(current_dt: datetime):
 def calculate_bulk_oee_metrics(
     db, machines, start_date_obj, end_date_obj, total_time_minutes
 ):
-
     """Calculate Bulk Oee Metrics."""
     plant_production_hour = 22.5
     IST = timezone(timedelta(hours=5, minutes=30))
-    kolkata_time = datetime.now(ZoneInfo("Asia/Kolkata"))
-    start_all = kolkata_time
-    today = datetime.now(timezone.utc).date()
+    # kolkata_time = datetime.now(ZoneInfo("Asia/Kolkata"))
+    # start_all = kolkata_time
+    # today = datetime.now(timezone.utc).date()
 
     shift_start = start_date_obj.replace(
         hour=8, minute=0, second=0, microsecond=0, tzinfo=timezone.utc
@@ -245,7 +248,7 @@ def calculate_bulk_oee_metrics(
     local_today = local_now.date()
 
     for machine in machines:
-        start_loop = kolkata_time.now()
+        # start_loop = kolkata_time.now()
         unplanned_minutes = sum(unplanned_data_by_date.get(machine, {}).values())
         rejected_count = rejected_data.get(machine, 0)
         total_part_count = 0
@@ -278,7 +281,11 @@ def calculate_bulk_oee_metrics(
             shift_start_utc = start_ist.astimezone(timezone.utc)
             shift_end_utc = end_ist.astimezone(timezone.utc)
 
-            api_url = f"http://10.100.5.2:3000/api/v1/equipment/{machine}/monitorings/PartsNum_path1_{machine}/logs"
+            api_url = (
+                f"http://10.100.5.2:3000/api/v1/equipment/"
+                f"{machine}/monitorings/"
+                f"PartsNum_path1_{machine}/logs"
+            )
             params = {
                 "start": shift_start_utc.isoformat().replace("+00:00", "Z"),
                 "end": shift_end_utc.isoformat().replace("+00:00", "Z"),
@@ -519,7 +526,11 @@ def save_shiftwise_oee(self, shift=None):
     if shift:
         current_shift = shift
         # Shift 2 save at 01:05 belongs to calendar day that started at 16:30
-        if shift == "Shift 2" and now.time() >= dtime(0, 0) and now.time() < dtime(7, 0):
+        if (
+            shift == "Shift 2"
+            and now.time() >= dtime(0, 0)
+            and now.time() < dtime(7, 0)
+        ):
             today_date = (now - timedelta(days=1)).date()
         else:
             today_date = now.date()
@@ -766,17 +777,17 @@ def save_wip_daily(self):
             # Collections
             trace_collection = db["PCB_Trace"]
             cost_collection = db["PMS_partcosting"]
-            planning_collection = db["PMS_timing_sprocket_planning"]
+            # planning_collection = db["PMS_timing_sprocket_planning"]
             pre_packing_collection = db["pre_packing"]
             packing_trace_collection = db["Packing_Trace"]
 
             # Get month/year for planning query
-            month_abbrev = business_day.strftime("%b").upper()
-            month_full = business_day.strftime("%B")
-            year = business_day.year
+            # month_abbrev = business_day.strftime("%b").upper()
+            # month_full = business_day.strftime("%B")
+            # year = business_day.year
 
             # Get all machines
-            all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
+            # all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
 
             # ===== Calculate metrics =====
 

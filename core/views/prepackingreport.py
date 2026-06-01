@@ -1,9 +1,11 @@
 """Package/module `core.views.prepackingreport`."""
 
-from django.shortcuts import render, redirect
+from datetime import datetime, time
+
 from django.contrib import messages
 from django.http import JsonResponse
-from datetime import datetime, time
+from django.shortcuts import redirect, render
+
 from core.mongo_connection import get_db_connection_machine
 
 

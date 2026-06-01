@@ -1,72 +1,62 @@
 """URL configuration for the core app."""
 
-from django import views
-from django.conf import settings
-from django.urls import path
-from PMS import settings
-from django.conf import settings
 from django.conf.urls.static import static
-from core.views import demandmaster, revtracereport
-from core.views.powerconsumption import power_consumption
-from core.views import planning
-from core.views import furnace_dashboard
-
-
-from .views import (
-    asspack,
-    wipdashboard,
-    wip_report,
-    mainviews,
-    cell,
-    partno,
-    project,
-    downtime,
-    machinecost,
-    addmachine,
-    toolmanagement,
-    dailyplan,
-    machinedashboard,
-    partcost,
-    role,
-    wipreport,
-    home,
-    heattreatment,
-    qualityfeeder,
-    setup_inspection,
-    oeereport,
-    oeedailyreport,
-    reportdashboard,
-    cellmaster,
-    powerconsumption,
-    asspack,
-    devicestatus,
-    packing,
-    prepacking,
-    finalassembly,
-    tool_calibration,
-    toolmanagement,
-)
+from django.urls import path
+from django.conf import settings
+from core.views import demandmaster, furnace_dashboard, planning, revtracereport
 from core.views.downtime import (
     Planneddowntime,
     Plannedlist,
-    add_planned_downtime,
     Unplanneddowtime,
-    get_short_text,
-    add_unplanned_downtime,
     Unplannedlist,
+    add_planned_downtime,
+    add_unplanned_downtime,
+    get_short_text,
     get_unplanned_downtime_data,
 )
-
 from core.views.Email import (
-    email_page,
-    email_config_rows,
     email_config_detail,
+    email_config_rows,
     email_config_save,
+    email_page,
 )
 from core.views.module_settings import (
-    module_settings_page,
     module_settings_list,
+    module_settings_page,
     module_settings_toggle,
+)
+
+from .views import (
+    addmachine,
+    asspack,
+    cell,
+    cellmaster,
+    dailyplan,
+    devicestatus,
+    downtime,
+    finalassembly,
+    heattreatment,
+    home,
+    machinecost,
+    machinedashboard,
+    mainviews,
+    oeedailyreport,
+    oeereport,
+    packing,
+    partcost,
+    partno,
+    powerconsumption,
+    prepacking,
+    project,
+    qualityfeeder,
+    reportdashboard,
+    role,
+    setup_inspection,
+    tool_calibration,
+    toolmanagement,
+    wip_report,
+    wipdashboard,
+    wipreport,
 )
 
 extraUrls = [
@@ -94,7 +84,11 @@ Dashboard_OEEproject = [
     ),
     path("project/", project.ProjectCreation, name="project"),
     path("customer_select/", project.customer_select, name="customer_select"),
-    path("set_selected_customer/", project.set_selected_customer, name="set_selected_customer"),
+    path(
+        "set_selected_customer/",
+        project.set_selected_customer,
+        name="set_selected_customer",
+    ),
     path("projectlist/", project.Project_list, name="projectlist"),
     path("add_partno/<str:project_id>/", partno.add_partno, name="add_partno"),
     path("partnos/<str:project_id>/", partno.partno_list, name="partno_list"),

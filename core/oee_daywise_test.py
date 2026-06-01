@@ -1,24 +1,20 @@
 """
 Daywise OEE test — reads live trace (PCB_Trace / work_order_entry),
-writes ONLY to oee_test. Production daily_oee_report is not modified.
-
-Window (IST): business day D → D 08:00 through (D+1) 08:00 (same as prod save).
 """
 
 from __future__ import annotations
 
-from datetime import datetime, time as dtime
+from datetime import datetime
+from datetime import time as dtime
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
-from zoneinfo import ZoneInfo
 
 from core.mongo_connection import get_db_connection_machine
 from core.oeetask import get_8am_shift_window_wip
 from core.tasks import get_daywise_business_day
-from core.views.machinedashboard import (
-    calculate_bulk_oee_metrics_day,
-    get_planned_actual_qty_map,
-)
+from core.views.machinedashboard import (calculate_bulk_oee_metrics_day,
+                                         get_planned_actual_qty_map)
 
 IST = ZoneInfo("Asia/Kolkata")
 TEST_COLLECTION = getattr(settings, "OEE_TEST_COLLECTION", "oee_test")
@@ -52,9 +48,7 @@ def run_daywise_oee_test(business_day=None, plant_codes=None):
     shift_start_utc, shift_end_utc, shift_start_ist, shift_end_ist = (
         get_8am_shift_window_wip(plan_date_str)
     )
-    total_time_minutes = int(
-        (shift_end_ist - shift_start_ist).total_seconds() / 60
-    )
+    total_time_minutes = int((shift_end_ist - shift_start_ist).total_seconds() / 60)
 
     plant_codes = plant_codes or settings.PLANT_CODES
     summary = []
@@ -123,7 +117,11 @@ def run_daywise_oee_test(business_day=None, plant_codes=None):
                     "created_at": datetime.now(IST),
                 }
                 coll.update_one(
-                    {"machine": machine, "date": business_date, "plant_code": plant_code},
+                    {
+                        "machine": machine,
+                        "date": business_date,
+                        "plant_code": plant_code,
+                    },
                     {"$set": doc, "$unset": {"segment": ""}},
                     upsert=True,
                 )

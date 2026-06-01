@@ -1,8 +1,12 @@
+# pylint:disable=C0301
 """One-off: extract planningMaster.html inline script and replace {% url %} with PM.* dataset reads."""
+
 from pathlib import Path
 
 HTML = Path(r"C:\IT repos\PRISM\core\templates\Productionplanning\planningMaster.html")
-OUT = Path(r"C:\IT repos\PRISM\core\static\internal\js\Productionplanning\planningMaster.js")
+OUT = Path(
+    r"C:\IT repos\PRISM\core\static\internal\js\Productionplanning\planningMaster.js"
+)
 
 html = HTML.read_text(encoding="utf-8")
 needle = "let currentPlanningData = [];"
@@ -40,7 +44,7 @@ pre = r"""const PM = (() => {
 """
 
 repls = [
-    ('fetch(\'{% url "get_machine_names" %}\')', "fetch(PM.getMachineNames)"),
+    ("fetch('{% url \"get_machine_names\" %}')", "fetch(PM.getMachineNames)"),
     (
         '`{% url "get_machine_status" "PLACEHOLDER" %}`.replace(\'PLACEHOLDER\', encodeURIComponent(machineName))',
         "PM.getMachineStatusTpl.replace('PLACEHOLDER', encodeURIComponent(machineName))",
@@ -49,9 +53,12 @@ repls = [
         '`{% url "check_planning_month_upload" %}?',
         "`${PM.checkPlanningMonthUpload}?",
     ),
-    ('fetch(\'{% url "upload_planning_file" %}\')', "fetch(PM.uploadPlanningFile)"),
-    ('let url = \'{% url "get_filter_options" %}\';', "let url = PM.getFilterOptions;"),
-    ('let url = \'{% url "get_planning_filter" %}\';', "let url = PM.getPlanningFilter;"),
+    ("fetch('{% url \"upload_planning_file\" %}')", "fetch(PM.uploadPlanningFile)"),
+    ("let url = '{% url \"get_filter_options\" %}';", "let url = PM.getFilterOptions;"),
+    (
+        "let url = '{% url \"get_planning_filter\" %}';",
+        "let url = PM.getPlanningFilter;",
+    ),
     (
         'const response = await fetch(`{% url "get_planning_data" "PLACEHOLDER" %}`.replace(\'PLACEHOLDER\', planningId));',
         "const response = await fetch(PM.getPlanningDataTpl.replace('PLACEHOLDER', planningId));",

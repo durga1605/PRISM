@@ -1,15 +1,16 @@
 """Package/module `core.views.asspack`."""
 
 from datetime import datetime, time
+
 from bson import ObjectId
 from django.contrib import messages
+from django.core.paginator import Paginator
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
-from django.core.paginator import Paginator
-from django.contrib import messages
-from django.views.decorators.http import require_POST
 from django.utils.dateparse import parse_date
+from django.views.decorators.http import require_POST
+
 from core.mongo_connection import get_db_connection_machine
 
 # -------------------------- AJAX filter --------------------------
@@ -406,8 +407,8 @@ def packing_report_page(request):
 
     db = get_db_connection_machine(plant_code)
     collection = db["Packing_Trace"]
-    db_packing = ["packing"]
-    weight = db["camera_inspection_tvs"]
+    # db_packing = ["packing"]
+    # weight = db["camera_inspection_tvs"]
 
     # --------------------------------------------------
     # Fetch raw data
@@ -650,7 +651,6 @@ def packing_report_filter(request):
     # Parse dates
     start_dt = None
     end_dt = None
-    from django.utils.dateparse import parse_date
 
     if start_date:
         parsed = parse_date(start_date)

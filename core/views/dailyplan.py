@@ -1,15 +1,15 @@
 """Views for daily production planning and related operations."""
 
-from datetime import date, datetime, timedelta
 import json
 import traceback
-from bson import ObjectId
+from datetime import date, datetime, timedelta
 
-from django.http import JsonResponse
-from django.shortcuts import render, redirect
+from bson import ObjectId
 from django.contrib import messages
-from django.views.decorators.http import require_POST
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
 
 from core.mongo_connection import get_db_connection_machine
 from core.utils import log_event
@@ -34,7 +34,7 @@ def Dailyplanproduction(request):
     # Load parts
     partno_collection = db["PMS_partno"]
     dailydata_collection = db["PMS_dailydata"]
-    status_collection = db["statusdailyplan"]
+    # status_collection = db["statusdailyplan"]
     parts_cursor = partno_collection.find()
     parts = [
         {"id": str(part["_id"]), "part_name": part.get("part_name", "")}
@@ -165,7 +165,7 @@ def Dailyplanproduction(request):
             messages.success(request, "Plan saved and machine info updated!")
             return redirect("daily_planlist")
 
-        except:
+        except Exception:
             log_event(
                 request,
                 3,
@@ -502,7 +502,7 @@ def update_plan_status(request):
                 {"message": "Status added and plan removed successfully"}
             )
 
-        except:  # Unable to be more specific due to dynamic code, but justified for logging and error reporting
+        except Exception:  # Unable to be more specific due to and error reporting
             log_event(
                 request,
                 level=3,

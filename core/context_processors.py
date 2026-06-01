@@ -57,9 +57,9 @@ def nav_modules(request):
     """Navbar module toggles from Module Settings (per plant)."""
     from core.nav_module_settings import get_enabled_map, is_nav_admin
 
-    plant_code = request.session.get("plant_code", "") or ""
+    plant_code_str = request.session.get("plant_code", "") or ""
     role_id = request.session.get("role_id", "")
     return {
-        "nav_modules_enabled": get_enabled_map(plant_code),
+        "nav_modules_enabled": get_enabled_map(plant_code_str),
         "is_nav_admin": is_nav_admin(role_id),
     }

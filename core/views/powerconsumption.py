@@ -1,16 +1,15 @@
 """Package/module `core.views.powerconsumption`."""
 
-from datetime import datetime, timedelta
-from django.shortcuts import render, redirect
-from django.contrib import messages
-from core.mongo_connection import get_db_connection_machine
-from django.utils import timezone
-import json
-import calendar
-from django.http import JsonResponse
+import math
 from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
-import math
+
+from django.contrib import messages
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
+from django.utils import timezone
+
+from core.mongo_connection import get_db_connection_machine
 
 
 def power_consumption(request):
@@ -51,7 +50,6 @@ def _sanitize_number(value, default=0.0, ndigits=None):
 
 
 def power_kpi_data(request):
-
     """Power Kpi Data."""
     plant_code = request.session.get("plant_code")
     if not plant_code:

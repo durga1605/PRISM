@@ -2,12 +2,13 @@
 
 import traceback
 
-from django.http import JsonResponse
-from django.shortcuts import render, redirect
 from django.contrib import messages
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
+
 from core.mongo_connection import get_db_connection_machine
-from core.views.mainviews import mongo_login_required
 from core.utils import log_event
+from core.views.mainviews import mongo_login_required
 
 
 @mongo_login_required
@@ -30,7 +31,9 @@ def Project_list(request):
     if selected_customer:
         request.session["selected_customer_name"] = selected_customer
     else:
-        selected_customer = (request.session.get("selected_customer_name") or "").strip()
+        selected_customer = (
+            request.session.get("selected_customer_name") or ""
+        ).strip()
 
     query = {"cell_name": selected_customer} if selected_customer else {}
     projects = project_collection.find(query)
@@ -157,7 +160,8 @@ def ProjectCreation(request):
                         log_event(
                             request,
                             2,
-                            f"Duplicate project: project_name={project_name}, sap_plant_code={sap_plant_code}",
+                            f"Duplicate project: project_name={project_name}"
+                            f", sap_plant_code={sap_plant_code}",
                         )
                         messages.error(
                             request,

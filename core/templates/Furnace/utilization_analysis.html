@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'internal/css/Furnace/utilization_analysis.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/utilization_analysis.css' %}">
 {% endblock %}
 
 {% block body %}
@@ -90,8 +90,7 @@
         </div>
     </div>
 </div>
-{% endblock %}
 
-{% block page_scripts %}
-<script src="{% static 'internal/js/Furnace/utilization_analysis.js' %}?v=1"></script>
-{% endblock %}
+<script src="{% static 'internal/js/Furnace/utilization_analysis.js' %}"></script>
+
+{% endblock body%}

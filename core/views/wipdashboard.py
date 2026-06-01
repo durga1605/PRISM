@@ -1,17 +1,17 @@
 """Package/module `core.views.wipdashboard`."""
 
-from datetime import datetime, time, timedelta
-from zoneinfo import ZoneInfo
+import json
+import logging
+from datetime import datetime, time
 
-from django.shortcuts import render, redirect
+from django.contrib import messages
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
+from django.utils import timezone
+
 from core.mongo_connection import get_db_connection_machine
 from core.oeetask import get_8am_shift_window_wip
 from core.views.asspack import count_packing_fg_items
-import json
-import logging
-from django.contrib import messages
-from django.http import JsonResponse
-from django.utils import timezone
 
 
 def get_8am_shift_window(selected_date_str):
@@ -64,10 +64,6 @@ def wipdasboard(request):
 
     selected_range_start_utc = shift_start_utc
     selected_range_start_ist = shift_start_ist
-
-    # Debug: Show IST times (shift_* are UTC-aware)
-    ist_start = shift_start_utc.astimezone(ZoneInfo("Asia/Kolkata"))
-    ist_end = shift_end_utc.astimezone(ZoneInfo("Asia/Kolkata"))
 
     selected_date = (
         datetime.strptime(start_date, "%Y-%m-%d").date()
@@ -124,9 +120,6 @@ def wipdasboard(request):
         selected_date_lower = f"{selected_day}-{selected_month.lower()}"  # "18-mar"
 
         # Debug: Show sample of Date_Values from first row
-        if planning_data["data"]:
-            first_row = planning_data["data"][0]
-            date_values_sample = first_row.get("Date_Values", {})
 
         for row in planning_data["data"]:
             # Get Total Qty for month
@@ -157,7 +150,8 @@ def wipdasboard(request):
             # Debug: Log if value found for this row
             if found_value is not None:
                 logger.error(
-                    f"[DEBUG] Found value {found_value} for key '{found_key}' in row {row.get('Planned_Part_No', 'N/A')}"
+                    f"[DEBUG] Found value {found_value} for key"
+                    f"'{found_key}' in row {row.get('Planned_Part_No', 'N/A')}"
                 )
 
             if found_value is not None:
@@ -408,7 +402,6 @@ def wipdasboard(request):
     # Get filtered summary data from facet
     summary_data = results.get("summary", [{}])[0] if results.get("summary") else {}
     total_part_count = summary_data.get("part_count", 0)
-    unique_work_orders = summary_data.get("all_work_orders", [])
     total_work_order_count = summary_data.get("work_order_count", 0)
 
     total_work_order = sum(item["work_order_count"] for item in production_data)
@@ -445,9 +438,6 @@ def wipdasboard(request):
     # Uses 8 AM to 8 AM IST window
     pre_packing_count = 0
 
-    # Same IST bounds as run_wip_daily (aware IST → consistent with Packing_Trace / pre_packing)
-    ist_shift_start = selected_range_start_ist
-    ist_shift_end = selected_range_end_ist
     ist_shift_start_naive = selected_range_start_ist.replace(tzinfo=None)
     ist_shift_end_naive = selected_range_end_ist.replace(tzinfo=None)
 
@@ -499,7 +489,7 @@ def wipdasboard(request):
 
     daily_planned_qty = pre_packing_count
 
-    # Optimized: filter by plan_date at database level instead of fetching all and filtering in Python
+    # Optimized: filter by plan_date at databa filtering in Python
     daily_planning_query = {
         "plant_code": plant_code,
         "plan_date": start_date,

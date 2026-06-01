@@ -3,20 +3,17 @@ Views for handling user sign-in, authentication,
 and session management in the Traceability application.
 """
 
-from functools import wraps
-from json import JSONDecodeError
 import traceback
+from functools import wraps
 
-import pymongo
 import requests
-
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
 from django.shortcuts import redirect, render
 
-from core.mongo_connection import get_db_connection
+from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
-from PMS import settings
 
 
 def SignOut(request):
@@ -127,13 +124,14 @@ def SignIn(request):
                     )
                     return redirect("signin")
                 try:
-                    db = get_db_connection(plant_code)
+                    db = get_db_connection_machine(plant_code)
                     if db is None:
                         return render(
                             request,
                             "dberror.html",
                             {
-                                "error_message": "Database not connected. Please contact your administrator."
+                                "error_message": "Database not connected."
+                                "Please contact your administrator."
                             },
                         )
                 except ValueError:
@@ -141,7 +139,8 @@ def SignIn(request):
                         request,
                         "unauthorised.html",
                         {
-                            "error_message": f"Your plant code ({plant_code}) is not supported in the system. Please contact administrator."
+                            "error_message": f"Your plant code ({plant_code}) is not"
+                            "supported in the system. Please contact administrator."
                         },
                     )
                 collection = db["trace_users"]
@@ -244,7 +243,7 @@ def SignIn(request):
             print(plant_code, " in except block")
             try:
                 if plant_code:
-                    db = get_db_connection(plant_code)
+                    db = get_db_connection_machine(plant_code)
                     log_traceability(request, 3, traceback.format_exc())
                 else:
                     import logging

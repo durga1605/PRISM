@@ -14,12 +14,9 @@
         <div class="panel">
             <div class="filter-grid">
                 <div class="field">
-                    <label for="monthFilter">Month</label>
-                    <select id="monthFilter">
-                        <option value="2026-02" selected>February 2026</option>
-                        <option value="2026-01">January 2026</option>
-                        <option value="2026-03">March 2026</option>
-                    </select>
+                    <label>Select Month</label>
+
+                    <input type="month" id="monthFilter" class="form-control">
                 </div>
                 <div class="field">
                     <label for="machineFilter">Machine</label>
@@ -27,6 +24,9 @@
                         <option selected>All</option>
                         <option>SQF-01</option>
                         <option>SQF-02</option>
+                        <option>SQF-03</option>
+                        <option>SQF-04</option>
+                        <option>SQF-05</option>
                     </select>
                 </div>
                 <div class="field">
@@ -39,93 +39,9 @@
                 </div>
             </div>
         </div>
-
-        <div class="panel">
-            <h2 class="section-title">Deviations</h2>
-            <p class="section-note">Allowed var count before RED logic is triggered.</p>
-            <div class="machine-columns">
-                <div class="machine-card">
-                    <p class="machine-head">SQF-01</p>
-                    <div class="metric-grid">
-                        <div class="metric-field">
-                            <label>SQF1A_CP_PV %</label>
-                            <input type="text" value="5">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF1A_OIL_TEMP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF1A_TP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                    </div>
-                </div>
-                <div class="machine-card">
-                    <p class="machine-head">SQF-02</p>
-                    <div class="metric-grid">
-                        <div class="metric-field">
-                            <label>SQF2A_CP_PV %</label>
-                            <input type="text" value="5">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF2A_OIL_TEMP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF2A_TP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="panel">
-            <h2 class="section-title">Setpoints</h2>
-            <p class="section-note">Reference values used for charge comparison.</p>
-            <div class="machine-columns">
-                <div class="machine-card">
-                    <p class="machine-head">SQF-01</p>
-                    <div class="metric-grid">
-                        <div class="metric-field">
-                            <label>SQF1A_CP_PV</label>
-                            <input type="text" id="sqf1SetpointCp" value="90">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF1A_OIL_TEMP_PV</label>
-                            <input type="text" value="110">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF1A_TP_PV</label>
-                            <input type="text" value="830">
-                        </div>
-                    </div>
-                </div>
-                <div class="machine-card">
-                    <p class="machine-head">SQF-02</p>
-                    <div class="metric-grid">
-                        <div class="metric-field">
-                            <label>SQF2A_CP_PV</label>
-                            <input type="text" id="sqf2SetpointCp" value="90">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF2A_OIL_TEMP_PV</label>
-                            <input type="text" value="60">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF2A_TP_PV</label>
-                            <input type="text" value="830">
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
         <div class="action-row">
             <button id="runAnalysisBtn" class="run-btn" type="button">Run RED/GREEN Analysis</button>
         </div>
-
         <div class="panel">
             <h2 class="section-title">Status Mix</h2>
             <p class="section-note">Charge outcome split based on deviation rules.</p>
@@ -174,10 +90,219 @@
                 <tbody id="analysisRows"></tbody>
             </table>
         </div>
+
+        <div class="panel">
+            <h2 class="section-title">Deviations</h2>
+            <p class="section-note">Allowed var count before RED logic is triggered.</p>
+            <div class="machine-columns">
+
+                <!-- SQF-01 -->
+                <div class="machine-card">
+                    <p class="machine-head">SQF-01</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF1A_CP_PV %</label>
+                            <input type="text" value="5">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF1A_OIL_TEMP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF1A_TP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SQF-02 -->
+                <div class="machine-card">
+                    <p class="machine-head">SQF-02</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF2A_CP_PV %</label>
+                            <input type="text" value="5">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF2A_OIL_TEMP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF2A_TP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SQF-03 -->
+                <div class="machine-card">
+                    <p class="machine-head">SQF-03</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF3A_CP_PV %</label>
+                            <input type="text" value="5">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF3A_OIL_TEMP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF3A_TP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SQF-04 -->
+                <div class="machine-card">
+                    <p class="machine-head">SQF-04</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF4A_CP_PV %</label>
+                            <input type="text" value="5">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF4A_OIL_TEMP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF4A_TP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SQF-05 -->
+                <div class="machine-card">
+                    <p class="machine-head">SQF-05</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF5A_CP_PV %</label>
+                            <input type="text" value="5">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF5A_OIL_TEMP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF5A_TP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2 class="section-title">Setpoints</h2>
+            <p class="section-note">Reference values used for charge comparison.</p>
+            <div class="machine-columns">
+
+                <!-- SQF-01 -->
+                <div class="machine-card">
+                    <p class="machine-head">SQF-01</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF1A_CP_PV</label>
+                            <input type="text" id="sqf1SetpointCp" value="90">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF1A_OIL_TEMP_PV</label>
+                            <input type="text" value="110">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF1A_TP_PV</label>
+                            <input type="text" value="830">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SQF-02 -->
+                <div class="machine-card">
+                    <p class="machine-head">SQF-02</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF2A_CP_PV</label>
+                            <input type="text" id="sqf2SetpointCp" value="90">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF2A_OIL_TEMP_PV</label>
+                            <input type="text" value="60">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF2A_TP_PV</label>
+                            <input type="text" value="830">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SQF-03 -->
+                <div class="machine-card">
+                    <p class="machine-head">SQF-03</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF3A_CP_PV</label>
+                            <input type="text" value="90">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF3A_OIL_TEMP_PV</label>
+                            <input type="text" value="60">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF3A_TP_PV</label>
+                            <input type="text" value="830">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SQF-04 -->
+                <div class="machine-card">
+                    <p class="machine-head">SQF-04</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF4A_CP_PV</label>
+                            <input type="text" value="90">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF4A_OIL_TEMP_PV</label>
+                            <input type="text" value="60">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF4A_TP_PV</label>
+                            <input type="text" value="830">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SQF-05 -->
+                <div class="machine-card">
+                    <p class="machine-head">SQF-05</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>SQF5A_CP_PV</label>
+                            <input type="text" value="90">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF5A_OIL_TEMP_PV</label>
+                            <input type="text" value="60">
+                        </div>
+                        <div class="metric-field">
+                            <label>SQF5A_TP_PV</label>
+                            <input type="text" value="830">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
+
+
+
+
 </div>
 
 <div id="charge-analysis-meta" hidden data-url-api="{% url 'furnace_charge_data' %}"></div>
 <script src="{% static 'internal/js/Furnace/charge_analysis.js' %}"></script>
 
-{% endblock %}
+{% endblock body%}

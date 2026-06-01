@@ -3,8 +3,10 @@ Logging utilities for the Core application of the Traceability project.
 """
 
 from datetime import datetime
-from core.mongo_connection import get_db_connection_machine
+
 from django.shortcuts import render
+
+from core.mongo_connection import get_db_connection_machine
 
 
 def log_traceability(request, level, message, username=None, name=None):
@@ -42,6 +44,7 @@ def log_traceability(request, level, message, username=None, name=None):
         "name": name or request.session.get("employee_name", ""),
     }
     logs_collection.insert_one(log_entry)
+    return log_entry
 
 
 def get_client_ip(request):

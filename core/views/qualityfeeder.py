@@ -1,13 +1,12 @@
 """Package/module `core.views.qualityfeeder`."""
 
-import json
-import traceback
-from django.shortcuts import render, redirect
-from django.http import JsonResponse
 from datetime import datetime
-from core.mongo_connection import get_db_connection_machine
-from core.Callbapi import call_bapi
+
 from django.contrib import messages
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
+
+from core.mongo_connection import get_db_connection_machine
 
 
 def quality_feeder(request):

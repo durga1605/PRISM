@@ -1,3 +1,4 @@
+# pylint:disable=C0301
 """Package/module `tools.wire_planning_master_template`."""
 
 from pathlib import Path

@@ -90,9 +90,12 @@
     });
   }
 
-  $('button[data-bs-target="#prepackingreport"]').on("shown.bs.tab", function () {
-    prepackTable.redraw(true);
-  });
+  $('button[data-bs-target="#prepackingreport"]').on(
+    "shown.bs.tab",
+    function () {
+      prepackTable.redraw(true);
+    },
+  );
 
   $("#prepackingFilterBtn").click(function () {
     $("#prepackingLoading").removeClass("d-none");

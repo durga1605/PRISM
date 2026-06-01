@@ -21,7 +21,8 @@ document.addEventListener("DOMContentLoaded", () => {
   function rowHtml(row) {
     const statusClass = row.status === "RED" ? "pill-red" : "pill-green";
     const violated = (row.violated_kpis || []).join(", ") || "-";
-    const workOrders = (row.work_orders || []).filter(Boolean).join(", ") || "-";
+    const workOrders =
+      (row.work_orders || []).filter(Boolean).join(", ") || "-";
     return `
                 <tr>
                     <td>${row.charge_no || "-"}</td>

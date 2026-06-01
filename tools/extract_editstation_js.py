@@ -1,3 +1,4 @@
+# pylint:disable=C0301
 """Package/module `tools.extract_editstation_js`."""
 
 from pathlib import Path
@@ -14,7 +15,7 @@ body = body.replace(
     "                    url: document.getElementById('edit-station-meta').dataset.urlUpdateProcess,",
 )
 body = body.replace(
-    "        const partno_id = $(\"#partno_id\").val();\n        const controlplanno",
+    '        const partno_id = $("#partno_id").val();\n        const controlplanno',
     "        const controlplanno",
 )
 out_path.parent.mkdir(parents=True, exist_ok=True)
