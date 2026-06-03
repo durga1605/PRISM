@@ -124,12 +124,8 @@ def ensure_nav_modules_seeded(db):
             },
             upsert=True,
         )
-    _merge_legacy_keys(
-        col, _base_enabled_map(), LEGACY_COSTING_KEYS, "costing", _costing_module()
-    )
-    _merge_legacy_keys(
-        col, _base_enabled_map(), LEGACY_SETTINGS_KEYS, "settings", _settings_module()
-    )
+    _merge_legacy_keys(col, _base_enabled_map(), LEGACY_COSTING_KEYS, "costing", _costing_module())
+    _merge_legacy_keys(col, _base_enabled_map(), LEGACY_SETTINGS_KEYS, "settings", _settings_module())
 
 
 def migrate_legacy_modules(col, enabled):

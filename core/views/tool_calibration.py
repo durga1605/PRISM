@@ -1,23 +1,21 @@
 """Package/module `core.views.tool_calibration`."""
 
+from collections import defaultdict
 import json
 import os
 from calendar import month_abbr
-from collections import defaultdict
+from django.conf import settings
+from django.shortcuts import render, redirect
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
-
+from dateutil.relativedelta import relativedelta
+from core.mongo_connection import get_db_connection_machine
+from django.contrib import messages
+from django.http import JsonResponse, HttpResponseRedirect
+from django.urls import reverse
+from django.core.files.storage import FileSystemStorage
 from bson import ObjectId
 from bson.errors import InvalidId
-from dateutil.relativedelta import relativedelta
-from django.conf import settings
-from django.contrib import messages
-from django.core.files.storage import FileSystemStorage
-from django.http import HttpResponseRedirect, JsonResponse
-from django.shortcuts import redirect, render
-from django.urls import reverse
-
-from core.mongo_connection import get_db_connection_machine
 
 
 def tool_fixture_master_add(request):
@@ -141,6 +139,7 @@ def tool_fixture_master_add(request):
 
 
 def tool_fixture_master_list(request):
+
     """Tool Fixture Master List."""
     plant_code = request.session.get("plant_code")
 
@@ -249,6 +248,7 @@ def tool_fixture_master_list(request):
 
 
 def tool_entry_page(request, tool_number):
+
     """Tool Entry Page."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -258,7 +258,7 @@ def tool_entry_page(request, tool_number):
     if request.method == "POST":
 
         qty = int(request.POST.get("production_qty"))
-        date_str = request.POST.get("production_date")
+        date = request.POST.get("production_date")
 
         tool = col.find_one({"tool_number": tool_number})
 
@@ -273,7 +273,7 @@ def tool_entry_page(request, tool_number):
 
         entry = {
             "qty": qty,
-            "date": datetime.strptime(date_str, "%Y-%m-%d"),
+            "date": datetime.strptime(date, "%Y-%m-%d"),
             "created_at": datetime.utcnow(),
         }
 
@@ -298,6 +298,7 @@ def tool_entry_page(request, tool_number):
 
 
 def tool_history_page(request, tool_number):
+
     """Tool History Page."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -360,6 +361,7 @@ def tool_history_page(request, tool_number):
 
 
 def tool_calibration_page(request, tool_number):
+
     """Tool Calibration Page."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -527,7 +529,7 @@ def update_service(request):
             {"_id": ObjectId(service_id)}, {"$set": {"service_name": service_name}}
         )
 
-    return JsonResponse({"status": "success"})
+        return JsonResponse({"status": "success"})
 
 
 def delete_service(request):
@@ -541,7 +543,7 @@ def delete_service(request):
 
         col.delete_one({"_id": ObjectId(service_id)})
 
-    return JsonResponse({"status": "deleted"})
+        return JsonResponse({"status": "deleted"})
 
 
 def update_comment(request):
@@ -556,7 +558,7 @@ def update_comment(request):
 
         col.update_one({"_id": ObjectId(_id)}, {"$set": {"comment": comment}})
 
-    return JsonResponse({"status": "updated"})
+        return JsonResponse({"status": "updated"})
 
 
 def delete_comment(request):
@@ -569,7 +571,7 @@ def delete_comment(request):
         _id = request.POST.get("id")
         col.delete_one({"_id": ObjectId(_id)})
 
-    return JsonResponse({"status": "deleted"})
+        return JsonResponse({"status": "deleted"})
 
 
 def calibration_list_by_status(request, status):
@@ -992,6 +994,7 @@ def tool_dashboard(request):
     IST = ZoneInfo("Asia/Kolkata")
 
     tools = list(tool_col.find())
+    calibrations = list(calib_col.find())
 
     # ================= TOOL AND FIXTURE COUNTS =================
     tool_count = sum(1 for t in tools if t.get("type", "").upper() == "TOOL")

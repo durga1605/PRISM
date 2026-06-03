@@ -46,7 +46,7 @@ def _require_plant_session(request):
 
 def _plant_payload(request, payload):
     """Ensure API body plant_code matches session (per-plant toggles)."""
-    plant_code, _ = _session_plant(request)
+    plant_code, plant_name = _session_plant(request)
     if not plant_code:
         return None, JsonResponse({"error": "No plant selected"}, status=400)
 

@@ -42,21 +42,25 @@
     var sidebar = getSidebar();
     if (!sidebar) return;
 
-    sidebar.querySelectorAll(".sub-nav.collapse.show").forEach(function (panel) {
-      if (window.bootstrap && bootstrap.Collapse) {
-        var inst = bootstrap.Collapse.getInstance(panel);
-        if (inst) {
-          inst.hide();
+    sidebar
+      .querySelectorAll(".sub-nav.collapse.show")
+      .forEach(function (panel) {
+        if (window.bootstrap && bootstrap.Collapse) {
+          var inst = bootstrap.Collapse.getInstance(panel);
+          if (inst) {
+            inst.hide();
+          } else {
+            panel.classList.remove("show");
+          }
         } else {
           panel.classList.remove("show");
         }
-      } else {
-        panel.classList.remove("show");
-      }
-    });
+      });
 
     sidebar
-      .querySelectorAll('.iq-main-menu > .nav-item > .nav-link[aria-expanded="true"]')
+      .querySelectorAll(
+        '.iq-main-menu > .nav-item > .nav-link[aria-expanded="true"]',
+      )
       .forEach(function (link) {
         link.classList.add("collapsed");
         link.setAttribute("aria-expanded", "false");
@@ -185,21 +189,27 @@
   function init() {
     enforceStoredState();
 
-    document.querySelectorAll('[data-toggle="sidebar"]').forEach(function (btn) {
-      btn.addEventListener("click", beforeSidebarToggle, true);
-      btn.addEventListener("click", afterSidebarToggle);
-    });
+    document
+      .querySelectorAll('[data-toggle="sidebar"]')
+      .forEach(function (btn) {
+        btn.addEventListener("click", beforeSidebarToggle, true);
+        btn.addEventListener("click", afterSidebarToggle);
+      });
 
-    document.querySelectorAll(".iq-main-menu > .nav-item > .nav-link").forEach(function (link) {
-      link.addEventListener("click", handleMiniNavClick, true);
-    });
+    document
+      .querySelectorAll(".iq-main-menu > .nav-item > .nav-link")
+      .forEach(function (link) {
+        link.addEventListener("click", handleMiniNavClick, true);
+      });
 
-    document.querySelectorAll(".sub-nav .nav-link[href]").forEach(function (link) {
-      var href = link.getAttribute("href");
-      if (!href || href === "#") return;
-      link.addEventListener("mousedown", keepSidebarOpen, true);
-      link.addEventListener("click", keepSidebarOpen, true);
-    });
+    document
+      .querySelectorAll(".sub-nav .nav-link[href]")
+      .forEach(function (link) {
+        var href = link.getAttribute("href");
+        if (!href || href === "#") return;
+        link.addEventListener("mousedown", keepSidebarOpen, true);
+        link.addEventListener("click", keepSidebarOpen, true);
+      });
 
     document.addEventListener("DOMContentLoaded", enforceStoredState);
     window.addEventListener("load", enforceStoredState);

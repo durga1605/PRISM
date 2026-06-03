@@ -1,19 +1,22 @@
 """Views and utility functions for the Django application."""
 
-import logging
-import traceback
 from datetime import datetime
+import traceback
 from functools import wraps
 
+# import pandas as pd
 import requests
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
-from django.shortcuts import redirect, render
-from pymongo import errors as pymongo_errors
+
+# from django.http import JsonResponse
+from django.shortcuts import render, redirect
 
 from core.mongo_connection import get_db_connection_machine
 from core.utils import log_event
+from pymongo import errors as pymongo_errors
+import logging
 
 
 def SignOut(request):
@@ -21,15 +24,13 @@ def SignOut(request):
     logout(request)
     return redirect("signin")
 
-
 def Authpage(request):
     """Authpage."""
-    return render(request, "Authpage/authenticationpage.html")
-
+    return render(request,"Authpage/authenticationpage.html")
 
 def Dbnotconned(request):
     """Dbnotconned."""
-    return render(request, "Authpage/dbnotconnected.html")
+    return render(request,"Authpage/dbnotconnected.html")
 
 
 def mongo_login_required(view_func):
@@ -43,6 +44,7 @@ def mongo_login_required(view_func):
         return view_func(request, *args, **kwargs)
 
     return _wrapped_view
+
 
 
 def SignIn(request):
@@ -125,25 +127,18 @@ def SignIn(request):
                 request.session["plant_code"] = plant_code
 
                 if not plant_code:
-                    messages.error(
-                        request, "Your session has expired. Please log in again."
-                    )
+                    messages.error(request, "Your session has expired. Please log in again.")
                     return redirect("signin")
                 try:
                     db = get_db_connection_machine(plant_code)
                     if db is None:
-                        return render(
-                            request,
-                            "Authpage/dbnotconnected.html",
-                            {"Database not connected. Please contact your admin"},
-                        )
+                        return render(request,"Authpage/dbnotconnected.html",{"error_message": "Database not connected. Please contact your administrator."})
                 except ValueError:
                     return render(
                         request,
                         "Authpage/authenticationpage.html",
                         {
-                            "error_message": f"Your plant code ({plant_code}) is not supported"
-                            f"Please contact administrator."
+                            "error_message": f"Your plant code ({plant_code}) is not supported in the system. Please contact administrator."
                         },
                     )
 
@@ -158,14 +153,10 @@ def SignIn(request):
                     existing_user = collection.find_one({"username": employee_code})
                     if existing_user:
                         request.session["user_id"] = str(existing_user["_id"])
-                        request.session["employee_code"] = str(
-                            existing_user["username"]
-                        )
+                        request.session["employee_code"] = str(existing_user["username"])
                         request.session["employee_name"] = user_data["employee_name"]
 
-                        emp = employee_collection.find_one(
-                            {"employee_code": employee_code}
-                        )
+                        emp = employee_collection.find_one({"employee_code": employee_code})
                         if emp and "role_id" in emp:
                             request.session["role_id"] = emp["role_id"]
                             log_event(
@@ -190,18 +181,13 @@ def SignIn(request):
                             "dob": user_data["dob"],
                         }
                         employee_collection.update_one(
-                            {"employee_code": employee_code},
-                            {"$set": update_data},
-                            upsert=True,
+                            {"employee_code": employee_code}, {"$set": update_data}, upsert=True
                         )
 
                     else:
                         # Insert new user
                         user_id = collection.insert_one(
-                            {
-                                "username": employee_code,
-                                "first_name": user_data["employee_name"],
-                            }
+                            {"username": employee_code, "first_name": user_data["employee_name"]}
                         ).inserted_id
 
                         employee_collection.insert_one(
@@ -217,11 +203,7 @@ def SignIn(request):
                                 "section": user_data["section"],
                                 "gender": user_data["gender"],
                                 "mobile": user_data["mobile"],
-                                "email": (
-                                    str(user_data["email"]).lower()
-                                    if user_data["email"]
-                                    else None
-                                ),
+                                "email": str(user_data["email"]).lower() if user_data["email"] else None,
                                 "dob": user_data["dob"],
                                 "doj": user_data["doj"],
                             }
@@ -231,27 +213,21 @@ def SignIn(request):
                         request.session["employee_name"] = user_data["employee_name"]
                         request.session["role_id"] = "1"
                         log_event(
-                            request,
-                            1,
-                            f"New user {employee_code} created and logged in",
-                            username=employee_code,
-                            name=auth_status.get("employeename", "---"),
-                        )
+                        request,
+                        1,
+                        f"New user {employee_code} created and logged in",
+                        username=employee_code,
+                        name=auth_status.get("employeename", "---"),
+                    )
 
-                except (
-                    pymongo_errors.ServerSelectionTimeoutError,
-                    pymongo_errors.ConnectionFailure,
-                    pymongo_errors.ConfigurationError,
-                ):
-                    messages.error(
-                        request, f"MongoDB Connection Failed in plant - {plant_code}"
-                    )
-                    log_event(
-                        f"MongoDB Connection Error for plant {plant_code}", error=True
-                    )
+                except (pymongo_errors.ServerSelectionTimeoutError,
+                        pymongo_errors.ConnectionFailure,
+                        pymongo_errors.ConfigurationError) as db_error:
+                    messages.error(request, f"MongoDB Connection Failed in plant - {plant_code}")
+                    log_event(f"MongoDB Connection Error for plant {plant_code}", error=True)
                     return render(request, "Authpage/dbnotconnected.html")
 
-                except Exception:
+                except Exception as db_ex:
                     return render(request, "Authpage/authenticationpage.html")
 
                 # Role-based redirection
@@ -263,6 +239,7 @@ def SignIn(request):
                 else:  # Any other role
                     response = redirect("wipdashboard")
 
+
                 response.set_cookie("prev_qmsUser", employee_code, max_age=60 * 60 * 60)
                 return response
 
@@ -273,11 +250,7 @@ def SignIn(request):
                 return render(
                     request,
                     "login/signin.html",
-                    {
-                        "employee_code": (
-                            employee_code or request.COOKIES.get("prev_qmsUser")
-                        )
-                    },
+                    {"employee_code": (employee_code or request.COOKIES.get("prev_qmsUser"))},
                 )
             messages.error(request, "Invalid username or password")
 
@@ -300,7 +273,7 @@ def SignIn(request):
         "login/signin.html",
         {"employee_code": (employee_code or request.COOKIES.get("prev_qmsUser"))},
     )
-
+    
 
 # def fileimport(request):
 #     """Imports data from an Excel file and processes each row."""

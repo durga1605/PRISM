@@ -1,12 +1,14 @@
 """Package/module `core.views.wipreport`."""
 
-from datetime import datetime, time
-
+import json
 from django.contrib import messages
-from django.http import JsonResponse
+import traceback
 from django.shortcuts import redirect, render
-
+from django.http import JsonResponse
+from datetime import datetime, time, timedelta
 from core.mongo_connection import get_db_connection_machine
+from django.shortcuts import render
+from collections import defaultdict
 
 
 def wipreport(request):

@@ -1,10 +1,8 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
-
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'internal/css/Furnace/charge_analysis.css' %}">
 {% endblock %}
-
 {% block body %}
 <div class="container-fluid charge-page">
     <div class="charge-shell">
@@ -300,6 +298,7 @@
 
 
 
+</div>
 </div>
 
 <div id="charge-analysis-meta" hidden data-url-api="{% url 'furnace_charge_data' %}"></div>

@@ -1,3 +1,5 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'internal/css/PackingAssemblyreport/packing.css'%}">
 <div class="container-fluid packing-report-pane">
     <div class="card shadow-sm">
         <div class="card-header text-center">
@@ -8,13 +10,11 @@
             <form id="packingFilterForm" class="row g-3 mb-4">
                 <div class="col-md-2">
                     <label class="form-label fw-bold">Start Date</label>
-                    <input type="date" name="start_date" id="packing-start-date" class="form-control"
-                        value="{{ filters.start_date }}">
+                    <input type="date" name="start_date" id="packing-start-date" class="form-control" value="{{ filters.start_date }}">
                 </div>
                 <div class="col-md-2">
                     <label class="form-label fw-bold">End Date</label>
-                    <input type="date" name="end_date" id="packing-end-date" class="form-control"
-                        value="{{ filters.end_date }}">
+                    <input type="date" name="end_date" id="packing-end-date" class="form-control" value="{{ filters.end_date }}">
                 </div>
                 <div class="col-md-2">
                     <label class="form-label fw-bold">Operator ID</label>
@@ -44,3 +44,4 @@
 </div>
 
 <div id="packing-report-meta" data-url-filter="{% url 'packing_report_filter' %}" hidden></div>
+<script src="{% static 'internal/js/PackingAssemblyreport/packing.js' %}"></script>

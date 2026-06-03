@@ -1,9 +1,45 @@
 """URL configuration for the core app."""
 
+from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import path
-from django.conf import settings
-from core.views import demandmaster, furnace_dashboard, planning, revtracereport
+
+from core.views import (
+    addmachine,
+    asspack,
+    cell,
+    cellmaster,
+    dailyplan,
+    demandmaster,
+    devicestatus,
+    downtime,
+    finalassembly,
+    furnace_dashboard,
+    heattreatment,
+    home,
+    machinecost,
+    machinedashboard,
+    mainviews,
+    oeedailyreport,
+    oeereport,
+    packing,
+    partcost,
+    partno,
+    planning,
+    powerconsumption,
+    prepacking,
+    project,
+    qualityfeeder,
+    reportdashboard,
+    revtracereport,
+    role,
+    setup_inspection,
+    tool_calibration,
+    toolmanagement,
+    wip_report,
+    wipdashboard,
+    wipreport,
+)
 from core.views.downtime import (
     Planneddowntime,
     Plannedlist,
@@ -24,39 +60,6 @@ from core.views.module_settings import (
     module_settings_list,
     module_settings_page,
     module_settings_toggle,
-)
-
-from .views import (
-    addmachine,
-    asspack,
-    cell,
-    cellmaster,
-    dailyplan,
-    devicestatus,
-    downtime,
-    finalassembly,
-    heattreatment,
-    home,
-    machinecost,
-    machinedashboard,
-    mainviews,
-    oeedailyreport,
-    oeereport,
-    packing,
-    partcost,
-    partno,
-    powerconsumption,
-    prepacking,
-    project,
-    qualityfeeder,
-    reportdashboard,
-    role,
-    setup_inspection,
-    tool_calibration,
-    toolmanagement,
-    wip_report,
-    wipdashboard,
-    wipreport,
 )
 
 extraUrls = [

@@ -98,10 +98,10 @@
             </table>
         </div>
     </div>
+</div>
+<script src="{% static 'assets/js/plugins/jquery-3.6.0.min1.js' %}"></script>
+<script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
+<script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
 
-    <script src="{% static 'assets/js/plugins/jquery-3.6.0.min1.js' %}"></script>
-    <script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
-    <script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
-
-    <div id="prepacking-report-meta" data-url-filter="{% url 'prepackingreport_filter' %}" hidden></div>
-    <script src="{% static 'internal/js/Report/prepackingreport.js' %}"></script>
+<div id="prepacking-report-meta" data-url-filter="{% url 'prepackingreport_filter' %}" hidden></div>
+<script src="{% static 'internal/js/Report/prepackingreport.js' %}"></script>

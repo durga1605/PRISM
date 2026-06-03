@@ -1,10 +1,22 @@
 """
 Robust Excel Parser for Production Planning Data.
+
+This module provides utilities to parse Excel files containing production planning data
+with flexible column matching and automatic header detection.
+
+Features:
+- Reads all sheets in the workbook
+- Detects the correct sheet containing planning data
+- Automatically detects header row (row 3 or 4)
+- Handles flexible column name variations
+- Supports both .xls and .xlsx files
 """
 
-from typing import Any, Dict, List, Optional, Tuple
-
+import re
 import pandas as pd
+import numpy as np
+from typing import Dict, List, Optional, Tuple, Any
+
 
 # Column name variations mapping
 # Maps canonical names to possible variations in Excel files
@@ -157,8 +169,21 @@ def detect_header_row(
     """
     Automatically detect the header row in the DataFrame.
 
-    """
+    The header row typically contains column names like Customer, Project, etc.
+    It can be at row 3 (index 2) or row 4 (index 3) based on the Excel structure.
 
+    Args:
+        df: Raw DataFrame from Excel
+        required_columns: List of canonical column names that should be in header
+        search_rows: Number of rows to search for header (default 5)
+
+    Returns:
+        Tuple of (header_row_index, DataFrame with header set)
+    """
+    # Get all column names as strings for matching
+    all_cols = df.columns.tolist()
+
+    best_match_row = 0
     best_match_count = 0
 
     for row_idx in range(min(search_rows, len(df))):
@@ -239,7 +264,7 @@ def detect_planning_sheet(
             df = pd.read_excel(excel_file, sheet_name=sheet_name, header=None, nrows=10)
             if not df.empty:
                 return sheet_name, None
-        except Exception:
+        except:
             continue
 
     return None, None
@@ -527,6 +552,5 @@ def quick_parse(file_path: str) -> Tuple[Optional[List[Dict]], str]:
 
     return (
         data,
-        f"Success: {metadata.get('valid_rows', 0)}"
-        f"rows parsed from sheet '{metadata.get('detected_sheet')}'",
+        f"Success: {metadata.get('valid_rows', 0)} rows parsed from sheet '{metadata.get('detected_sheet')}'",
     )

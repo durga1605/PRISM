@@ -1,19 +1,17 @@
 """Views for cell/process management and related AJAX endpoints."""
 
+from datetime import datetime
 import json
 import traceback
-from datetime import datetime
-
 from bson import ObjectId
-from django.contrib import messages
 from django.http import JsonResponse
-from django.shortcuts import redirect, render
-
+from django.shortcuts import render
 from core.mongo_connection import get_db_connection_machine
-from core.utils import log_event
 from core.views.mainviews import mongo_login_required
-
+from core.utils import log_event
 from ..Callbapi import call_bapi
+from django.shortcuts import redirect
+from django.contrib import messages
 
 
 @mongo_login_required
@@ -76,12 +74,7 @@ def add_process(request, partno_id):
                     )
 
                 cell_entry["process"].append(
-                    {
-                        "sno": sno,
-                        "description": description,
-                        "isChecked": is_checked,
-                        "machines": machines,
-                    }
+                    {"sno": sno, "description": description,"isChecked": is_checked, "machines": machines}
                 )
 
             doc["processes"].append(cell_entry)
@@ -96,7 +89,7 @@ def add_process(request, partno_id):
                 "redirect_url": "/projectlist/",
             }
         )
-    except Exception:
+    except:
         log_event(
             request,
             3,
@@ -118,7 +111,7 @@ def get_process_machine_data(request):
         try:
             material = request.POST.get("material")
             plantCode = request.POST.get("sap_plant_code")
-            print(material, plantCode, "qqqqqqqqqqqqqqqqqqqq")
+            print(material,plantCode,"qqqqqqqqqqqqqqqqqqqq")
             process_input_data = call_bapi(
                 "ZPP_FM_MATWORKCENTER_DET",
                 {"PLANT": plantCode, "OLD_MATERIAL": material, "LV_FLAG": "M"},
@@ -158,9 +151,10 @@ def get_process_machine_data(request):
                     }
                 )
 
+
             return JsonResponse({"machine_data": machine_data})
 
-        except Exception:
+        except:
             log_event(request, 1, traceback.format_exc())
             return JsonResponse({"error": "Something Went Wrong"}, status=500)
 
@@ -186,9 +180,7 @@ def Station(request, partno_id):
     project = project_collection.find_one({"_id": ObjectId(partno_id)})
     part_number = project.get("part_number")
     sap_plant_code = project.get("sap_plant_code")
-    log_event(
-        request, 1, f"Create Master Process accessed for part_name: {part_number}"
-    )
+    log_event(request, 1, f"Create Master Process accessed for part_name: {part_number}")
 
     return render(
         request,
@@ -248,7 +240,7 @@ def machine_status(request, machine_name):
             plant_code = request.session.get("plant_code")
 
         if not plant_code:
-
+    
             messages.error(request, "Your session has expired. Please log in again.")
             return redirect("signin")
         db = get_db_connection_machine(plant_code)
@@ -262,7 +254,7 @@ def machine_status(request, machine_name):
         return JsonResponse({"machine_status": "Not Found"})
     except (TypeError, ValueError) as e:
         return JsonResponse({"error": f"Invalid input: {e}"}, status=400)
-    except Exception:
+    except:
         log_event(request, 3, traceback.format_exc())
         return JsonResponse({"error": str(traceback.format_exc())}, status=400)
 
@@ -280,7 +272,7 @@ def editstation(request, partno_id):
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
-
+    
     db = get_db_connection_machine(plant_code)
     partno_collection = db["PMS_partno"]
     process_collection = db["PMS_oee_cell"]
@@ -290,22 +282,19 @@ def editstation(request, partno_id):
     if not part_doc:
         return JsonResponse({"error": "Part number not found."}, status=404)
     station_data = process_collection.find_one({"partno_id": str(partno_id)})
-    log_event(
-        request, 1, f"Master Process edit page accessed for part_name: {part_name}"
-    )
+    log_event(request, 1, f"Master Process edit page accessed for part_name: {part_name}")
     context = {
-        "partno_id": str(partno_id),
-        "project": {
-            "part_name": part_doc.get("part_name", ""),
-        },
-        "part_number": part_doc.get("part_number", ""),
-        "station_data": station_data if station_data else {},
-        "station_data_json": json.dumps(
-            station_data if station_data else {}, default=str
-        ),
+    "partno_id": str(partno_id),
+    "project": {
+        "part_name": part_doc.get("part_name", ""),
+    },
+    "part_number": part_doc.get("part_number", ""),
+    "station_data": station_data if station_data else {},
+    "station_data_json": json.dumps(station_data if station_data else {}, default=str),
     }
 
     return render(request, "Cell/editstation.html", context)
+
 
 
 @mongo_login_required
@@ -328,10 +317,7 @@ def update_process(request, partno_id):
             plant_code = request.session.get("plant_code")
             if not plant_code:
                 return JsonResponse(
-                    {
-                        "success": False,
-                        "message": "Session expired. Please log in again.",
-                    },
+                    {"success": False, "message": "Session expired. Please log in again."},
                     status=401,
                 )
 
@@ -386,11 +372,7 @@ def update_process(request, partno_id):
                 },
                 upsert=True,
             )
-            log_event(
-                request,
-                1,
-                f"Master Process editpage updated for part_name: {part_name}",
-            )
+            log_event(request, 1, f"Master Process editpage updated for part_name: {part_name}")
 
             return JsonResponse(
                 {"success": True, "message": "Process data updated successfully!"},
@@ -401,13 +383,11 @@ def update_process(request, partno_id):
             log_event(
                 request,
                 3,
-                f"Error updating process for partno_id={partno_id},"
-                f"part_name={locals().get('part_name', 'Unknown')}:\n{traceback.format_exc()}",
+                f"Error updating process for partno_id={partno_id}, part_name={locals().get('part_name', 'Unknown')}:\n{traceback.format_exc()}",
             )
             return JsonResponse(
                 {"success": False, "message": traceback.format_exc()},
-                status=500,
-            )
+                status=500,            )
 
     return JsonResponse(
         {"success": False, "message": "Invalid request method"},

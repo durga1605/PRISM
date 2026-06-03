@@ -5,7 +5,7 @@ from functools import wraps
 from django.contrib import messages
 from django.shortcuts import redirect
 
-from core.nav_module_settings import get_enabled_map, module_visible
+from core.nav_module_settings import get_enabled_map, is_nav_admin, module_visible
 
 
 def require_nav_module(module_key):

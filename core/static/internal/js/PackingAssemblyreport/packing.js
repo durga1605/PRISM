@@ -47,10 +47,16 @@
   }
 
   function renderCoverCard(cover, boxIndex, coverIndex, items) {
-    const showWeight = Boolean(cover.part_valid);
+    const hasWeight = (items || []).some(function (item) {
+      return (
+        item &&
+        typeof item === "object" &&
+        item.weight != null &&
+        item.weight !== ""
+      );
+    });
     const codes = items || [];
-    const label =
-      cover.packing_type === "BOX" ? "Box Label" : "Cover Label";
+    const label = cover.packing_type === "BOX" ? "Box Label" : "Cover Label";
 
     return `
       <div class="col-lg-4 col-md-6 col-sm-12">
@@ -71,10 +77,10 @@
                     <tr>
                       <th class="packing-col-sno">S.NO</th>
                       <th>Item QR Code</th>
-                      ${showWeight ? "<th>Weight</th>" : ""}
+                      ${hasWeight ? "<th>Weight</th>" : ""}
                     </tr>
                   </thead>
-                  <tbody>${renderItemRows(codes, showWeight)}</tbody>
+                  <tbody>${renderItemRows(codes, hasWeight)}</tbody>
                 </table>
               </div>
             </div>
@@ -104,6 +110,35 @@
         totalValue = children.length;
       }
 
+      // compute weight stats from direct scanned_codes or all children
+      const allItems = directItems.length
+        ? directItems
+        : children.flatMap(function (c) {
+            return c.scanned_codes || [];
+          });
+      const weights = allItems
+        .map(function (it) {
+          return it && it.weight ? parseFloat(it.weight) : NaN;
+        })
+        .filter(function (w) {
+          return !isNaN(w);
+        });
+      const hasWeight = weights.length > 0;
+      const totalWeight = hasWeight
+        ? weights
+            .reduce(function (a, b) {
+              return a + b;
+            }, 0)
+            .toFixed(3)
+        : null;
+      const avgWeight = hasWeight
+        ? (
+            weights.reduce(function (a, b) {
+              return a + b;
+            }, 0) / weights.length
+          ).toFixed(3)
+        : null;
+
       html += `
         <div class="accordion-item mb-3">
           <h2 class="accordion-header">
@@ -117,10 +152,20 @@
           <div id="box-${i}" class="accordion-collapse collapse">
             <div class="accordion-body">
               <div class="row mb-3">
-                <div class="col-md-3"><strong>Operator:</strong> ${escHtml(box.operator_id)}</div>
-                <div class="col-md-3"><strong>Process:</strong> ${escHtml(box.process_name)}</div>
-                <div class="col-md-3"><strong>Type:</strong> ${escHtml(box.packing_type)}</div>
+                <div class="col-md-2"><strong>Operator:</strong> ${escHtml(box.operator_id)}</div>
+                <div class="col-md-2"><strong>Process:</strong> ${escHtml(box.process_name)}</div>
+                <div class="col-md-2"><strong>Type:</strong> ${escHtml(box.packing_type)}</div>
+                ${
+                  hasWeight
+                    ? `
+                <div class="col-md-2"><strong>Avg Weight:</strong> ${avgWeight} kg</div>
+                <div class="col-md-2"><strong>Total Weight:</strong> ${totalWeight} kg</div>
+                <div class="col-md-2"><strong>${totalHeading}:</strong> ${totalValue}</div>
+                `
+                    : `
                 <div class="col-md-3"><strong>${totalHeading}:</strong> ${totalValue}</div>
+                `
+                }
               </div>
               <div class="row g-3 mt-2 ms-1">
       `;

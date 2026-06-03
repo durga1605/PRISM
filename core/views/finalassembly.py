@@ -1,5 +1,8 @@
 """
 Main views for machine and process management in the Traceability application.
+
+This module provides views for listing, adding, and managing machines, processes,
+sub-processes, and related SAP data, including AJAX endpoints for dynamic data retrieval.
 """
 
 import datetime
@@ -7,22 +10,23 @@ import json
 import logging
 import sys
 import traceback  # Moved above third-party imports
+from django.urls import reverse
 from datetime import datetime
-
+from pymongo.errors import PyMongoError
 import pymongo
 from bson import ObjectId
 from bson.errors import InvalidId
 from django.contrib import messages
+from django.core.exceptions import SuspiciousOperation
 from django.http import JsonResponse
-from django.shortcuts import redirect, render
-from django.urls import reverse
-from pymongo.errors import PyMongoError
+from django.shortcuts import render, redirect
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
 
-from .mainviews import mongo_login_required
 from .prepacking import fetch_bapi_workcenter_details, handle_json_exceptions
+from .mainviews import mongo_login_required
+
 
 logger = logging.getLogger(__name__)
 
@@ -310,8 +314,7 @@ def add_process(request):
                 log_traceability(
                     request,
                     2,
-                    "Project with this name already exists for"
-                    f"the selected plant.: {existing_project}",
+                    "Project with this name already exists for the selected plant.: {existing_project}",
                 )
                 messages.error(
                     request,
@@ -533,6 +536,7 @@ logger = logging.getLogger(__name__)
 
 @mongo_login_required
 def delete_process(request, project_id):
+
     """Delete Process."""
     plant_code = request.session.get("plant_code")
     if not plant_code:

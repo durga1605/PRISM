@@ -116,6 +116,17 @@
         min-height: 300px;
     }
 
+    .chart-refresh-btn {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        z-index: 5;
+        pointer-events: auto;
+        background: rgba(255, 255, 255, 0.95);
+        border-color: #ced4da;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    }
+
     /* Match chart-min-h-300; template used chart-h-300 without rule → 0 height on some builds */
     .chart-h-300 {
         min-height: 300px;

@@ -10,9 +10,9 @@
 </head>
 
 <body class="{% if not show_sidebar %}prism-no-sidebar{% endif %}">
-{% comment %} <div id="global-loading" class="global-loading d-none">
-  <div class="dot-loader" aria-label="Loading"></div>
-</div> {% endcomment %}
+  {% comment %} <div id="global-loading" class="global-loading d-none">
+    <div class="dot-loader" aria-label="Loading"></div>
+  </div> {% endcomment %}
 
   {% if show_sidebar %}
   {% include 'layouts/navbar.html' %}

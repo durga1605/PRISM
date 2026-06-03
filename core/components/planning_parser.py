@@ -3,11 +3,9 @@ Parser for Machine Planning Excel files.
 Extracts: Machine Number, Planned Part No, Schedule Qty, Output/day, Dates, Total Qty
 """
 
-import re
-from datetime import datetime
-from typing import Dict, List, Optional, Tuple
-
 import pandas as pd
+import re
+from typing import List, Dict, Tuple, Optional, Any
 
 
 def find_planning_sheet(excel_file) -> Tuple[Optional[str], Optional[int]]:
@@ -68,7 +66,7 @@ def parse_machine_planning_file(
     - Planned Part No
     - Schedule Qty
     - Output / day
-    - Dates
+    - Dates 
     - Total Qty
 
     Returns data with structure:
@@ -84,6 +82,7 @@ def parse_machine_planning_file(
         ...
     ]
     """
+    from datetime import datetime
 
     metadata = {
         "file_path": file_path,
@@ -263,7 +262,7 @@ def parse_machine_planning_file(
                         total_qty_check = int(total_qty_check)
                 else:
                     total_qty_check = 0
-            except Exception:
+            except:
                 total_qty_check = 0
 
             # Check if this is the last row (summary/total row with no machine but has total)
@@ -309,7 +308,7 @@ def parse_machine_planning_file(
                         schedule_qty = int(schedule_qty)
                 else:
                     schedule_qty = 0
-            except Exception:
+            except:
                 schedule_qty = 0
 
             # Get Output / day
@@ -323,7 +322,7 @@ def parse_machine_planning_file(
                         output_day = int(output_day)
                 else:
                     output_day = 0
-            except Exception:
+            except:
                 output_day = 0
 
             # Get Total Qty
@@ -337,7 +336,7 @@ def parse_machine_planning_file(
                         total_qty = int(total_qty)
                 else:
                     total_qty = 0
-            except Exception:
+            except:
                 total_qty = 0
 
             # Extract date values if available
@@ -353,7 +352,7 @@ def parse_machine_planning_file(
                         date_values[str(date_col)] = (
                             int(val) if isinstance(val, (int, float)) else 0
                         )
-                except Exception:
+                except:
                     pass
 
             # Calculate correct Output_Per_Day from Date_Values if available

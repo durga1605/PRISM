@@ -33,7 +33,7 @@
                 <select name="cell" class="form-select form-select-sm" id="cell-select">
                     <option value="">All Cells</option>
                     {% for cell in all_cells %}
-                    <option value="{{ cell }}"{% if cell == selected_cell %} selected{% endif %}>
+                    <option value="{{ cell }}" '{% if cell == selected_cell %}' selected{% endif %}>
                         {{ cell }}
                     </option>
                     {% endfor %}
@@ -45,7 +45,7 @@
                 <select name="machine" class="form-select form-select-sm" id="machine-select">
                     <option value="">All Machines</option>
                     {% for machine in all_machines %}
-                    <option value="{{ machine }}"{% if machine == selected_machine %} selected{% endif %}>
+                    <option value="{{ machine }}" '{% if machine == selected_machine %}' selected{% endif %}>
                         {{ machine }}
                     </option>
                     {% endfor %}
@@ -181,7 +181,7 @@
     <div class="row g-4 mt-1">
         <div class="col-lg-8 col-md-12">
             <div class="position-relative mb-4">
-                <button id="refresh-chart" class="btn btn-outline-secondary btn-sm position-absolute top-0 end-0 z-1">
+                <button id="refresh-chart" class="btn btn-outline-secondary btn-sm chart-refresh-btn position-absolute top-0 end-0 z-1">
                     <i class="fas fa-sync-alt me-1"></i>
                 </button>
                 <div id="machine-oee-chart" class="chart-min-h-300"></div>

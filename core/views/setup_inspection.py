@@ -1,12 +1,12 @@
 """Package/module `core.views.setup_inspection`."""
 
-from datetime import datetime
-
-from django.contrib import messages
+import json
+import traceback
+from django.shortcuts import render, redirect
 from django.http import JsonResponse
-from django.shortcuts import redirect, render
-
+from datetime import datetime
 from core.mongo_connection import get_db_connection_machine
+from django.contrib import messages
 
 
 def setup_inspection_report(request):
@@ -147,5 +147,5 @@ def approve_setup_workorder(request):
 
         return JsonResponse({"error": "Invalid request method"}, status=400)
 
-    except Exception as traceback:
-        return JsonResponse({"error": f"Server error: {str(traceback)}"}, status=500)
+    except Exception as e:
+        return JsonResponse({"error": f"Server error: {str(e)}"}, status=500)

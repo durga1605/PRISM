@@ -1,19 +1,17 @@
 """Package/module `core.views.demandmaster`."""
 
+from datetime import datetime, timedelta
 import json
 import traceback
-from datetime import datetime, timedelta
-
-from bson import ObjectId
-from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from django.views.decorators.csrf import csrf_exempt
-
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-
+from core.utils import log_event
 from ..Callbapi import call_bapi
+from django.views.decorators.csrf import csrf_exempt
+from django.contrib import messages
+from bson import ObjectId
 
 
 def demand_master(request):
@@ -75,8 +73,8 @@ def save_demand_master_data(request):
         plant_code = request.session.get("plant_code")
         db = get_db_connection_machine(plant_code)
 
-        ppcdemand_master = db["ppc_demandmaster"]
-        rmdemand_master = db["rm_demandmaster"]
+        ppcdemand = db["ppc_demandmaster"]
+        rmdemand = db["rm_demandmaster"]
 
         already_saved = []
 
@@ -87,9 +85,9 @@ def save_demand_master_data(request):
             three_months_before = demand_date - timedelta(days=90)
 
             if sap_created < three_months_before:
-                target_col = ppcdemand_master
+                target_col = ppcdemand
             else:
-                target_col = rmdemand_master
+                target_col = rmdemand
 
             # 🔒 Duplicate check
             existing = target_col.find_one(
@@ -142,6 +140,7 @@ def save_demand_master_data(request):
 
 @mongo_login_required
 def ppcdemand(request):
+
     """Ppcdemand."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
@@ -151,16 +150,16 @@ def ppcdemand(request):
     db = get_db_connection_machine(plant_code)
     ppcdemand_master = db["ppc_demandmaster"]
 
-    ppcdemand_make = list(ppcdemand_master.find({}))
+    ppcdemand = list(ppcdemand_master.find({}))
 
     # ✅ Convert Mongo _id to string id
-    for row in ppcdemand_make:
+    for row in ppcdemand:
         row["id"] = str(row["_id"])
 
     return render(
         request,
         "Productionplanning/ppcdemand.html",
-        {"ppcdemand": ppcdemand_make},
+        {"ppcdemand": ppcdemand},
     )
 
 
@@ -189,8 +188,6 @@ def rmdemand(request):
 
     db = get_db_connection_machine(plant_code)
     rmdemand_master = db["rm_demandmaster"]
-    rmdemand_make = list(rmdemand_master.find({}))
+    rmdemand = list(rmdemand_master.find({}))
 
-    return render(
-        request, "Productionplanning/rmdemand.html", {"rmdemand": rmdemand_make}
-    )
+    return render(request, "Productionplanning/rmdemand.html", {"rmdemand": rmdemand})

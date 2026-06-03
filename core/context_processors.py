@@ -1,5 +1,7 @@
 """Custom context processors for Django templates."""
 
+from core.nav_module_settings import get_enabled_map, is_nav_admin
+
 
 def custom_context(request):
     """
@@ -42,24 +44,23 @@ def plant_code(request):
 
 def show_sidebar(request):
     """
-    Hide sidebar on plant picker (/home/). Show elsewhere once a plant is in session.
+    Always show the sidebar on normal app pages and only hide it on the auth/login screens.
     """
-    path = (request.path or "").rstrip("/")
-    is_plant_picker = path == "/home" or path.endswith("/home")
-    has_plant = bool((request.session.get("plant_code") or "").strip())
+    path = (request.path or "").lower().rstrip("/")
+    is_auth_page = path in ("", "/", "/auth", "/signin", "/logout")
+
     return {
-        "show_sidebar": has_plant and not is_plant_picker,
-        "is_plant_picker": is_plant_picker,
+        "show_sidebar": not is_auth_page,
+        "is_plant_picker": path.endswith("/home") or path == "/home",
     }
 
 
 def nav_modules(request):
     """Navbar module toggles from Module Settings (per plant)."""
-    from core.nav_module_settings import get_enabled_map, is_nav_admin
 
-    plant_code_str = request.session.get("plant_code", "") or ""
+    plant_code = request.session.get("plant_code", "") or ""
     role_id = request.session.get("role_id", "")
     return {
-        "nav_modules_enabled": get_enabled_map(plant_code_str),
+        "nav_modules_enabled": get_enabled_map(plant_code),
         "is_nav_admin": is_nav_admin(role_id),
     }

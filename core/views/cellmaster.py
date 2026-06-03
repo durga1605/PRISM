@@ -2,11 +2,13 @@
 
 import traceback  # standard library import
 
-from django.contrib import messages
 from django.http import JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import render, redirect
+from django.contrib import messages
+
 
 from core.mongo_connection import get_db_connection_machine
+from core.views.mainviews import mongo_login_required
 from core.utils import log_event
 
 
@@ -61,7 +63,7 @@ def cellmaster(request):
         try:
             edit_id = int(request.GET.get("edit"))
             edit_cell = cell_collection.find_one({"cell_id": edit_id}, {"_id": 0})
-        except Exception:
+        except:
             log_event(request, 2, "Error fetching cell for edit")
 
     cells = list(cell_collection.find({}, {"_id": 0}))

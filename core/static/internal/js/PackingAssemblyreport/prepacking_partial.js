@@ -1,141 +1,164 @@
-(function () {
-  const metaEl = document.getElementById("prepacking-report-partial-meta");
-  const tableEl = document.getElementById("PrepackingReportTable");
-  if (!metaEl || !tableEl) {
-    return;
-  }
+/* =======================
+       CSRF TOKEN
+    ======================= */
+function getCSRF() {
+  return document.getElementById("csrfToken").value;
+}
 
-  const PREPACK_FILTER_URL = metaEl.dataset.urlFilter;
-  const ROWS_PER_PAGE = 20;
+/* =======================
+       FILTER BUTTON (POST)
+    ======================= */
+$("#prepackingFilterBtn").click(function () {
+  $("#prepackingLoading").show();
+  console.log("[prepacking] sending:", $("#prepackingFilterForm").serialize());
 
-  function readInitialData() {
-    const el = document.getElementById("prepacking-initial-data");
-    if (!el || !el.textContent) {
-      return [];
-    }
-    try {
-      return JSON.parse(el.textContent);
-    } catch (e) {
-      return [];
-    }
-  }
+  $.ajax({
+    url: document.getElementById("prepackingFilterUrl").value,
+    type: "POST",
+    headers: { "X-CSRFToken": getCSRF() },
+    data: $("#prepackingFilterForm").serialize(),
+    success: function (res) {
+      console.log(
+        "[prepacking] docs count:",
+        res.documents ? res.documents.length : "N/A",
+        res,
+      );
+      let tbody = $("#tableBody");
+      tbody.empty();
+      $("#prepackingLoading").hide();
 
-  function flattenPrepackingDocs(docs) {
-    const rows = [];
-    let sl = 1;
-    (docs || []).forEach((doc) => {
-      const entries = Object.entries(doc.subprocess_data || {});
-      if (!entries.length) {
-        rows.push({
-          sl_no: sl++,
-          datetime: doc.submitted_at || "",
-          operator_id: doc.operator_id || "",
-          machine_id: doc.machine_id || "",
-          part_name: doc.process_name || "",
-          part_qr: doc.qr_code || "",
-          workorder: "",
-          description: "",
-        });
+      let totalRecords = res.documents.length;
+
+      if (!res.documents || res.documents.length === 0) {
+        tbody.append(
+          `<tr><td colspan="8" class="text-center">No data found</td></tr>`,
+        );
+        $("#totalRecords").text(totalRecords);
         return;
       }
-      entries.forEach(([desc, wo]) => {
-        rows.push({
-          sl_no: sl,
-          datetime: doc.submitted_at || "",
-          operator_id: doc.operator_id || "",
-          machine_id: doc.machine_id || "",
-          part_name: doc.process_name || "",
-          part_qr: doc.qr_code || "",
-          workorder: wo || "",
-          description: desc || "",
+
+      let slNo = 1;
+
+      res.documents.forEach((doc) => {
+        let rows = Object.entries(doc.subprocess_data || {});
+        let rowspan = rows.length;
+
+        rows.forEach((row, index) => {
+          let tr = "<tr>";
+
+          if (index === 0) {
+            tr += `
+                                <td rowspan="${rowspan}">${slNo}</td>
+                                <td rowspan="${rowspan}">${doc.submitted_at}</td>
+                                <td rowspan="${rowspan}">${doc.operator_id}</td>
+                                <td rowspan="${rowspan}">${doc.machine_id}</td>
+                                <td rowspan="${rowspan}">${doc.process_name}</td>
+                                <td rowspan="${rowspan}">${doc.qr_code}</td>
+                            `;
+          }
+
+          tr += `
+                            <td>${row[1]}</td>
+                            <td>${row[0]}</td>
+                        </tr>
+                        `;
+
+          tbody.append(tr);
         });
+
+        slNo++;
       });
-      sl++;
-    });
-    return rows;
-  }
-
-  function setTodayDates() {
-    const today = new Date().toISOString().split("T")[0];
-    $("#prepacking-start-date").val(today);
-    $("#prepacking-end-date").val(today);
-  }
-
-  const prepackTable = new Tabulator("#PrepackingReportTable", {
-    layout: "fitColumns",
-    placeholder: "No data found",
-    renderVertical: "basic",
-    autoResize: false,
-    pagination: "local",
-    paginationSize: ROWS_PER_PAGE,
-    paginationSizeSelector: false,
-    columns: [
-      { title: "SL NO", field: "sl_no", hozAlign: "center", width: 70 },
-      { title: "Date & Time", field: "datetime" },
-      { title: "Operator", field: "operator_id" },
-      { title: "Machine", field: "machine_id" },
-      { title: "Part Name", field: "part_name" },
-      { title: "Part QR", field: "part_qr" },
-      { title: "Workorder", field: "workorder" },
-      { title: "Description", field: "description" },
-    ],
-  });
-
-  function renderRows(docs) {
-    const flat = flattenPrepackingDocs(docs);
-    prepackTable.setData(flat);
-    $("#totalRecords").text((docs || []).length);
-    window.requestAnimationFrame(function () {
-      prepackTable.redraw(true);
-    });
-  }
-
-  $('button[data-bs-target="#prepackingreport"]').on(
-    "shown.bs.tab",
-    function () {
-      prepackTable.redraw(true);
+      $("#totalRecords").text(totalRecords);
     },
-  );
+    error: function () {
+      $("#prepackingLoading").hide();
+      alert("Something went wrong while filtering");
+    },
+  });
+});
 
-  $("#prepackingFilterBtn").click(function () {
-    $("#prepackingLoading").removeClass("d-none");
-    $.ajax({
-      url: PREPACK_FILTER_URL,
-      type: "POST",
-      headers: {
-        "X-CSRFToken": getCSRFToken(),
-        "X-Requested-With": "XMLHttpRequest",
-      },
-      data: $("#prepackingFilterForm").serialize(),
-      dataType: "json",
-      success: function (res) {
-        renderRows(res.documents || []);
-      },
-      complete: function () {
-        $("#prepackingLoading").addClass("d-none");
-      },
-      error: function () {
-        alert("Error loading prepacking report");
-      },
-    });
+/* =======================
+       AUTO LOAD TODAY DATA
+    ======================= */
+$(document).ready(function () {
+  $("#prepackingFilterBtn").click();
+});
+
+/* =======================
+       CLEAR FILTER
+    ======================= */
+$("#prepackingClearBtn").click(function () {
+  $("#prepackingFilterForm")[0].reset();
+  $("#prepackingFilterBtn").click();
+});
+
+/* =======================
+       EXCEL EXPORT
+    ======================= */
+$("#generateExcelp").click(function (e) {
+  e.preventDefault();
+
+  let wb = XLSX.utils.book_new();
+  let ws_data = [];
+  let merges = [];
+  let rowIndex = 1;
+
+  ws_data.push([
+    "SL NO",
+    "DATE & TIME",
+    "OPERATOR",
+    "MACHINE",
+    "PART NAME",
+    "PART QR",
+    "COMPONENT WO",
+    "DESCRIPTION",
+  ]);
+
+  $("#prepackingTable tbody tr").each(function () {
+    let tds = $(this).find("td");
+
+    if (tds.length === 8) {
+      let rowspan = parseInt(tds.eq(0).attr("rowspan")) || 1;
+      let start = rowIndex;
+
+      ws_data.push([
+        tds.eq(0).text(),
+        tds.eq(1).text(),
+        tds.eq(2).text(),
+        tds.eq(3).text(),
+        tds.eq(4).text(),
+        tds.eq(5).text(),
+        tds.eq(6).text(),
+        tds.eq(7).text(),
+      ]);
+
+      if (rowspan > 1) {
+        for (let c = 0; c <= 5; c++) {
+          merges.push({
+            s: { r: start, c: c },
+            e: { r: start + rowspan - 1, c: c },
+          });
+        }
+      }
+    } else {
+      ws_data.push([
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        tds.eq(0).text(),
+        tds.eq(1).text(),
+      ]);
+    }
+
+    rowIndex++;
   });
 
-  $("#prepackingClearBtn").click(function () {
-    $("#prepackingFilterForm")[0].reset();
-    setTodayDates();
-    $("#prepackingFilterBtn").click();
-  });
+  let ws = XLSX.utils.aoa_to_sheet(ws_data);
+  ws["!merges"] = merges;
 
-  $("#prepackingGenerateExcel").click(function (e) {
-    e.preventDefault();
-    prepackTable.download("xlsx", "PrePacking_Report.xlsx", {
-      sheetName: "PrePacking Report",
-    });
-  });
-
-  setTodayDates();
-  // Default tab on load — fetch today's data without manual Filter click
-  window.setTimeout(function () {
-    $("#prepackingFilterBtn").click();
-  }, 0);
-})();
+  XLSX.utils.book_append_sheet(wb, ws, "PrePacking Report");
+  XLSX.writeFile(wb, "PrePacking_Report.xlsx");
+});

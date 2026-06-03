@@ -1,12 +1,10 @@
-import calendar
-import json
-from datetime import datetime, timedelta, timezone
-
-from django.http import JsonResponse
 from django.shortcuts import render
+from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-
 from core.mongo_connection import get_db_connection_machine
+from datetime import datetime, timedelta, timezone
+import json
+import calendar
 
 
 def get_plant_code(request):
@@ -239,8 +237,7 @@ def _classify_charge_doc(doc, opc_collection, config):
                 result["violations"] = 1
                 result["violated_kpis"] = [tags["pv"]]
                 result["why"] = (
-                    f"{tags['pv']} exceeded threshold {threshold:.2f}"
-                    f"for >= {int(config.get('window_minutes', 10))} minutes "
+                    f"{tags['pv']} exceeded threshold {threshold:.2f} for >= {int(config.get('window_minutes', 10))} minutes "
                     f"(PV {value:.2f}, SP {current_sp:.2f})."
                 )
                 return result

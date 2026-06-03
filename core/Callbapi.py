@@ -1,11 +1,12 @@
 """Service module to call SAP BAPI functions via pyrfc with token-based authentication."""
 
 import json
-from decimal import Decimal
 import traceback
+from decimal import Decimal
+
 import requests
-from pyrfc import Connection
 from django.conf import settings
+from pyrfc import Connection
 
 
 def call_bapi(bapi, params):
@@ -26,7 +27,7 @@ def call_bapi(bapi, params):
         login_response = requests.post(
             bapi_api,
             headers=headers,
-            json={"apitype": "login", "client": "RPS"},
+            json={"apitype": "login", "client": "RQS"},
             timeout=10,
         )
         login_response.raise_for_status()

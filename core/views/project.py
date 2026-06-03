@@ -27,16 +27,16 @@ def Project_list(request):
         return redirect("signin")
     db = get_db_connection_machine(plant_code)
     project_collection = db["PMS_project"]
-    selected_customer = (request.GET.get("customer_name") or "").strip()
-    if selected_customer:
-        request.session["selected_customer_name"] = selected_customer
-    else:
-        selected_customer = (
-            request.session.get("selected_customer_name") or ""
-        ).strip()
+    # selected_customer = (request.GET.get("customer_name") or "").strip()
+    # if selected_customer:
+    #     request.session["selected_customer_name"] = selected_customer
+    # else:
+    #     selected_customer = (
+    #         request.session.get("selected_customer_name") or ""
+    #     ).strip()
 
-    query = {"cell_name": selected_customer} if selected_customer else {}
-    projects = project_collection.find(query)
+    # query = {"cell_name": selected_customer} if selected_customer else {}
+    projects = project_collection.find()
 
     project_list = []
     for project in projects:
@@ -46,7 +46,10 @@ def Project_list(request):
     return render(
         request,
         "Project/projectlist.html",
-        {"project_list": project_list, "selected_customer_name": selected_customer},
+        {
+            "project_list": project_list,
+            #  "selected_customer_name": selected_customer
+        },
     )
 
 
@@ -160,8 +163,7 @@ def ProjectCreation(request):
                         log_event(
                             request,
                             2,
-                            f"Duplicate project: project_name={project_name}"
-                            f", sap_plant_code={sap_plant_code}",
+                            f"Duplicate project: project_name={project_name}, sap_plant_code={sap_plant_code}",
                         )
                         messages.error(
                             request,

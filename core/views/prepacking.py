@@ -8,15 +8,13 @@ and saving pre-packing sequences, including BAPI integration and logging.
 import json
 import logging
 import traceback
-
 from bson import ObjectId
-from django.http import JsonResponse
 from django.shortcuts import render
+from django.http import JsonResponse
 from django.urls import reverse
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
-
 from ..Callbapi import call_bapi
 from .mainviews import mongo_login_required
 
@@ -61,7 +59,7 @@ def view_prepacking_process(request, project_id):
 
     try:
         process = collection.find_one({"_id": ObjectId(project_id)})
-    except Exception:
+    except:
         log_traceability(
             request,
             2,
@@ -110,7 +108,7 @@ def pre_packing(request):
             {"processes": processes, "all_sequences": all_sequences},
         )
 
-    except Exception:
+    except Exception as e:
         logging.critical(traceback.format_exc())
         return render(
             request,

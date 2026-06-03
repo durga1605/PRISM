@@ -1,12 +1,11 @@
 """Django settings for PMS project."""
 
+from pathlib import Path
 import os
 import sys
-from pathlib import Path
-
-from celery.schedules import crontab
 from cryptography.fernet import Fernet
 from decouple import config
+from celery.schedules import crontab
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -35,7 +34,7 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
-    "csp.middleware.CSPMiddleware",  # ✅ ADDED CSP MIDDLEWARE
+    "csp.middleware.CSPMiddleware", # ✅ ADDED CSP MIDDLEWARE
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -143,11 +142,7 @@ MTLINK_API_BASE_URL = os.getenv("MTLINK_API_BASE_URL")
 MTLINK_API_USERNAME = os.getenv("MTLINK_API_USERNAME")
 MTLINK_API_PASSWORD = os.getenv("MTLINK_API_PASSWORD")
 MTLINK_API_TIMEOUT = int(os.getenv("MTLINK_API_TIMEOUT", 1))
-COE_DB_STRING = config("COE_DB_STRING")
-PGR_DB_STRING = config("PGR_DB_STRING")
-VALLAM_DB_STRING = config("VALLAM_DB_STRING")
-ANNUR_DB_STRING = config("ANNUR_DB_STRING")
-PP_DB_STRING = config("PP_DB_STRING")
+
 
 CELERY_BEAT_SCHEDULE = {
     # Shift 1: 8:00 AM to 4:30 PM (save at 4:30 PM)

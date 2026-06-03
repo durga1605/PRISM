@@ -1,14 +1,14 @@
 """Module for tool management, tool reporting, and tool assembly."""
 
 from datetime import datetime
-
-from bson import ObjectId
-from django.contrib import messages
+from urllib import request
 from django.shortcuts import redirect, render
 from django.views.decorators.csrf import csrf_exempt
-
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
+from bson import ObjectId
+from datetime import datetime
+from django.contrib import messages
 
 
 def tool_management_home(request):
@@ -98,8 +98,6 @@ def add_parent_tool(request):
             )
 
         return redirect("parent_table")
-
-    return redirect("parent_table")
 
 
 @csrf_exempt
@@ -289,7 +287,6 @@ def add_child_tool(request):
         )
 
         return redirect("child_table")
-    return redirect("child_table")
 
 
 @csrf_exempt
@@ -528,7 +525,6 @@ def add_coil(request):
         )
 
         return redirect("coil_table")
-    return redirect("coil_table")
 
 
 @csrf_exempt

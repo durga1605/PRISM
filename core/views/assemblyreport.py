@@ -1,11 +1,9 @@
 """Package/module `core.views.assemblyreport`."""
 
-from datetime import datetime, time
-
+from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.http import JsonResponse
-from django.shortcuts import redirect, render
-
+from datetime import datetime, time
 from core.mongo_connection import get_db_connection_machine
 
 
@@ -96,6 +94,4 @@ def assemblyreport_filter(request):
 def packingassemblyreport(request):
     """Packingassemblyreport."""
     return render(request, "PackingAssemblyreport/packingassemblyreport.html")
-
-
 """Packingassemblyreport."""
