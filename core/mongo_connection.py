@@ -1,7 +1,7 @@
 """MongoDB connection utility for the Production Management System."""
 
-from pymongo import MongoClient
 from django.conf import settings
+from pymongo import MongoClient
 
 
 def get_db_connection_machine(plant_code):

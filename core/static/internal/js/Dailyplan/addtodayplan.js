@@ -1,33 +1,35 @@
 document.addEventListener("DOMContentLoaded", function () {
-    const today = new Date().toISOString().split("T")[0];
-    document.getElementById("plan_date").value = today;
-    document.getElementById("plan_date").min = today;
+  const today = new Date().toISOString().split("T")[0];
+  document.getElementById("plan_date").value = today;
+  document.getElementById("plan_date").min = today;
 
-    $("#part_name").change(function () {
-        const partName = $(this).val();
-        const partId = $(this).find(':selected').data('id');
-        const container = $("#machine-info-container");
-        const url = $("#getMachinesByPartUrl").val();
-        const csrfToken = $("#csrfToken").val();
+  $("#part_name").change(function () {
+    const partName = $(this).val();
+    const partId = $(this).find(":selected").data("id");
+    const container = $("#machine-info-container");
+    const url = $("#getMachinesByPartUrl").val();
+    const csrfToken = $("#csrfToken").val();
 
-        container.html("<p>Loading machines...</p>");
+    container.html("<p>Loading machines...</p>");
 
-        $.ajax({
-            url: url,
-            type: "POST",
-            data: {
-                part_name: partName,
-                csrfmiddlewaretoken: csrfToken
-            },
-            success: function (data) {
-                console.log("Received data:", data);
+    $.ajax({
+      url: url,
+      type: "POST",
+      headers: {
+        "X-CSRFToken": csrfToken,
+      },
+      data: {
+        part_name: partName,
+      },
+      success: function (data) {
+        console.log("Received data:", data);
 
-                if (!data || !data.data || data.data.length === 0) {
-                    container.html("<p>No processes found for the selected part.</p>");
-                    return;
-                }
+        if (!data || !data.data || data.data.length === 0) {
+          container.html("<p>No processes found for the selected part.</p>");
+          return;
+        }
 
-                let table = `
+        let table = `
                     <h5 class="mb-3">Available Processes & Machines</h5>
                     <input type="hidden" name="partno_id" value="${partId}">
                     <div class="table-responsive">
@@ -43,8 +45,8 @@ document.addEventListener("DOMContentLoaded", function () {
                         <tbody>
                 `;
 
-                data.data.forEach((item, index) => {
-                    table += `
+        data.data.forEach((item, index) => {
+          table += `
                         <tr>
                             <td>${index + 1}</td>
                             <td>
@@ -61,20 +63,22 @@ document.addEventListener("DOMContentLoaded", function () {
                             </td>
                         </tr>
                     `;
-                });
+        });
 
-                table += `
+        table += `
                         </tbody>
                     </table>
                     </div>
                     <input type="hidden" name="process_count" value="${data.data.length}">
                 `;
 
-                container.html(table);
-            },
-            error: function () {
-                container.html("<p class='text-danger'>Error loading machine data.</p>");
-            }
-        });
+        container.html(table);
+      },
+      error: function () {
+        container.html(
+          "<p class='text-danger'>Error loading machine data.</p>",
+        );
+      },
     });
+  });
 });

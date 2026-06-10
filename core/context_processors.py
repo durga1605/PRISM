@@ -44,14 +44,14 @@ def plant_code(request):
 
 def show_sidebar(request):
     """
-    Always show the sidebar on normal app pages and only hide it on the auth/login screens.
+    Hide sidebar on plant picker (/home/). Show elsewhere once a plant is in session.
     """
-    path = (request.path or "").lower().rstrip("/")
-    is_auth_page = path in ("", "/", "/auth", "/signin", "/logout")
-
+    path = (request.path or "").rstrip("/")
+    is_plant_picker = path == "/home" or path.endswith("/home")
+    has_plant = bool((request.session.get("plant_code") or "").strip())
     return {
-        "show_sidebar": not is_auth_page,
-        "is_plant_picker": path.endswith("/home") or path == "/home",
+        "show_sidebar": has_plant and not is_plant_picker,
+        "is_plant_picker": is_plant_picker,
     }
 
 

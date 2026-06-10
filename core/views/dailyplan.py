@@ -1,17 +1,18 @@
 """Views for daily production planning and related operations."""
 
-from datetime import date, datetime, timedelta
 import json
 import traceback
-from bson import ObjectId
+from datetime import date, datetime, timedelta
 
-from django.http import JsonResponse
-from django.shortcuts import render, redirect
+from bson import ObjectId
 from django.contrib import messages
-from django.views.decorators.http import require_POST
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
 
 from core.mongo_connection import get_db_connection_machine
+from core.utility.log import log_traceability
 from core.utils import log_event
 
 
@@ -165,7 +166,7 @@ def Dailyplanproduction(request):
             messages.success(request, "Plan saved and machine info updated!")
             return redirect("daily_planlist")
 
-        except:
+        except Exception:
             log_event(
                 request,
                 3,
@@ -177,7 +178,6 @@ def Dailyplanproduction(request):
     return render(request, "Dailyplan/add_todayplan.html", {"parts": parts})
 
 
-@csrf_exempt
 def get_machines_by_partname(request):
     """Retrieve machines associated with a given part name."""
     db = plant_code = ""
@@ -293,14 +293,22 @@ def daily_planlist(request):
             end = end.replace(hour=23, minute=59, second=59)
             query["updated_date"] = {"$gte": start, "$lte": end}
         except ValueError:
-            pass
+            log_traceability(
+                request=None,
+                level=2,
+                message=f"Invalid date format for start_date or end_date: {start_date_str}, {end_date_str}",
+            )
 
     plan_id_str = request.GET.get("plan_id", "")
     if plan_id_str:
         try:
             query["plan_id"] = ObjectId(plan_id_str)
         except Exception:
-            pass
+            log_traceability(
+                request=None,
+                level=2,
+                message=f"Invalid plan_id format: {plan_id_str}",
+            )
 
     part_id_to_name = {}
     dailydata_collection = db["PMS_dailydata"]
@@ -502,7 +510,7 @@ def update_plan_status(request):
                 {"message": "Status added and plan removed successfully"}
             )
 
-        except:  # Unable to be more specific due to dynamic code, but justified for logging and error reporting
+        except Exception:  
             log_event(
                 request,
                 level=3,

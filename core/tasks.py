@@ -1,3 +1,4 @@
+import traceback
 from datetime import date, datetime
 from datetime import time as dtime
 from datetime import timedelta, timezone
@@ -11,11 +12,11 @@ from django.template.loader import render_to_string
 from core.mongo_connection import get_db_connection_machine
 from core.oeetask import get_8am_shift_window_wip
 from core.packing_trace_utils import count_packing_trace_fg
-from core.views.machinedashboard import (
-    calculate_bulk_oee_metrics_day,
-    get_daily_planned_qty_map,
-    get_planned_actual_qty_map,
-)
+from core.plant_registry import PLANT_REGISTRY
+from core.utility.log import log_traceability
+from core.views.machinedashboard import (calculate_bulk_oee_metrics_day,
+                                         get_daily_planned_qty_map,
+                                         get_planned_actual_qty_map)
 
 IST = ZoneInfo("Asia/Kolkata")
 DAYWISE_SEGMENT_CHOICES = ("day", "night")
@@ -641,13 +642,16 @@ def run_wip_daily(business_date_override=None):
                 pre_packing_result[0]["total_qr"] if pre_packing_result else 0
             )
 
-            # 3. Total Production FG — sum packing report Items for calendar day
-            from core.views.asspack import count_packing_fg_items
+            # 3. Total Production FG from Packing_Trace (must match wipdashboard.py)
+            from datetime import timezone as dt_timezone
 
-            raw_packing_docs = list(packing_trace_collection.find({}, {"_id": 0}))
-            fg_start = datetime.combine(business_day, dtime.min)
-            fg_end = datetime.combine(business_day, dtime.max)
-            total_fg = count_packing_fg_items(raw_packing_docs, fg_start, fg_end)
+            total_fg = count_packing_trace_fg(
+                packing_trace_collection,
+                shift_start_ist.replace(tzinfo=None),
+                shift_end_ist.replace(tzinfo=None),
+                utc_start=shift_start_ist.astimezone(dt_timezone.utc),
+                utc_end=shift_end_ist.astimezone(dt_timezone.utc),
+            )
 
             # Fetch daily_planning_data for machine_plan_actual
             daily_planning_collection = db["PMS_daily_planning"]
@@ -862,7 +866,7 @@ def run_wip_daily(business_date_override=None):
                 "created_at": datetime.now(ZoneInfo("Asia/Kolkata")),
                 "plant_code": plant_code,
                 # Summary metrics
-                "total_work_order": total_work_order,
+                "total_work_order": total_fg,
                 "total_rejected": total_rejected,
                 "total_production": total_production,
                 "total_part_count": total_part_count,
@@ -910,13 +914,16 @@ TOOL_CALIB_CATEGORY = "tool_calibration"
 
 def _plant_name(plant_code):
     try:
-        from core.plant_registry import PLANT_REGISTRY
 
         for p in PLANT_REGISTRY:
             if p["code"] == plant_code:
                 return p["name"]
     except Exception:
-        pass
+        log_traceability(
+            request=None,
+            level=2,
+            message=f"Error finding plant name for code {plant_code}: {traceback.print_exc()}",
+        )
     return f"Plant {plant_code}"
 
 

@@ -1,9 +1,10 @@
 """Package/module `core.views.home`."""
 
 # views.py
-from django.shortcuts import render
 from django.http import JsonResponse
+from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
+
 from core.mongo_connection import get_db_connection_machine
 
 
@@ -27,7 +28,6 @@ def get_plant_data(request):
         return JsonResponse({"error": str(e)}, status=500)
 
 
-@csrf_exempt
 def set_plant_code(request):
     """Set Plant Code."""
     if request.method == "POST":

@@ -1,17 +1,19 @@
 """Package/module `core.views.wipdashboard`."""
 
+import json
+import logging
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from django.shortcuts import render, redirect
-from core.mongo_connection import get_db_connection_machine
-from core.oeetask import get_8am_shift_window_wip
-from core.views.asspack import count_packing_fg_items
-import json
-import logging
 from django.contrib import messages
 from django.http import JsonResponse
+from django.shortcuts import redirect, render
 from django.utils import timezone
+
+from core.mongo_connection import get_db_connection_machine
+from core.oeetask import get_8am_shift_window_wip
+from core.utility.log import log_traceability
+from core.views.asspack import count_packing_fg_items
 
 
 def get_8am_shift_window(selected_date_str):
@@ -134,7 +136,11 @@ def wipdasboard(request):
             try:
                 monthly_planned_qty += int(total_qty)
             except (ValueError, TypeError):
-                pass
+                log_traceability(
+                    request=None,
+                    level=2,
+                    message=f"Invalid Total_Qty value in row {row.get('Planned_Part_No', 'N/A')}: {total_qty}",
+                )
 
             # Get selected date's planned qty from Date_Values
             date_values = row.get("Date_Values", {})
@@ -164,7 +170,11 @@ def wipdasboard(request):
                 try:
                     daily_planned_qty += int(found_value)
                 except (ValueError, TypeError):
-                    pass
+                    log_traceability(
+                        request=None,
+                        level=2,
+                        message=f"Invalid planned qty value for date key '{found_key}'",
+                    )
 
     # Calculate actual production qty for selected range shift
     today_start, today_end = selected_range_start_utc, selected_range_end_utc

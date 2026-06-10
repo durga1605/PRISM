@@ -2,20 +2,22 @@ const _meta = document.getElementById("unplanned-downtime-meta").dataset;
 const URL_SHORT_TEXT = _meta.urlShortText;
 const URL_SUBMIT = _meta.urlSubmit;
 
-document.getElementById("addBreakReason").addEventListener("click", function () {
-  const tpl = document.getElementById("unplanned-break-row-template");
-  if (!tpl || !tpl.content) return;
-  const container = document.getElementById("breakReasonContainer");
-  const node = tpl.content.cloneNode(true);
-  container.appendChild(node);
-  const row = container.lastElementChild;
-  const codeSel = row.querySelector(".code-select");
-  const grpSel = row.querySelector(".code-group-select");
-  if (typeof SlimSelect !== "undefined") {
-    if (codeSel) new SlimSelect({ select: codeSel });
-    if (grpSel) new SlimSelect({ select: grpSel });
-  }
-});
+document
+  .getElementById("addBreakReason")
+  .addEventListener("click", function () {
+    const tpl = document.getElementById("unplanned-break-row-template");
+    if (!tpl || !tpl.content) return;
+    const container = document.getElementById("breakReasonContainer");
+    const node = tpl.content.cloneNode(true);
+    container.appendChild(node);
+    const row = container.lastElementChild;
+    const codeSel = row.querySelector(".code-select");
+    const grpSel = row.querySelector(".code-group-select");
+    if (typeof SlimSelect !== "undefined") {
+      if (codeSel) new SlimSelect({ select: codeSel });
+      if (grpSel) new SlimSelect({ select: grpSel });
+    }
+  });
 
 $(document).on("click", ".deleteBreak", function () {
   $(this).closest(".break-row").remove();
@@ -29,15 +31,16 @@ $(document).on("change", ".codeGroupSelect", function () {
     $.ajax({
       url: URL_SHORT_TEXT,
       type: "POST",
+      headers: {
+        "X-CSRFToken": $("[name=csrfmiddlewaretoken]").val(),
+      },
       data: {
         code_group: codeGroup,
         csrfmiddlewaretoken: _meta.csrfToken,
       },
       success: function (data) {
         shortTextSelect.empty();
-        shortTextSelect.append(
-          '<option value="">Select Short Text</option>',
-        );
+        shortTextSelect.append('<option value="">Select Short Text</option>');
         data.forEach(function (item) {
           shortTextSelect.append(
             '<option value="' +
@@ -53,7 +56,9 @@ $(document).on("change", ".codeGroupSelect", function () {
       },
     });
   } else {
-    shortTextSelect.empty().append('<option value="">Select Short Text</option>');
+    shortTextSelect
+      .empty()
+      .append('<option value="">Select Short Text</option>');
   }
 });
 

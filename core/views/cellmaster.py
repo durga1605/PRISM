@@ -63,7 +63,7 @@ def cellmaster(request):
         try:
             edit_id = int(request.GET.get("edit"))
             edit_cell = cell_collection.find_one({"cell_id": edit_id}, {"_id": 0})
-        except:
+        except Exception:
             log_event(request, 2, "Error fetching cell for edit")
 
     cells = list(cell_collection.find({}, {"_id": 0}))

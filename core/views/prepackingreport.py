@@ -1,10 +1,13 @@
 """Package/module `core.views.prepackingreport`."""
 
-from django.shortcuts import render, redirect
+from datetime import datetime, time
+
 from django.contrib import messages
 from django.http import JsonResponse
-from datetime import datetime, time
+from django.shortcuts import redirect, render
+
 from core.mongo_connection import get_db_connection_machine
+from core.utility.log import log_traceability
 
 
 def prepackingreport(request):
@@ -104,7 +107,11 @@ def prepackingreport_filter(request):
             date_filter["$lte"] = end_dt
 
     except ValueError:
-        pass
+        log_traceability(
+            request=None,
+            level=2,
+            message=f"Invalid date/time format in filter: {startdate} {starttime}, {enddate} {endtime}",
+        )
 
     #  Default → today
     if not date_filter and not any([operator_id, machine_id, part_qr, process_name]):

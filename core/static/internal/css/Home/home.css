@@ -1,5 +1,5 @@
 /* Home/customer card pages */
-.iq-banner:not(.hide) + .content-inner.home-card-page {
+.iq-banner:not(.hide)+.content-inner.home-card-page {
     margin-top: 0 !important;
     padding-top: 2.5rem !important;
 }

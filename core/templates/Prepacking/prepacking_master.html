@@ -23,6 +23,7 @@
                 <select id="process_select" class="form-control form-control-sm">
                   <option value="">Select Process</option>
                   {% for p in processes %}
+
                   <option value="{{ p.project_name }}">{{ p.project_name }}</option>
                   {% endfor %}
                 </select>
@@ -111,8 +112,7 @@
 </div>
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/js/sweetalert2@11.js' %}"></script>
-<div id="prepacking-master-meta" hidden data-url-fetch="{% url 'get_prepacking_processes' %}"
-    data-url-save="{% url 'save_prepacking_sequence' %}" data-csrf-token="{{ csrf_token }}"></div>
+<div id="prepacking-master-meta" hidden data-url-fetch="{% url 'get_prepacking_processes' %}" data-url-save="{% url 'save_prepacking_sequence' %}" data-csrf-token="{{ csrf_token }}"></div>
 <script src="{% static 'internal/js/Prepacking/prepacking_master.js' %}"></script>
 
 {% endblock %}

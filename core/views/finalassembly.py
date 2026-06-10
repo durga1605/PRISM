@@ -10,23 +10,23 @@ import json
 import logging
 import sys
 import traceback  # Moved above third-party imports
-from django.urls import reverse
 from datetime import datetime
-from pymongo.errors import PyMongoError
+
 import pymongo
 from bson import ObjectId
 from bson.errors import InvalidId
 from django.contrib import messages
 from django.core.exceptions import SuspiciousOperation
 from django.http import JsonResponse
-from django.shortcuts import render, redirect
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from pymongo.errors import PyMongoError
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
 
-from .prepacking import fetch_bapi_workcenter_details, handle_json_exceptions
 from .mainviews import mongo_login_required
-
+from .prepacking import fetch_bapi_workcenter_details, handle_json_exceptions
 
 logger = logging.getLogger(__name__)
 
@@ -536,7 +536,6 @@ logger = logging.getLogger(__name__)
 
 @mongo_login_required
 def delete_process(request, project_id):
-
     """Delete Process."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
@@ -600,7 +599,11 @@ def view_logs(request):
                 filter_query["timestamp"] = {"$gte": start_dt, "$lte": end_dt}
             except ValueError:
                 # Invalid date format - ignore filter or handle error
-                pass
+                log_traceability(
+                    request,
+                    2,
+                    f"Invalid date format for logs filter: start_date={start_date}, end_date={end_date}",
+                )
 
     logs = list(logs_collection.find(filter_query).sort("timestamp", -1))
 

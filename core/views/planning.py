@@ -1,30 +1,27 @@
 """Package/module `core.views.planning`."""
-import pandas as pd
-import json
-import traceback
+
 import calendar
-from datetime import datetime
-from bson import ObjectId
-from django.http import HttpResponse, JsonResponse, FileResponse, Http404
-from django.shortcuts import render, redirect
-from django.contrib import messages
-from django.views.decorators.http import require_POST
-from django.views.decorators.csrf import csrf_exempt
-from django.core.files.storage import FileSystemStorage
-from django.conf import settings
+import json
 import os
 import re
+import traceback
+from datetime import datetime
 from pathlib import Path
 
-from core.mongo_connection import get_db_connection_machine
-from core.utils import log_event
+import pandas as pd
+from bson import ObjectId
+from django.conf import settings
+from django.contrib import messages
+from django.core.files.storage import FileSystemStorage
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.shortcuts import redirect, render
+from django.views.decorators.http import require_POST
 
-from ..components.excel_parser import (
-    parse_planning_file,
-)
-from ..components.planning_parser import (
-    parse_machine_planning_file,
-)
+from core.mongo_connection import get_db_connection_machine
+from core.utility.log import log_traceability
+
+from ..components.excel_parser import parse_planning_file
+from ..components.planning_parser import parse_machine_planning_file
 
 MONTH_VARIANTS = {
     "JAN": ["JAN", "JANUARY"],
@@ -80,7 +77,9 @@ def _is_admin_user(request):
     return str(request.session.get("role_id", "")) == "2"
 
 
-def _validate_machine_plan_required_columns(file_path):
+def _validate_machine_plan_required_columns(
+    file_path, planning_month=None, planning_year=None
+):
     """Validate Machine Plan Required Columns."""
     required_text_fields = {
         "SLNo": ["slno", "sl.no", "sl no"],
@@ -141,7 +140,9 @@ def _validate_machine_plan_required_columns(file_path):
         if df_raw.empty:
             continue
         for row_idx in range(len(df_raw)):
-            headers = [normalize(v) for v in df_raw.iloc[row_idx].tolist() if pd.notna(v)]
+            headers = [
+                normalize(v) for v in df_raw.iloc[row_idx].tolist() if pd.notna(v)
+            ]
             if not headers:
                 continue
             score = 0
@@ -163,11 +164,50 @@ def _validate_machine_plan_required_columns(file_path):
             missing.append(display_name)
 
     best_day_numbers = extract_day_numbers(best_headers)
-    for d in range(1, 32):
+
+    # Determine number of days in the month
+    num_days = 31
+    if planning_month and planning_year:
+        try:
+            # planning_month is already normalized to 3-letter abbrev by caller or here
+            # but _validate_machine_plan_required_columns might get raw month
+            # Let's ensure we have month number
+            m_map = {
+                "JAN": 1,
+                "FEB": 2,
+                "MAR": 3,
+                "APR": 4,
+                "MAY": 5,
+                "JUN": 6,
+                "JUL": 7,
+                "AUG": 8,
+                "SEP": 9,
+                "OCT": 10,
+                "NOV": 11,
+                "DEC": 12,
+            }
+            # If it's full name, we might need to normalize it first
+            # But upload_planning_file calls it after normalization.
+            # Let's be safe and handle it.
+            m_str = str(planning_month).upper()
+            if len(m_str) > 3:
+                m_str = m_str[:3]
+
+            m_num = m_map.get(m_str)
+            if m_num:
+                _, num_days = calendar.monthrange(int(planning_year), m_num)
+        except Exception:
+            num_days = 31
+
+    for d in range(1, num_days + 1):
         if d not in best_day_numbers:
             missing.append(str(d))
 
-    return missing, {"sheet": best_sheet, "header_row": best_row, "headers": best_headers}
+    return missing, {
+        "sheet": best_sheet,
+        "header_row": best_row,
+        "headers": best_headers,
+    }
 
 
 def _normalize_machine_code(value):
@@ -403,7 +443,7 @@ def upload_planning_file(request):
 
         try:
             missing_fields, validator_meta = _validate_machine_plan_required_columns(
-                file_path
+                file_path, planning_month=planning_month, planning_year=planning_year
             )
         except Exception as ve:
             if os.path.exists(file_path):
@@ -501,7 +541,7 @@ def upload_planning_file(request):
             valid_planning_data = []
             invalid_machines = set()
 
-            for row in (planning_data or []):
+            for row in planning_data or []:
                 raw_machine = str(row.get("Machine_Number", "")).strip()
                 if not raw_machine:
                     continue
@@ -601,7 +641,6 @@ def upload_planning_file(request):
 
 
 def process_planning_data(df, planning_month, planning_year):
-
     """Process Planning Data."""
     processed_data = []
 
@@ -638,12 +677,12 @@ def process_planning_data(df, planning_month, planning_year):
 
         try:
             scheduled_qty = int(scheduled_qty)
-        except:
+        except Exception:
             scheduled_qty = 0
 
         try:
             planned_qty = int(planned_qty)
-        except:
+        except Exception:
             planned_qty = 0
 
         if planned_qty <= 0:
@@ -1181,7 +1220,14 @@ def download_planning_template(request):
 
     try:
         sample_file_name = "MACHINE LOADING PLAN-BMW PL MAY 2026 work.xlsx"
-        sample_file_path = Path(settings.BASE_DIR) / "core" / "static" / "internal" / "samples" / sample_file_name
+        sample_file_path = (
+            Path(settings.BASE_DIR)
+            / "core"
+            / "static"
+            / "internal"
+            / "samples"
+            / sample_file_name
+        )
 
         if not sample_file_path.exists() or not sample_file_path.is_file():
             raise Http404("Sample planning template not found")
@@ -1773,7 +1819,6 @@ def get_machines_from_pms(request):
 
 @require_POST
 def save_daily_plan(request):
-
     """Save Daily Plan."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
@@ -1848,7 +1893,6 @@ def save_daily_plan(request):
 
 
 def get_daily_plan_entries(request):
-
     """Get Daily Plan Entries."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
@@ -1886,7 +1930,9 @@ def get_daily_plan_entries(request):
         if not planning_doc:
             return JsonResponse({"status": True, "entries": [], "total": 0})
 
-        base_entries = _extract_daily_entries_from_rows(planning_doc.get("data", []), target_date)
+        base_entries = _extract_daily_entries_from_rows(
+            planning_doc.get("data", []), target_date
+        )
         entries = []
         for e in base_entries:
             entries.append(
@@ -1898,7 +1944,9 @@ def get_daily_plan_entries(request):
             )
 
         # Keep PMS_daily_planning in sync for WIP dashboard charts
-        _sync_daily_planning_for_date(db, plant_code, target_date, planning_doc.get("data", []))
+        _sync_daily_planning_for_date(
+            db, plant_code, target_date, planning_doc.get("data", [])
+        )
 
         return JsonResponse({"status": True, "entries": entries, "total": len(entries)})
 
@@ -1958,7 +2006,9 @@ def update_daily_plan_machine(request):
         if ObjectId.is_valid(entry_id):
             existing = daily_plan_collection.find_one({"_id": ObjectId(entry_id)})
             if not existing:
-                return JsonResponse({"status": False, "message": "Daily plan row not found"})
+                return JsonResponse(
+                    {"status": False, "message": "Daily plan row not found"}
+                )
 
             old_machine = str(existing.get("machine", "")).strip()
             update_result = daily_plan_collection.update_one(
@@ -1966,7 +2016,9 @@ def update_daily_plan_machine(request):
                 {"$set": {"machine": new_machine, "updated_at": datetime.now()}},
             )
             if update_result.matched_count == 0:
-                return JsonResponse({"status": False, "message": "Daily plan row not found"})
+                return JsonResponse(
+                    {"status": False, "message": "Daily plan row not found"}
+                )
             write_history(
                 existing.get("plan_date", ""),
                 str(existing.get("part_no", "")).strip(),
@@ -1974,7 +2026,9 @@ def update_daily_plan_machine(request):
                 new_machine,
                 "daily_plan",
             )
-            return JsonResponse({"status": True, "message": "Machine updated successfully"})
+            return JsonResponse(
+                {"status": True, "message": "Machine updated successfully"}
+            )
 
         # 2) Support uploaded-planning synthetic id: YYYY-MM-DD|PART|MACHINE
         parts = entry_id.split("|", 2)
@@ -2055,7 +2109,9 @@ def update_daily_plan_machine(request):
             break
 
         if not updated:
-            return JsonResponse({"status": False, "message": "Matching planning row not found"})
+            return JsonResponse(
+                {"status": False, "message": "Matching planning row not found"}
+            )
 
         planning_collection.update_one(
             {"_id": planning_doc["_id"]},
@@ -2068,7 +2124,9 @@ def update_daily_plan_machine(request):
                 db, plant_code, target_date, planning_doc.get("data", [])
             )
         except Exception:
-            pass
+            log_traceability(
+                request, level=2, message="Error occurred while syncing daily planning"
+            )
 
         write_history(
             target_date_str,

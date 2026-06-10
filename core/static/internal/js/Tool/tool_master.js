@@ -1,9 +1,23 @@
 (function () {
-  const url = document.getElementById("tool-master-meta")?.dataset?.urlGetAllTools || "";
+  const url =
+    document.getElementById("tool-master-meta")?.dataset?.urlGetAllTools || "";
+
+  function getCsrfToken() {
+    return (
+      document.querySelector('input[name="csrfmiddlewaretoken"]')?.value || ""
+    );
+  }
 
   function openToolSearch() {
     if (!url) return;
-    fetch(url)
+    fetch(url, {
+      method: "GET",
+      headers: {
+        "X-CSRFToken": getCsrfToken(),
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      credentials: "same-origin",
+    })
       .then((r) => r.json())
       .then((data) => {
         if (!data || data.success !== true) {
@@ -68,5 +82,7 @@
       });
   }
 
-  document.getElementById("tool-master-fetch-btn")?.addEventListener("click", openToolSearch);
+  document
+    .getElementById("tool-master-fetch-btn")
+    ?.addEventListener("click", openToolSearch);
 })();

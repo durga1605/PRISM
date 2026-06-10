@@ -1,13 +1,15 @@
 """Package/module `core.views.devicestatus`."""
 
+import ipaddress
 import platform
-import subprocess
+import re
+import shutil
+import subprocess  # nosec B404
 from concurrent.futures import ThreadPoolExecutor
 
-from django.shortcuts import render, redirect
-from django.views.decorators.csrf import csrf_protect
 from django.contrib import messages
 from django.contrib.auth import logout
+from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
 from core.utils import log_event
@@ -17,27 +19,62 @@ from core.views.mainviews import mongo_login_required
 # ---------------------------------------------------
 # Ping device
 # ---------------------------------------------------
+def is_valid_hostname(hostname):
+    """Validate hostname/IP."""
+    try:
+        ipaddress.ip_address(hostname)
+        return True
+    except ValueError:
+        pass
+
+    hostname_regex = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$")
+
+    return all(hostname_regex.match(part) for part in hostname.split("."))
+
+
 def check_device_online(device):
-    """Check Device Online."""
+    """Check device online status."""
+
+    hostname = device.get("hostname", "").strip()
+
+    if not is_valid_hostname(hostname):
+        device["status"] = "Invalid Host"
+        return device
+
     is_windows = platform.system().lower() == "windows"
     param = "-n" if is_windows else "-c"
 
+    ping_cmd = shutil.which("ping")
+
+    if not ping_cmd:
+        device["status"] = "Ping Not Found"
+        return device
+
     try:
-        result = subprocess.run(
-            ["ping", param, "1", device["hostname"]],
+        result = subprocess.run(  # nosec B603
+            [ping_cmd, param, "1", hostname],  # validated hostname input
             capture_output=True,
             text=True,
             timeout=3,
+            check=False,
         )
 
         output = result.stdout.lower()
 
-        if "unreachable" in output or "timed out" in output or "100% loss" in output:
+        if (
+            "unreachable" in output
+            or "timed out" in output
+            or "100% packet loss" in output
+            or result.returncode != 0
+        ):
             device["status"] = "Offline"
         else:
             device["status"] = "Online"
 
-    except Exception:
+    except subprocess.TimeoutExpired:
+        device["status"] = "Offline"
+
+    except (OSError, ValueError):
         device["status"] = "Offline"
 
     return device
@@ -49,7 +86,6 @@ def check_device_online(device):
 
 
 def DeviceList(request):
-
     """Devicelist."""
     plant_code = request.session.get("plant_code")
     role_id = request.session.get("role_id")
@@ -96,9 +132,7 @@ def DeviceList(request):
 # Add Device
 # ---------------------------------------------------
 @mongo_login_required
-@csrf_protect
 def add_device(request):
-
     """Add Device."""
     if request.method == "POST":
         plant_code = request.session.get("plant_code")

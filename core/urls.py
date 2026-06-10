@@ -276,9 +276,7 @@ Dashboard_OEEproject = [
     path("get_cell_name/", cellmaster.get_cell_name, name="get_cell_name"),
     path("planneddowntime/", Planneddowntime, name="planneddowntime"),
     path("plannedlist/", Plannedlist, name="plannedlist"),
-    path("add_planned_downtime/", add_planned_downtime, name="add_planned_downtime"),
     path("unplanneddowntime/", Unplanneddowtime, name="unplanneddowntime"),
-    path("get_short_text/", get_short_text, name="get_short_text"),
     path(
         "add_unplanned_downtime/", add_unplanned_downtime, name="add_unplanned_downtime"
     ),

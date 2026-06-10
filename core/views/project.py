@@ -27,16 +27,16 @@ def Project_list(request):
         return redirect("signin")
     db = get_db_connection_machine(plant_code)
     project_collection = db["PMS_project"]
-    # selected_customer = (request.GET.get("customer_name") or "").strip()
-    # if selected_customer:
-    #     request.session["selected_customer_name"] = selected_customer
-    # else:
-    #     selected_customer = (
-    #         request.session.get("selected_customer_name") or ""
-    #     ).strip()
+    selected_customer = (request.GET.get("customer_name") or "").strip()
+    if selected_customer:
+        request.session["selected_customer_name"] = selected_customer
+    else:
+        selected_customer = (
+            request.session.get("selected_customer_name") or ""
+        ).strip()
 
-    # query = {"cell_name": selected_customer} if selected_customer else {}
-    projects = project_collection.find()
+    query = {"cell_name": selected_customer} if selected_customer else {}
+    projects = project_collection.find(query)
 
     project_list = []
     for project in projects:
@@ -46,10 +46,7 @@ def Project_list(request):
     return render(
         request,
         "Project/projectlist.html",
-        {
-            "project_list": project_list,
-            #  "selected_customer_name": selected_customer
-        },
+        {"project_list": project_list, "selected_customer_name": selected_customer},
     )
 
 

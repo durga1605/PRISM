@@ -12,6 +12,7 @@ from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
 from core.mongo_connection import get_db_connection_machine
+from core.utility.log import log_traceability
 
 # -------------------------- AJAX filter --------------------------
 
@@ -373,7 +374,11 @@ def prepackingreport_filter(request):
             date_filter["$lte"] = end_dt
 
     except ValueError:
-        pass
+        log_traceability(
+            request=None,
+            level=2,
+            message="Invalid date/time format in filter",
+        )
 
     # ✅ Default → today
     if not date_filter and not any([operator_id, machine_id, part_qr, process_name]):
@@ -407,8 +412,6 @@ def packing_report_page(request):
 
     db = get_db_connection_machine(plant_code)
     collection = db["Packing_Trace"]
-    # db_packing = ["packing"]
-    # weight = db["camera_inspection_tvs"]
 
     # --------------------------------------------------
     # Fetch raw data

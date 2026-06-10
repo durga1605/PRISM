@@ -3,9 +3,12 @@ Parser for Machine Planning Excel files.
 Extracts: Machine Number, Planned Part No, Schedule Qty, Output/day, Dates, Total Qty
 """
 
-import pandas as pd
 import re
-from typing import List, Dict, Tuple, Optional, Any
+from typing import Any, Dict, List, Optional, Tuple
+
+import pandas as pd
+
+from core.utility.log import log_traceability
 
 
 def find_planning_sheet(excel_file) -> Tuple[Optional[str], Optional[int]]:
@@ -66,7 +69,7 @@ def parse_machine_planning_file(
     - Planned Part No
     - Schedule Qty
     - Output / day
-    - Dates 
+    - Dates
     - Total Qty
 
     Returns data with structure:
@@ -262,7 +265,12 @@ def parse_machine_planning_file(
                         total_qty_check = int(total_qty_check)
                 else:
                     total_qty_check = 0
-            except:
+            except Exception:
+                log_traceability(
+                    request=None,
+                    level=2,
+                    message=f"Error parsing total qty in row {idx + header_row + 1}: {traceback.print_exc()}",
+                )
                 total_qty_check = 0
 
             # Check if this is the last row (summary/total row with no machine but has total)
@@ -285,7 +293,11 @@ def parse_machine_planning_file(
                 if is_summary and total_qty_check > 0:
                     pass  # Continue processing to capture summary
                 else:
-                    continue
+                    log_traceability(
+                        request=None,
+                        level=2,
+                        message=f"Skipping empty row {idx + header_row + 1}",
+                    )
 
             # Get Planned Part No
             part_col = col_map.get("part")
@@ -295,6 +307,11 @@ def parse_machine_planning_file(
             if not is_summary and (
                 not part_no or part_no.lower() in ["nan", "none", ""]
             ):
+                log_traceability(
+                    request=None,
+                    level=2,
+                    message=f"Skipping row {idx + header_row + 1} with no part number",
+                )
                 continue
 
             # Get Schedule Qty
@@ -308,7 +325,12 @@ def parse_machine_planning_file(
                         schedule_qty = int(schedule_qty)
                 else:
                     schedule_qty = 0
-            except:
+            except Exception:
+                log_traceability(
+                    request=None,
+                    level=2,
+                    message=f"Error parsing schedule qty in row {idx + header_row + 1}: {traceback.print_exc()}",
+                )
                 schedule_qty = 0
 
             # Get Output / day
@@ -322,7 +344,12 @@ def parse_machine_planning_file(
                         output_day = int(output_day)
                 else:
                     output_day = 0
-            except:
+            except Exception:
+                log_traceability(
+                    request=None,
+                    level=2,
+                    message=f"Error parsing output day in row {idx + header_row + 1}: {traceback.print_exc()}",
+                )
                 output_day = 0
 
             # Get Total Qty
@@ -336,7 +363,12 @@ def parse_machine_planning_file(
                         total_qty = int(total_qty)
                 else:
                     total_qty = 0
-            except:
+            except Exception:
+                log_traceability(
+                    request=None,
+                    level=2,
+                    message=f"Error parsing total qty in row {idx + header_row + 1}: {traceback.print_exc()}",
+                )
                 total_qty = 0
 
             # Extract date values if available
@@ -352,8 +384,12 @@ def parse_machine_planning_file(
                         date_values[str(date_col)] = (
                             int(val) if isinstance(val, (int, float)) else 0
                         )
-                except:
-                    pass
+                except Exception:
+                    log_traceability(
+                        request=None,
+                        level=2,
+                        message=f"Error parsing date value in row {idx} for column {date_col}: {traceback.print_exc()}",
+                    )
 
             # Calculate correct Output_Per_Day from Date_Values if available
             # Otherwise, use the value from Excel column

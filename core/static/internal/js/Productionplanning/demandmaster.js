@@ -95,12 +95,30 @@ document.getElementById("demandForm").addEventListener("submit", function (e) {
                                     class="form-control form-control-sm planned-qty"
                                     value="${row.planned_qty}">
                             </div>
-
                             <div class="col-md-1">
-                                <label class="form-label">Safety</label>
+                                <label class="form-label">safety Stock</label>
                                 <input type="number"
                                     class="form-control form-control-sm safety-stock"
                                     value="${row.safety_stock}">
+                            </div>
+
+                            <div class="col-md-1">
+                                <label class="form-label">Open FG Stock</label>
+                                <input type="number"
+                                    class="form-control form-control-sm open-fg-stock"
+                                    value="${row.openfgstock}">
+                            </div>
+                            <div class="col-md-1">
+                                <label class="form-label">Open WIP Stock</label>
+                                <input type="number"
+                                    class="form-control form-control-sm open-wip-stock"
+                                    value="${row.openwipstock}">
+                            </div>
+                            <div class="col-md-1">
+                                <label class="form-label">Input Material</label>
+                                <input type="text"
+                                    class="form-control form-control-sm input-material"
+                                    value="${row.input_material}">
                             </div>
 
                         </div>
@@ -126,6 +144,18 @@ document.addEventListener("input", function (e) {
 
   if (e.target.classList.contains("safety-stock")) {
     fetchedDemandData[index].safety_stock = e.target.value;
+  }
+
+  if (e.target.classList.contains("open-fg-stock")) {
+    fetchedDemandData[index].openfgstock = e.target.value;
+  }
+
+  if (e.target.classList.contains("open-wip-stock")) {
+    fetchedDemandData[index].openwipstock = e.target.value;
+  }
+
+  if (e.target.classList.contains("input-material")) {
+    fetchedDemandData[index].input_material = e.target.value;
   }
 });
 

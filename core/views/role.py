@@ -2,14 +2,15 @@
 
 import traceback  # standard library import
 
-from django.http import JsonResponse  # third-party imports
-from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.contrib.auth import logout
+from django.http import JsonResponse  # third-party imports
+from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine  # local application imports
-from core.views.mainviews import mongo_login_required
+from core.utility.log import log_traceability
 from core.utils import log_event
+from core.views.mainviews import mongo_login_required
 
 
 @mongo_login_required
@@ -77,7 +78,7 @@ def createrole(request):
                 except ValueError:
                     messages.error(request, "Invalid Role ID.")
                     log_event(request, 2, "Role creation failed: non-integer Role ID")
-        except:  # noqa: W0718
+        except Exception:  # noqa: W0718
             log_event(request, 3, traceback.format_exc())
             messages.error(request, "Something went wrong.")
 
@@ -86,7 +87,7 @@ def createrole(request):
             edit_role = role_collection.find_one(
                 {"role_id": int(request.GET.get("edit"))}, {"_id": 0}
             )
-        except:  # noqa: W0718
+        except Exception:  # noqa: W0718
             log_event(request, 2, "Error while fetching role for edit")
 
     roles = list(role_collection.find({}, {"_id": 0}))
@@ -118,7 +119,11 @@ def get_role_name(request):
             if role:
                 return JsonResponse({"role_name": role["role_name"]})
         except Exception:  # noqa: W0718
-            pass
+            log_traceability(
+                request,
+                2,
+                f"Error fetching role name for role_id {role_id}: {traceback.format_exc()}",
+            )
     return JsonResponse({"role_name": ""})
 
 

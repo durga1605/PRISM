@@ -2,13 +2,13 @@
 
 from datetime import datetime
 from urllib import request
+
+from bson import ObjectId
+from django.contrib import messages
 from django.shortcuts import redirect, render
-from django.views.decorators.csrf import csrf_exempt
+
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from bson import ObjectId
-from datetime import datetime
-from django.contrib import messages
 
 
 def tool_management_home(request):
@@ -55,7 +55,6 @@ def parent_table_view(request):
     )
 
 
-@csrf_exempt
 @mongo_login_required
 def add_parent_tool(request):
     """Add Parent Tool."""
@@ -100,7 +99,6 @@ def add_parent_tool(request):
         return redirect("parent_table")
 
 
-@csrf_exempt
 @mongo_login_required
 def update_parent_tool(request, id):
     """Update Parent Tool."""
@@ -190,7 +188,6 @@ def assemble_parent(request, parent_id):
     return redirect("parent_table")
 
 
-@csrf_exempt
 @mongo_login_required
 def assemble_parent_tool(request, id):
     """Assemble Parent Tool."""
@@ -259,7 +256,6 @@ def child_table_view(request):
     return render(request, "Tool/tool_child_tabe.html", {"children": children})
 
 
-@csrf_exempt
 @mongo_login_required
 def add_child_tool(request):
     """Add Child Tool."""
@@ -289,7 +285,6 @@ def add_child_tool(request):
         return redirect("child_table")
 
 
-@csrf_exempt
 @mongo_login_required
 def update_child_tool(request, id):
     """Update Child Tool."""
@@ -334,7 +329,6 @@ def delete_child_tool(request, child_id):
     return redirect("child_table")
 
 
-@csrf_exempt
 @mongo_login_required
 def add_child_item(request, id):
     """Add Child Item."""
@@ -362,7 +356,6 @@ def add_child_item(request, id):
     return redirect("child_items", id=id)
 
 
-@csrf_exempt
 @mongo_login_required
 def update_child_item(request, id):
     """Update Child Item."""
@@ -497,7 +490,6 @@ def coil_table_view(request):
     )
 
 
-@csrf_exempt
 @mongo_login_required
 def add_coil(request):
     """Add Coil."""
@@ -527,7 +519,6 @@ def add_coil(request):
         return redirect("coil_table")
 
 
-@csrf_exempt
 @mongo_login_required
 def update_coil(request, id):
     """Update Coil."""
@@ -604,7 +595,6 @@ def coil_items_view(request, id):
     )
 
 
-@csrf_exempt
 @mongo_login_required
 def add_coil_item(request, id):
     """Add Coil Item."""
@@ -635,7 +625,6 @@ def add_coil_item(request, id):
     return redirect("coil_items", id=id)
 
 
-@csrf_exempt
 @mongo_login_required
 def update_coil_item(request, id):
     """Update Coil Item."""

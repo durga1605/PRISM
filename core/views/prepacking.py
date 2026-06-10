@@ -59,7 +59,7 @@ def view_prepacking_process(request, project_id):
 
     try:
         process = collection.find_one({"_id": ObjectId(project_id)})
-    except:
+    except Exception:
         log_traceability(
             request,
             2,

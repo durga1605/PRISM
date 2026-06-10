@@ -1,13 +1,15 @@
 """Module for planned and unplanned downtime management."""
 
-from datetime import datetime
-from collections import defaultdict
 import json
 import traceback
+from collections import defaultdict
+from datetime import datetime
+
+from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from django.contrib import messages
 from django.views.decorators.csrf import csrf_exempt
+
 from core.mongo_connection import get_db_connection_machine
 from core.utils import log_event
 
@@ -103,7 +105,6 @@ def Plannedlist(request):
     )
 
 
-@csrf_exempt
 def add_planned_downtime(request):
     """
     Handles POST requests to add or retrieve planned downtime entries for a process.
@@ -182,7 +183,7 @@ def add_planned_downtime(request):
             return JsonResponse(
                 {"success": False, "error": f"Invalid input: {e}"}, status=400
             )
-        except:
+        except Exception:
             log_event(request, 3, traceback.format_exc())
             return JsonResponse(
                 {"success": False, "error": str(traceback.format_exc())}, status=400
@@ -223,7 +224,7 @@ def Unplanneddowtime(request):
     )
 
 
-@csrf_exempt
+
 def get_short_text(request):
     """
     Handles POST requests to fetch short text descriptions for a given code group.
@@ -249,7 +250,7 @@ def get_short_text(request):
                 {"short_text": doc.get("Text_for_Code", "")} for doc in results
             ]
             return JsonResponse(short_texts, safe=False)
-        except:
+        except Exception:
             return JsonResponse({"error": str(traceback.format_exc())}, status=500)
     return JsonResponse({"error": "Invalid request"}, status=400)
 
@@ -360,7 +361,7 @@ def add_unplanned_downtime(request):
             return JsonResponse(
                 {"success": False, "error": f"Invalid input: {e}"}, status=500
             )
-        except:
+        except Exception:
             log_event(request, 3, traceback.format_exc())
             return JsonResponse(
                 {"success": False, "error": str(traceback.format_exc())}, status=500
@@ -461,7 +462,7 @@ def Unplannedlist(request):
     )
 
 
-@csrf_exempt
+
 def get_unplanned_downtime_data(request):
     """
     AJAX endpoint to fetch filtered unplanned downtime data.

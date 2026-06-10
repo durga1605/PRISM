@@ -1,6 +1,9 @@
 (function () {
+  console.log("Load Data");
   const metaEl = document.getElementById("packing-report-meta");
+
   const resultsEl = document.getElementById("packingResults");
+
   if (!metaEl || !resultsEl) {
     return;
   }
@@ -31,16 +34,16 @@
     (items || []).forEach(function (item, idx) {
       if (item && typeof item === "object" && item.scanned_code) {
         rows += `<tr>
-          <td>${idx + 1}</td>
-          <td>${escHtml(item.scanned_code)}</td>
-          ${showWeight ? `<td>${escHtml(item.weight)}</td>` : ""}
-        </tr>`;
+            <td>${idx + 1}</td>
+            <td>${escHtml(item.scanned_code)}</td>
+            ${showWeight ? `<td>${escHtml(item.weight)}</td>` : ""}
+          </tr>`;
       } else {
         rows += `<tr>
-          <td>${idx + 1}</td>
-          <td>${escHtml(item)}</td>
-          ${showWeight ? "<td></td>" : ""}
-        </tr>`;
+            <td>${idx + 1}</td>
+            <td>${escHtml(item)}</td>
+            ${showWeight ? "<td></td>" : ""}
+          </tr>`;
       }
     });
     return rows;
@@ -59,35 +62,35 @@
     const label = cover.packing_type === "BOX" ? "Box Label" : "Cover Label";
 
     return `
-      <div class="col-lg-4 col-md-6 col-sm-12">
-        <div class="card shadow-sm">
-          <div class="card-header cover-header p-2">
-            <button class="btn w-100 text-start collapsed" type="button"
-              data-bs-toggle="collapse" data-bs-target="#cover-${boxIndex}-${coverIndex}">
-              🧾 <strong>${label} - ${escHtml(cover.gen_label_qr)}</strong><br>
-              <span class="badge bg-primary">${escHtml(cover.packing_type)}</span>
-              <span class="badge bg-secondary ms-1">Items: ${codes.length}</span>
-            </button>
-          </div>
-          <div id="cover-${boxIndex}-${coverIndex}" class="collapse">
-            <div class="card-body p-2">
-              <div class="table-responsive">
-                <table class="table table-sm table-bordered mb-0">
-                  <thead class="table-light">
-                    <tr>
-                      <th class="packing-col-sno">S.NO</th>
-                      <th>Item QR Code</th>
-                      ${hasWeight ? "<th>Weight</th>" : ""}
-                    </tr>
-                  </thead>
-                  <tbody>${renderItemRows(codes, hasWeight)}</tbody>
-                </table>
+        <div class="col-lg-4 col-md-6 col-sm-12">
+          <div class="card shadow-sm">
+            <div class="card-header cover-header p-2">
+              <button class="btn w-100 text-start collapsed" type="button"
+                data-bs-toggle="collapse" data-bs-target="#cover-${boxIndex}-${coverIndex}">
+                🧾 <strong>${label} - ${escHtml(cover.gen_label_qr)}</strong><br>
+                <span class="badge bg-primary">${escHtml(cover.packing_type)}</span>
+                <span class="badge bg-secondary ms-1">Items: ${codes.length}</span>
+              </button>
+            </div>
+            <div id="cover-${boxIndex}-${coverIndex}" class="collapse">
+              <div class="card-body p-2">
+                <div class="table-responsive">
+                  <table class="table table-sm table-bordered mb-0">
+                    <thead class="table-light">
+                      <tr>
+                        <th class="packing-col-sno">S.NO</th>
+                        <th>Item QR Code</th>
+                        ${hasWeight ? "<th>Weight</th>" : ""}
+                      </tr>
+                    </thead>
+                    <tbody>${renderItemRows(codes, hasWeight)}</tbody>
+                  </table>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
-    `;
+      `;
   }
 
   function renderAccordion(docs) {
@@ -140,35 +143,35 @@
         : null;
 
       html += `
-        <div class="accordion-item mb-3">
-          <h2 class="accordion-header">
-            <button class="accordion-button collapsed box-header" type="button"
-              data-bs-toggle="collapse" data-bs-target="#box-${i}">
-              📦 <strong class="ms-2">Box Label - ${escHtml(box.gen_label_qr)}</strong>
-              <span class="badge bg-primary ms-3">${escHtml(box.packing_type)}</span>
-              <small class="text-muted ms-3">${escHtml(box.created_date)}</small>
-            </button>
-          </h2>
-          <div id="box-${i}" class="accordion-collapse collapse">
-            <div class="accordion-body">
-              <div class="row mb-3">
-                <div class="col-md-2"><strong>Operator:</strong> ${escHtml(box.operator_id)}</div>
-                <div class="col-md-2"><strong>Process:</strong> ${escHtml(box.process_name)}</div>
-                <div class="col-md-2"><strong>Type:</strong> ${escHtml(box.packing_type)}</div>
-                ${
-                  hasWeight
-                    ? `
-                <div class="col-md-2"><strong>Avg Weight:</strong> ${avgWeight} kg</div>
-                <div class="col-md-2"><strong>Total Weight:</strong> ${totalWeight} kg</div>
-                <div class="col-md-2"><strong>${totalHeading}:</strong> ${totalValue}</div>
-                `
-                    : `
-                <div class="col-md-3"><strong>${totalHeading}:</strong> ${totalValue}</div>
-                `
-                }
-              </div>
-              <div class="row g-3 mt-2 ms-1">
-      `;
+          <div class="accordion-item mb-3">
+            <h2 class="accordion-header">
+              <button class="accordion-button collapsed box-header" type="button"
+                data-bs-toggle="collapse" data-bs-target="#box-${i}">
+                📦 <strong class="ms-2">Box Label - ${escHtml(box.gen_label_qr)}</strong>
+                <span class="badge bg-primary ms-3">${escHtml(box.packing_type)}</span>
+                <small class="text-muted ms-3">${escHtml(box.created_date)}</small>
+              </button>
+            </h2>
+            <div id="box-${i}" class="accordion-collapse collapse">
+              <div class="accordion-body">
+                <div class="row mb-3">
+                  <div class="col-md-2"><strong>Operator:</strong> ${escHtml(box.operator_id)}</div>
+                  <div class="col-md-2"><strong>Process:</strong> ${escHtml(box.process_name)}</div>
+                  <div class="col-md-2"><strong>Type:</strong> ${escHtml(box.packing_type)}</div>
+                  ${
+                    hasWeight
+                      ? `
+                  <div class="col-md-2"><strong>Avg Weight:</strong> ${avgWeight} kg</div>
+                  <div class="col-md-2"><strong>Total Weight:</strong> ${totalWeight} kg</div>
+                  <div class="col-md-2"><strong>${totalHeading}:</strong> ${totalValue}</div>
+                  `
+                      : `
+                  <div class="col-md-3"><strong>${totalHeading}:</strong> ${totalValue}</div>
+                  `
+                  }
+                </div>
+                <div class="row g-3 mt-2 ms-1">
+        `;
 
       if (isCover) {
         html += renderCoverCard(box, i, "self", directItems);
@@ -186,11 +189,11 @@
       }
 
       html += `
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      `;
+        `;
     });
 
     html += "</div>";
@@ -264,4 +267,25 @@
   if (packingPane && packingPane.classList.contains("active")) {
     loadPackingReport();
   }
+  const processInput = document.querySelector(
+    '#packingFilterForm input[name="process_name"]',
+  );
+
+  const excelBtn = document.getElementById("generateExcelpacking");
+
+  function toggleExcelButton() {
+    const hasValue = processInput.value.trim() !== "";
+
+    if (hasValue) {
+      excelBtn.classList.remove("d-none");
+    } else {
+      excelBtn.classList.add("d-none");
+    }
+  }
+
+  // trigger while typing
+  processInput.addEventListener("input", toggleExcelButton);
+
+  // trigger on page load
+  toggleExcelButton();
 })();

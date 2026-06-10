@@ -1,6 +1,8 @@
 """Package/module `core.views.oeedailyreport`."""
 
-from datetime import datetime, timedelta, time as dtime
+from datetime import datetime
+from datetime import time as dtime
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from django.contrib import messages
@@ -84,9 +86,11 @@ def _serialize_record(record):
         "overall_oee": record.get("overall_oee"),
         "downtime": record.get("downtime"),
         "planned": record.get("planned") or 0,
-        "actual": record.get("actual")
-        if record.get("actual") is not None
-        else record.get("total_parts") or 0,
+        "actual": (
+            record.get("actual")
+            if record.get("actual") is not None
+            else record.get("total_parts") or 0
+        ),
         "shift": record.get("shift"),
         "created_at": _fmt_field(record.get("created_at")),
         "date": _fmt_field(record.get("date")),
@@ -94,16 +98,51 @@ def _serialize_record(record):
 
 
 def _fetch_oee_records(machine_report, query):
-    """Serialize Record."""
-    cursor = (
-        machine_report.find(query, OEE_PROJECTION)
-        .sort([("date", -1), ("machine", 1)])
-        .limit(MAX_ROWS + 1)
-    )
+    """Fetch and aggregate OEE records."""
+    # We use an aggregation pipeline to group by machine and date.
+    # This handles cases where multiple segments (day, night, etc.) exist for the same machine/date.
+    pipeline = [
+        {"$match": query},
+        {
+            "$group": {
+                "_id": {"machine": "$machine", "date": "$date"},
+                "availability": {"$avg": "$availability"},
+                "performance": {"$avg": "$performance"},
+                "quality": {"$avg": "$quality"},
+                "overall_oee": {"$avg": "$overall_oee"},
+                "downtime": {"$sum": "$downtime"},
+                "planned": {"$sum": "$planned"},
+                "actual": {"$sum": {"$ifNull": ["$actual", "$total_parts"]}},
+                "created_at": {"$max": "$created_at"},
+            }
+        },
+        {
+            "$project": {
+                "_id": 0,
+                "machine": "$_id.machine",
+                "date": "$_id.date",
+                "availability": 1,
+                "performance": 1,
+                "quality": 1,
+                "overall_oee": 1,
+                "downtime": 1,
+                "planned": 1,
+                "actual": 1,
+                "created_at": 1,
+            }
+        },
+        {"$sort": {"date": -1, "machine": 1}},
+    ]
+
+    cursor = machine_report.aggregate(pipeline)
     records = list(cursor)
+
+    # Note: Since we are aggregating, the limit might need to be applied after aggregation
+    # if the number of unique machine-date pairs exceeds MAX_ROWS.
     truncated = len(records) > MAX_ROWS
     if truncated:
         records = records[:MAX_ROWS]
+
     return [_serialize_record(r) for r in records], truncated
 
 

@@ -1,6 +1,7 @@
 """Package/module `core.views.Email`."""
 
 import json
+import traceback
 
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -253,7 +254,11 @@ def email_config_save(request):
                 f"Email config save failed for {plant_code}/{category}: {e}",
             )
         except Exception:
-            pass
+            log_traceability(
+                request=None,
+                level=2,
+                message=f"Error occurred while logging email config save failure: {traceback.print_exc()}",
+            )
         return JsonResponse({"error": str(e)}, status=500)
 
     try:
@@ -264,7 +269,11 @@ def email_config_save(request):
             f"(active={is_active})",
         )
     except Exception:
-        pass
+        log_traceability(
+            request=None,
+            level=2,
+            message=f"Error occurred while logging email config save success: {traceback.print_exc()}",
+        )
 
     return JsonResponse({"ok": True})
 

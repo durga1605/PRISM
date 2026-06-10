@@ -1,47 +1,83 @@
 {% load static %}
-<link rel="stylesheet" href="{% static 'internal/css/PackingAssemblyreport/packing.css'%}">
+
+<link rel="stylesheet" href="{% static 'internal/css/PackingAssemblyreport/packing.css' %}">
+
 <div class="container-fluid packing-report-pane">
-    <div class="card shadow-sm">
+
+    <div class="card shadow-sm position-relative">
+
+        <!-- Header -->
         <div class="card-header text-center">
             <h5 class="fw-bold mb-0">Packing Report</h5>
+
+            <!-- Excel Button -->
+            <a href="#" class="btn btn-success position-absolute top-0 end-0 m-3 d-flex align-items-center justify-content-center d-none" id="generateExcelpacking" style="width:120px; height:45px; z-index:999;">
+                Excel
+            </a>
         </div>
 
+        <!-- Body -->
         <div class="card-body">
+
+            <!-- Filter Form -->
             <form id="packingFilterForm" class="row g-3 mb-4">
+
                 <div class="col-md-2">
                     <label class="form-label fw-bold">Start Date</label>
                     <input type="date" name="start_date" id="packing-start-date" class="form-control" value="{{ filters.start_date }}">
                 </div>
+
                 <div class="col-md-2">
                     <label class="form-label fw-bold">End Date</label>
                     <input type="date" name="end_date" id="packing-end-date" class="form-control" value="{{ filters.end_date }}">
                 </div>
+
                 <div class="col-md-2">
                     <label class="form-label fw-bold">Operator ID</label>
                     <input type="text" name="operator_id" class="form-control" value="{{ filters.operator_id }}">
                 </div>
+
                 <div class="col-md-2">
                     <label class="form-label fw-bold">Process</label>
                     <input type="text" name="process_name" class="form-control" value="{{ filters.process_name }}">
                 </div>
+
                 <div class="col-md-2">
                     <label class="form-label fw-bold">QR Search</label>
                     <input type="text" name="qr_search" class="form-control" value="{{ filters.qr_search }}">
                 </div>
+
+                <!-- Buttons -->
                 <div class="col-md-2 d-flex align-items-end gap-2">
-                    <button type="button" id="packingFilterBtn" class="btn btn-outline-success">Search</button>
-                    <button type="button" id="packingClearBtn" class="btn btn-outline-danger">Clear</button>
+                    <button type="button" id="packingFilterBtn" class="btn btn-outline-success w-100">
+                        Search
+                    </button>
+
+                    <button type="button" id="packingClearBtn" class="btn btn-outline-danger w-100">
+                        Clear
+                    </button>
                 </div>
+
             </form>
 
-            <div id="packingLoading" class="text-center fw-bold mb-3 d-none">Packing Report Loading...</div>
-
-            <div id="packingResults">
-                <div class="alert alert-warning text-center mb-0">Use Search to load packing data</div>
+            <!-- Loading -->
+            <div id="packingLoading" class="text-center fw-bold mb-3 d-none">
+                Packing Report Loading...
             </div>
+
+            <!-- Results -->
+            <div id="packingResults">
+                <div class="alert alert-warning text-center mb-0">
+                    Use Search to load packing data
+                </div>
+            </div>
+
         </div>
     </div>
 </div>
 
-<div id="packing-report-meta" data-url-filter="{% url 'packing_report_filter' %}" hidden></div>
+<!-- Metadata -->
+<div id="packing-report-meta" data-url-filter="{% url 'packing_report_filter' %}" hidden>
+</div>
+
 <script src="{% static 'internal/js/PackingAssemblyreport/packing.js' %}"></script>

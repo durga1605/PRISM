@@ -1,4 +1,5 @@
 import time
+import traceback
 from datetime import datetime
 from datetime import time as dtime
 from datetime import timedelta, timezone
@@ -10,13 +11,20 @@ from django.conf import settings
 from django.core.cache import cache
 from requests.auth import HTTPBasicAuth
 
-from core.mbd_cycle_utils import (finalize_mbd_cycle_time,
-                                  mbd_aggregate_cycle_time_seconds,
-                                  mbd_station_index_from_tag,
-                                  mbd_value_to_seconds)
+from core.mbd_cycle_utils import (
+    finalize_mbd_cycle_time,
+    mbd_aggregate_cycle_time_seconds,
+    mbd_station_index_from_tag,
+    mbd_value_to_seconds,
+)
 from core.mongo_connection import get_db_connection_machine
 from core.packing_trace_utils import count_packing_trace_fg
-from core.views.machinedashboard import calculate_bulk_oee_metrics_day
+from core.utility.log import log_traceability
+from core.views.machinedashboard import (
+    calculate_bulk_oee_metrics_day,
+    get_daily_planned_qty_map,
+    get_planned_actual_qty_map,
+)
 
 
 def get_8am_shift_window_wip(selected_date):
@@ -63,7 +71,6 @@ def get_shift_from_ist_time(current_dt: datetime):
             return "Shift 2", next_day
         else:
             return "Shift 2", current_dt.date()
-        return "Shift 2", current_dt.date()
 
     elif shift_3_start <= current_time < shift_3_end:
         return "Shift 3", current_dt.date()
@@ -286,8 +293,12 @@ def calculate_bulk_oee_metrics(
                 response.raise_for_status()
                 logs_json = response.json()
                 logs = logs_json if isinstance(logs_json, list) else []
-            except Exception as e:
-                print(f"API error for {machine}: {e}")
+            except Exception:
+                log_traceability(
+                    request=None,
+                    level=2,
+                    message=f"API error for {machine}: {str(traceback.format_exc())}",
+                )
                 logs = []
 
             # Calculate part count from API logs with baseline tracking
@@ -300,7 +311,11 @@ def calculate_bulk_oee_metrics(
                     try:
                         ts_dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
                     except Exception:
-                        continue
+                        log_traceability(
+                            request=None,
+                            level=2,
+                            message=f"Error parsing timestamp from log for {machine}: {str(traceback.format_exc())}",
+                        )
 
                     ts_local = ts_dt.astimezone(IST)
                     if not (start_ist <= ts_local < end_ist):
@@ -374,7 +389,11 @@ def calculate_bulk_oee_metrics(
                             ts.replace("Z", "+00:00")
                         ).astimezone(IST)
                     except Exception:
-                        continue
+                        log_traceability(
+                            request=None,
+                            level=2,
+                            message=f"Error parsing timestamp from log for {machine}: {str(traceback.format_exc())}",
+                        )
                     if start_ist <= ts_dt < end_ist:
                         valid_logs.append(log)
 
@@ -398,9 +417,12 @@ def calculate_bulk_oee_metrics(
                             cycle_time_sec *= 60
                         if 1 <= cycle_time_sec <= 3600:
                             cycle_times.append(cycle_time_sec)
-                    except Exception as e:
-                        print(f"Error parsing timestamps for {machine}: {e}")
-                        continue
+                    except Exception:
+                        log_traceability(
+                            request=None,
+                            level=2,
+                            message=f"Error parsing timestamps for {machine}: {str(traceback.format_exc())}",
+                        )
 
                 if cycle_times:
                     avg_cycle_time = sum(cycle_times) / len(cycle_times)
@@ -436,7 +458,11 @@ def calculate_bulk_oee_metrics(
                                     ct_minutes = round(ct_seconds / 60, 2)
                                     break
                                 except Exception:
-                                    pass
+                                    log_traceability(
+                                        request=None,
+                                        level=2,
+                                        message=f"Error parsing cycle time for {machine} from cell data: {str(traceback.format_exc())}",
+                                    )
                     if ct_seconds:
                         break
                 if ct_seconds:

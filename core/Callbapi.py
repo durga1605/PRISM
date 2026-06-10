@@ -27,7 +27,7 @@ def call_bapi(bapi, params):
         login_response = requests.post(
             bapi_api,
             headers=headers,
-            json={"apitype": "login", "client": "RQS"},
+            json={"apitype": "login", "client": "RPS"},
             timeout=10,
         )
         login_response.raise_for_status()
@@ -59,6 +59,6 @@ def call_bapi(bapi, params):
 
     except requests.RequestException as req_err:
         return {"data": f"Request failed: {req_err}", "status": False}
-    except:
+    except Exception:
 
         return {"data": f"Unhandled error: {traceback.format_exc()}", "status": False}

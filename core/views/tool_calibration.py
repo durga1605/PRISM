@@ -1,21 +1,24 @@
 """Package/module `core.views.tool_calibration`."""
 
-from collections import defaultdict
 import json
 import os
 from calendar import month_abbr
-from django.conf import settings
-from django.shortcuts import render, redirect
+from collections import defaultdict
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
-from dateutil.relativedelta import relativedelta
-from core.mongo_connection import get_db_connection_machine
-from django.contrib import messages
-from django.http import JsonResponse, HttpResponseRedirect
-from django.urls import reverse
-from django.core.files.storage import FileSystemStorage
+
 from bson import ObjectId
 from bson.errors import InvalidId
+from dateutil.relativedelta import relativedelta
+from django.conf import settings
+from django.contrib import messages
+from django.core.files.storage import FileSystemStorage
+from django.http import HttpResponseRedirect, JsonResponse
+from django.shortcuts import redirect, render
+from django.urls import reverse
+
+from core.mongo_connection import get_db_connection_machine
+from core.utility.log import log_traceability
 
 
 def tool_fixture_master_add(request):
@@ -139,7 +142,6 @@ def tool_fixture_master_add(request):
 
 
 def tool_fixture_master_list(request):
-
     """Tool Fixture Master List."""
     plant_code = request.session.get("plant_code")
 
@@ -170,7 +172,11 @@ def tool_fixture_master_list(request):
                 end_date = datetime.fromisoformat(end_date_str).date()
                 query["next_calibration_date"] = {"$gte": start_date, "$lte": end_date}
             except ValueError:
-                pass
+                log_traceability(
+                    request=None,
+                    level=2,
+                    message=f"Invalid date format for start_date or end_date: {start_date_str}, {end_date_str}",
+                )
         if part_filter:
             query["part_no"] = {"$regex": part_filter, "$options": "i"}
         if issued_filter:
@@ -248,7 +254,6 @@ def tool_fixture_master_list(request):
 
 
 def tool_entry_page(request, tool_number):
-
     """Tool Entry Page."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -298,7 +303,6 @@ def tool_entry_page(request, tool_number):
 
 
 def tool_history_page(request, tool_number):
-
     """Tool History Page."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -361,7 +365,6 @@ def tool_history_page(request, tool_number):
 
 
 def tool_calibration_page(request, tool_number):
-
     """Tool Calibration Page."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -598,7 +601,7 @@ def calibration_list_by_status(request, status):
         return JsonResponse({"rows": rows})
 
     # choose template based on status
-    template_map = {
+    template_map = {  # nosec B105
         "Pass": "ToolCalibration/pass_calibrations.html",
         "Service": "ToolCalibration/service_calibrations.html",
         "Rejection": "ToolCalibration/reject_calibrations.html",

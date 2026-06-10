@@ -1,17 +1,20 @@
 """Package/module `core.views.demandmaster`."""
 
-from datetime import datetime, timedelta
 import json
 import traceback
+from datetime import datetime, timedelta
+
+from bson import ObjectId
+from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from core.mongo_connection import get_db_connection_machine
-from core.views.mainviews import mongo_login_required
-from core.utils import log_event
-from ..Callbapi import call_bapi
 from django.views.decorators.csrf import csrf_exempt
-from django.contrib import messages
-from bson import ObjectId
+
+from core.mongo_connection import get_db_connection_machine
+from core.utils import log_event
+from core.views.mainviews import mongo_login_required
+
+from ..Callbapi import call_bapi
 
 
 def demand_master(request):
@@ -31,12 +34,13 @@ def get_demand_master_data(request):
 
     sapplant_code = request.POST.get("sap_plant_code")
 
+    print(f"Received SAP Plant Code: {sapplant_code}")
+
     bapi_response = call_bapi(
         "ZPP_FM_MATWORKCENTER_DET", {"PLANT": sapplant_code, "LV_FLAG": "P"}
     )
 
     demand_data = bapi_response.get("data", {}).get("IT_PROD_PLAN_DET", [])
-    print(demand_data)
 
     result = []
     for item in demand_data:
@@ -53,14 +57,16 @@ def get_demand_master_data(request):
                 "req_plan_no": item.get("REQ_PLAN_NO"),
                 "planned_qty": item.get("ACQTY", 0),
                 "safety_stock": item.get("SAFETY_STK", 0),
+                "openfgstock": item.get("OPEN_FGSTOCK", 0),
+                "openwipstock": item.get("OPEN_WIPSTOCK", 0),
+                "input_material": item.get("INPUT_MATERIAL", 0),
             }
         )
-
+    print(f"Formatted Result: {result}")
     return JsonResponse({"status": True, "data": result})
 
 
 @mongo_login_required
-@csrf_exempt
 def save_demand_master_data(request):
     """Save Demand Master Data."""
     try:
@@ -112,6 +118,9 @@ def save_demand_master_data(request):
                     "customer": item["customer_name"],
                     "planned_qty": float(item["planned_qty"]),
                     "safety_stock": float(item["safety_stock"]),
+                    "open_fg_stock": float(item["openfgstock"]),
+                    "open_wip_stock": float(item["openwipstock"]),
+                    "input_material": float(item["input_material"]),
                     "planning_month": item["month"],
                     "sap_creation_date": sap_created,
                     "sap_plan_no": item["req_plan_no"],
@@ -140,7 +149,6 @@ def save_demand_master_data(request):
 
 @mongo_login_required
 def ppcdemand(request):
-
     """Ppcdemand."""
     plant_code = request.session.get("plant_code")
     if not plant_code:

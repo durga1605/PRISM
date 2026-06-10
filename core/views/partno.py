@@ -2,13 +2,15 @@
 """Module for part number management and related views."""
 
 import traceback
-from django.http import JsonResponse
-from django.shortcuts import render, redirect
+
 from bson import ObjectId
-from core.mongo_connection import get_db_connection_machine
-from core.views.mainviews import mongo_login_required
-from core.utils import log_event
 from django.contrib import messages
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
+
+from core.mongo_connection import get_db_connection_machine
+from core.utils import log_event
+from core.views.mainviews import mongo_login_required
 
 
 @mongo_login_required
@@ -60,7 +62,7 @@ def partno_list(request, project_id):
             "Partno/partlist.html",
             {"project": project, "partnos": partnos, "plant_name": plant_name},
         )
-    except:
+    except Exception:
         log_event(request, 3, traceback.format_exc())
         return JsonResponse({"error": "Internal server error"}, status=500)
 

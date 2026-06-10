@@ -1,18 +1,18 @@
 """Package/module `core.views.heattreatment`."""
 
 import datetime
+import json
 from datetime import datetime  # added so datetime.strptime works
+
+from django.contrib import messages
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.csrf import csrf_exempt
-from django.http import JsonResponse
-import json
-from core.utils import get_db_connection_machine
-from django.shortcuts import redirect
-from django.contrib import messages
 from django.views.decorators.http import require_POST
 
+from core.utils import get_db_connection_machine
 
-@csrf_exempt
+
 def add_heattreatment(request):
     """Add Heattreatment."""
     if request.method == "POST":
@@ -163,7 +163,6 @@ def heat_treatment_report(request):
     )
 
 
-@csrf_exempt
 @require_POST
 def heat_treatment_report_filter(request):
     """Heat Treatment Report Filter."""

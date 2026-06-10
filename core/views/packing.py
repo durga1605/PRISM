@@ -120,7 +120,7 @@ def add_packing(request):
                     "redirect_url": reverse("packing_list"),
                 }
             )
-        except:
+        except Exception:
             log_traceability(
                 request,
                 2,
@@ -176,7 +176,7 @@ def view_packing_process(request, project_id):
         object_id = ObjectId(project_id)
 
         process = collection.find_one({"_id": object_id})
-    except:
+    except Exception:
         log_traceability(
             request,
             2,

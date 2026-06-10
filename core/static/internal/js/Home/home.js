@@ -1,11 +1,7 @@
 const _meta = document.getElementById("home-plant-meta").dataset;
 const URL_SET_PLANT = _meta.urlSetPlant;
 const URL_AFTER_SET = _meta.urlCustomerSelect;
-
-function getCSRFToken() {
-  const el = document.getElementById("csrfToken");
-  return el ? el.value : "";
-}
+const csrfToken = document.getElementById("csrfToken").value;
 
 document.querySelectorAll(".plant-card").forEach((card) => {
   card.addEventListener("click", () => {
@@ -16,7 +12,7 @@ document.querySelectorAll(".plant-card").forEach((card) => {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
-        "X-CSRFToken": getCSRFToken(),
+        "X-CSRFToken": csrfToken,
       },
       body: `plant_code=${encodeURIComponent(plantCode)}&plant_name=${encodeURIComponent(plantName)}`,
     })

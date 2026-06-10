@@ -167,31 +167,7 @@
                     </ul>
                 </li>
                 {% endif %}
-                <!-- Furnace -->
-                {% if nav_modules_enabled.furnace %}
-                <li class="nav-item">
-                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-furnace" role="button" aria-expanded="false" aria-controls="menu-furnace">
-                        <i class="fa fa-fire"></i>
-                        <span class="item-name">Furnace</span>
-                        <i class="right-icon fa fa-chevron-down"></i>
-                    </a>
-                    <ul class="sub-nav collapse" id="menu-furnace" data-bs-parent="#sidebar-menu">
 
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'furnace_energy' %}">
-                                <i class="fa fa-bolt text-warning"></i>
-                                <span class="item-name">Energy Monitoring</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'furnace_charge' %}">
-                                <i class="fa fa-weight-hanging text-info"></i>
-                                <span class="item-name">Charge Analysis</span>
-                            </a>
-                        </li>
-                    </ul>
-                </li>
-                {% endif %}
                 <!-- Production Planning -->
                 {% if nav_modules_enabled.production_planning %}
                 <li class="nav-item">
@@ -490,7 +466,48 @@
                     </ul>
                 </li>
                 {% endif %}
-
+                <!-- Furnace -->
+                {% if nav_modules_enabled.furnace %}
+                <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-furnace" role="button" aria-expanded="false" aria-controls="menu-furnace">
+                        <i class="fa fa-fire"></i>
+                        <span class="item-name">Furnace</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-furnace" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_utilization' %}">
+                                <i class="fa fa-chart-line text-primary"></i>
+                                <span class="item-name">Utilization Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_energy' %}">
+                                <i class="fa fa-bolt text-warning"></i>
+                                <span class="item-name">Energy Monitoring</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_charge' %}">
+                                <i class="fa fa-weight-hanging text-info"></i>
+                                <span class="item-name">Charge Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_loading' %}">
+                                <i class="fa fa-truck-loading text-success"></i>
+                                <span class="item-name">Loading Time Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_cycle' %}">
+                                <i class="fa fa-sync-alt text-secondary"></i>
+                                <span class="item-name">Cycle Time Analysis</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% endif %}
                 {% if nav_modules_enabled.email %}
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'email' %}">
@@ -501,6 +518,8 @@
                 {% endif %}
                 {% include "layouts/navbar_settings.html" %}
                 {% endif %}
+
+
 
                 <!--Plant Manager and Admin Role -->
                 {% if role_id == "2" %}
@@ -594,31 +613,7 @@
                     </ul>
                 </li>
                 {% endif %}
-                <!-- Furnace -->
-                {% if nav_modules_enabled.furnace %}
-                <li class="nav-item">
-                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-furnace" role="button" aria-expanded="false" aria-controls="menu-furnace">
-                        <i class="fa fa-fire"></i>
-                        <span class="item-name">Furnace</span>
-                        <i class="right-icon fa fa-chevron-down"></i>
-                    </a>
-                    <ul class="sub-nav collapse" id="menu-furnace" data-bs-parent="#sidebar-menu">
 
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'furnace_energy' %}">
-                                <i class="fa fa-bolt text-warning"></i>
-                                <span class="item-name">Energy Monitoring</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'furnace_charge' %}">
-                                <i class="fa fa-weight-hanging text-info"></i>
-                                <span class="item-name">Charge Analysis</span>
-                            </a>
-                        </li>
-                    </ul>
-                </li>
-                {% endif %}
                 <!-- Production Planning -->
                 {% if nav_modules_enabled.production_planning %}
                 <li class="nav-item">
@@ -951,6 +946,49 @@
                     </ul>
                 </li>
                 {% endif %}
+                <!-- Furnace -->
+                {% if nav_modules_enabled.furnace %}
+                <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-furnace" role="button" aria-expanded="false" aria-controls="menu-furnace">
+                        <i class="fa fa-fire"></i>
+                        <span class="item-name">Furnace</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-furnace" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_utilization' %}">
+                                <i class="fa fa-chart-line text-primary"></i>
+                                <span class="item-name">Utilization Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_energy' %}">
+                                <i class="fa fa-bolt text-warning"></i>
+                                <span class="item-name">Energy Monitoring</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_charge' %}">
+                                <i class="fa fa-weight-hanging text-info"></i>
+                                <span class="item-name">Charge Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_loading' %}">
+                                <i class="fa fa-truck-loading text-success"></i>
+                                <span class="item-name">Loading Time Analysis</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_cycle' %}">
+                                <i class="fa fa-sync-alt text-secondary"></i>
+                                <span class="item-name">Cycle Time Analysis</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% endif %}
+
                 {% if nav_modules_enabled.email %}
                 <li class="nav-item">
                     <a class="nav-link" href="{% url 'email' %}">

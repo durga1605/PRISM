@@ -14,11 +14,12 @@
                     <div class="card-body">
                         <h3 class="text-center mb-4">Create a New Project</h3>
 
-                        <form method="POST">
+                        {# novalidate: SlimSelect hides native <select>; browser required() often blocks submit with no UI #}
+                        <form id="project-create-form" method="POST" novalidate>
                             {% csrf_token %}
                             <div class="form-group">
                                 <label for="plant" class="form-label">Select a Plant</label>
-                                <select id="plant" name="sap_plant_code" class="" required>
+                                <select id="plant" name="sap_plant_code" class="">
                                     <option value="" selected disabled>Select a Plant</option>
                                     {% for plant in plants %}
                                     <option value="{{ plant.sap_plant_code }}">{{ plant.plant_name }}</option>
@@ -28,11 +29,31 @@
 
                             <div class="form-group">
                                 <label for="project_name" class="form-label">Project Name</label>
-                                <input type="text" name="project_name" id="project_name" class="form-control" required>
+                                <input type="text" name="project_name" id="project_name" class="form-control" autocomplete="off">
+                            </div>
+
+                            <div class="form-group mt-3">
+                                <label for="cell_id" class="form-label">Select Cell</label>
+                                <select id="cell_id" name="cell_id" class="">
+                                    <option value="" selected disabled>Select a Cell</option>
+                                    {% for cell in cells %}
+                                    <option value="{{ cell.cell_id }}">{{ cell.cell_name }}</option>
+                                    {% endfor %}
+                                </select>
                             </div>
 
                             <button type="submit" class="btn btn-sm btn-primary w-100 mt-4">Save Project</button>
                         </form>
+
+                        {% if messages %}
+                        <script>
+                        document.addEventListener("DOMContentLoaded", function () {
+                            {% for message in messages %}
+                            alert("{{ message|escapejs }}");
+                            {% endfor %}
+                        });
+                        </script>
+                        {% endif %}
                     </div>
                 </div>
             </div>

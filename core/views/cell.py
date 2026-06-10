@@ -89,7 +89,7 @@ def add_process(request, partno_id):
                 "redirect_url": "/projectlist/",
             }
         )
-    except:
+    except Exception:
         log_event(
             request,
             3,
@@ -154,7 +154,7 @@ def get_process_machine_data(request):
 
             return JsonResponse({"machine_data": machine_data})
 
-        except:
+        except Exception:
             log_event(request, 1, traceback.format_exc())
             return JsonResponse({"error": "Something Went Wrong"}, status=500)
 
@@ -240,7 +240,7 @@ def machine_status(request, machine_name):
             plant_code = request.session.get("plant_code")
 
         if not plant_code:
-    
+
             messages.error(request, "Your session has expired. Please log in again.")
             return redirect("signin")
         db = get_db_connection_machine(plant_code)
@@ -254,7 +254,7 @@ def machine_status(request, machine_name):
         return JsonResponse({"machine_status": "Not Found"})
     except (TypeError, ValueError) as e:
         return JsonResponse({"error": f"Invalid input: {e}"}, status=400)
-    except:
+    except Exception:
         log_event(request, 3, traceback.format_exc())
         return JsonResponse({"error": str(traceback.format_exc())}, status=400)
 
@@ -272,7 +272,7 @@ def editstation(request, partno_id):
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
-    
+
     db = get_db_connection_machine(plant_code)
     partno_collection = db["PMS_partno"]
     process_collection = db["PMS_oee_cell"]
