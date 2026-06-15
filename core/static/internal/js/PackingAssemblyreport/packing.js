@@ -288,4 +288,19 @@
 
   // trigger on page load
   toggleExcelButton();
+
+  // Excel Download logic
+  excelBtn.addEventListener("click", function (e) {
+    e.preventDefault();
+    const form = document.getElementById("packingFilterForm");
+    const formData = new FormData(form);
+    const params = new URLSearchParams(formData).toString();
+
+    // Get the base URL from the meta tag or construct it
+    // Since we don't have a direct way to get the name from template in JS easily without extra meta,
+    // we'll use the relative path.
+    const excelUrl = "/packing_report_excel/?" + params;
+
+    window.location.href = excelUrl;
+  });
 })();

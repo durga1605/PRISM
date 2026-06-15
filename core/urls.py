@@ -331,6 +331,11 @@ Dashboard_OEEproject = [
         asspack.packing_report_filter,
         name="packing_report_filter",
     ),
+    path(
+        "packing_report_excel/",
+        asspack.packing_report_excel,
+        name="packing_report_excel",
+    ),
     path("demandmaster/", demandmaster.demand_master, name="demandmaster"),
     path(
         "packing_report_page/", asspack.packing_report_page, name="packing_report_page"

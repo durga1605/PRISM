@@ -5,16 +5,15 @@ from datetime import datetime, time
 from bson import ObjectId
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
+from openpyxl import Workbook
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
-
-# -------------------------- AJAX filter --------------------------
 
 
 def _json_safe_value(value):
@@ -792,3 +791,218 @@ def packing_report_filter(request):
     formatted = [format_node(n) for n in nested_docs]
 
     return JsonResponse({"nested_docs": _json_safe_docs(formatted)})
+
+
+def packing_report_excel(request):
+    """Excel download for packing report."""
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return HttpResponse("Session expired", status=401)
+
+    db = get_db_connection_machine(plant_code)
+    collection = db["Packing_Trace"]
+
+    # 1. Fetch raw data and normalize datetimes
+    raw_docs = list(collection.find({}, {"_id": 0}))
+    for doc in raw_docs:
+        dt = doc.get("created_date") or doc.get("submitted_at")
+        if isinstance(dt, dict) and "$date" in dt:
+            try:
+                doc["created_date"] = datetime.fromisoformat(
+                    dt["$date"].replace("Z", "+00:00")
+                )
+            except Exception:
+                doc["created_date"] = None
+        elif isinstance(dt, str):
+            try:
+                doc["created_date"] = datetime.fromisoformat(dt)
+            except Exception:
+                doc["created_date"] = None
+
+    # 2. Get filters from GET params
+    operator_id = request.GET.get("operator_id", "").strip()
+    process_name = request.GET.get("process_name", "").strip()
+    start_date = request.GET.get("start_date", "").strip()
+    end_date = request.GET.get("end_date", "").strip()
+    qr_search = request.GET.get("qr_search", "").strip()
+
+    start_dt = None
+    end_dt = None
+    if start_date:
+        parsed = parse_date(start_date)
+        if parsed:
+            start_dt = datetime.combine(parsed, datetime.min.time())
+    if end_date:
+        parsed = parse_date(end_date)
+        if parsed:
+            end_dt = datetime.combine(parsed, datetime.max.time())
+
+    # 3. Base filter
+    def base_match(doc):
+        if operator_id and operator_id not in str(doc.get("operator_id", "")):
+            return False
+        if (
+            process_name
+            and process_name.lower() not in str(doc.get("process_name", "")).lower()
+        ):
+            return False
+        created = doc.get("created_date")
+        if created:
+            if start_dt and created < start_dt:
+                return False
+            if end_dt and created > end_dt:
+                return False
+        return True
+
+    filtered_docs = [doc for doc in raw_docs if base_match(doc)]
+    filtered_docs.sort(
+        key=lambda x: x.get("created_date") or datetime.min, reverse=True
+    )
+
+    # 4. Build QR maps
+    qr_map, parent_map = _packing_build_qr_maps(filtered_docs)
+
+    # 5. QR search
+    if qr_search:
+        included_qrs = set()
+
+        def collect_descendants(qr):
+            included_qrs.add(qr)
+            doc = qr_map.get(qr)
+            if not doc:
+                return
+            for child_qr in _packing_iter_scanned_qrs(doc):
+                if child_qr not in included_qrs:
+                    collect_descendants(child_qr)
+
+        if qr_search in qr_map:
+            collect_descendants(qr_search)
+            current = parent_map.get(qr_search)
+            while current:
+                included_qrs.add(current)
+                current = parent_map.get(current)
+        for doc in filtered_docs:
+            if _packing_doc_has_scanned_qr(doc, qr_search):
+                current = _packing_qr_key(doc.get("gen_label_qr"))
+                while current:
+                    included_qrs.add(current)
+                    current = parent_map.get(current)
+        filtered_docs = [
+            doc
+            for doc in filtered_docs
+            if _packing_qr_key(doc.get("gen_label_qr")) in included_qrs
+        ]
+        qr_map, parent_map = _packing_build_qr_maps(filtered_docs)
+
+    # 6. Recursive tree builder
+    def build_tree(doc):
+        children = []
+        for code in _packing_iter_scanned_qrs(doc):
+            child = qr_map.get(code)
+            if child:
+                children.append(build_tree(child))
+        children.sort(key=lambda d: d.get("created_date") or datetime.min, reverse=True)
+        doc["children"] = children
+        return doc
+
+    all_gen = set(qr_map.keys())
+    all_scanned = set()
+    for d in filtered_docs:
+        all_scanned.update(_packing_iter_scanned_qrs(d))
+    root_qrs = all_gen - all_scanned
+    nested_docs = [build_tree(qr_map[qr]) for qr in root_qrs]
+    nested_docs.sort(key=lambda d: d.get("created_date") or datetime.min, reverse=True)
+
+    # 7. Excel Generation
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Packing Report"
+    headers = [
+        "Level",
+        "Label/QR",
+        "Type",
+        "Operator",
+        "Process",
+        "Date",
+        "Item QR",
+        "Weight",
+    ]
+    ws.append(headers)
+
+    def flatten_tree(node, rows):
+        # Add container row
+        rows.append(
+            {
+                "Level": node.get("packing_type"),
+                "Label/QR": node.get("gen_label_qr"),
+                "Type": node.get("packing_type"),
+                "Operator": node.get("operator_id"),
+                "Process": node.get("process_name"),
+                "Date": (
+                    node.get("created_date").strftime("%d-%m-%Y %H:%M")
+                    if isinstance(node.get("created_date"), datetime)
+                    else node.get("created_date")
+                ),
+                "Item QR": "",
+                "Weight": "",
+            }
+        )
+
+        child_qrs = set()
+        for child in node.get("children", []):
+            child_qrs.add(child.get("gen_label_qr"))
+
+        for child in node.get("children", []):
+            flatten_tree(child, rows)
+
+        for entry in node.get("scanned_codes", []):
+            item_qr = ""
+            item_weight = ""
+            if isinstance(entry, dict):
+                item_qr = (
+                    entry.get("scanned_code") or entry.get("qr") or entry.get("code")
+                )
+                item_weight = entry.get("weight", "")
+            else:
+                item_qr = entry
+
+            if item_qr and item_qr not in child_qrs:
+                rows.append(
+                    {
+                        "Level": "Item",
+                        "Label/QR": "",
+                        "Type": "",
+                        "Operator": "",
+                        "Process": "",
+                        "Date": "",
+                        "Item QR": item_qr,
+                        "Weight": item_weight,
+                    }
+                )
+
+    excel_rows = []
+    for root in nested_docs:
+        flatten_tree(root, excel_rows)
+
+    for row_data in excel_rows:
+        ws.append(
+            [
+                row_data["Level"],
+                row_data["Label/QR"],
+                row_data["Type"],
+                row_data["Operator"],
+                row_data["Process"],
+                row_data["Date"],
+                row_data["Item QR"],
+                row_data["Weight"],
+            ]
+        )
+
+    response = HttpResponse(
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    response["Content-Disposition"] = (
+        f'attachment; filename=Packing_Report_{datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx'
+    )
+    wb.save(response)
+    return response

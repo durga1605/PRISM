@@ -216,13 +216,11 @@ def _classify_charge_doc(doc, opc_collection, config):
         value = message.get("value")
         if ts is None:
             continue
-
         try:
             ts = float(ts)
             value = float(value)
-        except (TypeError, ValueError):
+        except Exception:
             continue
-
         samples += 1
 
         if tag == tags["sp"]:
@@ -255,6 +253,7 @@ def _classify_charge_doc(doc, opc_collection, config):
     return result
 
 
+@csrf_exempt
 def furnace_utilization_data(request):
     plant_code = get_plant_code(request)
     try:
@@ -266,6 +265,7 @@ def furnace_utilization_data(request):
         return JsonResponse({"error": str(e)}, status=500)
 
 
+@csrf_exempt
 def furnace_energy_data(request):
     plant_code = get_plant_code(request)
     try:
@@ -277,6 +277,7 @@ def furnace_energy_data(request):
         return JsonResponse({"error": str(e)}, status=500)
 
 
+@csrf_exempt
 def furnace_charge_data(request):
     plant_code = get_plant_code(request)
     try:
@@ -367,6 +368,7 @@ def furnace_charge_data(request):
         return JsonResponse({"error": str(e)}, status=500)
 
 
+@csrf_exempt
 def furnace_loading_data(request):
     plant_code = get_plant_code(request)
     try:
@@ -378,6 +380,7 @@ def furnace_loading_data(request):
         return JsonResponse({"error": str(e)}, status=500)
 
 
+@csrf_exempt
 def furnace_cycle_data(request):
     plant_code = get_plant_code(request)
     try:

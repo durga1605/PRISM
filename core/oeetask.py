@@ -894,12 +894,12 @@ def save_wip_daily(self):
                 pre_packing_result[0]["total_qr"] if pre_packing_result else 0
             )
 
-            # 3. Total Production FG — sum packing report Items for calendar day
+            # 3. Total Production FG — sum packing report Items for shift window (8 AM to 8 AM IST)
             from core.views.asspack import count_packing_fg_items
 
             raw_packing_docs = list(packing_trace_collection.find({}, {"_id": 0}))
-            fg_start = datetime.combine(business_day, dtime.min)
-            fg_end = datetime.combine(business_day, dtime.max)
+            fg_start = shift_start_ist.replace(tzinfo=None)
+            fg_end = shift_end_ist.replace(tzinfo=None)
             total_fg = count_packing_fg_items(raw_packing_docs, fg_start, fg_end)
 
             # 4. Revenue loss from rejections

@@ -24,6 +24,82 @@ from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
 
 
+def _parse_api_datetime(value):
+    if value is None:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_part_value(raw):
+    if raw is None:
+        return None
+    try:
+        if isinstance(raw, (int, float)):
+            return int(raw)
+        s = str(raw).strip()
+        if s == "":
+            return None
+        return int(float(s)) if "." in s else int(s)
+    except (ValueError, TypeError):
+        return None
+
+
+def _event_datetime_for_log(log):
+    return _parse_api_datetime(
+        log.get("end") or log.get("timestamp") or log.get("start")
+    )
+
+
+def _log_overlaps_local_window(log, local_start, local_end, local_tz):
+    if local_tz is None or local_start is None or local_end is None:
+        return True
+
+    start_dt = _parse_api_datetime(log.get("start"))
+    end_dt = _parse_api_datetime(log.get("end"))
+    timestamp_dt = _parse_api_datetime(log.get("timestamp"))
+
+    if start_dt is not None and end_dt is not None:
+        start_local = start_dt.astimezone(local_tz)
+        end_local = end_dt.astimezone(local_tz)
+        return start_local < local_end and end_local >= local_start
+
+    if timestamp_dt is not None:
+        ts_local = timestamp_dt.astimezone(local_tz)
+        return local_start <= ts_local < local_end
+
+    if start_dt is not None:
+        start_local = start_dt.astimezone(local_tz)
+        return start_local < local_end
+
+    return False
+
+
+def _count_counter_values(values):
+    if not values:
+        return 0
+
+    segments = []
+    cur = [values[0]]
+    for i in range(1, len(values)):
+        if values[i] < values[i - 1]:
+            segments.append(cur)
+            cur = [values[i]]
+        else:
+            cur.append(values[i])
+    segments.append(cur)
+
+    total_count = 0
+    for seg in segments:
+        if len(seg) == 1:
+            total_count += 1
+        else:
+            total_count += seg[-1] - seg[0] + 1
+    return max(0, total_count)
+
+
 def calculate_daily_part_count(
     logs,
     start_date_obj=None,
@@ -45,82 +121,38 @@ def calculate_daily_part_count(
 
     processed = []
     for log in logs:
-
-        ts = log.get("end") or log.get("timestamp") or log.get("start")
-        if not ts:
-            continue
-        try:
-
-            ts_dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
-        except Exception:
+        ts_dt = _event_datetime_for_log(log)
+        if not ts_dt:
             continue
 
-        if local_tz and local_start and local_end:
-            ts_local = ts_dt.astimezone(local_tz)
-            if not (local_start <= ts_local < local_end):
-                continue
+        if not _log_overlaps_local_window(log, local_start, local_end, local_tz):
+            continue
 
-        processed.append(
-            {"timestamp": ts_dt.isoformat(), "value": log.get("value", None)}
-        )
+        value = _parse_part_value(log.get("value"))
+        if value is None:
+            continue
+
+        processed.append({"timestamp": ts_dt.isoformat(), "value": value})
 
     if not processed:
         return 0
 
     sorted_logs = sorted(processed, key=lambda x: x.get("timestamp", ""))
+    values = [log["value"] for log in sorted_logs]
 
-    total_count = 0
-    baseline = None  # value exactly at or just after local_start
-    prev_value = None
-
-    for log in sorted_logs:
-        raw = log.get("value", None)
-
-        if raw is None:
-            continue
-
-        try:
-            if isinstance(raw, (int, float)):
-                current_value = int(raw)
-            else:
-                s = str(raw).strip()
-                if s == "":
-                    continue
-                if "." in s:
-                    current_value = int(float(s))
-                else:
-                    current_value = int(s)
-        except (ValueError, TypeError):
-            continue
-
-        if baseline is None:
-            baseline = current_value
-            prev_value = current_value
-            continue
-
-        if current_value < prev_value:
-
-            total_count += prev_value - baseline
-            baseline = 0
-            prev_value = current_value
-        else:
-            prev_value = current_value
-
-    if baseline is not None and prev_value is not None:
-        total_count += prev_value - baseline
-
-    return total_count
+    return _count_counter_values(values)
 
 
 def calculate_mtlink_shift_part_count(logs, local_start, local_end, local_tz):
     """
     MT-Link part count for production shift 08:00–08:00 IST (= 02:30–02:30 UTC same calendar span).
 
-    - Each log is kept only if its event time falls inside [local_start, local_end) in local_tz.
-      Event time = end, else timestamp, else start (same as legacy filter).
+    - Each log is kept if its UTC interval overlaps [local_start, local_end)
+      after conversion to local_tz. Open-ended intervals use their start time.
     - Rows with value 0 are omitted entirely.
     - Values are sorted by time; on a strict decrease (counter reset) a new segment starts.
     - For each monotonic non-decreasing segment [v0..vn]: parts += (vn - v0 + 1).
+      A single retained value is treated as an absolute part count.
       Example: 167,168,169,170 → 170-167+1 = 4; then reset then 1 → +1 → total 5.
     """
     if not logs or local_tz is None or local_start is None or local_end is None:
@@ -128,31 +160,17 @@ def calculate_mtlink_shift_part_count(logs, local_start, local_end, local_tz):
 
     rows = []
     for log in logs:
-        ts_raw = log.get("end") or log.get("timestamp") or log.get("start")
-        if not ts_raw:
+        if not _log_overlaps_local_window(log, local_start, local_end, local_tz):
             continue
-        try:
-            ts_dt = datetime.fromisoformat(str(ts_raw).replace("Z", "+00:00"))
-        except Exception:
+
+        ts_dt = _event_datetime_for_log(log)
+        if not ts_dt:
             continue
-        ts_local = ts_dt.astimezone(local_tz)
-        if not (local_start <= ts_local < local_end):
+
+        v = _parse_part_value(log.get("value"))
+        if v is None or v == 0:
             continue
-        raw = log.get("value", None)
-        if raw is None:
-            continue
-        try:
-            if isinstance(raw, (int, float)):
-                v = int(raw)
-            else:
-                s = str(raw).strip()
-                if s == "":
-                    continue
-                v = int(float(s)) if "." in s else int(s)
-        except (ValueError, TypeError):
-            continue
-        if v == 0:
-            continue
+
         rows.append((ts_dt.isoformat(), v))
 
     if not rows:
@@ -161,20 +179,7 @@ def calculate_mtlink_shift_part_count(logs, local_start, local_end, local_tz):
     rows.sort(key=lambda x: x[0])
     values = [v for _, v in rows]
 
-    segments = []
-    cur = [values[0]]
-    for i in range(1, len(values)):
-        if values[i] < values[i - 1]:
-            segments.append(cur)
-            cur = [values[i]]
-        else:
-            cur.append(values[i])
-    segments.append(cur)
-
-    total = 0
-    for seg in segments:
-        total += seg[-1] - seg[0] + 1
-    return total
+    return _count_counter_values(values)
 
 
 def get_stroke_count_for_window(
@@ -505,10 +510,8 @@ def get_api_part_and_cycle_time(
     ct_seconds = 0
     api_used = False
 
-    # Shift 08:00–08:00 IST = 02:30–02:30 UTC (Asia/Kolkata +05:30).
-    start_ist = local_now.replace(hour=8, minute=0, second=0, microsecond=0)
-    if local_now.hour < 8:
-        start_ist -= timedelta(days=1)
+    # Shift 08:00–08:00 IST based on the selected start_date_obj
+    start_ist = datetime.combine(start_date_obj, time(8, 0)).replace(tzinfo=IST)
     end_ist = start_ist + timedelta(days=1)
 
     shift_start_utc = start_ist.astimezone(timezone.utc)
@@ -551,12 +554,13 @@ def get_api_part_and_cycle_time(
                 logs, start_ist, end_ist, IST
             )
             logs_all.extend(logs)
-        except Exception:
+        except Exception as e:
+            print(f"API Error for {machine} at {url}: {e}")
             continue
 
     if not logs_all:
         z = (0, 0, False)
-        cache.set(api_cache_key, z, 30)
+        cache.set(api_cache_key, z, 5)
         return z
 
     # -----------------------------
@@ -565,21 +569,16 @@ def get_api_part_and_cycle_time(
     valid_logs = []
 
     for log in logs_all:
-        ts = log.get("end") or log.get("timestamp") or log.get("start")
-        if not ts:
+        if not _log_overlaps_local_window(log, start_ist, end_ist, IST):
             continue
-        try:
-            ts_dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00")).astimezone(
-                IST
-            )
-        except Exception:
-            continue
-
-        if start_ist <= ts_dt < end_ist:
-            valid_logs.append(log)
+        valid_logs.append(log)
 
     def _cycle_sort_key(x):
-        return x.get("timestamp") or x.get("end") or x.get("start") or ""
+        return (
+            _parse_api_datetime(x.get("start"))
+            or _event_datetime_for_log(x)
+            or datetime.min.replace(tzinfo=timezone.utc)
+        )
 
     valid_logs_sorted = sorted(valid_logs, key=_cycle_sort_key)
 
@@ -609,10 +608,13 @@ def get_api_part_and_cycle_time(
     if cycle_times:
         ct_seconds = int(sum(cycle_times) / len(cycle_times))
 
-    api_used = total_part_count > 0 or ct_seconds > 0
+    api_used = len(logs_all) > 0
 
     result = (total_part_count, ct_seconds, api_used)
-    cache.set(api_cache_key, result, 45)
+    print(
+        f"API fallback for {machine} on {day_key}: parts={total_part_count}, ct_sec={ct_seconds}, api_used={api_used}"
+    )
+    cache.set(api_cache_key, result, 15)
     return result
 
 
@@ -798,7 +800,7 @@ def calculate_bulk_oee_metrics_day(
                 ct_minutes = round(ct_seconds / 60, 2)
                 cycle_time_available = True
 
-            api_data_used = api_used
+            api_data_used = api_used and (api_pc > 0 or api_ct > 0)
 
         # ===== Trace fallback =====
         if not total_part_count:
@@ -921,7 +923,7 @@ def calculate_bulk_oee_metrics_day(
                 "cycle_time_minutes": ct_minutes,
                 "cycle_time_seconds": ct_seconds,
                 "cycle_time_available": cycle_time_available,
-                # "data_source": data_source_label,
+                "data_source": data_source_label,
                 "has_data": True,
                 "has_downtime": unplanned_minutes > 0,
                 "status": "ON",
@@ -1088,6 +1090,10 @@ def machine_dashboard(request):
         cell_filter = request.GET.get("cell", "")  # <- fixed: read from GET
         project_filter = request.GET.get("project", "").strip()
 
+    # FORCE TODAY'S DATE as per user request
+    start_date = today.strftime("%Y-%m-%d")
+    end_date = today.strftime("%Y-%m-%d")
+
     start_date_obj, end_date_obj = get_shift_window_for_date(start_date)
 
     shift_start = start_date_obj
@@ -1182,8 +1188,10 @@ def machine_dashboard(request):
         oee_results = [
             result for result in oee_results if result["machine"] == machine_filter
         ]
-    # ❌ Remove machines with no real data (previously MBD-only machines)
-    # oee_results = [m for m in oee_results if m.get("has_data")]
+    else:
+        # If no specific machine is selected, only show machines that have data
+        # This applies even if a cell is selected, to avoid showing machines with no data.
+        oee_results = [m for m in oee_results if m.get("has_data")]
     machine_cell_query = {}
     if project_filter and cells_for_project:
         machine_cell_query["cell_id"] = {"$in": cells_for_project}
@@ -1205,6 +1213,7 @@ def machine_dashboard(request):
             "status": m.get("status", "OFF"),  # Add status
             "has_data": m["has_data"],  # Add has_data flag
             "total_count": m["total_count"],  # Add total_count for actual
+            "data_source": m.get("data_source", "No Data"),
         }
         for m in oee_results  # Include ALL machines
     ]
@@ -1390,6 +1399,7 @@ def machine_dashboard(request):
             overall_performance = _clamp_oee_pct(overall_performance)
             overall_quality = _clamp_oee_pct(overall_quality)
 
+            # Calculate Plant OEE
             overall_oee = round(
                 (overall_availability * overall_performance * overall_quality) / 10000,
                 2,
@@ -1407,6 +1417,10 @@ def machine_dashboard(request):
                     if oee_results
                     else 0
                 ),
+                "total_parts": total_parts,
+                "good_parts": total_good,
+                "rejected_parts": total_parts - total_good,
+                "total_runtime_hours": round(total_runtime / 60, 2),
             }
 
             # print("Overall Summary:", overall_summary)
@@ -1905,5 +1919,3 @@ def get_planned_actual_qty_map(
         if actual_qty <= 0:
             actual_qty = _safe_int_qty(actual_map.get(machine, 0), 0)
         out[machine] = {"planned": planned_qty, "actual": actual_qty}
-
-    return out
