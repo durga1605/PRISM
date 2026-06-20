@@ -14,7 +14,7 @@ def get_db_connection_machine(plant_code):
         db_name = "Testdb"
 
     elif plant_code == "034":
-        print("im into pongalur (034) database")
+        print("im into pongalur (034hjghjg) database")
         uri = "mongodb://pgruser:pgr2200@10.100.4.100:27017/?directConnection=true&serverSelectionTimeoutMS=2000&authSource=admin&appName=mongosh+2.5.6"
         db_name = "pgr_trace"
 
@@ -28,10 +28,10 @@ def get_db_connection_machine(plant_code):
         uri = "mongodb://python_admin:LGBpythonPass2026@10.100.2.100:27017/LGB_DB?authSource=LGB_DB"
         db_name = "LGB_DB"
 
-    # elif plant_code == "004":
-    #     print("im into annur (004) database")
-    #     uri = "mongodb://python_admin:LGBpythonPass2026@10.100.2.100:27017/LGB_DB?authSource=LGB_DB"
-    #     db_name = "LGB_DB"
+    elif plant_code == "004":
+        print("im into vaiyampalayam (004) database")
+        uri = "mongodb://10.100.3.11:27017/serverSelectionTimeoutMS=5000"
+        db_name = "factory_db"
 
     elif plant_code == "123":
         print("im into ppalayam (123) database")

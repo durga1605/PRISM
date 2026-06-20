@@ -4,7 +4,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const API_URL = meta ? meta.dataset.apiUrl : "/furnace-dashboard/api/data/";
   const PLANT_CODE = meta ? meta.dataset.plantCode : "";
 
-  let currentMachine = "SQF5";
+  let currentMachine = "SQF1";
   const charts = {};
 
   const KPI_TAGS = [

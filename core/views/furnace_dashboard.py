@@ -33,7 +33,7 @@ def _get_sqf_collection(db):
 
 
 def _normalize_machine_id(machine_id):
-    machine_id = (machine_id or "SQF5").strip().upper()
+    machine_id = (machine_id or "SQF1").strip().upper()
     if not machine_id.startswith("SQF"):
         machine_id = f"SQF{machine_id}"
     match = re.match(r"^SQF(\d+)$", machine_id)
@@ -120,6 +120,47 @@ def _machine_topic(machine_id):
     return f"factory/opcua/SQF_{int(match.group(1))}"
 
 
+def _machine_topics(machine_id):
+    """Topic strings used in Mongo for a given SQF machine (plant-specific variants)."""
+    match = re.match(r"^SQF(\d+)$", _normalize_machine_id(machine_id))
+    if not match:
+        return set()
+    n = int(match.group(1))
+    return {
+        f"factory/opcua/SQF{n}",
+        f"factory/opcua/SQF_{n}",
+        f"factory/opcua/SQF-{n:02d}",
+    }
+
+
+def _bare_tag_suffixes(tag_names, machine_id):
+    """Suffixes after machine prefix, plus any unprefixed tag names (e.g. Alarm1)."""
+    machine_id = _normalize_machine_id(machine_id)
+    prefix = f"{machine_id}_"
+    suffixes = set()
+    for tag in tag_names:
+        if tag.startswith(prefix):
+            suffixes.add(tag[len(prefix) :])
+        else:
+            suffixes.add(tag)
+    return suffixes
+
+
+def _canonical_tag_name(tag, machine_id, tag_set, bare_suffixes):
+    """Map Mongo tag name to dashboard canonical key (e.g. SQF1_FURNACE_TEMP_PV)."""
+    machine_id = _normalize_machine_id(machine_id)
+    prefix = f"{machine_id}_"
+    if tag in tag_set:
+        return tag
+    if tag.startswith(prefix):
+        canonical = tag
+        return canonical if canonical in tag_set else None
+    if tag in bare_suffixes:
+        canonical = f"{machine_id}_{tag}"
+        return canonical if canonical in tag_set else tag
+    return None
+
+
 def _scan_recent_docs(collection, limit=12000, max_time_ms=25000):
     projection = {
         "message": 1,
@@ -138,49 +179,96 @@ def _scan_recent_docs(collection, limit=12000, max_time_ms=25000):
     )
 
 
-def _extract_latest_from_scan(docs, tag_names, machine_id=None):
+def _extract_latest_from_scan(docs, tag_names, machine_id=None, topics=None):
     tag_set = set(tag_names)
     machine_id = _normalize_machine_id(machine_id)
-    prefix = f"{machine_id}_"
+    bare_suffixes = _bare_tag_suffixes(tag_names, machine_id)
+    topic_set = set(topics) if topics else None
     results = {}
 
-    def _store(record):
-        if not record:
-            return
-        tag = record.get("name")
-        if tag not in tag_set:
+    def _store(record, canonical):
+        if not record or not canonical:
             return
         ts = _record_timestamp(record)
-        current = results.get(tag)
+        current = results.get(canonical)
         if not current:
-            results[tag] = record
+            results[canonical] = record
             return
         if (ts or datetime.min.replace(tzinfo=timezone.utc)) > (
             _record_timestamp(current) or datetime.min.replace(tzinfo=timezone.utc)
         ):
-            results[tag] = record
+            results[canonical] = record
 
     for doc in docs:
         record = _record_from_doc(doc)
         if not record:
             continue
+
+        doc_topic = doc.get("topic")
         tag = record.get("name") or ""
-        if tag in tag_set or tag.startswith(prefix):
-            _store(record)
+
+        if doc_topic and topic_set and doc_topic not in topic_set:
+            continue
+
+        canonical = _canonical_tag_name(tag, machine_id, tag_set, bare_suffixes)
+        if not canonical:
+            continue
+
+        # Docs without topic: only accept machine-prefixed tags (plant 003 style).
+        if (
+            not doc_topic
+            and canonical == tag
+            and tag in bare_suffixes
+            and not tag.startswith(f"{machine_id}_")
+        ):
+            continue
+
+        if not record.get("server"):
+            msg = doc.get("message")
+            if isinstance(msg, dict) and msg.get("server"):
+                record = {**record, "server": msg["server"]}
+
+        _store(record, canonical)
 
     return results
 
 
-def _build_trends_from_scan(docs, tag_variants, limit=50):
-    tag = next((t for t in tag_variants if t), None)
-    if not tag:
+def _build_trends_from_scan(docs, tag_variants, limit=50, machine_id=None, topics=None):
+    tag_set = set(t for t in tag_variants if t)
+    if not tag_set:
         return []
+
+    machine_id = _normalize_machine_id(machine_id) if machine_id else None
+    bare_suffixes = _bare_tag_suffixes(tag_set, machine_id) if machine_id else set()
+    topic_set = set(topics) if topics else None
 
     points = []
     for doc in docs:
-        record = _record_from_doc(doc)
-        if not record or record.get("name") != tag:
+        doc_topic = doc.get("topic")
+        if doc_topic and topic_set and doc_topic not in topic_set:
             continue
+
+        record = _record_from_doc(doc)
+        if not record:
+            continue
+
+        tag = record.get("name") or ""
+        matched = tag in tag_set
+        if not matched and machine_id:
+            canonical = _canonical_tag_name(tag, machine_id, tag_set, bare_suffixes)
+            if not canonical:
+                continue
+            if (
+                not doc_topic
+                and tag in bare_suffixes
+                and not tag.startswith(f"{machine_id}_")
+            ):
+                continue
+            matched = True
+
+        if not matched:
+            continue
+
         ts = _to_chart_timestamp(record.get("timestamp_ist") or record.get("timestamp"))
         val = record.get("value")
         if ts is None or val is None:
@@ -202,9 +290,10 @@ def _find_latest_records(collection, tag_names, machine_id=None, max_time_ms=250
 
     try:
         docs = _scan_recent_docs(collection, max_time_ms=max_time_ms)
-        results = _extract_latest_from_scan(docs, tag_names, machine_id=machine_id)
-
-        return results
+        topics = _machine_topics(machine_id) if machine_id else None
+        return _extract_latest_from_scan(
+            docs, tag_names, machine_id=machine_id, topics=topics
+        )
     except Exception as exc:
         return {}
 
@@ -261,13 +350,13 @@ def furnace_dashboard_data(request):
     if not plant_code:
         return JsonResponse({"error": "Invalid plant code"}, status=400)
 
-    machine_id = _normalize_machine_id(request.GET.get("machine", "SQF5"))
+    machine_id = _normalize_machine_id(request.GET.get("machine", "SQF1"))
 
     try:
         db = get_db_connection_machine(plant_code)
         sqf_data = _get_sqf_collection(db)
         heat_treatment = db["heat_treatment"]
-
+        machine_topics = _machine_topics(machine_id)
         base_tag_suffixes = {
             "FURNACE_TEMP_PV": ["FURNACE_TEMP_PV"],
             "FURNACE_TEMP_SP": ["FURNACE_TEMP_SP"],
@@ -302,7 +391,10 @@ def furnace_dashboard_data(request):
 
         recent_docs = _scan_recent_docs(sqf_data)
         records = _extract_latest_from_scan(
-            recent_docs, canonical_tags, machine_id=machine_id
+            recent_docs,
+            canonical_tags,
+            machine_id=machine_id,
+            topics=machine_topics,
         )
 
         latest_values = {}
@@ -398,7 +490,13 @@ def furnace_dashboard_data(request):
             furnace_status = FURNACE_STATUS_IDLE
 
         def get_trend_data(tag_variants, limit=50):
-            return _build_trends_from_scan(recent_docs, tag_variants, limit=limit)
+            return _build_trends_from_scan(
+                recent_docs,
+                tag_variants,
+                limit=limit,
+                machine_id=machine_id,
+                topics=machine_topics,
+            )
 
         def trend_tags(suffix_key):
             return tag_lookup.get(f"{machine_id}_{suffix_key}", [])
@@ -481,6 +579,7 @@ def furnace_dashboard_data(request):
                 "plant_code": plant_code,
                 "database": db.name,
                 "collection": sqf_data.name,
+                "machine_topics": sorted(machine_topics),
                 "records_found": len(records),
                 "matched_tags": matched_tags,
                 "non_zero_kpis": non_zero,
