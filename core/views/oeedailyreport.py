@@ -102,7 +102,7 @@ def _fetch_oee_records(machine_report, query):
     # We use an aggregation pipeline to group by machine and date.
     # This handles cases where multiple segments (day, night, etc.) exist for the same machine/date.
     pipeline = [
-        {"$match": query},
+        {"$match": {**query, "segment": "full"}},  # Only full segment records
         {
             "$group": {
                 "_id": {"machine": "$machine", "date": "$date"},

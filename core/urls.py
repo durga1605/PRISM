@@ -243,6 +243,16 @@ Dashboard_OEEproject = [
         furnace_dashboard.furnace_cycle_data,
         name="furnace_cycle_data",
     ),
+    path(
+        "furnace-dashboard/",
+        furnace_dashboard.furnace_dashboard,
+        name="furnace_dashboard",
+    ),
+    path(
+        "furnace-dashboard/api/data/",
+        furnace_dashboard.furnace_dashboard_data,
+        name="furnace_dashboard_data",
+    ),
     path("heat_treatment/", heattreatment.heattreatment, name="heat_treatment"),
     path(
         "heat_treatment/report/filter/",

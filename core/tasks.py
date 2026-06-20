@@ -14,9 +14,11 @@ from core.oeetask import get_8am_shift_window_wip
 from core.packing_trace_utils import count_packing_trace_fg
 from core.plant_registry import PLANT_REGISTRY
 from core.utility.log import log_traceability
-from core.views.machinedashboard import (calculate_bulk_oee_metrics_day,
-                                         get_daily_planned_qty_map,
-                                         get_planned_actual_qty_map)
+from core.views.machinedashboard import (
+    calculate_bulk_oee_metrics_day,
+    get_daily_planned_qty_map,
+    get_planned_actual_qty_map,
+)
 
 IST = ZoneInfo("Asia/Kolkata")
 DAYWISE_SEGMENT_CHOICES = ("day", "night")
@@ -245,17 +247,26 @@ def _save_daywise_full_summary(
     )
 
     total_by_machine = {r["machine"]: r.get("total_count", 0) for r in oee_results}
-    pa_map = get_planned_actual_qty_map(
-        db,
-        all_machines,
-        start_utc,
-        end_utc,
-        plan_date_str,
-        trace_col,
-        total_by_machine,
-        plant_code=plant_code,
-        daily_planned_map=daily_planned_map,
+    pa_map = (
+        get_planned_actual_qty_map(
+            db,
+            all_machines,
+            start_utc,
+            end_utc,
+            plan_date_str,
+            trace_col,
+            total_by_machine,
+            plant_code=plant_code,
+            daily_planned_map=daily_planned_map,
+        )
+        or {}
     )
+
+    if not pa_map:
+        print(
+            f"_save_daywise_full_summary: pa_map is None/empty "
+            f"for plant {plant_code}"
+        )
 
     for result in oee_results:
         machine = result["machine"]
@@ -362,6 +373,9 @@ def run_daywise_oee(segments=None, business_date_override=None):
             daily_planned_map = get_daily_planned_qty_map(
                 db, all_machines, plan_date_str, plant_code=plant_code
             )
+            if daily_planned_map is None:
+                print(f"daily_planned_map is None for plant {plant_code}")
+                daily_planned_map = {}
             full_business_segments = get_daywise_segments(business_day)
             full_start_utc = full_business_segments[0]["start_utc"]
             full_end_utc = full_business_segments[-1]["end_utc"]
@@ -376,7 +390,9 @@ def run_daywise_oee(segments=None, business_date_override=None):
                 plant_code=plant_code,
                 daily_planned_map=daily_planned_map,
             )
-
+            if full_day_planned_map is None:
+                print(f"full_day_planned_map is None for plant {plant_code}")
+                full_day_planned_map = {}
             if "day" in segments_to_run:
                 day_collection.delete_many(
                     {
@@ -418,10 +434,13 @@ def run_daywise_oee(segments=None, business_date_override=None):
                     plant_code=plant_code,
                     daily_planned_map=daily_planned_map,
                 )
-
+                if planned_actual_map is None:
+                    print(f"planned_actual_map is None for plant {plant_code}")
+                    planned_actual_map = {}
                 for result in oee_results:
                     machine = result["machine"]
                     pa = planned_actual_map.get(machine, {"planned": 0, "actual": 0})
+
                     full_pa = full_day_planned_map.get(
                         machine, {"planned": 0, "actual": 0}
                     )
@@ -500,6 +519,7 @@ def run_daywise_oee(segments=None, business_date_override=None):
 
         except Exception as e:
             print(f"❌ Failed Daywise save for plant {plant_code}: {e}")
+            traceback.print_exc()
 
 
 @shared_task(name="daywise_oee_day")

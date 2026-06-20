@@ -28,6 +28,11 @@ def get_db_connection_machine(plant_code):
         uri = "mongodb://python_admin:LGBpythonPass2026@10.100.2.100:27017/LGB_DB?authSource=LGB_DB"
         db_name = "LGB_DB"
 
+    # elif plant_code == "004":
+    #     print("im into annur (004) database")
+    #     uri = "mongodb://python_admin:LGBpythonPass2026@10.100.2.100:27017/LGB_DB?authSource=LGB_DB"
+    #     db_name = "LGB_DB"
+
     elif plant_code == "123":
         print("im into ppalayam (123) database")
         uri = "mongodb://adminuser:securepassword123@172.21.1.108:27017/trace?authSource=admin"

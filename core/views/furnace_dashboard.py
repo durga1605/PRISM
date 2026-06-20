@@ -1,5 +1,6 @@
 import calendar
 import json
+import re
 from datetime import datetime, timedelta, timezone
 
 from django.http import JsonResponse
@@ -8,9 +9,488 @@ from django.views.decorators.csrf import csrf_exempt
 
 from core.mongo_connection import get_db_connection_machine
 
+FURNACE_STATUS_RUNNING = "RUNNING"
+FURNACE_STATUS_IDLE = "IDLE"
+FURNACE_STATUS_BREAKDOWN = "BREAKDOWN"
+DATA_STALE_HOURS = 48
+
 
 def get_plant_code(request):
-    return request.session.get("plant_code", "")
+    """Retrieve plant code from session or query string."""
+    return (
+        request.GET.get("plant_code") or request.session.get("plant_code") or ""
+    ).strip()
+
+
+def _get_sqf_collection(db):
+    """Return sqf_data collection, falling back to sfq_data if needed."""
+    names = set(db.list_collection_names())
+    if "sqf_data" in names:
+        return db["sqf_data"]
+    if "sfq_data" in names:
+        return db["sfq_data"]
+    return db["sqf_data"]
+
+
+def _normalize_machine_id(machine_id):
+    machine_id = (machine_id or "SQF5").strip().upper()
+    if not machine_id.startswith("SQF"):
+        machine_id = f"SQF{machine_id}"
+    match = re.match(r"^SQF(\d+)$", machine_id)
+    if match:
+        return f"SQF{int(match.group(1))}"
+    return machine_id
+
+
+def _machine_to_scanned_name(machine_id):
+    match = re.match(r"^SQF(\d+)$", _normalize_machine_id(machine_id))
+    if not match:
+        return machine_id
+    return f"SQF-{int(match.group(1)):02d}"
+
+
+def _parse_timestamp(value):
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        dt = value
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    if isinstance(value, (int, float)):
+        ts = float(value)
+        if ts > 1e12:
+            ts /= 1000.0
+        return datetime.fromtimestamp(ts, tz=timezone.utc)
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if cleaned.endswith("Z"):
+            cleaned = cleaned[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(cleaned)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt
+        except ValueError:
+            return None
+    return None
+
+
+def _to_chart_timestamp(value):
+    dt = _parse_timestamp(value)
+    if dt:
+        return int(dt.timestamp() * 1000)
+    if isinstance(value, (int, float)):
+        ts = float(value)
+        return int(ts * 1000) if ts < 1e12 else int(ts)
+    return None
+
+
+def _format_dt(value):
+    dt = _parse_timestamp(value)
+    if not dt:
+        return "-"
+    return dt.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime(
+        "%d-%m-%Y %H:%M:%S"
+    )
+
+
+def _record_from_doc(doc):
+    """Normalize nested (message.*) and flat (top-level) Mongo documents."""
+    if not doc:
+        return None
+    msg = doc.get("message")
+    if isinstance(msg, dict) and msg.get("name"):
+        return msg
+    if doc.get("name") is not None:
+        return doc
+    return None
+
+
+def _record_timestamp(record):
+    if not record:
+        return None
+    return _parse_timestamp(record.get("timestamp_ist") or record.get("timestamp"))
+
+
+def _machine_topic(machine_id):
+    match = re.match(r"^SQF(\d+)$", _normalize_machine_id(machine_id))
+    if not match:
+        return None
+    return f"factory/opcua/SQF_{int(match.group(1))}"
+
+
+def _scan_recent_docs(collection, limit=12000, max_time_ms=25000):
+    projection = {
+        "message": 1,
+        "name": 1,
+        "value": 1,
+        "timestamp": 1,
+        "timestamp_ist": 1,
+        "server": 1,
+        "topic": 1,
+    }
+    return list(
+        collection.find({}, projection)
+        .sort("_id", -1)
+        .limit(limit)
+        .max_time_ms(max_time_ms)
+    )
+
+
+def _extract_latest_from_scan(docs, tag_names, machine_id=None):
+    tag_set = set(tag_names)
+    machine_id = _normalize_machine_id(machine_id)
+    prefix = f"{machine_id}_"
+    results = {}
+
+    def _store(record):
+        if not record:
+            return
+        tag = record.get("name")
+        if tag not in tag_set:
+            return
+        ts = _record_timestamp(record)
+        current = results.get(tag)
+        if not current:
+            results[tag] = record
+            return
+        if (ts or datetime.min.replace(tzinfo=timezone.utc)) > (
+            _record_timestamp(current) or datetime.min.replace(tzinfo=timezone.utc)
+        ):
+            results[tag] = record
+
+    for doc in docs:
+        record = _record_from_doc(doc)
+        if not record:
+            continue
+        tag = record.get("name") or ""
+        if tag in tag_set or tag.startswith(prefix):
+            _store(record)
+
+    return results
+
+
+def _build_trends_from_scan(docs, tag_variants, limit=50):
+    tag = next((t for t in tag_variants if t), None)
+    if not tag:
+        return []
+
+    points = []
+    for doc in docs:
+        record = _record_from_doc(doc)
+        if not record or record.get("name") != tag:
+            continue
+        ts = _to_chart_timestamp(record.get("timestamp_ist") or record.get("timestamp"))
+        val = record.get("value")
+        if ts is None or val is None:
+            continue
+        try:
+            points.append({"x": ts, "y": float(val)})
+        except (TypeError, ValueError):
+            continue
+        if len(points) >= limit:
+            break
+    return sorted(points, key=lambda x: x["x"])
+
+
+def _find_latest_records(collection, tag_names, machine_id=None, max_time_ms=25000):
+    """Load latest tag values using one indexed _id scan."""
+    tag_names = [t for t in dict.fromkeys(tag_names) if t]
+    if not tag_names:
+        return {}
+
+    try:
+        docs = _scan_recent_docs(collection, max_time_ms=max_time_ms)
+        results = _extract_latest_from_scan(docs, tag_names, machine_id=machine_id)
+
+        return results
+    except Exception as exc:
+        return {}
+
+
+def _machine_tag_variants(machine_id, suffixes):
+    """Return tag names to try, including known alias spellings."""
+    variants = []
+    for suffix in suffixes:
+        if isinstance(suffix, (list, tuple)):
+            for item in suffix:
+                variants.append(f"{machine_id}_{item}")
+        else:
+            variants.append(f"{machine_id}_{suffix}")
+    return variants
+
+
+def _pick_tag_value(records, tag_variants, default=0):
+    best_record = None
+    best_ts = None
+    matched_tag = None
+    for tag in tag_variants:
+        record = records.get(tag)
+        if not record:
+            continue
+        ts = _record_timestamp(record)
+        if best_record is None or (ts and (best_ts is None or ts > best_ts)):
+            best_record = record
+            best_ts = ts
+            matched_tag = tag
+    if best_record is None:
+        return default, matched_tag
+    value = best_record.get("value", default)
+    try:
+        return float(value), matched_tag
+    except (TypeError, ValueError):
+        return default, matched_tag
+
+
+def furnace_dashboard(request):
+    """Main view for the SQF Furnace Monitoring Dashboard."""
+    plant_code = get_plant_code(request)
+    return render(request, "Furnace/dashboard.html", {"plant_code": plant_code})
+
+
+@csrf_exempt
+def furnace_dashboard_data(request):
+    """
+    AJAX endpoint to fetch latest furnace data and historical trends.
+    Returns JSON data for updating the dashboard.
+    Supports multiple machines (SQF1, SQF2, SQF3, SQF4, SQF5) via 'machine' parameter.
+    """
+    plant_code = get_plant_code(request)
+    debug_mode = request.GET.get("debug") == "1"
+    if not plant_code:
+        return JsonResponse({"error": "Invalid plant code"}, status=400)
+
+    machine_id = _normalize_machine_id(request.GET.get("machine", "SQF5"))
+
+    try:
+        db = get_db_connection_machine(plant_code)
+        sqf_data = _get_sqf_collection(db)
+        heat_treatment = db["heat_treatment"]
+
+        base_tag_suffixes = {
+            "FURNACE_TEMP_PV": ["FURNACE_TEMP_PV"],
+            "FURNACE_TEMP_SP": ["FURNACE_TEMP_SP"],
+            "FURNACE_CP_PV": ["FURNACE_CP_PV"],
+            "FURNACE_CP_SP": ["FURNACE_CP_SP"],
+            "OIL_TEMP_L_PV": ["OIL_TEMP_L_PV"],
+            "OIL_TEMP_R_PV": ["OIL_TEMP_R_PV"],
+            "OIL_TEMP_SP": ["OIL_TEMP_SP"],
+            "AGIT_SPEED_PV": ["AGIT_SPEED_PV"],
+            "AGIT_SPEED_SP": ["AGIT_SPEED_SP"],
+            "Furnace_RPM": ["FURNACE_RPM", "Furnace_RPM"],
+            "Agt1_RPM": ["Agt1_RPM"],
+            "Agt2_RPM": ["Agt2_RPM"],
+            "IDEAL_AGIT_SPEED": ["IDEAL_AGIT_SPEED"],
+            "CHARGE_NUMBER": ["CHARGE_NUMBER", "CHARGE_NUMBER_1"],
+        }
+
+        alarm_tags = ["Alarm1", "Alarm2", "Alarm3", "Alarm4"]
+
+        canonical_tags = []
+        tag_lookup = {}
+        for suffix, variants in base_tag_suffixes.items():
+            names = _machine_tag_variants(machine_id, variants)
+            canonical = f"{machine_id}_{suffix}"
+            tag_lookup[canonical] = names
+            canonical_tags.extend(names)
+
+        for a_tag in alarm_tags:
+            canonical = f"{machine_id}_{a_tag}"
+            tag_lookup[canonical] = [canonical, a_tag]
+            canonical_tags.extend([canonical, a_tag])
+
+        recent_docs = _scan_recent_docs(sqf_data)
+        records = _extract_latest_from_scan(
+            recent_docs, canonical_tags, machine_id=machine_id
+        )
+
+        latest_values = {}
+        matched_tags = {}
+        latest_doc_dt = None
+        server_name = "-"
+
+        for canonical, variants in tag_lookup.items():
+            value, matched = _pick_tag_value(records, variants, default=0)
+            latest_values[canonical] = value
+            if matched:
+                matched_tags[canonical] = matched
+                record = records.get(matched)
+                if record:
+                    if server_name == "-":
+                        server_name = record.get("server") or server_name
+                    msg_dt = _record_timestamp(record)
+                    if msg_dt and (latest_doc_dt is None or msg_dt > latest_doc_dt):
+                        latest_doc_dt = msg_dt
+
+        charge_from_tag, charge_tag = _pick_tag_value(
+            records,
+            _machine_tag_variants(machine_id, base_tag_suffixes["CHARGE_NUMBER"]),
+            default=None,
+        )
+        if charge_from_tag is not None and charge_from_tag > 0:
+            matched_tags["CHARGE_NUMBER"] = charge_tag
+
+        scanned_name = _machine_to_scanned_name(machine_id)
+        latest_charge_doc = heat_treatment.find_one(
+            {"scanned_machine": scanned_name},
+            sort=[("start_time", -1)],
+        )
+        if not latest_charge_doc:
+            latest_charge_doc = heat_treatment.find_one(
+                {
+                    "scanned_machine": {
+                        "$regex": re.escape(scanned_name),
+                        "$options": "i",
+                    }
+                },
+                sort=[("start_time", -1)],
+            )
+
+        charge_number = "N/A"
+        work_orders = []
+        batch_details = "-"
+        furnace_name = scanned_name
+        start_time = "-"
+        end_time = "-"
+
+        if latest_charge_doc:
+            charge_number = latest_charge_doc.get("chargeno") or "N/A"
+            furnace_name = latest_charge_doc.get("scanned_machine") or scanned_name
+            start_time = _format_dt(latest_charge_doc.get("start_time"))
+            end_time = _format_dt(
+                latest_charge_doc.get("end_time") or latest_charge_doc.get("updatedat")
+            )
+            batch_details = latest_charge_doc.get("batch_no") or latest_charge_doc.get(
+                "process_name", "-"
+            )
+            work_orders = [
+                wo.get("workorder_no", "")
+                for wo in latest_charge_doc.get("work_orders", [])
+                if isinstance(wo, dict) and wo.get("workorder_no")
+            ]
+
+        if charge_from_tag is not None and charge_from_tag > 0:
+            charge_number = str(int(charge_from_tag))
+
+        active_alarms = {}
+        any_alarm_active = False
+        for a_tag in alarm_tags:
+            val = latest_values.get(f"{machine_id}_{a_tag}")
+            if val is None:
+                val = latest_values.get(a_tag)
+            val = float(val or 0)
+            active_alarms[a_tag] = val
+            if val > 0:
+                any_alarm_active = True
+
+        alarm_status = "ACTIVE" if any_alarm_active else "NORMAL"
+
+        if latest_doc_dt is None:
+            furnace_status = FURNACE_STATUS_BREAKDOWN
+        elif datetime.now(timezone.utc) - latest_doc_dt > timedelta(
+            hours=DATA_STALE_HOURS
+        ):
+            furnace_status = FURNACE_STATUS_BREAKDOWN
+        elif latest_charge_doc and not latest_charge_doc.get("end_time"):
+            furnace_status = FURNACE_STATUS_RUNNING
+        else:
+            furnace_status = FURNACE_STATUS_IDLE
+
+        def get_trend_data(tag_variants, limit=50):
+            return _build_trends_from_scan(recent_docs, tag_variants, limit=limit)
+
+        def trend_tags(suffix_key):
+            return tag_lookup.get(f"{machine_id}_{suffix_key}", [])
+
+        temp_pv_tag = f"{machine_id}_FURNACE_TEMP_PV"
+        temp_sp_tag = f"{machine_id}_FURNACE_TEMP_SP"
+        rpm_tags = tag_lookup.get(f"{machine_id}_Furnace_RPM", [])
+
+        trends = {
+            "temp": get_trend_data(trend_tags("FURNACE_TEMP_PV")),
+            "temp_sp": get_trend_data(trend_tags("FURNACE_TEMP_SP")),
+            "cp": get_trend_data(trend_tags("FURNACE_CP_PV")),
+            "cp_sp": get_trend_data(trend_tags("FURNACE_CP_SP")),
+            "oil": [
+                {
+                    "tag": f"{machine_id}_OIL_TEMP_L_PV",
+                    "data": get_trend_data(trend_tags("OIL_TEMP_L_PV")),
+                },
+                {
+                    "tag": f"{machine_id}_OIL_TEMP_R_PV",
+                    "data": get_trend_data(trend_tags("OIL_TEMP_R_PV")),
+                },
+                {
+                    "tag": f"{machine_id}_OIL_TEMP_SP",
+                    "data": get_trend_data(trend_tags("OIL_TEMP_SP")),
+                },
+            ],
+            "rpm": get_trend_data(rpm_tags),
+        }
+
+        agitator_details = [
+            {
+                "description": "Overall",
+                "sp": latest_values.get(f"{machine_id}_AGIT_SPEED_SP", 0),
+                "pv": latest_values.get(f"{machine_id}_AGIT_SPEED_PV", 0),
+            },
+            {
+                "description": "Agitator 1",
+                "sp": latest_values.get(f"{machine_id}_AGIT_SPEED_SP", 0),
+                "pv": latest_values.get(f"{machine_id}_Agt1_RPM", 0),
+            },
+            {
+                "description": "Agitator 2",
+                "sp": latest_values.get(f"{machine_id}_AGIT_SPEED_SP", 0),
+                "pv": latest_values.get(f"{machine_id}_Agt2_RPM", 0),
+            },
+            {
+                "description": "Ideal",
+                "sp": latest_values.get(f"{machine_id}_IDEAL_AGIT_SPEED", 0),
+                "pv": latest_values.get(f"{machine_id}_IDEAL_AGIT_SPEED", 0),
+            },
+        ]
+
+        response_payload = {
+            "kpis": latest_values,
+            "charge_number": charge_number,
+            "batch": {
+                "charge_number": charge_number,
+                "work_orders": work_orders,
+                "batch_details": batch_details,
+                "furnace_name": furnace_name,
+                "start_time": start_time,
+                "end_time": end_time,
+            },
+            "alarm_status": alarm_status,
+            "alarms": active_alarms,
+            "trends": trends,
+            "machine_id": machine_id,
+            "furnace_status": furnace_status,
+            "last_update": _format_dt(latest_doc_dt),
+            "server": server_name,
+            "agitator_details": agitator_details,
+        }
+
+        if debug_mode:
+            non_zero = {
+                k: v for k, v in latest_values.items() if v not in (0, 0.0, None)
+            }
+            response_payload["debug"] = {
+                "plant_code": plant_code,
+                "database": db.name,
+                "collection": sqf_data.name,
+                "records_found": len(records),
+                "matched_tags": matched_tags,
+                "non_zero_kpis": non_zero,
+                "latest_doc_dt": _format_dt(latest_doc_dt),
+            }
+
+        return JsonResponse(response_payload)
+
+    except Exception as e:
+        return JsonResponse({"error": str(e)}, status=500)
 
 
 def utilization_analysis(request):
@@ -304,7 +784,6 @@ def furnace_charge_data(request):
         }
 
         query = {}
-
         if machine_filter != "ALL":
             query["scanned_machine"] = machine_filter
 
@@ -343,7 +822,7 @@ def furnace_charge_data(request):
                 green_count += 1
             rows.append(row)
 
-        total = len(rows)
+        total = len(docs)
         red_pct = round((red_count / total) * 100, 2) if total else 0.0
         meta = {
             "processed": len(docs),

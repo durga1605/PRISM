@@ -11,20 +11,16 @@ from django.conf import settings
 from django.core.cache import cache
 from requests.auth import HTTPBasicAuth
 
-from core.mbd_cycle_utils import (
-    finalize_mbd_cycle_time,
-    mbd_aggregate_cycle_time_seconds,
-    mbd_station_index_from_tag,
-    mbd_value_to_seconds,
-)
+from core.mbd_cycle_utils import (finalize_mbd_cycle_time,
+                                  mbd_aggregate_cycle_time_seconds,
+                                  mbd_station_index_from_tag,
+                                  mbd_value_to_seconds)
 from core.mongo_connection import get_db_connection_machine
 from core.packing_trace_utils import count_packing_trace_fg
 from core.utility.log import log_traceability
-from core.views.machinedashboard import (
-    calculate_bulk_oee_metrics_day,
-    get_daily_planned_qty_map,
-    get_planned_actual_qty_map,
-)
+from core.views.machinedashboard import (calculate_bulk_oee_metrics_day,
+                                         get_daily_planned_qty_map,
+                                         get_planned_actual_qty_map)
 
 
 def get_8am_shift_window_wip(selected_date):
