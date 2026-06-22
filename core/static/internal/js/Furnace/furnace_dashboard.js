@@ -4,7 +4,12 @@ document.addEventListener("DOMContentLoaded", function () {
   const API_URL = meta ? meta.dataset.apiUrl : "/furnace-dashboard/api/data/";
   const PLANT_CODE = meta ? meta.dataset.plantCode : "";
 
-  let currentMachine = "SQF1";
+  const DEFAULT_MACHINE = meta ? meta.dataset.defaultMachine : "SQF1";
+
+  let currentMachine = DEFAULT_MACHINE || "SQF1";
+  let dataSeq = 0;
+  let loadingSeq = 0;
+  let chartsInitialized = false;
   const charts = {};
 
   const KPI_TAGS = [
@@ -35,16 +40,70 @@ document.addEventListener("DOMContentLoaded", function () {
   };
 
   function init() {
+    initChartShells();
+
     const machineSelect = document.getElementById("machine_select");
     if (machineSelect) {
       currentMachine = machineSelect.value || currentMachine;
       machineSelect.addEventListener("change", function (e) {
         currentMachine = e.target.value;
-        fetchData();
+        fetchData({ showLoading: true });
       });
     }
-    fetchData();
-    setInterval(fetchData, REFRESH_INTERVAL);
+    fetchData({ showLoading: true });
+    setInterval(() => fetchData({ background: true }), REFRESH_INTERVAL);
+  }
+
+  function initChartShells() {
+    if (typeof Highcharts === "undefined" || chartsInitialized) {
+      return;
+    }
+    chartsInitialized = true;
+
+    updateGauge("temp_gauge", 0, 0, "Temperature (°C)", 0, 1500);
+    updateGauge("cp_gauge", 0, 0, "Carbon Potential (%)", 0, 100);
+    updateGauge("agit_gauge", 0, 0, "Agitator Speed (RPM)", 0, 1000);
+
+    updateLineChart("oil_line_chart", "Oil Temperature (°C)", [
+      { name: "Left Oil PV", data: [], color: CHART_THEME.oilL },
+      { name: "Right Oil PV", data: [], color: CHART_THEME.oilR },
+      { name: "Setpoint", data: [], color: CHART_THEME.sp, dashStyle: "Dash" },
+    ]);
+    updateTrendChart("temp_trend_chart", "Furnace Temp (°C)", [], []);
+    updateTrendChart("cp_trend_chart", "Carbon Potential (%)", [], []);
+    updateTrendChart("oil_trend_chart", "Oil Temp (°C)", [], []);
+    updateTrendChart("rpm_trend_chart", "RPM", [], []);
+  }
+
+  function hideLoadingIfActive(seq) {
+    if (loadingSeq === seq) {
+      loadingSeq = 0;
+      setLoading(false);
+    }
+  }
+
+  function setLoading(show, label) {
+    const overlay = document.getElementById("dashboard_loading");
+    const content = document.getElementById("dashboard_content");
+    const textEl = overlay?.querySelector(".dashboard-loading-text");
+    const machineSelect = document.getElementById("machine_select");
+
+    if (textEl && label) {
+      textEl.textContent = `Loading ${label}…`;
+    } else if (textEl && show) {
+      textEl.textContent = "Loading furnace data…";
+    }
+
+    if (overlay) {
+      overlay.classList.toggle("is-active", show);
+      overlay.setAttribute("aria-hidden", show ? "false" : "true");
+    }
+    if (content) {
+      content.classList.toggle("is-loading", show);
+    }
+    if (machineSelect) {
+      machineSelect.disabled = show;
+    }
   }
 
   function kpiKey(suffix) {
@@ -60,7 +119,18 @@ document.addEventListener("DOMContentLoaded", function () {
     return toNumber(value).toFixed(decimals);
   }
 
-  async function fetchData() {
+  async function fetchData(options = {}) {
+    const { showLoading = false, background = false } = options;
+    const seq = ++dataSeq;
+
+    if (showLoading) {
+      loadingSeq = seq;
+      const label =
+        document.getElementById("machine_select")?.selectedOptions?.[0]?.text ||
+        currentMachine;
+      setLoading(true, label);
+    }
+
     try {
       const plantQuery = PLANT_CODE
         ? `&plant_code=${encodeURIComponent(PLANT_CODE)}`
@@ -69,19 +139,9 @@ document.addEventListener("DOMContentLoaded", function () {
       const response = await fetch(url, { credentials: "same-origin" });
       const data = await response.json();
 
-      console.log("[Furnace Dashboard]", {
-        url,
-        status: response.status,
-        plantCode: PLANT_CODE || "(session only)",
-        machine: currentMachine,
-        error: data.error,
-        debug: data.debug,
-        sampleKpis: {
-          tempPv: data.kpis?.[`${currentMachine}_FURNACE_TEMP_PV`],
-          rpm: data.kpis?.[`${currentMachine}_Furnace_RPM`],
-          charge: data.charge_number,
-        },
-      });
+      if (seq !== dataSeq) {
+        return;
+      }
 
       if (!response.ok || data.error) {
         console.error("API Error:", data.error || response.statusText);
@@ -90,16 +150,37 @@ document.addEventListener("DOMContentLoaded", function () {
       }
 
       clearFetchError();
-      updateKPIs(data.kpis || {});
-      updateStatus(data);
-      updateAlarms(data.alarms || {}, data.alarm_status);
-      updateBatchInfo(data);
-      updateAgitatorTable(data.agitator_details || []);
-      updateCharts(data);
+      applyDashboardData(data, seq);
+
+      if (showLoading) {
+        hideLoadingIfActive(seq);
+      }
     } catch (error) {
+      if (seq !== dataSeq) {
+        return;
+      }
       console.error("Error fetching dashboard data:", error);
       showFetchError(error.message);
+    } finally {
+      if (showLoading) {
+        hideLoadingIfActive(seq);
+      }
     }
+  }
+
+  function applyDashboardData(data, seq) {
+    updateKPIs(data.kpis || {});
+    updateStatus(data);
+    updateAlarms(data.alarms || {}, data.alarm_status);
+    updateBatchInfo(data);
+    updateAgitatorTable(data.agitator_details || []);
+
+    requestAnimationFrame(() => {
+      if (seq !== dataSeq) {
+        return;
+      }
+      updateCharts(data);
+    });
   }
 
   function showFetchError(message) {
@@ -429,19 +510,20 @@ document.addEventListener("DOMContentLoaded", function () {
       charts[elementId] = Highcharts.chart(elementId, options);
     } else {
       charts[elementId].series[0].setData([pv], false);
-      charts[elementId].redraw();
+      charts[elementId].redraw(false);
     }
 
-    if (charts[elementId].yAxis[0].plotLinesAndBands.length) {
-      charts[elementId].yAxis[0].removePlotLine("sp-line");
+    const chart = charts[elementId];
+    if (chart?.yAxis?.[0]) {
+      chart.yAxis[0].removePlotLine("sp-line");
+      chart.yAxis[0].addPlotLine({
+        id: "sp-line",
+        value: sp,
+        color: CHART_THEME.sp,
+        width: 2,
+        zIndex: 5,
+      });
     }
-    charts[elementId].yAxis[0].addPlotLine({
-      id: "sp-line",
-      value: sp,
-      color: CHART_THEME.sp,
-      width: 2,
-      zIndex: 5,
-    });
   }
 
   function updateLineChart(elementId, title, seriesData) {
@@ -483,7 +565,7 @@ document.addEventListener("DOMContentLoaded", function () {
       chart.series[0].remove(false);
     }
     mappedSeries.forEach((series) => chart.addSeries(series, false));
-    chart.redraw();
+    chart.redraw(false);
   }
 
   function updateTrendChart(elementId, title, pvData, spData) {
@@ -537,7 +619,7 @@ document.addEventListener("DOMContentLoaded", function () {
       chart.series[0].remove(false);
     }
     series.forEach((item) => chart.addSeries(item, false));
-    chart.redraw();
+    chart.redraw(false);
   }
 
   init();

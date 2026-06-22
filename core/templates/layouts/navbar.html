@@ -1,20 +1,15 @@
 {% load static %}
 {% load nav_tags %}
 
-
 <aside class="sidebar sidebar-default sidebar-white sidebar-base navs-rounded-all sidebar-mini">
     <div class="sidebar-header d-flex align-items-center justify-content-start">
         <a href="#" class="navbar-brand">
-
             <div class="logo-main">
                 <div class="logo-normal">
                     <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid">
-
                 </div>
                 <div class="logo-mini">
-                    <!-- Smaller gear for mini version -->
                     <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid">
-
                 </div>
             </div>
         </a>
@@ -28,66 +23,10 @@
         </div>
     </div>
 
-
     <div class="sidebar-body pt-0">
         <div class="sidebar-list">
             <ul class="navbar-nav iq-main-menu" id="sidebar-menu">
-                <!--pms admin -->
-                {% if role_id == "9" %}
-                {% if nav_modules_enabled.tool_calibration %}
-                <li class="nav-item">
-                    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#tool_calib" role="button" aria-expanded="false">
-                        <i class="fa fa-user-shield me-2"></i>
-                        <span class="item-name">Tool Calibration</span>
-                        <i class="fa fa-chevron-down right-icon ms-auto"></i>
-                    </a>
 
-                    <ul class="sub-nav collapse" id="tool_calib" data-bs-parent="#sidebar-menu">
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'tool_dashboard' %}">
-                                <i class="fa fa-plus-circle me-2 text-success"></i>
-                                <span class="item-name">Dashboard</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'tool_fixture_master_add' %}">
-                                <i class="fa fa-plus-circle me-2 text-success"></i>
-                                <span class="item-name">Add Tool</span>
-                            </a>
-                        </li>
-
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'tool_fixture_master_list' %}">
-                                <i class="fa fa-list text-secondary me-2"></i>
-                                <span class="item-name">Tool List</span>
-                            </a>
-                        </li>
-
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'completed_calibration_list' %}">
-                                <i class="fa fa-check-circle text-success me-2"></i>
-                                <span class="item-name">Completed Calibrations</span>
-                            </a>
-                        </li>
-
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'service_calibrations' %}">
-                                <i class="fa fa-tools text-warning me-2"></i>
-                                <span class="item-name">Service Calibrations</span>
-                            </a>
-                        </li>
-
-                        <li class="nav-item">
-                            <a class="nav-link" href="{% url 'reject_calibrations' %}">
-                                <i class="fa fa-times-circle text-danger me-2"></i>
-                                <span class="item-name">Rejected Calibrations</span>
-                            </a>
-                        </li>
-                    </ul>
-                </li>
-                {% endif %}
-                {% endif %}
-                <!--pms admin -->
                 {% if role_id == "4" %}
                 <!-- Project Section -->
                 {% if nav_modules_enabled.project %}
@@ -522,7 +461,7 @@
 
 
                 <!--Plant Manager and Admin Role -->
-                {% if role_id == "2" %}
+                {% if is_nav_admin %}
                 <!-- Project Section -->
                 {% if nav_modules_enabled.project %}
                 <li class="nav-item">
@@ -987,7 +926,6 @@
                 {% endif %}
                 {% include "layouts/navbar_settings.html" %}
                 {% endif %}
-
                 <!-- Heat Treatment Section for Heat Treatment Role -->
                 {% if role_id == "5" %}
                 {% if nav_modules_enabled.project %}
@@ -997,7 +935,6 @@
                         <span class="item-name">Project</span>
                         <i class="right-icon fa fa-chevron-down"></i>
                     </a>
-
                     <!-- SUB MENU -->
                     <ul class="sub-nav collapse" id="menu-project" data-bs-parent="#sidebar-menu">
                         <li class="nav-item">
@@ -1006,7 +943,6 @@
                                 <span class="item-name">Create Heat Treatment</span>
                             </a>
                         </li>
-
                         <li class="nav-item">
                             <a class="nav-link" href="{% url 'listheattreatment' %}">
                                 <i class="fa fa-list-alt text-secondary"></i>
@@ -1333,10 +1269,235 @@
                 {% endif %}
                 {% endif %}
 
+                {% if role_id == "9" and not is_nav_admin %}
 
+                {% if nav_modules_enabled.dashboard %}
+                <li class="nav-item">
+                    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-dashboard" role="button" aria-expanded="false" aria-controls="menu-dashboard">
+                        <i class="fas fa-chart-line"></i>
+                        <span class="item-name">Dashboard</span>
+                        <i class="right-icon fas fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-dashboard" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'machine_dashboard_project_select' %}">
+                                <i class="fas fa-industry me-2 text-primary"></i>
+                                <span class="item-name">OEE Dashboard</span>
+                            </a>
+                        </li>
+
+                        {% if plant_code == '034' %}
+                        <li class="nav-item">
+                            <a class="nav-link" href="http://10.100.4.100:8080/">
+                                <i class="fas fa-bolt me-2 text-warning"></i>
+                                <span class="item-name">Press Dashboard</span>
+                            </a>
+                        </li>
+                        {% endif %}
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'wipdashboard' %}">
+                                <i class="fas fa-boxes me-2 text-info"></i>
+                                <span class="item-name">WIP Dashboard</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'parttrace' %}">
+                                <i class="fas fa-project-diagram me-2 text-success"></i>
+                                <span class="item-name">WIP Status</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'power_consumption' %}">
+                                <i class="fas fa-bolt me-2 text-warning"></i>
+                                <span class="item-name">Power Dashboard</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'reportdashboard' %}">
+                                <i class="fas fa-boxes me-2 text-info"></i>
+                                <span class="item-name">Machine Reports</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% endif %}
+                <!-- Furnace -->
+                {% if nav_modules_enabled.furnace %}
+                <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-furnace" role="button" aria-expanded="false" aria-controls="menu-furnace">
+                        <i class="fa fa-fire"></i>
+                        <span class="item-name">Furnace</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-furnace" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_dashboard' %}">
+                                <i class="fa fa-bolt text-warning"></i>
+                                <span class="item-name">Furnace Dashboard</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_energy' %}">
+                                <i class="fa fa-bolt text-warning"></i>
+                                <span class="item-name">Energy Monitoring</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'furnace_charge' %}">
+                                <i class="fa fa-weight-hanging text-info"></i>
+                                <span class="item-name">Charge Analysis</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% endif %}
+                <!-- Tool Management -->
+                {% if nav_modules_enabled.tool_management %}
+                <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-tool" role="button" aria-expanded="false" aria-controls="menu-tool">
+                        <i class="fa fa-wrench"></i>
+                        <span class="item-name">Tool Management</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-tool" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'tool_management_home' %}">
+                                <i class="fa fa-plus text-success"></i>
+                                <span class="item-name">Tool Master</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% endif %}
+                {% if nav_modules_enabled.tool_calibration %}
+                <li class="nav-item">
+                    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#tool_calib" role="button" aria-expanded="false">
+                        <i class="fa fa-user-shield me-2"></i>
+                        <span class="item-name">Tool Calibration</span>
+                        <i class="fa fa-chevron-down right-icon ms-auto"></i>
+                    </a>
+
+                    <ul class="sub-nav collapse" id="tool_calib" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'tool_dashboard' %}">
+                                <i class="fa fa-plus-circle me-2 text-success"></i>
+                                <span class="item-name">Dashboard</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'tool_fixture_master_list' %}">
+                                <i class="fa fa-list text-secondary me-2"></i>
+                                <span class="item-name">Tool List</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'completed_calibration_list' %}">
+                                <i class="fa fa-check-circle text-success me-2"></i>
+                                <span class="item-name">Completed Calibrations</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'service_calibrations' %}">
+                                <i class="fa fa-tools text-warning me-2"></i>
+                                <span class="item-name">Service Calibrations</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'reject_calibrations' %}">
+                                <i class="fa fa-times-circle text-danger me-2"></i>
+                                <span class="item-name">Rejected Calibrations</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% endif %}
+                <!-- OEE Report Section -->
+                {% if nav_modules_enabled.report %}
+                <li class="nav-item">
+                    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-oee" role="button" aria-expanded="false">
+                        <i class="fa fa-chart-pie me-2"></i>
+                        <span class="item-name">Report</span>
+                        <i class="fa fa-chevron-down right-icon ms-auto"></i>
+                    </a>
+
+                    <ul class="sub-nav collapse" id="menu-oee" data-bs-parent="#sidebar-menu">
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'wipreport' %}">
+                                <i class="fa fa-receipt text-info me-2"></i>
+                                <span class="item-name">Workorder Report</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'heattreatmentreport' %}">
+                                <i class="fa fa-fire text-danger me-2"></i>
+                                <span class="item-name">Heattreatment Report</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'oeereport' %}">
+                                <i class="fa fa-clock text-warning me-2"></i>
+                                <span class="item-name">OEE Shiftwise Report</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'oeedailyreport' %}">
+                                <i class="fa fa-calendar-day text-primary me-2"></i>
+                                <span class="item-name">OEE Daily Report</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'unplannedlist' %}">
+                                <i class="fa fa-exclamation-triangle text-danger me-2"></i>
+                                <span class="item-name">Downtime Report</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'wip_report_detail' %}">
+                                <i class="fa fa-calendar-day text-primary me-2"></i>
+                                <span class="item-name">WIP Report</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'asspack' %}">
+                                <i class="fa fa-boxes-packing text-success me-2"></i>
+                                <span class="item-name">Packing & Assembly Report</span>
+                            </a>
+                        </li>
+
+                    </ul>
+                </li>
+                {% endif %}
+                {% if nav_modules_enabled.traceability %}
+                <li class="nav-item">
+                    <a class="nav-link" data-bs-toggle="collapse" href="#menu-trace" role="button" aria-expanded="false" aria-controls="menu-trace">
+                        <i class="fa fa-project-diagram"></i>
+                        <span class="item-name">Traceability</span>
+                        <i class="right-icon fa fa-chevron-down"></i>
+                    </a>
+                    <ul class="sub-nav collapse" id="menu-trace" data-bs-parent="#sidebar-menu">
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'revtrace' %}">
+                                <i class="fa fa-receipt text-info"></i>
+                                <span class="item-name">Reverse Traceability</span>
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                {% endif %}
+                {% endif %}
 
             </ul>
         </div>
-
         <div class="sidebar-footer"></div>
 </aside>

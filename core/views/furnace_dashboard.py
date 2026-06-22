@@ -14,6 +14,10 @@ FURNACE_STATUS_IDLE = "IDLE"
 FURNACE_STATUS_BREAKDOWN = "BREAKDOWN"
 DATA_STALE_HOURS = 48
 
+_TOPIC_SQF_RE = re.compile(r"factory/opcua/SQF[-_]?(\d+)", re.I)
+_TAG_SQF_RE = re.compile(r"^SQF(\d+)_", re.I)
+_SCANNED_SQF_RE = re.compile(r"^SQF[-_]?(\d+)", re.I)
+
 
 def get_plant_code(request):
     """Retrieve plant code from session or query string."""
@@ -47,6 +51,87 @@ def _machine_to_scanned_name(machine_id):
     if not match:
         return machine_id
     return f"SQF-{int(match.group(1)):02d}"
+
+
+def _machine_display_label(machine_id):
+    match = re.match(r"^SQF(\d+)$", _normalize_machine_id(machine_id))
+    if match:
+        return f"SQF-{int(match.group(1))}"
+    return machine_id
+
+
+def _sqf_number_from_topic(topic):
+    if not topic:
+        return None
+    match = _TOPIC_SQF_RE.search(str(topic))
+    return int(match.group(1)) if match else None
+
+
+def _sqf_number_from_tag(tag):
+    if not tag:
+        return None
+    match = _TAG_SQF_RE.match(str(tag))
+    return int(match.group(1)) if match else None
+
+
+def _sqf_number_from_scanned_name(name):
+    if not name:
+        return None
+    match = _SCANNED_SQF_RE.match(str(name).strip())
+    return int(match.group(1)) if match else None
+
+
+def _discover_sqf_machines(db, max_time_ms=8000):
+    """
+    Discover SQF furnace numbers present in this plant's MongoDB.
+    Uses sqf_data topics/names and heat_treatment scanned_machine values.
+    """
+    numbers = set()
+    sqf_col = _get_sqf_collection(db)
+
+    try:
+        topics = sqf_col.distinct(
+            "topic",
+            {"topic": {"$regex": r"factory/opcua/SQF", "$options": "i"}},
+            maxTimeMS=max_time_ms,
+        )
+        for topic in topics:
+            n = _sqf_number_from_topic(topic)
+            if n:
+                numbers.add(n)
+    except Exception:
+        pass
+
+    try:
+        for doc in _scan_recent_docs(sqf_col, limit=8000, max_time_ms=max_time_ms):
+            n = _sqf_number_from_topic(doc.get("topic"))
+            if n:
+                numbers.add(n)
+            record = _record_from_doc(doc)
+            if record:
+                n = _sqf_number_from_tag(record.get("name"))
+                if n:
+                    numbers.add(n)
+    except Exception:
+        pass
+
+    try:
+        if "heat_treatment" in set(db.list_collection_names()):
+            scanned = db["heat_treatment"].distinct(
+                "scanned_machine",
+                {"scanned_machine": {"$regex": r"^SQF", "$options": "i"}},
+                maxTimeMS=max_time_ms,
+            )
+            for name in scanned:
+                n = _sqf_number_from_scanned_name(name)
+                if n:
+                    numbers.add(n)
+    except Exception:
+        pass
+
+    if not numbers:
+        return ["SQF1"]
+    return [f"SQF{n}" for n in sorted(numbers)]
 
 
 def _parse_timestamp(value):
@@ -161,8 +246,8 @@ def _canonical_tag_name(tag, machine_id, tag_set, bare_suffixes):
     return None
 
 
-def _scan_recent_docs(collection, limit=12000, max_time_ms=25000):
-    projection = {
+def _doc_projection():
+    return {
         "message": 1,
         "name": 1,
         "value": 1,
@@ -171,12 +256,53 @@ def _scan_recent_docs(collection, limit=12000, max_time_ms=25000):
         "server": 1,
         "topic": 1,
     }
+
+
+def _scan_recent_docs(collection, limit=12000, max_time_ms=25000):
     return list(
-        collection.find({}, projection)
+        collection.find({}, _doc_projection())
         .sort("_id", -1)
         .limit(limit)
         .max_time_ms(max_time_ms)
     )
+
+
+def _scan_machine_docs(collection, machine_id, limit=2500, max_time_ms=15000):
+    """Fetch recent docs for one SQF — topic-filtered when possible (faster)."""
+    machine_id = _normalize_machine_id(machine_id)
+    topics = list(_machine_topics(machine_id))
+    projection = _doc_projection()
+
+    if topics:
+        try:
+            docs = list(
+                collection.find({"topic": {"$in": topics}}, projection)
+                .sort("_id", -1)
+                .limit(limit)
+                .max_time_ms(max_time_ms)
+            )
+            if docs:
+                return docs
+        except Exception:
+            pass
+
+    prefix = f"{machine_id}_"
+    try:
+        docs = list(
+            collection.find(
+                {"message.name": {"$regex": f"^{re.escape(prefix)}", "$options": "i"}},
+                projection,
+            )
+            .sort("_id", -1)
+            .limit(limit)
+            .max_time_ms(max_time_ms)
+        )
+        if docs:
+            return docs
+    except Exception:
+        pass
+
+    return _scan_recent_docs(collection, limit=limit, max_time_ms=max_time_ms)
 
 
 def _extract_latest_from_scan(docs, tag_names, machine_id=None, topics=None):
@@ -335,7 +461,38 @@ def _pick_tag_value(records, tag_variants, default=0):
 def furnace_dashboard(request):
     """Main view for the SQF Furnace Monitoring Dashboard."""
     plant_code = get_plant_code(request)
-    return render(request, "Furnace/dashboard.html", {"plant_code": plant_code})
+    sqf_machines = []
+    default_machine = "SQF1"
+
+    if plant_code:
+        try:
+            db = get_db_connection_machine(plant_code)
+            machine_ids = _discover_sqf_machines(db)
+            requested = _normalize_machine_id(request.GET.get("machine"))
+            default_machine = requested if requested in machine_ids else machine_ids[0]
+            sqf_machines = [
+                {
+                    "id": machine_id,
+                    "label": _machine_display_label(machine_id),
+                    "selected": machine_id == default_machine,
+                }
+                for machine_id in machine_ids
+            ]
+        except Exception:
+            sqf_machines = [{"id": "SQF1", "label": "SQF-1", "selected": True}]
+            default_machine = "SQF1"
+    else:
+        sqf_machines = [{"id": "SQF1", "label": "SQF-1", "selected": True}]
+
+    return render(
+        request,
+        "Furnace/dashboard.html",
+        {
+            "plant_code": plant_code,
+            "sqf_machines": sqf_machines,
+            "default_machine": default_machine,
+        },
+    )
 
 
 @csrf_exempt
@@ -356,6 +513,7 @@ def furnace_dashboard_data(request):
         db = get_db_connection_machine(plant_code)
         sqf_data = _get_sqf_collection(db)
         heat_treatment = db["heat_treatment"]
+        machine_id = _normalize_machine_id(machine_id)
         machine_topics = _machine_topics(machine_id)
         base_tag_suffixes = {
             "FURNACE_TEMP_PV": ["FURNACE_TEMP_PV"],
@@ -389,7 +547,7 @@ def furnace_dashboard_data(request):
             tag_lookup[canonical] = [canonical, a_tag]
             canonical_tags.extend([canonical, a_tag])
 
-        recent_docs = _scan_recent_docs(sqf_data)
+        recent_docs = _scan_machine_docs(sqf_data, machine_id)
         records = _extract_latest_from_scan(
             recent_docs,
             canonical_tags,

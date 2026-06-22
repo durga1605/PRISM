@@ -1,6 +1,7 @@
 """Custom context processors for Django templates."""
 
 from core.nav_module_settings import get_enabled_map, is_nav_admin
+from core.utils import normalize_role_id, sync_session_role
 
 
 def custom_context(request):
@@ -28,8 +29,9 @@ def employee_name(request):
 def user_role(request):
     """
     Adds the user's role_id from the session to the template context.
+    Syncs from MongoDB so admin (role 2) is recognized after assignment.
     """
-    return {"role_id": request.session.get("role_id")}
+    return {"role_id": sync_session_role(request)}
 
 
 def plant_code(request):
@@ -59,8 +61,11 @@ def nav_modules(request):
     """Navbar module toggles from Module Settings (per plant)."""
 
     plant_code = request.session.get("plant_code", "") or ""
-    role_id = request.session.get("role_id", "")
+    role_id = sync_session_role(request)
+    enabled = get_enabled_map(plant_code)
+    if is_nav_admin(role_id):
+        enabled = {key: True for key in enabled}
     return {
-        "nav_modules_enabled": get_enabled_map(plant_code),
+        "nav_modules_enabled": enabled,
         "is_nav_admin": is_nav_admin(role_id),
     }

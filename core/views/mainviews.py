@@ -16,7 +16,37 @@ from django.shortcuts import redirect, render
 from pymongo import errors as pymongo_errors
 
 from core.mongo_connection import get_db_connection_machine
-from core.utils import log_event
+from core.utils import log_event, normalize_role_id, resolve_login_role_id
+
+# Plants that share the COE (002) MongoDB / access profile.
+PLANT_CODE_ALIASES = {
+    "002": "002",
+    "045": "002",
+}
+COE_ROLE_ID = "9"
+
+
+def resolve_plant_code(plant_code):
+    """Map AMS location codes to the plant code used for DB access."""
+    code = str(plant_code or "").strip()
+    if not code:
+        return code
+    normalized = code.zfill(3) if code.isdigit() else code
+    return PLANT_CODE_ALIASES.get(normalized, code)
+
+
+def is_coe_plant(plant_code):
+    """True for AMS location codes that map to COE (002 / 045)."""
+    code = str(plant_code or "").strip()
+    if not code:
+        return False
+    normalized = code.zfill(3) if code.isdigit() else code
+    return normalized in PLANT_CODE_ALIASES
+
+
+def default_role_for_new_user(ams_plant_code):
+    """Default role for first-time login (no employee record yet). COE → 9."""
+    return COE_ROLE_ID if is_coe_plant(ams_plant_code) else "1"
 
 
 def SignOut(request):
@@ -123,8 +153,9 @@ def SignIn(request):
                     "email": auth_status.get("email_id"),
                 }
 
-                # Save plant_code in session
-                plant_code = user_data["plant"]["code"]
+                # Save plant_code in session (045 and 002 both use COE / 002 DB)
+                ams_plant_code = user_data["plant"]["code"]
+                plant_code = resolve_plant_code(ams_plant_code)
                 request.session["plant_code"] = plant_code
 
                 if not plant_code:
@@ -152,7 +183,6 @@ def SignIn(request):
                     )
 
                 try:
-                    # Attempt DB connection
                     db = get_db_connection_machine(plant_code)
 
                     collection = db["users"]
@@ -167,20 +197,20 @@ def SignIn(request):
                         )
                         request.session["employee_name"] = user_data["employee_name"]
 
-                        emp = employee_collection.find_one(
-                            {"employee_code": employee_code}
-                        )
-                        if emp and "role_id" in emp:
-                            request.session["role_id"] = emp["role_id"]
+                        resolved_role = resolve_login_role_id(db, employee_code)
+                        if resolved_role:
+                            request.session["role_id"] = resolved_role
                             log_event(
                                 request,
                                 0,
-                                f"Retrieved role_id {emp['role_id']} for {employee_code}",
+                                f"Retrieved role_id {resolved_role} for {employee_code}",
                                 username=employee_code,
                                 name=auth_status.get("employeename", "---"),
                             )
+                        else:
+                            request.session.pop("role_id", None)
 
-                        # Update employee details safely
+                        # Update profile fields only — never change role_id for existing users.
                         update_data = {
                             "plant": user_data["plant"],
                             "department": user_data["department"],
@@ -200,7 +230,8 @@ def SignIn(request):
                         )
 
                     else:
-                        # Insert new user
+                        # First login — no users record yet; assign default role (9 for 045/002).
+                        new_role_id = default_role_for_new_user(ams_plant_code)
                         user_id = collection.insert_one(
                             {
                                 "username": employee_code,
@@ -212,7 +243,7 @@ def SignIn(request):
                             {
                                 "employee_code": employee_code,
                                 "employee_name": user_data["employee_name"],
-                                "role_id": "1",
+                                "role_id": new_role_id,
                                 "plant": user_data["plant"],
                                 "department": user_data["department"],
                                 "division": user_data["division"],
@@ -233,7 +264,7 @@ def SignIn(request):
 
                         request.session["user_id"] = str(user_id)
                         request.session["employee_name"] = user_data["employee_name"]
-                        request.session["role_id"] = "1"
+                        request.session["role_id"] = normalize_role_id(new_role_id)
                         log_event(
                             request,
                             1,
@@ -259,8 +290,9 @@ def SignIn(request):
                     return render(request, "Authpage/authenticationpage.html")
 
                 # Role-based redirection
-                role_id = str(request.session.get("role_id", "1"))
-                if role_id == "2":  # Admin
+                role_id = normalize_role_id(request.session.get("role_id")) or "1"
+
+                if role_id == "2":
                     response = redirect("plant_data_screen")
                 elif role_id == "1":  # Regular user
                     response = redirect("auth")

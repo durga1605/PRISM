@@ -14,7 +14,7 @@
 
 {% block body %}
 
-<div id="furnace-dashboard-meta" data-api-url="{% url 'furnace_dashboard_data' %}" data-plant-code="{{ plant_code }}"></div>
+<div id="furnace-dashboard-meta" data-api-url="{% url 'furnace_dashboard_data' %}" data-plant-code="{{ plant_code }}" data-default-machine="{{ default_machine }}"></div>
 
 
 
@@ -44,15 +44,11 @@
 
             <select id="machine_select" class="form-select form-select-sm" style="width: 150px;">
 
+                {% for machine in sqf_machines %}
+                <option value="{{ machine.id }}" {% if machine.selected %} selected{% endif %}>{{ machine.label }}</option>
+                {% empty %}
                 <option value="SQF1" selected>SQF-1</option>
-
-                <option value="SQF2">SQF-2</option>
-
-                <option value="SQF3">SQF-3</option>
-
-                <option value="SQF4">SQF-4</option>
-
-                <option value="SQF5">SQF-5</option>
+                {% endfor %}
 
             </select>
 
@@ -66,289 +62,307 @@
 
 
 
-    <div class="row g-3 mb-3 kpi-row">
+    <div class="dashboard-content" id="dashboard_content">
 
-        <div class="col-md-2 col-sm-6">
+        <div id="dashboard_loading" class="dashboard-loading" aria-hidden="true" aria-live="polite">
 
-            <div class="kpi-card">
+            <div class="dashboard-loading-panel">
 
-                <div class="kpi-label">Furnace Temp (PV)</div>
+                <div class="dashboard-loading-spinner" role="status"></div>
 
-                <div class="kpi-value"><span id="kpi_temp_pv">0.0</span><span class="kpi-unit">°C</span></div>
-
-            </div>
-
-        </div>
-
-        <div class="col-md-2 col-sm-6">
-
-            <div class="kpi-card">
-
-                <div class="kpi-label">Temp Setpoint (SP)</div>
-
-                <div class="kpi-value"><span id="kpi_temp_sp">0.0</span><span class="kpi-unit">°C</span></div>
+                <p class="dashboard-loading-text">Loading furnace data…</p>
 
             </div>
 
         </div>
 
-        <div class="col-md-2 col-sm-6">
 
-            <div class="kpi-card">
 
-                <div class="kpi-label">Carbon Potential (PV)</div>
+        <div class="row g-3 mb-3 kpi-row">
 
-                <div class="kpi-value"><span id="kpi_cp_pv">0.0</span><span class="kpi-unit">%</span></div>
+            <div class="col-md-2 col-sm-6">
 
-            </div>
+                <div class="kpi-card">
 
-        </div>
+                    <div class="kpi-label">Furnace Temp (PV)</div>
 
-        <div class="col-md-2 col-sm-6">
-
-            <div class="kpi-card">
-
-                <div class="kpi-label">CP Setpoint (SP)</div>
-
-                <div class="kpi-value"><span id="kpi_cp_sp">0.0</span><span class="kpi-unit">%</span></div>
-
-            </div>
-
-        </div>
-
-        <div class="col-md-2 col-sm-6">
-
-            <div class="kpi-card">
-
-                <div class="kpi-label">Oil Temp Left</div>
-
-                <div class="kpi-value"><span id="kpi_oil_l_pv">0.0</span><span class="kpi-unit">°C</span></div>
-
-            </div>
-
-        </div>
-
-        <div class="col-md-2 col-sm-6">
-
-            <div class="kpi-card">
-
-                <div class="kpi-label">Oil Temp Right</div>
-
-                <div class="kpi-value"><span id="kpi_oil_r_pv">0.0</span><span class="kpi-unit">°C</span></div>
-
-            </div>
-
-        </div>
-
-        <div class="col-md-2 col-sm-6">
-
-            <div class="kpi-card">
-
-                <div class="kpi-label">Oil Temp SP</div>
-
-                <div class="kpi-value"><span id="kpi_oil_sp">0.0</span><span class="kpi-unit">°C</span></div>
-
-            </div>
-
-        </div>
-
-        <div class="col-md-2 col-sm-6">
-
-            <div class="kpi-card">
-
-                <div class="kpi-label">Agitator Speed (PV)</div>
-
-                <div class="kpi-value"><span id="kpi_agit_pv">0.0</span><span class="kpi-unit">RPM</span></div>
-
-            </div>
-
-        </div>
-
-        <div class="col-md-2 col-sm-6">
-
-            <div class="kpi-card">
-
-                <div class="kpi-label">Agitator Speed (SP)</div>
-
-                <div class="kpi-value"><span id="kpi_agit_sp">0.0</span><span class="kpi-unit">RPM</span></div>
-
-            </div>
-
-        </div>
-
-        <div class="col-md-2 col-sm-6">
-
-            <div class="kpi-card">
-
-                <div class="kpi-label">Furnace Fan RPM</div>
-
-                <div class="kpi-value"><span id="kpi_rpm">0</span><span class="kpi-unit">RPM</span></div>
-
-            </div>
-
-        </div>
-
-        <div class="col-md-2 col-sm-6">
-
-            <div class="kpi-card">
-
-                <div class="kpi-label">Active Alarms</div>
-
-                <div class="kpi-value"><span id="active_alarm_count">0</span></div>
-
-            </div>
-
-        </div>
-
-    </div>
-
-
-
-    <div class="row dashboard-main-row">
-
-        <div class="col-xl-9 dashboard-primary">
-
-            <div class="row g-3">
-
-                <div class="col-md-4">
-
-                    <div class="chart-section chart-section--gauge gauge-card gauge-card--temp">
-
-                        <h3 class="section-title section-title--temp">Furnace Temp</h3>
-
-                        <div id="temp_gauge" class="chart-h-gauge"></div>
-
-                    </div>
-
-                </div>
-
-                <div class="col-md-4">
-
-                    <div class="chart-section chart-section--gauge gauge-card gauge-card--cp">
-
-                        <h3 class="section-title section-title--cp">Carbon Potential</h3>
-
-                        <div id="cp_gauge" class="chart-h-gauge"></div>
-
-                    </div>
-
-                </div>
-
-                <div class="col-md-4">
-
-                    <div class="chart-section chart-section--gauge gauge-card gauge-card--agit">
-
-                        <h3 class="section-title section-title--agit">Agitator Speed</h3>
-
-                        <div id="agit_gauge" class="chart-h-gauge"></div>
-
-                    </div>
+                    <div class="kpi-value"><span id="kpi_temp_pv">0.0</span><span class="kpi-unit">°C</span></div>
 
                 </div>
 
             </div>
 
+            <div class="col-md-2 col-sm-6">
 
+                <div class="kpi-card">
 
-            <div class="row g-3">
+                    <div class="kpi-label">Temp Setpoint (SP)</div>
 
-                <div class="col-lg-4">
-
-                    <div class="chart-section chart-section--trend trend-card trend-card--oil">
-                        <h3 class="section-title section-title--oil">Oil Temperature</h3>
-
-                        <div id="oil_line_chart" class="chart-h-trend"></div>
-
-                    </div>
-
-                </div>
-
-                <div class="col-lg-4">
-
-                    <div class="chart-section chart-section--trend trend-card trend-card--temp">
-                        <h3 class="section-title section-title--temp">Temp Trend</h3>
-
-                        <div id="temp_trend_chart" class="chart-h-trend"></div>
-
-                    </div>
-
-                </div>
-
-                <div class="col-lg-4">
-
-                    <div class="chart-section chart-section--trend trend-card trend-card--cp">
-                        <h3 class="section-title section-title--cp">CP Trend</h3>
-
-                        <div id="cp_trend_chart" class="chart-h-trend"></div>
-
-                    </div>
+                    <div class="kpi-value"><span id="kpi_temp_sp">0.0</span><span class="kpi-unit">°C</span></div>
 
                 </div>
 
             </div>
 
+            <div class="col-md-2 col-sm-6">
+
+                <div class="kpi-card">
+
+                    <div class="kpi-label">Carbon Potential (PV)</div>
+
+                    <div class="kpi-value"><span id="kpi_cp_pv">0.0</span><span class="kpi-unit">%</span></div>
+
+                </div>
+
+            </div>
+
+            <div class="col-md-2 col-sm-6">
+
+                <div class="kpi-card">
+
+                    <div class="kpi-label">CP Setpoint (SP)</div>
+
+                    <div class="kpi-value"><span id="kpi_cp_sp">0.0</span><span class="kpi-unit">%</span></div>
+
+                </div>
+
+            </div>
+
+            <div class="col-md-2 col-sm-6">
+
+                <div class="kpi-card">
+
+                    <div class="kpi-label">Oil Temp Left</div>
+
+                    <div class="kpi-value"><span id="kpi_oil_l_pv">0.0</span><span class="kpi-unit">°C</span></div>
+
+                </div>
+
+            </div>
+
+            <div class="col-md-2 col-sm-6">
+
+                <div class="kpi-card">
+
+                    <div class="kpi-label">Oil Temp Right</div>
+
+                    <div class="kpi-value"><span id="kpi_oil_r_pv">0.0</span><span class="kpi-unit">°C</span></div>
+
+                </div>
+
+            </div>
+
+            <div class="col-md-2 col-sm-6">
+
+                <div class="kpi-card">
+
+                    <div class="kpi-label">Oil Temp SP</div>
+
+                    <div class="kpi-value"><span id="kpi_oil_sp">0.0</span><span class="kpi-unit">°C</span></div>
+
+                </div>
+
+            </div>
+
+            <div class="col-md-2 col-sm-6">
+
+                <div class="kpi-card">
+
+                    <div class="kpi-label">Agitator Speed (PV)</div>
+
+                    <div class="kpi-value"><span id="kpi_agit_pv">0.0</span><span class="kpi-unit">RPM</span></div>
+
+                </div>
+
+            </div>
+
+            <div class="col-md-2 col-sm-6">
+
+                <div class="kpi-card">
+
+                    <div class="kpi-label">Agitator Speed (SP)</div>
+
+                    <div class="kpi-value"><span id="kpi_agit_sp">0.0</span><span class="kpi-unit">RPM</span></div>
+
+                </div>
+
+            </div>
+
+            <div class="col-md-2 col-sm-6">
+
+                <div class="kpi-card">
+
+                    <div class="kpi-label">Furnace Fan RPM</div>
+
+                    <div class="kpi-value"><span id="kpi_rpm">0</span><span class="kpi-unit">RPM</span></div>
+
+                </div>
+
+            </div>
+
+            <div class="col-md-2 col-sm-6">
+
+                <div class="kpi-card">
+
+                    <div class="kpi-label">Active Alarms</div>
+
+                    <div class="kpi-value"><span id="active_alarm_count">0</span></div>
+
+                </div>
+
+            </div>
+
+        </div>
 
 
-            <div class="row g-3">
 
-                <div class="col-lg-4">
+        <div class="row dashboard-main-row">
 
-                    <div class="chart-section chart-section--trend">
+            <div class="col-xl-9 dashboard-primary">
 
-                        <h3 class="section-title">Oil Temp Trend</h3>
+                <div class="row g-3">
 
-                        <div id="oil_trend_chart" class="chart-h-trend"></div>
+                    <div class="col-md-4">
+
+                        <div class="chart-section chart-section--gauge gauge-card gauge-card--temp">
+
+                            <h3 class="section-title section-title--temp">Furnace Temp</h3>
+
+                            <div id="temp_gauge" class="chart-h-gauge"></div>
+
+                        </div>
+
+                    </div>
+
+                    <div class="col-md-4">
+
+                        <div class="chart-section chart-section--gauge gauge-card gauge-card--cp">
+
+                            <h3 class="section-title section-title--cp">Carbon Potential</h3>
+
+                            <div id="cp_gauge" class="chart-h-gauge"></div>
+
+                        </div>
+
+                    </div>
+
+                    <div class="col-md-4">
+
+                        <div class="chart-section chart-section--gauge gauge-card gauge-card--agit">
+
+                            <h3 class="section-title section-title--agit">Agitator Speed</h3>
+
+                            <div id="agit_gauge" class="chart-h-gauge"></div>
+
+                        </div>
 
                     </div>
 
                 </div>
 
-                <div class="col-lg-4">
 
-                    <div class="chart-section chart-section--trend">
 
-                        <h3 class="section-title">RPM Trend</h3>
+                <div class="row g-3">
 
-                        <div id="rpm_trend_chart" class="chart-h-trend"></div>
+                    <div class="col-lg-4">
+
+                        <div class="chart-section chart-section--trend trend-card trend-card--oil">
+                            <h3 class="section-title section-title--oil">Oil Temperature</h3>
+
+                            <div id="oil_line_chart" class="chart-h-trend"></div>
+
+                        </div>
+
+                    </div>
+
+                    <div class="col-lg-4">
+
+                        <div class="chart-section chart-section--trend trend-card trend-card--temp">
+                            <h3 class="section-title section-title--temp">Temp Trend</h3>
+
+                            <div id="temp_trend_chart" class="chart-h-trend"></div>
+
+                        </div>
+
+                    </div>
+
+                    <div class="col-lg-4">
+
+                        <div class="chart-section chart-section--trend trend-card trend-card--cp">
+                            <h3 class="section-title section-title--cp">CP Trend</h3>
+
+                            <div id="cp_trend_chart" class="chart-h-trend"></div>
+
+                        </div>
 
                     </div>
 
                 </div>
 
-                <div class="col-lg-4">
 
-                    <div class="chart-section panel-compact agitator-panel">
 
-                        <h3 class="section-title">Agitator RPM Details</h3>
+                <div class="row g-3">
 
-                        <div class="table-responsive table-compact-wrap">
-                            <table class="dashboard-table dashboard-table--compact">
+                    <div class="col-lg-4">
 
-                                <thead>
+                        <div class="chart-section chart-section--trend">
 
-                                    <tr>
+                            <h3 class="section-title">Oil Temp Trend</h3>
 
-                                        <th>Description</th>
+                            <div id="oil_trend_chart" class="chart-h-trend"></div>
 
-                                        <th>SP</th>
+                        </div>
 
-                                        <th>PV</th>
+                    </div>
 
-                                        <th>Deviation</th>
+                    <div class="col-lg-4">
 
-                                    </tr>
+                        <div class="chart-section chart-section--trend">
 
-                                </thead>
+                            <h3 class="section-title">RPM Trend</h3>
 
-                                <tbody id="agitator_table_body">
+                            <div id="rpm_trend_chart" class="chart-h-trend"></div>
 
-                                    <tr>
-                                        <td colspan="4">Loading...</td>
-                                    </tr>
+                        </div>
 
-                                </tbody>
+                    </div>
 
-                            </table>
+                    <div class="col-lg-4">
+
+                        <div class="chart-section panel-compact agitator-panel">
+
+                            <h3 class="section-title">Agitator RPM Details</h3>
+
+                            <div class="table-responsive table-compact-wrap">
+                                <table class="dashboard-table dashboard-table--compact">
+
+                                    <thead>
+
+                                        <tr>
+
+                                            <th>Description</th>
+
+                                            <th>SP</th>
+
+                                            <th>PV</th>
+
+                                            <th>Deviation</th>
+
+                                        </tr>
+
+                                    </thead>
+
+                                    <tbody id="agitator_table_body">
+
+                                        <tr>
+                                            <td colspan="4">Loading...</td>
+                                        </tr>
+
+                                    </tbody>
+
+                                </table>
+                            </div>
+
                         </div>
 
                     </div>
@@ -357,47 +371,127 @@
 
             </div>
 
-        </div>
 
 
+            <div class="col-xl-3 dashboard-sidebar">
 
-        <div class="col-xl-3 dashboard-sidebar">
+                <div class="chart-section panel-compact alarm-panel">
 
-            <div class="chart-section panel-compact alarm-panel">
+                    <h3 class="section-title">Active Alarms</h3>
 
-                <h3 class="section-title">Active Alarms</h3>
+                    <div id="alarm_panel" class="alarm-panel-list">
 
-                <div id="alarm_panel" class="alarm-panel-list">
+                        <div id="alarm_card_Alarm1" class="alarm-card normal">
 
-                    <div id="alarm_card_Alarm1" class="alarm-card normal">
+                            <span class="alarm-name">Alarm 1</span>
 
-                        <span class="alarm-name">Alarm 1</span>
+                            <span class="alarm-value">0</span>
 
-                        <span class="alarm-value">0</span>
+                        </div>
+
+                        <div id="alarm_card_Alarm2" class="alarm-card normal">
+
+                            <span class="alarm-name">Alarm 2</span>
+
+                            <span class="alarm-value">0</span>
+
+                        </div>
+
+                        <div id="alarm_card_Alarm3" class="alarm-card normal">
+
+                            <span class="alarm-name">Alarm 3</span>
+
+                            <span class="alarm-value">0</span>
+
+                        </div>
+
+                        <div id="alarm_card_Alarm4" class="alarm-card normal">
+
+                            <span class="alarm-name">Alarm 4</span>
+
+                            <span class="alarm-value">0</span>
+
+                        </div>
 
                     </div>
 
-                    <div id="alarm_card_Alarm2" class="alarm-card normal">
+                </div>
 
-                        <span class="alarm-name">Alarm 2</span>
 
-                        <span class="alarm-value">0</span>
+
+                <div class="batch-info-card mt-3">
+
+                    <h3 class="section-title">Current Batch Info</h3>
+
+                    <div class="batch-info-item">
+
+                        <span class="batch-info-label">Charge Number</span>
+
+                        <span class="batch-info-val" id="batch_charge_no">N/A</span>
 
                     </div>
 
-                    <div id="alarm_card_Alarm3" class="alarm-card normal">
+                    <div class="batch-info-item">
 
-                        <span class="alarm-name">Alarm 3</span>
+                        <span class="batch-info-label">Work Orders</span>
 
-                        <span class="alarm-value">0</span>
+                        <span class="batch-info-val" id="batch_work_orders">-</span>
 
                     </div>
 
-                    <div id="alarm_card_Alarm4" class="alarm-card normal">
+                    <div class="batch-info-item">
 
-                        <span class="alarm-name">Alarm 4</span>
+                        <span class="batch-info-label">Batch Details</span>
 
-                        <span class="alarm-value">0</span>
+                        <span class="batch-info-val" id="batch_details">-</span>
+
+                    </div>
+
+                    <div class="batch-info-item">
+
+                        <span class="batch-info-label">Furnace Name</span>
+
+                        <span class="batch-info-val" id="batch_furnace_name">-</span>
+
+                    </div>
+
+                    <div class="batch-info-item">
+
+                        <span class="batch-info-label">Start Time</span>
+
+                        <span class="batch-info-val" id="batch_start_time">-</span>
+
+                    </div>
+
+                    <div class="batch-info-item">
+
+                        <span class="batch-info-label">End Time</span>
+
+                        <span class="batch-info-val" id="batch_end_time">-</span>
+
+                    </div>
+
+                    <div class="batch-info-item">
+
+                        <span class="batch-info-label">Current Temp</span>
+
+                        <span class="batch-info-val" id="batch_curr_temp">-- °C</span>
+
+                    </div>
+
+                    <div class="batch-info-item">
+
+                        <span class="batch-info-label">Current CP</span>
+
+                        <span class="batch-info-val" id="batch_curr_cp">-- %</span>
+
+                    </div>
+
+                    <div class="batch-info-item">
+
+                        <span class="batch-info-label">Current RPM</span>
+
+                        <span class="batch-info-val" id="batch_curr_rpm">-- RPM</span>
 
                     </div>
 
@@ -405,89 +499,9 @@
 
             </div>
 
-
-
-            <div class="batch-info-card mt-3">
-
-                <h3 class="section-title">Current Batch Info</h3>
-
-                <div class="batch-info-item">
-
-                    <span class="batch-info-label">Charge Number</span>
-
-                    <span class="batch-info-val" id="batch_charge_no">N/A</span>
-
-                </div>
-
-                <div class="batch-info-item">
-
-                    <span class="batch-info-label">Work Orders</span>
-
-                    <span class="batch-info-val" id="batch_work_orders">-</span>
-
-                </div>
-
-                <div class="batch-info-item">
-
-                    <span class="batch-info-label">Batch Details</span>
-
-                    <span class="batch-info-val" id="batch_details">-</span>
-
-                </div>
-
-                <div class="batch-info-item">
-
-                    <span class="batch-info-label">Furnace Name</span>
-
-                    <span class="batch-info-val" id="batch_furnace_name">-</span>
-
-                </div>
-
-                <div class="batch-info-item">
-
-                    <span class="batch-info-label">Start Time</span>
-
-                    <span class="batch-info-val" id="batch_start_time">-</span>
-
-                </div>
-
-                <div class="batch-info-item">
-
-                    <span class="batch-info-label">End Time</span>
-
-                    <span class="batch-info-val" id="batch_end_time">-</span>
-
-                </div>
-
-                <div class="batch-info-item">
-
-                    <span class="batch-info-label">Current Temp</span>
-
-                    <span class="batch-info-val" id="batch_curr_temp">-- °C</span>
-
-                </div>
-
-                <div class="batch-info-item">
-
-                    <span class="batch-info-label">Current CP</span>
-
-                    <span class="batch-info-val" id="batch_curr_cp">-- %</span>
-
-                </div>
-
-                <div class="batch-info-item">
-
-                    <span class="batch-info-label">Current RPM</span>
-
-                    <span class="batch-info-val" id="batch_curr_rpm">-- RPM</span>
-
-                </div>
-
-            </div>
-
         </div>
 
-    </div>
+    </div><!-- /.dashboard-content -->
 
 </div>
 

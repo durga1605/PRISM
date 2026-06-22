@@ -3,6 +3,7 @@
 from django.core.cache import cache
 
 from core.mongo_connection import get_db_connection_machine
+from core.utils import normalize_role_id
 from core.nav_modules import (
     COSTING_MODULE,
     LEGACY_COSTING_KEYS,
@@ -124,8 +125,12 @@ def ensure_nav_modules_seeded(db):
             },
             upsert=True,
         )
-    _merge_legacy_keys(col, _base_enabled_map(), LEGACY_COSTING_KEYS, "costing", _costing_module())
-    _merge_legacy_keys(col, _base_enabled_map(), LEGACY_SETTINGS_KEYS, "settings", _settings_module())
+    _merge_legacy_keys(
+        col, _base_enabled_map(), LEGACY_COSTING_KEYS, "costing", _costing_module()
+    )
+    _merge_legacy_keys(
+        col, _base_enabled_map(), LEGACY_SETTINGS_KEYS, "settings", _settings_module()
+    )
 
 
 def migrate_legacy_modules(col, enabled):
@@ -243,11 +248,13 @@ def set_module_enabled(plant_code, module_key, enabled, employee_code=""):
 
 def is_nav_admin(role_id):
     """Is Nav Admin."""
-    return str(role_id or "") == ADMIN_ROLE_ID
+    return normalize_role_id(role_id) == ADMIN_ROLE_ID
 
 
 def module_visible(enabled_map, role_id, module_key):
     """Module Visible."""
+    if is_nav_admin(normalize_role_id(role_id)):
+        return True
     module_key = _normalize_module_key(module_key)
     if module_key == "settings":
         return True

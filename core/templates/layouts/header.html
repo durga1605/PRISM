@@ -44,8 +44,7 @@
                         </span>
                         <input type="search" class="form-control" placeholder="Search...">
                     </div> -->
-      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarSupportedContent"
-        aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarSupportedContent" aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
         <span class="navbar-toggler-icon">
           <span class="mt-2 navbar-toggler-bar bar1"></span>
           <span class="navbar-toggler-bar bar2"></span>
@@ -61,7 +60,7 @@
               <span class="d-none d-md-inline ms-1"></span>
             </a>
           </li>
-          {% elif role_id == "2" %}
+          {% elif is_nav_admin %}
           <li class="nav-item">
             <a class="nav-link" href="{% url 'plant_data_screen' %}">
               <i class="fas fa-home text-primary"></i>
@@ -73,20 +72,13 @@
 
 
           <li class="nav-item dropdown">
-            <a class="py-0 nav-link d-flex align-items-center" href="#" id="navbarDropdown" role="button"
-              data-bs-toggle="dropdown" aria-expanded="false">
-              <img src="{% static 'assets/images/avatars/user.png' %}" alt="User-Profile"
-                class="theme-color-default-img img-fluid avatar avatar-50 avatar-rounded" />
-              <img src="{% static 'assets/images/avatars/avtar_1.png' %}" alt="User-Profile"
-                class="theme-color-purple-img img-fluid avatar avatar-50 avatar-rounded" />
-              <img src="{% static 'assets/images/avatars/avtar_2.png' %}" alt="User-Profile"
-                class="theme-color-blue-img img-fluid avatar avatar-50 avatar-rounded" />
-              <img src="{% static 'assets/images/avatars/avtar_4.png' %}" alt="User-Profile"
-                class="theme-color-green-img img-fluid avatar avatar-50 avatar-rounded" />
-              <img src="{% static 'assets/images/avatars/avtar_5.png' %}" alt="User-Profile"
-                class="theme-color-yellow-img img-fluid avatar avatar-50 avatar-rounded" />
-              <img src="{% static 'assets/images/avatars/avtar_3.png' %}" alt="User-Profile"
-                class="theme-color-pink-img img-fluid avatar avatar-50 avatar-rounded" />
+            <a class="py-0 nav-link d-flex align-items-center" href="#" id="navbarDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+              <img src="{% static 'assets/images/avatars/user.png' %}" alt="User-Profile" class="theme-color-default-img img-fluid avatar avatar-50 avatar-rounded" />
+              <img src="{% static 'assets/images/avatars/avtar_1.png' %}" alt="User-Profile" class="theme-color-purple-img img-fluid avatar avatar-50 avatar-rounded" />
+              <img src="{% static 'assets/images/avatars/avtar_2.png' %}" alt="User-Profile" class="theme-color-blue-img img-fluid avatar avatar-50 avatar-rounded" />
+              <img src="{% static 'assets/images/avatars/avtar_4.png' %}" alt="User-Profile" class="theme-color-green-img img-fluid avatar avatar-50 avatar-rounded" />
+              <img src="{% static 'assets/images/avatars/avtar_5.png' %}" alt="User-Profile" class="theme-color-yellow-img img-fluid avatar avatar-50 avatar-rounded" />
+              <img src="{% static 'assets/images/avatars/avtar_3.png' %}" alt="User-Profile" class="theme-color-pink-img img-fluid avatar avatar-50 avatar-rounded" />
               <div class="caption ms-3 d-none d-md-block">
                 <h6 class="mb-0 caption-title">
                   {% if employee_name %}{{ employee_name }}{% endif %}
@@ -124,18 +116,12 @@
       </div>
     </div>
     <div class="iq-header-img">
-      <img src="{% static 'assets/images/dashboard/top-header.png' %}" alt="header"
-        class="theme-color-default-img img-fluid w-100 animated-scaleX header-theme-banner-img" />
-      <img src="{% static 'assets/images/dashboard/top-header1.png' %}" alt="header"
-        class="theme-color-purple-img img-fluid w-100 animated-scaleX header-theme-banner-img" />
-      <img src="{% static 'assets/images/dashboard/top-header2.png' %}" alt="header"
-        class="theme-color-blue-img img-fluid w-100 animated-scaleX header-theme-banner-img" />
-      <img src="{% static 'assets/images/dashboard/top-header3.png' %}" alt="header"
-        class="theme-color-green-img img-fluid w-100 animated-scaleX header-theme-banner-img" />
-      <img src="{% static 'assets/images/dashboard/top-header4.png' %}" alt="header"
-        class="theme-color-yellow-img img-fluid w-100 animated-scaleX header-theme-banner-img" />
-      <img src="{% static 'assets/images/dashboard/top-header5.png' %}" alt="header"
-        class="theme-color-pink-img img-fluid w-100 animated-scaleX header-theme-banner-img" />
+      <img src="{% static 'assets/images/dashboard/top-header.png' %}" alt="header" class="theme-color-default-img img-fluid w-100 animated-scaleX header-theme-banner-img" />
+      <img src="{% static 'assets/images/dashboard/top-header1.png' %}" alt="header" class="theme-color-purple-img img-fluid w-100 animated-scaleX header-theme-banner-img" />
+      <img src="{% static 'assets/images/dashboard/top-header2.png' %}" alt="header" class="theme-color-blue-img img-fluid w-100 animated-scaleX header-theme-banner-img" />
+      <img src="{% static 'assets/images/dashboard/top-header3.png' %}" alt="header" class="theme-color-green-img img-fluid w-100 animated-scaleX header-theme-banner-img" />
+      <img src="{% static 'assets/images/dashboard/top-header4.png' %}" alt="header" class="theme-color-yellow-img img-fluid w-100 animated-scaleX header-theme-banner-img" />
+      <img src="{% static 'assets/images/dashboard/top-header5.png' %}" alt="header" class="theme-color-pink-img img-fluid w-100 animated-scaleX header-theme-banner-img" />
     </div>
   </div>
   <!-- Nav Header Component End -->
