@@ -17,10 +17,12 @@ from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 
+from core.decorators.plant_access import block_if_readonly_view, require_home_plant_write
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
 
 
+@block_if_readonly_view
 def tool_fixture_master_add(request):
     """Tool Fixture Master Add."""
     plant_code = request.session.get("plant_code")
@@ -253,6 +255,7 @@ def tool_fixture_master_list(request):
     )
 
 
+@block_if_readonly_view
 def tool_entry_page(request, tool_number):
     """Tool Entry Page."""
     plant_code = request.session.get("plant_code")
@@ -364,6 +367,7 @@ def tool_history_page(request, tool_number):
     )
 
 
+@block_if_readonly_view
 def tool_calibration_page(request, tool_number):
     """Tool Calibration Page."""
     plant_code = request.session.get("plant_code")
@@ -452,6 +456,7 @@ def tool_calibration_page(request, tool_number):
     )
 
 
+@require_home_plant_write
 def service_master(request):
     """Service Master."""
     plant_code = request.session.get("plant_code")
@@ -486,6 +491,7 @@ def service_master(request):
     return render(request, "ToolCalibration/serviceby_master.html")
 
 
+@require_home_plant_write
 def comments_master(request):
     """Comments Master."""
     plant_code = request.session.get("plant_code")
@@ -518,6 +524,7 @@ def comments_master(request):
     return render(request, "ToolCalibration/comment_master.html")
 
 
+@block_if_readonly_view
 def update_service(request):
     """Update Service."""
     if request.method == "POST":
@@ -535,6 +542,7 @@ def update_service(request):
         return JsonResponse({"status": "success"})
 
 
+@block_if_readonly_view
 def delete_service(request):
     """Delete Service."""
     if request.method == "POST":
@@ -549,6 +557,7 @@ def delete_service(request):
         return JsonResponse({"status": "deleted"})
 
 
+@block_if_readonly_view
 def update_comment(request):
     """Update Comment."""
     plant_code = request.session.get("plant_code")
@@ -564,6 +573,7 @@ def update_comment(request):
         return JsonResponse({"status": "updated"})
 
 
+@block_if_readonly_view
 def delete_comment(request):
     """Delete Comment."""
     plant_code = request.session.get("plant_code")
@@ -610,6 +620,7 @@ def calibration_list_by_status(request, status):
     return render(request, template_map[status])
 
 
+@require_home_plant_write
 def vendor_master(request):
     """Vendor Master."""
     plant_code = request.session.get("plant_code")
@@ -652,6 +663,7 @@ def vendor_master(request):
     return render(request, "ToolCalibration/vendor_master.html")
 
 
+@block_if_readonly_view
 def update_vendor(request):
     """Update Vendor."""
     plant_code = request.session.get("plant_code")
@@ -665,6 +677,7 @@ def update_vendor(request):
     return JsonResponse({"status": "updated"})
 
 
+@block_if_readonly_view
 def delete_vendor(request):
     """Update Vendor."""
     plant_code = request.session.get("plant_code")
@@ -675,6 +688,7 @@ def delete_vendor(request):
     return JsonResponse({"status": "deleted"})
 
 
+@require_home_plant_write
 def process_master(request):
     """Delete Vendor."""
     plant_code = request.session.get("plant_code")
@@ -717,6 +731,7 @@ def process_master(request):
     return render(request, "ToolCalibration/process_master.html")
 
 
+@block_if_readonly_view
 def update_process(request):
     """Update Process."""
     plant_code = request.session.get("plant_code")
@@ -732,6 +747,7 @@ def update_process(request):
     return JsonResponse({"status": "success"})
 
 
+@block_if_readonly_view
 def delete_process(request):
     """Delete Process."""
     plant_code = request.session.get("plant_code")
@@ -818,6 +834,7 @@ def calibration_history_by_tool(request, tool_number):
     )
 
 
+@block_if_readonly_view
 def approve_calibration(request):
     # Session-based auth
     """Approve Calibration."""
@@ -861,6 +878,7 @@ def approve_calibration(request):
     return JsonResponse({"status": "success", "approved_by": approved_by})
 
 
+@block_if_readonly_view
 def tool_fixture_master_edit(request, id):
     """Tool Fixture Master Edit."""
     plant_code = request.session.get("plant_code")

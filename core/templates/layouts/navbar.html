@@ -27,6 +27,7 @@
         <div class="sidebar-list">
             <ul class="navbar-nav iq-main-menu" id="sidebar-menu">
 
+                {% if not is_readonly_view %}
                 {% if role_id == "4" %}
                 <!-- Project Section -->
                 {% if nav_modules_enabled.project %}
@@ -1268,8 +1269,9 @@
                 </li>
                 {% endif %}
                 {% endif %}
+                {% endif %}
 
-                {% if role_id == "11"%}
+                {% if is_readonly_view or role_id == "11"%}
 
                 {% if nav_modules_enabled.dashboard %}
                 <li class="nav-item">

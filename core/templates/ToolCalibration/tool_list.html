@@ -82,16 +82,7 @@
     </div>
 </div>
 
-<div
-    id="tool-list-meta"
-    class="d-none"
-    data-user-role="{{ request.session.role_id|default:'' }}"
-    data-url-tool-fixture-list-ajax="{% url 'tool_fixture_master_list' %}?ajax=1"
-    data-url-edit-tool-tpl="{% url 'tool_fixture_master_edit' '__ID__' %}"
-    data-url-tool-entry-tpl="{% url 'tool_entry_page' '__TOOL__' %}"
-    data-url-tool-calibrate-tpl="{% url 'tool_calibration_page' '__TOOL__' %}"
-    data-url-tool-history-tpl="{% url 'tool_history_page' '__TOOL__' %}"
-></div>
+<div id="tool-list-meta" class="d-none" data-user-role="{{ request.session.role_id|default:'' }}" data-readonly-view="{{ is_readonly_view|yesno:'true,false' }}" data-url-tool-fixture-list-ajax="{% url 'tool_fixture_master_list' %}?ajax=1" data-url-edit-tool-tpl="{% url 'tool_fixture_master_edit' '__ID__' %}" data-url-tool-entry-tpl="{% url 'tool_entry_page' '__TOOL__' %}" data-url-tool-calibrate-tpl="{% url 'tool_calibration_page' '__TOOL__' %}" data-url-tool-history-tpl="{% url 'tool_history_page' '__TOOL__' %}"></div>
 {% endblock %}
 
 {% block page_scripts %}

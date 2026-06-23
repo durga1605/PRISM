@@ -53,6 +53,14 @@
       </button>
       <div class="collapse navbar-collapse" id="navbarSupportedContent">
         <ul class="mb-2 navbar-nav ms-auto align-items-center navbar-list mb-lg-0">
+          {% if is_readonly_view %}
+          <li class="nav-item">
+            <span class="badge bg-warning text-dark me-2">
+              Viewing {{ plant_name|default:plant_code }} (Read-only)
+            </span>
+          </li>
+          {% endif %}
+          {% if request.session.user_id %}
           {% if role_id == "1" %}
           <li class="nav-item">
             <a class="nav-link" href="{% url 'project_select' %}">
@@ -60,13 +68,14 @@
               <span class="d-none d-md-inline ms-1"></span>
             </a>
           </li>
-          {% elif is_nav_admin or role_id == "11" %}
+          {% else %}
           <li class="nav-item">
-            <a class="nav-link" href="{% url 'plant_data_screen' %}">
+            <a class="nav-link" href="{% url 'plant_data_screen' %}" title="Switch plant">
               <i class="fas fa-home text-primary"></i>
               <span class="d-none d-md-inline ms-1"></span>
             </a>
           </li>
+          {% endif %}
           {% endif %}
 
 

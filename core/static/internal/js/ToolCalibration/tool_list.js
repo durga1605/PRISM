@@ -1,6 +1,7 @@
 (function () {
   const meta = document.getElementById("tool-list-meta")?.dataset || {};
   const userRole = meta.userRole || "";
+  const isReadonlyView = meta.readonlyView === "true";
   const urlListAjaxBase = meta.urlToolFixtureListAjax || "";
   const urlEditTpl = meta.urlEditToolTpl || "";
   const urlEntryTpl = meta.urlToolEntryTpl || "";
@@ -123,20 +124,25 @@
         headerSort: false,
         width: 320,
         formatter: function () {
-          const showEdit = userRole === "2" || userRole === "8";
+          const showEdit =
+            !isReadonlyView && (userRole === "2" || userRole === "8");
+          const showMutating = !isReadonlyView;
 
           return `
                         <div class="d-flex gap-1 justify-content-center">
                             ${
                               showEdit
                                 ? `
-                                <button class="btn btn-sm btn-outline-warning fw-bold action-edit">
-                                    Edit
-                                </button>
+                                // <button class="btn btn-sm btn-outline-warning fw-bold action-edit">
+                                //     Edit
+                                // </button>
                             `
                                 : ""
                             }
 
+                            ${
+                              showMutating
+                                ? `
                             <button class="btn btn-sm btn-outline-primary fw-bold action-entry">
                                 Entry
                             </button>
@@ -144,6 +150,9 @@
                             <button class="btn btn-sm btn-outline-success fw-bold action-calibrate">
                                 Calibrate
                             </button>
+                            `
+                                : ""
+                            }
 
                             <button class="btn btn-sm btn-outline-info fw-bold action-history">
                                 History
@@ -156,7 +165,10 @@
           const tn = encodeURIComponent(row.tool_number || "");
 
           if (e.target.classList.contains("action-edit")) {
-            window.location.href = urlEditTpl.replace("__ID__", encodeURIComponent(String(row._id || "")));
+            window.location.href = urlEditTpl.replace(
+              "__ID__",
+              encodeURIComponent(String(row._id || "")),
+            );
           }
 
           if (e.target.classList.contains("action-entry")) {
@@ -273,16 +285,32 @@
     } else {
       table.setFilter(function (data) {
         return (
-          (data.type && data.type.toString().toLowerCase().includes(searchTerm)) ||
-          (data.process && data.process.toString().toLowerCase().includes(searchTerm)) ||
-          (data.tool_number && data.tool_number.toString().toLowerCase().includes(searchTerm)) ||
-          (data.part_no && data.part_no.toString().toLowerCase().includes(searchTerm)) ||
-          (data.issued_to && data.issued_to.toString().toLowerCase().includes(searchTerm)) ||
-          (data.vendor_name && data.vendor_name.toString().toLowerCase().includes(searchTerm)) ||
-          (data.status && data.status.toString().toLowerCase().includes(searchTerm)) ||
-          (data.calibration_months && data.calibration_months.toString().toLowerCase().includes(searchTerm)) ||
-          (data.calibration_qty && data.calibration_qty.toString().toLowerCase().includes(searchTerm)) ||
-          (data.balance_qty && data.balance_qty.toString().toLowerCase().includes(searchTerm))
+          (data.type &&
+            data.type.toString().toLowerCase().includes(searchTerm)) ||
+          (data.process &&
+            data.process.toString().toLowerCase().includes(searchTerm)) ||
+          (data.tool_number &&
+            data.tool_number.toString().toLowerCase().includes(searchTerm)) ||
+          (data.part_no &&
+            data.part_no.toString().toLowerCase().includes(searchTerm)) ||
+          (data.issued_to &&
+            data.issued_to.toString().toLowerCase().includes(searchTerm)) ||
+          (data.vendor_name &&
+            data.vendor_name.toString().toLowerCase().includes(searchTerm)) ||
+          (data.status &&
+            data.status.toString().toLowerCase().includes(searchTerm)) ||
+          (data.calibration_months &&
+            data.calibration_months
+              .toString()
+              .toLowerCase()
+              .includes(searchTerm)) ||
+          (data.calibration_qty &&
+            data.calibration_qty
+              .toString()
+              .toLowerCase()
+              .includes(searchTerm)) ||
+          (data.balance_qty &&
+            data.balance_qty.toString().toLowerCase().includes(searchTerm))
         );
       });
     }

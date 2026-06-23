@@ -16,6 +16,7 @@ from django.shortcuts import redirect, render
 from pymongo import errors as pymongo_errors
 
 from core.mongo_connection import get_db_connection_machine
+from core.plant_access import set_login_plants
 from core.utils import log_event, normalize_role_id, resolve_login_role_id
 
 # Plants that share the COE (002) MongoDB / access profile.
@@ -156,7 +157,11 @@ def SignIn(request):
                 # Save plant_code in session (045 and 002 both use COE / 002 DB)
                 ams_plant_code = user_data["plant"]["code"]
                 plant_code = resolve_plant_code(ams_plant_code)
-                request.session["plant_code"] = plant_code
+                set_login_plants(
+                    request,
+                    plant_code,
+                    user_data["plant"].get("name") or "",
+                )
 
                 if not plant_code:
                     messages.error(

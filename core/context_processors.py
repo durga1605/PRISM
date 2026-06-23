@@ -1,6 +1,12 @@
 """Custom context processors for Django templates."""
 
 from core.nav_module_settings import is_nav_admin
+from core.plant_access import (
+    ensure_home_plant_session,
+    filter_cross_plant_nav_modules,
+    get_home_plant_code,
+    is_readonly_plant_view,
+)
 from core.role_module_settings import get_effective_enabled_map
 from core.utils import sync_session_role
 
@@ -39,9 +45,14 @@ def plant_code(request):
     """
     Adds the user's plant code and name from the session to the template context.
     """
+    ensure_home_plant_session(request)
     return {
         "plant_code": request.session.get("plant_code", "") or "",
         "plant_name": request.session.get("plant_name", "") or "",
+        "home_plant_code": get_home_plant_code(request),
+        "home_plant_name": request.session.get("home_plant_name", "") or "",
+        "is_home_plant": not is_readonly_plant_view(request),
+        "is_readonly_view": is_readonly_plant_view(request),
     }
 
 
@@ -63,7 +74,10 @@ def nav_modules(request):
 
     plant_code = request.session.get("plant_code", "") or ""
     role_id = sync_session_role(request)
+    enabled = get_effective_enabled_map(plant_code, role_id)
+    if is_readonly_plant_view(request):
+        enabled = filter_cross_plant_nav_modules(enabled)
     return {
-        "nav_modules_enabled": get_effective_enabled_map(plant_code, role_id),
+        "nav_modules_enabled": enabled,
         "is_nav_admin": is_nav_admin(role_id),
     }
