@@ -34,6 +34,39 @@ def _json_safe_docs(docs):
     return [_json_safe_value(doc) for doc in docs]
 
 
+def _dedupe_subprocess_data(subprocess_data):
+    """Remove duplicate description/work-order pairs within one record."""
+    if not subprocess_data or not isinstance(subprocess_data, dict):
+        return subprocess_data or {}
+
+    seen = set()
+    unique = {}
+    for desc, wo in subprocess_data.items():
+        key = (str(desc).strip(), str(wo).strip())
+        if key in seen:
+            continue
+        seen.add(key)
+        unique[desc] = wo
+    return unique
+
+
+def _dedupe_prepacking_documents(documents):
+    """Keep the latest record per QR code and drop duplicate subprocess rows."""
+    seen_qr = set()
+    unique_docs = []
+    for doc in documents:
+        qr = str(doc.get("qr_code") or "").strip()
+        if qr:
+            if qr in seen_qr:
+                continue
+            seen_qr.add(qr)
+
+        cleaned = dict(doc)
+        cleaned["subprocess_data"] = _dedupe_subprocess_data(doc.get("subprocess_data"))
+        unique_docs.append(cleaned)
+    return unique_docs
+
+
 def _packing_qr_key(value):
     """Return a hashable QR string from gen_label_qr or a scanned_codes entry."""
     if value is None:
@@ -289,6 +322,8 @@ def asspack(request):
         if isinstance(doc.get("submitted_at"), datetime):
             doc["submitted_at"] = doc["submitted_at"].strftime("%d-%m-%Y %H:%M")
 
+    prepacking_data = _dedupe_prepacking_documents(prepacking_data)
+
     today_str = today.strftime("%Y-%m-%d")
 
     # ---------------- Render single template ----------------
@@ -395,6 +430,8 @@ def prepackingreport_filter(request):
     for doc in documents:
         if isinstance(doc.get("submitted_at"), datetime):
             doc["submitted_at"] = doc["submitted_at"].strftime("%d-%m-%Y %H:%M")
+
+    documents = _dedupe_prepacking_documents(documents)
 
     return JsonResponse({"documents": documents})
 

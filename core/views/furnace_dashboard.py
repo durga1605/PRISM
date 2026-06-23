@@ -218,6 +218,152 @@ def _machine_topics(machine_id):
     }
 
 
+def _legacy_tag_prefix(machine_id):
+    """Legacy OPC prefix used by SQF1/SQF2 (e.g. SQF1A, SQF2A)."""
+    match = re.match(r"^SQF(\d+)$", _normalize_machine_id(machine_id))
+    if not match:
+        return None
+    return f"SQF{int(match.group(1))}A"
+
+
+FURNACE_CANONICAL_SUFFIX = {
+    "temp_pv": "FURNACE_TEMP_PV",
+    "temp_sp": "FURNACE_TEMP_SP",
+    "cp_pv": "FURNACE_CP_PV",
+    "cp_sp": "FURNACE_CP_SP",
+    "oil_temp_l_pv": "OIL_TEMP_L_PV",
+    "oil_temp_r_pv": "OIL_TEMP_R_PV",
+    "oil_temp_sp": "OIL_TEMP_SP",
+}
+
+
+def _furnace_metric_tag_variants(machine_id):
+    """
+    Ordered OPC tag names per standardized metric.
+    New-style tags are tried first; legacy SQF{n}A_* tags are fallbacks.
+    """
+    machine_id = _normalize_machine_id(machine_id)
+    match = re.match(r"^SQF(\d+)$", machine_id)
+    n = int(match.group(1)) if match else 1
+    legacy = _legacy_tag_prefix(machine_id)
+
+    def prefixed(suffix):
+        return [suffix, f"{machine_id}_{suffix}"]
+
+    variants = {
+        "temp_pv": prefixed("FURNACE_TEMP_PV"),
+        "temp_sp": prefixed("FURNACE_TEMP_SP"),
+        "cp_pv": prefixed("FURNACE_CP_PV"),
+        "cp_sp": prefixed("FURNACE_CP_SP"),
+        "oil_temp_l_pv": prefixed("OIL_TEMP_L_PV"),
+        "oil_temp_r_pv": prefixed("OIL_TEMP_R_PV"),
+        "oil_temp_sp": prefixed("OIL_TEMP_SP"),
+        "oil_temp_pv": prefixed("OIL_TEMP_L_PV") + prefixed("OIL_TEMP_PV"),
+    }
+
+    if legacy:
+        variants["temp_pv"].extend([f"{legacy}_TP_PV"])
+        variants["temp_sp"].extend([f"{legacy}_TP_SP", f"{legacy}_SQF{n}_TP_SP"])
+        variants["cp_pv"].extend([f"{legacy}_CP_PV"])
+        variants["cp_sp"].extend([f"{legacy}_CP_SP", f"{legacy}_SQF{n}_CP_SP"])
+        variants["oil_temp_pv"].extend([f"{legacy}_OIL_TEMP_PV"])
+        variants["oil_temp_sp"].extend([f"{legacy}_OIL_TEMP_SP"])
+
+    for key in variants:
+        seen = set()
+        variants[key] = [t for t in variants[key] if not (t in seen or seen.add(t))]
+
+    return variants
+
+
+def _flatten_tag_variants(variant_map):
+    """Unique tag names from a metric variant map, preserving order."""
+    seen = set()
+    tags = []
+    for names in variant_map.values():
+        for tag in names:
+            if tag not in seen:
+                seen.add(tag)
+                tags.append(tag)
+    return tags
+
+
+def _pick_tag_value_priority(records, tag_variants, default=0):
+    """Return value from the first available tag variant (priority order)."""
+    for tag in tag_variants:
+        record = records.get(tag)
+        if not record:
+            continue
+        value = record.get("value", default)
+        try:
+            return float(value), tag
+        except (TypeError, ValueError):
+            continue
+    return default, None
+
+
+def resolve_furnace_tags(records, machine_id, defaults=None):
+    """
+    Resolve OPC records to standardized metric keys.
+    Prefers new tag naming; falls back to legacy SQF{n}A_* equivalents.
+    """
+    variants = _furnace_metric_tag_variants(machine_id)
+    defaults = defaults or {}
+    metrics = {}
+    matched = {}
+
+    for key in ("temp_pv", "temp_sp", "cp_pv", "cp_sp", "oil_temp_sp"):
+        value, tag = _pick_tag_value_priority(records, variants[key], default=None)
+        metrics[key] = value if value is not None else defaults.get(key, 0)
+        if tag:
+            matched[key] = tag
+
+    oil_l, oil_l_tag = _pick_tag_value_priority(
+        records, variants["oil_temp_l_pv"], default=None
+    )
+    oil_r, oil_r_tag = _pick_tag_value_priority(
+        records, variants["oil_temp_r_pv"], default=None
+    )
+    oil_pv, oil_pv_tag = _pick_tag_value_priority(
+        records, variants["oil_temp_pv"], default=None
+    )
+
+    if oil_l is None and oil_pv is not None:
+        oil_l = oil_pv
+        if not oil_l_tag:
+            oil_l_tag = oil_pv_tag
+
+    metrics["oil_temp_l_pv"] = oil_l if oil_l is not None else 0
+    metrics["oil_temp_r_pv"] = oil_r if oil_r is not None else 0
+    metrics["oil_temp_pv"] = (
+        oil_pv if oil_pv is not None else defaults.get("oil_temp_pv", 0)
+    )
+
+    if oil_l_tag:
+        matched["oil_temp_l_pv"] = oil_l_tag
+    if oil_r_tag:
+        matched["oil_temp_r_pv"] = oil_r_tag
+    if oil_pv_tag:
+        matched["oil_temp_pv"] = oil_pv_tag
+
+    return metrics, matched
+
+
+def _metrics_to_canonical_kpis(metrics, machine_id):
+    """Map standardized metrics onto legacy dashboard KPI keys for the UI."""
+    machine_id = _normalize_machine_id(machine_id)
+    kpis = {}
+    for metric_key, suffix in FURNACE_CANONICAL_SUFFIX.items():
+        kpis[f"{machine_id}_{suffix}"] = metrics.get(metric_key, 0)
+
+    kpis[f"{machine_id}_OIL_TEMP_L_PV"] = (
+        metrics.get("oil_temp_l_pv") or metrics.get("oil_temp_pv") or 0
+    )
+    kpis[f"{machine_id}_OIL_TEMP_R_PV"] = metrics.get("oil_temp_r_pv") or 0
+
+    return kpis
+
+
 def _bare_tag_suffixes(tag_names, machine_id):
     """Suffixes after machine prefix, plus any unprefixed tag names (e.g. Alarm1)."""
     machine_id = _normalize_machine_id(machine_id)
@@ -272,35 +418,53 @@ def _scan_machine_docs(collection, machine_id, limit=2500, max_time_ms=15000):
     machine_id = _normalize_machine_id(machine_id)
     topics = list(_machine_topics(machine_id))
     projection = _doc_projection()
+    seen_ids = set()
+    docs = []
 
-    if topics:
-        try:
-            docs = list(
-                collection.find({"topic": {"$in": topics}}, projection)
-                .sort("_id", -1)
-                .limit(limit)
-                .max_time_ms(max_time_ms)
-            )
-            if docs:
-                return docs
-        except Exception:
-            pass
+    def _extend(batch):
+        for doc in batch:
+            oid = doc.get("_id")
+            if oid in seen_ids:
+                continue
+            seen_ids.add(oid)
+            docs.append(doc)
+            if len(docs) >= limit:
+                break
 
-    prefix = f"{machine_id}_"
-    try:
-        docs = list(
-            collection.find(
-                {"message.name": {"$regex": f"^{re.escape(prefix)}", "$options": "i"}},
-                projection,
-            )
+    def _fetch(query):
+        return list(
+            collection.find(query, projection)
             .sort("_id", -1)
             .limit(limit)
             .max_time_ms(max_time_ms)
         )
-        if docs:
-            return docs
-    except Exception:
-        pass
+
+    queries = []
+    if topics:
+        queries.append({"topic": {"$in": topics}})
+
+    prefix = f"{machine_id}_"
+    queries.append(
+        {"message.name": {"$regex": f"^{re.escape(prefix)}", "$options": "i"}}
+    )
+
+    legacy = _legacy_tag_prefix(machine_id)
+    if legacy:
+        queries.append(
+            {"message.name": {"$regex": f"^{re.escape(legacy)}", "$options": "i"}}
+        )
+
+    for query in queries:
+        try:
+            _extend(_fetch(query))
+            if len(docs) >= limit:
+                break
+        except Exception:
+            continue
+
+    if docs:
+        docs.sort(key=lambda d: d.get("_id"), reverse=True)
+        return docs[:limit]
 
     return _scan_recent_docs(collection, limit=limit, max_time_ms=max_time_ms)
 
@@ -515,14 +679,9 @@ def furnace_dashboard_data(request):
         heat_treatment = db["heat_treatment"]
         machine_id = _normalize_machine_id(machine_id)
         machine_topics = _machine_topics(machine_id)
-        base_tag_suffixes = {
-            "FURNACE_TEMP_PV": ["FURNACE_TEMP_PV"],
-            "FURNACE_TEMP_SP": ["FURNACE_TEMP_SP"],
-            "FURNACE_CP_PV": ["FURNACE_CP_PV"],
-            "FURNACE_CP_SP": ["FURNACE_CP_SP"],
-            "OIL_TEMP_L_PV": ["OIL_TEMP_L_PV"],
-            "OIL_TEMP_R_PV": ["OIL_TEMP_R_PV"],
-            "OIL_TEMP_SP": ["OIL_TEMP_SP"],
+        metric_variants = _furnace_metric_tag_variants(machine_id)
+
+        auxiliary_tag_suffixes = {
             "AGIT_SPEED_PV": ["AGIT_SPEED_PV"],
             "AGIT_SPEED_SP": ["AGIT_SPEED_SP"],
             "Furnace_RPM": ["FURNACE_RPM", "Furnace_RPM"],
@@ -534,12 +693,18 @@ def furnace_dashboard_data(request):
 
         alarm_tags = ["Alarm1", "Alarm2", "Alarm3", "Alarm4"]
 
-        canonical_tags = []
+        canonical_tags = _flatten_tag_variants(metric_variants)
         tag_lookup = {}
-        for suffix, variants in base_tag_suffixes.items():
+        for metric_key, variants in metric_variants.items():
+            suffix = FURNACE_CANONICAL_SUFFIX.get(metric_key)
+            if suffix:
+                tag_lookup[f"{machine_id}_{suffix}"] = variants
+            elif metric_key == "oil_temp_pv":
+                tag_lookup[f"{machine_id}_OIL_TEMP_L_PV"] = variants
+
+        for suffix, variants in auxiliary_tag_suffixes.items():
             names = _machine_tag_variants(machine_id, variants)
-            canonical = f"{machine_id}_{suffix}"
-            tag_lookup[canonical] = names
+            tag_lookup[f"{machine_id}_{suffix}"] = names
             canonical_tags.extend(names)
 
         for a_tag in alarm_tags:
@@ -555,12 +720,25 @@ def furnace_dashboard_data(request):
             topics=machine_topics,
         )
 
-        latest_values = {}
-        matched_tags = {}
+        metrics, matched_metrics = resolve_furnace_tags(records, machine_id)
+        latest_values = _metrics_to_canonical_kpis(metrics, machine_id)
+        matched_tags = dict(matched_metrics)
+
         latest_doc_dt = None
         server_name = "-"
 
+        for tag in matched_tags.values():
+            record = records.get(tag)
+            if record:
+                if server_name == "-":
+                    server_name = record.get("server") or server_name
+                msg_dt = _record_timestamp(record)
+                if msg_dt and (latest_doc_dt is None or msg_dt > latest_doc_dt):
+                    latest_doc_dt = msg_dt
+
         for canonical, variants in tag_lookup.items():
+            if canonical in latest_values:
+                continue
             value, matched = _pick_tag_value(records, variants, default=0)
             latest_values[canonical] = value
             if matched:
@@ -575,7 +753,7 @@ def furnace_dashboard_data(request):
 
         charge_from_tag, charge_tag = _pick_tag_value(
             records,
-            _machine_tag_variants(machine_id, base_tag_suffixes["CHARGE_NUMBER"]),
+            _machine_tag_variants(machine_id, auxiliary_tag_suffixes["CHARGE_NUMBER"]),
             default=None,
         )
         if charge_from_tag is not None and charge_from_tag > 0:
@@ -656,30 +834,49 @@ def furnace_dashboard_data(request):
                 topics=machine_topics,
             )
 
-        def trend_tags(suffix_key):
-            return tag_lookup.get(f"{machine_id}_{suffix_key}", [])
+        def trend_variants(metric_keys, canonical_suffix):
+            if isinstance(metric_keys, str):
+                metric_keys = [metric_keys]
+            for key in metric_keys:
+                matched = matched_metrics.get(key)
+                if matched:
+                    return [matched]
+                variants = metric_variants.get(key)
+                if variants:
+                    return variants
+            return tag_lookup.get(f"{machine_id}_{canonical_suffix}", [])
 
-        temp_pv_tag = f"{machine_id}_FURNACE_TEMP_PV"
-        temp_sp_tag = f"{machine_id}_FURNACE_TEMP_SP"
         rpm_tags = tag_lookup.get(f"{machine_id}_Furnace_RPM", [])
 
         trends = {
-            "temp": get_trend_data(trend_tags("FURNACE_TEMP_PV")),
-            "temp_sp": get_trend_data(trend_tags("FURNACE_TEMP_SP")),
-            "cp": get_trend_data(trend_tags("FURNACE_CP_PV")),
-            "cp_sp": get_trend_data(trend_tags("FURNACE_CP_SP")),
+            "temp": get_trend_data(trend_variants("temp_pv", "FURNACE_TEMP_PV")),
+            "temp_sp": get_trend_data(trend_variants("temp_sp", "FURNACE_TEMP_SP")),
+            "cp": get_trend_data(trend_variants("cp_pv", "FURNACE_CP_PV")),
+            "cp_sp": get_trend_data(trend_variants("cp_sp", "FURNACE_CP_SP")),
             "oil": [
                 {
-                    "tag": f"{machine_id}_OIL_TEMP_L_PV",
-                    "data": get_trend_data(trend_tags("OIL_TEMP_L_PV")),
+                    "tag": matched_metrics.get("oil_temp_l_pv")
+                    or matched_metrics.get("oil_temp_pv")
+                    or f"{machine_id}_OIL_TEMP_L_PV",
+                    "data": get_trend_data(
+                        trend_variants(
+                            ["oil_temp_l_pv", "oil_temp_pv"], "OIL_TEMP_L_PV"
+                        )
+                    ),
                 },
                 {
-                    "tag": f"{machine_id}_OIL_TEMP_R_PV",
-                    "data": get_trend_data(trend_tags("OIL_TEMP_R_PV")),
+                    "tag": matched_metrics.get("oil_temp_r_pv")
+                    or f"{machine_id}_OIL_TEMP_R_PV",
+                    "data": get_trend_data(
+                        trend_variants("oil_temp_r_pv", "OIL_TEMP_R_PV")
+                    ),
                 },
                 {
-                    "tag": f"{machine_id}_OIL_TEMP_SP",
-                    "data": get_trend_data(trend_tags("OIL_TEMP_SP")),
+                    "tag": matched_metrics.get("oil_temp_sp")
+                    or f"{machine_id}_OIL_TEMP_SP",
+                    "data": get_trend_data(
+                        trend_variants("oil_temp_sp", "OIL_TEMP_SP")
+                    ),
                 },
             ],
             "rpm": get_trend_data(rpm_tags),
@@ -709,6 +906,7 @@ def furnace_dashboard_data(request):
         ]
 
         response_payload = {
+            "metrics": metrics,
             "kpis": latest_values,
             "charge_number": charge_number,
             "batch": {

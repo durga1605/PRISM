@@ -23,7 +23,7 @@ PLANT_CODE_ALIASES = {
     "002": "002",
     "045": "002",
 }
-COE_ROLE_ID = "9"
+COE_ROLE_ID = "11"
 
 
 def resolve_plant_code(plant_code):
@@ -45,7 +45,7 @@ def is_coe_plant(plant_code):
 
 
 def default_role_for_new_user(ams_plant_code):
-    """Default role for first-time login (no employee record yet). COE → 9."""
+    """Default role for first-time login (no employee record yet). COE → 11."""
     return COE_ROLE_ID if is_coe_plant(ams_plant_code) else "1"
 
 
@@ -230,7 +230,7 @@ def SignIn(request):
                         )
 
                     else:
-                        # First login — no users record yet; assign default role (9 for 045/002).
+                        # First login — no users record yet; assign default role (11 for 045/002).
                         new_role_id = default_role_for_new_user(ams_plant_code)
                         user_id = collection.insert_one(
                             {
@@ -290,14 +290,14 @@ def SignIn(request):
                     return render(request, "Authpage/authenticationpage.html")
 
                 # Role-based redirection
-                role_id = normalize_role_id(request.session.get("role_id")) or "1"
+                role_id = str(normalize_role_id(request.session.get("role_id")) or "1")
 
-                if role_id == "2":
-                    response = redirect("plant_data_screen")
+                if role_id in {"2", "11"}:
+                    return redirect("plant_data_screen")
                 elif role_id == "1":  # Regular user
                     response = redirect("auth")
                 else:  # Any other role
-                    response = redirect("wipdashboard")
+                    response = redirect("machine_dashboard")
 
                 response.set_cookie("prev_qmsUser", employee_code, max_age=60 * 60 * 60)
                 return response

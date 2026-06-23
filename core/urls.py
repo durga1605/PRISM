@@ -61,6 +61,11 @@ from core.views.module_settings import (
     module_settings_page,
     module_settings_toggle,
 )
+from core.views.role_module_settings import (
+    role_module_settings_list,
+    role_module_settings_page,
+    role_module_settings_toggle,
+)
 
 extraUrls = [
     # path("fileimport", mainviews.fileimport, name="fileimport"),
@@ -700,6 +705,21 @@ Dashboard_OEEproject = [
         "settings/module/api/toggle/",
         module_settings_toggle,
         name="module_settings_toggle",
+    ),
+    path(
+        "settings/role-module/",
+        role_module_settings_page,
+        name="role_module_settings",
+    ),
+    path(
+        "settings/role-module/api/list/",
+        role_module_settings_list,
+        name="role_module_settings_list",
+    ),
+    path(
+        "settings/role-module/api/toggle/",
+        role_module_settings_toggle,
+        name="role_module_settings_toggle",
     ),
 ]
 

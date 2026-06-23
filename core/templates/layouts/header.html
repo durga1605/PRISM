@@ -60,7 +60,7 @@
               <span class="d-none d-md-inline ms-1"></span>
             </a>
           </li>
-          {% elif is_nav_admin %}
+          {% elif is_nav_admin or role_id == "11" %}
           <li class="nav-item">
             <a class="nav-link" href="{% url 'plant_data_screen' %}">
               <i class="fas fa-home text-primary"></i>

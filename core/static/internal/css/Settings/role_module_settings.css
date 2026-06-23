@@ -1,0 +1,7 @@
+.role-module-settings-page .role-module-settings-summary {
+  min-height: 2.5rem;
+}
+
+.role-module-settings-page #roleModuleSelect {
+  max-width: 100%;
+}

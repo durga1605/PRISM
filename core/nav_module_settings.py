@@ -251,11 +251,14 @@ def is_nav_admin(role_id):
     return normalize_role_id(role_id) == ADMIN_ROLE_ID
 
 
-def module_visible(enabled_map, role_id, module_key):
-    """Module Visible."""
-    if is_nav_admin(normalize_role_id(role_id)):
-        return True
+def module_visible(enabled_map, role_id, module_key, role_enabled_map=None):
+    """Return True if module should appear in navbar for this plant/user."""
     module_key = _normalize_module_key(module_key)
+    normalized_role = normalize_role_id(role_id)
     if module_key == "settings":
-        return True
-    return enabled_map.get(module_key, True)
+        return is_nav_admin(normalized_role)
+    plant_ok = enabled_map.get(module_key, True)
+    if role_enabled_map is None:
+        return plant_ok
+    role_ok = role_enabled_map.get(module_key, True)
+    return plant_ok and role_ok

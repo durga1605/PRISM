@@ -2,7 +2,7 @@
 
 from django import template
 
-from core.nav_module_settings import module_visible
+from core.nav_module_settings import _normalize_module_key
 
 register = template.Library()
 
@@ -11,5 +11,4 @@ register = template.Library()
 def nav_show(context, module_key):
     """True if this navbar module should render for the current user."""
     enabled = context.get("nav_modules_enabled") or {}
-    role_id = context.get("role_id", "")
-    return module_visible(enabled, role_id, module_key)
+    return enabled.get(_normalize_module_key(module_key), True)

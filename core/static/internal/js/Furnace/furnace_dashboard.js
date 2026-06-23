@@ -13,19 +13,46 @@ document.addEventListener("DOMContentLoaded", function () {
   const charts = {};
 
   const KPI_TAGS = [
-    { suffix: "FURNACE_TEMP_PV", id: "kpi_temp_pv", decimals: 1 },
-    { suffix: "FURNACE_TEMP_SP", id: "kpi_temp_sp", decimals: 1 },
-    { suffix: "FURNACE_CP_PV", id: "kpi_cp_pv", decimals: 1 },
-    { suffix: "FURNACE_CP_SP", id: "kpi_cp_sp", decimals: 1 },
-    { suffix: "OIL_TEMP_L_PV", id: "kpi_oil_l_pv", decimals: 1 },
-    { suffix: "OIL_TEMP_R_PV", id: "kpi_oil_r_pv", decimals: 1 },
-    { suffix: "OIL_TEMP_SP", id: "kpi_oil_sp", decimals: 1 },
+    {
+      suffix: "FURNACE_TEMP_PV",
+      metric: "temp_pv",
+      id: "kpi_temp_pv",
+      decimals: 1,
+    },
+    {
+      suffix: "FURNACE_TEMP_SP",
+      metric: "temp_sp",
+      id: "kpi_temp_sp",
+      decimals: 1,
+    },
+    { suffix: "FURNACE_CP_PV", metric: "cp_pv", id: "kpi_cp_pv", decimals: 1 },
+    { suffix: "FURNACE_CP_SP", metric: "cp_sp", id: "kpi_cp_sp", decimals: 1 },
+    {
+      suffix: "OIL_TEMP_L_PV",
+      metric: "oil_temp_l_pv",
+      fallbackMetric: "oil_temp_pv",
+      id: "kpi_oil_l_pv",
+      decimals: 1,
+    },
+    {
+      suffix: "OIL_TEMP_R_PV",
+      metric: "oil_temp_r_pv",
+      id: "kpi_oil_r_pv",
+      decimals: 1,
+    },
+    {
+      suffix: "OIL_TEMP_SP",
+      metric: "oil_temp_sp",
+      id: "kpi_oil_sp",
+      decimals: 1,
+    },
     { suffix: "AGIT_SPEED_PV", id: "kpi_agit_pv", decimals: 1 },
     { suffix: "AGIT_SPEED_SP", id: "kpi_agit_sp", decimals: 1 },
     { suffix: "Furnace_RPM", id: "kpi_rpm", decimals: 0 },
   ];
 
   const CHART_H = { gauge: 220, trend: 205 };
+  const IST_OFFSET_MIN = -330; // UTC+5:30
 
   const CHART_THEME = {
     bg: "transparent",
@@ -110,6 +137,19 @@ document.addEventListener("DOMContentLoaded", function () {
     return `${currentMachine}_${suffix}`;
   }
 
+  function metricValue(metrics, kpis, config) {
+    if (metrics && config.metric) {
+      const primary = metrics[config.metric];
+      if (primary != null && primary !== "") {
+        return primary;
+      }
+      if (config.fallbackMetric && metrics[config.fallbackMetric] != null) {
+        return metrics[config.fallbackMetric];
+      }
+    }
+    return kpis[kpiKey(config.suffix || config)];
+  }
+
   function toNumber(value, fallback = 0) {
     const num = Number(value);
     return Number.isFinite(num) ? num : fallback;
@@ -169,7 +209,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function applyDashboardData(data, seq) {
-    updateKPIs(data.kpis || {});
+    updateKPIs(data.metrics || {}, data.kpis || {});
     updateStatus(data);
     updateAlarms(data.alarms || {}, data.alarm_status);
     updateBatchInfo(data);
@@ -199,11 +239,14 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
-  function updateKPIs(kpis) {
-    KPI_TAGS.forEach(({ suffix, id, decimals }) => {
-      const element = document.getElementById(id);
+  function updateKPIs(metrics, kpis) {
+    KPI_TAGS.forEach((config) => {
+      const element = document.getElementById(config.id);
       if (!element) return;
-      element.textContent = formatValue(kpis[kpiKey(suffix)], decimals);
+      element.textContent = formatValue(
+        metricValue(metrics, kpis, config),
+        config.decimals,
+      );
     });
 
     const chargeEl = document.getElementById("kpi_charge");
@@ -258,6 +301,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function updateBatchInfo(data) {
     const batch = data.batch || {};
+    const metrics = data.metrics || {};
     const kpis = data.kpis || {};
 
     const setText = (id, value) => {
@@ -279,11 +323,23 @@ document.addEventListener("DOMContentLoaded", function () {
     );
     setText(
       "batch_curr_temp",
-      `${formatValue(kpis[kpiKey("FURNACE_TEMP_PV")], 1)} °C`,
+      `${formatValue(
+        metricValue(metrics, kpis, {
+          metric: "temp_pv",
+          suffix: "FURNACE_TEMP_PV",
+        }),
+        1,
+      )} °C`,
     );
     setText(
       "batch_curr_cp",
-      `${formatValue(kpis[kpiKey("FURNACE_CP_PV")], 1)} %`,
+      `${formatValue(
+        metricValue(metrics, kpis, {
+          metric: "cp_pv",
+          suffix: "FURNACE_CP_PV",
+        }),
+        1,
+      )} %`,
     );
     setText(
       "batch_curr_rpm",
@@ -312,21 +368,42 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function updateCharts(data) {
+    const metrics = data.metrics || {};
     const kpis = data.kpis || {};
     const trends = data.trends || {};
 
     updateGauge(
       "temp_gauge",
-      toNumber(kpis[kpiKey("FURNACE_TEMP_PV")]),
-      toNumber(kpis[kpiKey("FURNACE_TEMP_SP")]),
+      toNumber(
+        metricValue(metrics, kpis, {
+          metric: "temp_pv",
+          suffix: "FURNACE_TEMP_PV",
+        }),
+      ),
+      toNumber(
+        metricValue(metrics, kpis, {
+          metric: "temp_sp",
+          suffix: "FURNACE_TEMP_SP",
+        }),
+      ),
       "Temperature (°C)",
       0,
       1500,
     );
     updateGauge(
       "cp_gauge",
-      toNumber(kpis[kpiKey("FURNACE_CP_PV")]),
-      toNumber(kpis[kpiKey("FURNACE_CP_SP")]),
+      toNumber(
+        metricValue(metrics, kpis, {
+          metric: "cp_pv",
+          suffix: "FURNACE_CP_PV",
+        }),
+      ),
+      toNumber(
+        metricValue(metrics, kpis, {
+          metric: "cp_sp",
+          suffix: "FURNACE_CP_SP",
+        }),
+      ),
       "Carbon Potential (%)",
       0,
       100,
@@ -420,6 +497,7 @@ document.addEventListener("DOMContentLoaded", function () {
       chart: { backgroundColor: CHART_THEME.bg },
       title: { text: null },
       credits: { enabled: false },
+      time: { timezoneOffset: IST_OFFSET_MIN },
       xAxis: {
         type: "datetime",
         labels: { style: { color: CHART_THEME.text, fontSize: "10px" } },

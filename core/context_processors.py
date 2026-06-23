@@ -1,7 +1,8 @@
 """Custom context processors for Django templates."""
 
-from core.nav_module_settings import get_enabled_map, is_nav_admin
-from core.utils import normalize_role_id, sync_session_role
+from core.nav_module_settings import is_nav_admin
+from core.role_module_settings import get_effective_enabled_map
+from core.utils import sync_session_role
 
 
 def custom_context(request):
@@ -58,14 +59,11 @@ def show_sidebar(request):
 
 
 def nav_modules(request):
-    """Navbar module toggles from Module Settings (per plant)."""
+    """Navbar module toggles merged for current plant and user role."""
 
     plant_code = request.session.get("plant_code", "") or ""
     role_id = sync_session_role(request)
-    enabled = get_enabled_map(plant_code)
-    if is_nav_admin(role_id):
-        enabled = {key: True for key in enabled}
     return {
-        "nav_modules_enabled": enabled,
+        "nav_modules_enabled": get_effective_enabled_map(plant_code, role_id),
         "is_nav_admin": is_nav_admin(role_id),
     }

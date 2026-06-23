@@ -8,6 +8,7 @@ from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
+from core.views.asspack import _dedupe_prepacking_documents
 
 
 def prepackingreport(request):
@@ -35,6 +36,8 @@ def prepackingreport(request):
     for doc in documents:
         if isinstance(doc.get("submitted_at"), datetime):
             doc["submitted_at"] = doc["submitted_at"].strftime("%d-%m-%Y %H:%M")
+
+    documents = _dedupe_prepacking_documents(documents)
 
     return render(
         request,
@@ -129,5 +132,7 @@ def prepackingreport_filter(request):
     for doc in documents:
         if isinstance(doc.get("submitted_at"), datetime):
             doc["submitted_at"] = doc["submitted_at"].strftime("%d-%m-%Y %H:%M")
+
+    documents = _dedupe_prepacking_documents(documents)
 
     return JsonResponse({"documents": documents})
