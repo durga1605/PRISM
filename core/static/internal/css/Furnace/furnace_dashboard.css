@@ -44,64 +44,71 @@
     min-height: 320px;
 }
 
-/* ── Loading overlay (SQF switch / initial fetch) ── */
-.dashboard-loading {
-    position: absolute;
-    inset: 0;
-    z-index: 20;
-    display: none;
+/* ── Fetch status (header — charts stay visible) ── */
+.dashboard-fetch-status {
+    display: inline-flex;
     align-items: center;
-    justify-content: center;
-    background: rgba(18, 24, 38, 0.72);
-    backdrop-filter: blur(2px);
-    border-radius: var(--fd-radius);
-    transition: opacity 0.2s ease;
+    gap: 0.35rem;
+    margin-left: 0.35rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--fd-primary);
 }
 
-.dashboard-loading.is-active {
-    display: flex;
-}
-
-.dashboard-loading-panel {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.875rem;
-    padding: 1.5rem 2rem;
-    background: var(--fd-card);
-    border: 1px solid var(--fd-border);
-    border-radius: var(--fd-radius);
-    box-shadow: var(--fd-shadow-md);
-}
-
-.dashboard-loading-spinner {
-    width: 42px;
-    height: 42px;
-    border: 3px solid rgba(255, 255, 255, 0.12);
-    border-top-color: var(--fd-green);
-    border-right-color: var(--fd-primary);
+.dashboard-fetch-status::before {
+    content: "";
+    width: 0.65rem;
+    height: 0.65rem;
+    border: 2px solid rgba(56, 189, 248, 0.25);
+    border-top-color: var(--fd-primary);
     border-radius: 50%;
     animation: fd-spin 0.75s linear infinite;
 }
 
-.dashboard-loading-text {
-    margin: 0;
-    font-size: 0.875rem;
-    font-weight: 600;
-    color: var(--fd-text-secondary);
-    letter-spacing: 0.02em;
+.chart-panel.is-data-loading .chart-h-gauge,
+.chart-panel.is-data-loading .chart-h-trend {
+    opacity: 0.45;
+    transition: opacity 0.2s ease;
+}
+
+.chart-panel.is-data-loading::after {
+    content: "";
+    position: absolute;
+    inset: 2.5rem 0.75rem 0.75rem;
+    border-radius: var(--fd-radius-sm);
+    pointer-events: none;
+    background: linear-gradient(90deg,
+            transparent 0%,
+            rgba(56, 189, 248, 0.06) 50%,
+            transparent 100%);
+    background-size: 200% 100%;
+    animation: fd-chart-shimmer 1.2s ease-in-out infinite;
+}
+
+@keyframes fd-chart-shimmer {
+    0% {
+        background-position: 200% 0;
+    }
+
+    100% {
+        background-position: -200% 0;
+    }
+}
+
+/* Legacy overlay — unused; charts render immediately */
+.dashboard-loading {
+    display: none !important;
 }
 
 .dashboard-content.is-loading {
-    pointer-events: none;
-    user-select: none;
+    pointer-events: auto;
+    user-select: auto;
 }
 
 .dashboard-content.is-loading .kpi-card,
 .dashboard-content.is-loading .chart-section,
 .dashboard-content.is-loading .batch-info-card {
-    opacity: 0.55;
-    transition: opacity 0.2s ease;
+    opacity: 1;
 }
 
 @keyframes fd-spin {
@@ -153,6 +160,90 @@ main.main-content:has(.dashboard-container) {
     align-items: center;
     flex-wrap: wrap;
     gap: 0.625rem;
+}
+
+.dashboard-date-filter input[type="date"] {
+    width: 9.5rem;
+    background: var(--fd-bg-muted);
+    color: var(--fd-text);
+    border: 1px solid var(--fd-border);
+}
+
+#shift_window_label {
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.chart-panel {
+    position: relative;
+}
+
+.chart-expand-btn {
+    position: absolute;
+    top: 0.65rem;
+    right: 0.65rem;
+    z-index: 6;
+    width: 2rem;
+    height: 2rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 0.375rem;
+    background: rgba(15, 23, 42, 0.85);
+    color: #38bdf8;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.chart-expand-btn:hover {
+    background: rgba(56, 189, 248, 0.15);
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.55);
+}
+
+.chart-expand-modal-content {
+    background: #0b1220;
+    color: #e2e8f0;
+}
+
+.chart-expand-modal-header {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 1rem 1.25rem;
+}
+
+.chart-expand-modal-header .modal-title {
+    color: #f1f5f9;
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+
+.chart-expand-subtitle {
+    font-size: 0.85rem;
+    color: #94a3b8;
+    margin-top: 0.25rem;
+}
+
+.chart-expand-modal-body {
+    position: relative;
+    padding: 1.25rem 1.5rem 1.5rem;
+    min-height: calc(100vh - 5.5rem);
+}
+
+.chart-expand-container {
+    width: 100%;
+    min-height: calc(100vh - 8rem);
+}
+
+.chart-expand-loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #94a3b8;
+    font-size: 0.95rem;
 }
 
 #machine_select {

@@ -1,8 +1,9 @@
 import calendar
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 
+from bson import ObjectId
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
@@ -13,6 +14,8 @@ FURNACE_STATUS_RUNNING = "RUNNING"
 FURNACE_STATUS_IDLE = "IDLE"
 FURNACE_STATUS_BREAKDOWN = "BREAKDOWN"
 DATA_STALE_HOURS = 48
+IST = timezone(timedelta(hours=5, minutes=30))
+SHIFT_START_HOUR = 8
 
 _TOPIC_SQF_RE = re.compile(r"factory/opcua/SQF[-_]?(\d+)", re.I)
 _TAG_SQF_RE = re.compile(r"^SQF(\d+)_", re.I)
@@ -134,13 +137,13 @@ def _discover_sqf_machines(db, max_time_ms=8000):
     return [f"SQF{n}" for n in sorted(numbers)]
 
 
-def _parse_timestamp(value):
+def _parse_timestamp(value, source_is_ist=False):
     if value is None:
         return None
     if isinstance(value, datetime):
         dt = value
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.replace(tzinfo=IST if source_is_ist else timezone.utc)
         return dt
     if isinstance(value, (int, float)):
         ts = float(value)
@@ -154,20 +157,51 @@ def _parse_timestamp(value):
         try:
             dt = datetime.fromisoformat(cleaned)
             if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
+                dt = dt.replace(tzinfo=IST if source_is_ist else timezone.utc)
             return dt
         except ValueError:
             return None
     return None
 
 
-def _to_chart_timestamp(value):
-    dt = _parse_timestamp(value)
+def _to_chart_timestamp(value, source_is_ist=False):
+    dt = _parse_timestamp(value, source_is_ist=source_is_ist)
     if dt:
         return int(dt.timestamp() * 1000)
     if isinstance(value, (int, float)):
         ts = float(value)
         return int(ts * 1000) if ts < 1e12 else int(ts)
+    return None
+
+
+def _record_chart_ms(record):
+    dt = _record_timestamp(record)
+    if dt:
+        return int(dt.timestamp() * 1000)
+    return None
+
+
+def _doc_chart_ms(doc):
+    """Resolve chart x (ms) from message record or document-level timestamps."""
+    if not doc:
+        return None
+    record = _record_from_doc(doc)
+    if record:
+        ts = _record_chart_ms(record)
+        if ts is not None:
+            return ts
+    for key in ("timestamp_ist", "timestamp"):
+        ts = _to_chart_timestamp(doc.get(key), source_is_ist=(key == "timestamp_ist"))
+        if ts is not None:
+            return ts
+    msg = doc.get("message")
+    if isinstance(msg, dict):
+        for key in ("timestamp_ist", "timestamp"):
+            ts = _to_chart_timestamp(
+                msg.get(key), source_is_ist=(key == "timestamp_ist")
+            )
+            if ts is not None:
+                return ts
     return None
 
 
@@ -178,6 +212,101 @@ def _format_dt(value):
     return dt.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime(
         "%d-%m-%Y %H:%M:%S"
     )
+
+
+def _parse_shift_date_param(value):
+    if not value:
+        return None
+    try:
+        return datetime.strptime(str(value).strip()[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _shift_range_from_dates(start_date, end_date):
+    """
+    IST shift window: start_date 08:00 → end_date 08:00.
+    Same start/end = one shift (08:00 that day → 08:00 next day).
+    """
+    if not start_date or not end_date:
+        return None, None
+    if start_date > end_date:
+        start_date, end_date = end_date, start_date
+
+    range_start = datetime.combine(start_date, time(SHIFT_START_HOUR, 0, 0), tzinfo=IST)
+    if start_date == end_date:
+        range_end = range_start + timedelta(days=1)
+    else:
+        range_end = datetime.combine(end_date, time(SHIFT_START_HOUR, 0, 0), tzinfo=IST)
+
+    now_ist = datetime.now(IST)
+    if range_end > now_ist:
+        range_end = now_ist
+    if range_start >= range_end:
+        return None, None
+    return range_start, range_end
+
+
+def _today_shift_range_to_now():
+    """Current IST calendar day from 08:00 through now."""
+    now_ist = datetime.now(IST)
+    range_start = datetime.combine(
+        now_ist.date(), time(SHIFT_START_HOUR, 0, 0), tzinfo=IST
+    )
+    if now_ist < range_start:
+        range_start -= timedelta(days=1)
+    return range_start, now_ist
+
+
+def _shift_range_from_request(request):
+    if request.GET.get("today_shift") == "1":
+        return _today_shift_range_to_now()
+    start = _parse_shift_date_param(request.GET.get("start_date"))
+    end = _parse_shift_date_param(request.GET.get("end_date"))
+    return _shift_range_from_dates(start, end)
+
+
+def _time_range_or_clause(range_start, range_end):
+    start_epoch = range_start.timestamp()
+    end_epoch = range_end.timestamp()
+    start_ms = start_epoch * 1000.0
+    end_ms = end_epoch * 1000.0
+    return {
+        "$or": [
+            {"message.timestamp": {"$gte": start_epoch, "$lt": end_epoch}},
+            {"message.timestamp": {"$gte": start_ms, "$lt": end_ms}},
+            {"timestamp": {"$gte": range_start, "$lt": range_end}},
+            {"timestamp": {"$gte": start_epoch, "$lt": end_epoch}},
+            {"timestamp_ist": {"$gte": range_start, "$lt": range_end}},
+            {"message.timestamp_ist": {"$gte": range_start, "$lt": range_end}},
+        ]
+    }
+
+
+def _doc_in_time_range(doc, range_start, range_end):
+    record = _record_from_doc(doc)
+    if record:
+        ts = _record_timestamp(record)
+        if ts and range_start <= ts < range_end:
+            return True
+    for key in ("timestamp", "timestamp_ist"):
+        ts = _parse_timestamp(doc.get(key), source_is_ist=(key == "timestamp_ist"))
+        if ts and range_start <= ts < range_end:
+            return True
+    msg = doc.get("message")
+    if isinstance(msg, dict):
+        for key in ("timestamp", "timestamp_ist"):
+            ts = _parse_timestamp(msg.get(key), source_is_ist=(key == "timestamp_ist"))
+            if ts and range_start <= ts < range_end:
+                return True
+    return False
+
+
+def _scan_limit_for_range(range_start, range_end):
+    if not range_start or not range_end:
+        return 2500
+    hours = max((range_end - range_start).total_seconds() / 3600.0, 1.0)
+    return min(100000, max(15000, int(hours * 3500)))
 
 
 def _record_from_doc(doc):
@@ -195,7 +324,9 @@ def _record_from_doc(doc):
 def _record_timestamp(record):
     if not record:
         return None
-    return _parse_timestamp(record.get("timestamp_ist") or record.get("timestamp"))
+    if record.get("timestamp_ist") is not None:
+        return _parse_timestamp(record.get("timestamp_ist"), source_is_ist=True)
+    return _parse_timestamp(record.get("timestamp"))
 
 
 def _machine_topic(machine_id):
@@ -469,6 +600,153 @@ def _scan_machine_docs(collection, machine_id, limit=2500, max_time_ms=15000):
     return _scan_recent_docs(collection, limit=limit, max_time_ms=max_time_ms)
 
 
+def _scan_machine_docs_in_range(
+    collection,
+    machine_id,
+    range_start,
+    range_end,
+    limit=100000,
+    max_time_ms=90000,
+):
+    """Fetch SQF docs whose timestamps fall in [range_start, range_end)."""
+    machine_id = _normalize_machine_id(machine_id)
+    topics = list(_machine_topics(machine_id))
+    projection = _doc_projection()
+    time_clause = _time_range_or_clause(range_start, range_end)
+    seen_ids = set()
+    docs = []
+
+    def _extend(batch):
+        for doc in batch:
+            oid = doc.get("_id")
+            if oid in seen_ids:
+                continue
+            if not _doc_in_time_range(doc, range_start, range_end):
+                continue
+            seen_ids.add(oid)
+            docs.append(doc)
+            if len(docs) >= limit:
+                break
+
+    def _fetch(query, sort_field):
+        return list(
+            collection.find(query, projection)
+            .sort(sort_field, -1)
+            .limit(limit)
+            .max_time_ms(max_time_ms)
+        )
+
+    queries = []
+    if topics:
+        queries.append({"$and": [{"topic": {"$in": topics}}, time_clause]})
+
+    prefix = f"{machine_id}_"
+    queries.append(
+        {
+            "$and": [
+                {"message.name": {"$regex": f"^{re.escape(prefix)}", "$options": "i"}},
+                time_clause,
+            ]
+        }
+    )
+
+    legacy = _legacy_tag_prefix(machine_id)
+    if legacy:
+        queries.append(
+            {
+                "$and": [
+                    {
+                        "message.name": {
+                            "$regex": f"^{re.escape(legacy)}",
+                            "$options": "i",
+                        }
+                    },
+                    time_clause,
+                ]
+            }
+        )
+
+    for query in queries:
+        try:
+            _extend(_fetch(query, "message.timestamp"))
+            if len(docs) >= limit:
+                break
+        except Exception:
+            try:
+                _extend(_fetch(query, "_id"))
+            except Exception:
+                continue
+
+    # ObjectId embeds insert time — reliable when timestamp fields vary by document shape.
+    try:
+        oid_start = ObjectId.from_datetime(
+            range_start.astimezone(timezone.utc).replace(tzinfo=None)
+        )
+        oid_queries = []
+        if topics:
+            oid_queries.append(
+                {
+                    "$and": [
+                        {"topic": {"$in": topics}},
+                        {"_id": {"$gte": oid_start}},
+                    ]
+                }
+            )
+        oid_queries.append(
+            {
+                "$and": [
+                    {
+                        "message.name": {
+                            "$regex": f"^{re.escape(prefix)}",
+                            "$options": "i",
+                        }
+                    },
+                    {"_id": {"$gte": oid_start}},
+                ]
+            }
+        )
+        if legacy:
+            oid_queries.append(
+                {
+                    "$and": [
+                        {
+                            "message.name": {
+                                "$regex": f"^{re.escape(legacy)}",
+                                "$options": "i",
+                            }
+                        },
+                        {"_id": {"$gte": oid_start}},
+                    ]
+                }
+            )
+        for query in oid_queries:
+            try:
+                _extend(_fetch(query, "_id"))
+                if len(docs) >= limit:
+                    break
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    if len(docs) < limit:
+        fallback_limit = min(limit, 80000)
+        try:
+            for doc in _scan_machine_docs(
+                collection, machine_id, limit=fallback_limit, max_time_ms=max_time_ms
+            ):
+                if _doc_in_time_range(doc, range_start, range_end):
+                    oid = doc.get("_id")
+                    if oid not in seen_ids:
+                        seen_ids.add(oid)
+                        docs.append(doc)
+        except Exception:
+            pass
+
+    docs.sort(key=lambda d: _doc_chart_ms(d) or 0)
+    return docs[:limit]
+
+
 def _extract_latest_from_scan(docs, tag_names, machine_id=None, topics=None):
     tag_set = set(tag_names)
     machine_id = _normalize_machine_id(machine_id)
@@ -523,10 +801,22 @@ def _extract_latest_from_scan(docs, tag_names, machine_id=None, topics=None):
     return results
 
 
-def _build_trends_from_scan(docs, tag_variants, limit=50, machine_id=None, topics=None):
+def _build_trends_from_scan(
+    docs,
+    tag_variants,
+    limit=50,
+    machine_id=None,
+    topics=None,
+    time_start=None,
+    time_end=None,
+):
     tag_set = set(t for t in tag_variants if t)
     if not tag_set:
         return []
+
+    start_ms = int(time_start.timestamp() * 1000) if time_start else None
+    end_ms = int(time_end.timestamp() * 1000) if time_end else None
+    filtered = start_ms is not None and end_ms is not None
 
     machine_id = _normalize_machine_id(machine_id) if machine_id else None
     bare_suffixes = _bare_tag_suffixes(tag_set, machine_id) if machine_id else set()
@@ -559,17 +849,48 @@ def _build_trends_from_scan(docs, tag_variants, limit=50, machine_id=None, topic
         if not matched:
             continue
 
-        ts = _to_chart_timestamp(record.get("timestamp_ist") or record.get("timestamp"))
+        ts = _doc_chart_ms(doc)
         val = record.get("value")
         if ts is None or val is None:
+            continue
+        if filtered and (ts < start_ms or ts >= end_ms):
             continue
         try:
             points.append({"x": ts, "y": float(val)})
         except (TypeError, ValueError):
             continue
-        if len(points) >= limit:
+        if not filtered and len(points) >= limit:
             break
     return sorted(points, key=lambda x: x["x"])
+
+
+TREND_LIVE_LIMIT = 80
+TREND_DOWNSAMPLE_MAX = 400
+
+
+def _downsample_points(points, max_points=TREND_DOWNSAMPLE_MAX):
+    if not points or len(points) <= max_points:
+        return points
+    step = max(1, len(points) // max_points)
+    sampled = points[::step]
+    if sampled[-1] is not points[-1]:
+        sampled = sampled + [points[-1]]
+    return sampled
+
+
+def _downsample_trends(trends):
+    if not isinstance(trends, dict):
+        return trends
+    out = dict(trends)
+    for key in ("temp", "temp_sp", "cp", "cp_sp", "rpm"):
+        if isinstance(out.get(key), list):
+            out[key] = _downsample_points(out[key])
+    if isinstance(out.get("oil"), list):
+        out["oil"] = [
+            {**item, "data": _downsample_points(item.get("data") or [])}
+            for item in out["oil"]
+        ]
+    return out
 
 
 def _find_latest_records(collection, tag_names, machine_id=None, max_time_ms=25000):
@@ -672,6 +993,7 @@ def furnace_dashboard_data(request):
         return JsonResponse({"error": "Invalid plant code"}, status=400)
 
     machine_id = _normalize_machine_id(request.GET.get("machine", "SQF1"))
+    lite = request.GET.get("lite") == "1" or request.GET.get("today_shift") == "1"
 
     try:
         db = get_db_connection_machine(plant_code)
@@ -712,7 +1034,18 @@ def furnace_dashboard_data(request):
             tag_lookup[canonical] = [canonical, a_tag]
             canonical_tags.extend([canonical, a_tag])
 
+        shift_start, shift_end = _shift_range_from_request(request)
         recent_docs = _scan_machine_docs(sqf_data, machine_id)
+        trend_docs = recent_docs
+        if shift_start and shift_end:
+            scan_limit = _scan_limit_for_range(shift_start, shift_end)
+            trend_docs = _scan_machine_docs_in_range(
+                sqf_data,
+                machine_id,
+                shift_start,
+                shift_end,
+                limit=scan_limit,
+            )
         records = _extract_latest_from_scan(
             recent_docs,
             canonical_tags,
@@ -760,21 +1093,7 @@ def furnace_dashboard_data(request):
             matched_tags["CHARGE_NUMBER"] = charge_tag
 
         scanned_name = _machine_to_scanned_name(machine_id)
-        latest_charge_doc = heat_treatment.find_one(
-            {"scanned_machine": scanned_name},
-            sort=[("start_time", -1)],
-        )
-        if not latest_charge_doc:
-            latest_charge_doc = heat_treatment.find_one(
-                {
-                    "scanned_machine": {
-                        "$regex": re.escape(scanned_name),
-                        "$options": "i",
-                    }
-                },
-                sort=[("start_time", -1)],
-            )
-
+        latest_charge_doc = None
         charge_number = "N/A"
         work_orders = []
         batch_details = "-"
@@ -782,24 +1101,41 @@ def furnace_dashboard_data(request):
         start_time = "-"
         end_time = "-"
 
-        if latest_charge_doc:
-            charge_number = latest_charge_doc.get("chargeno") or "N/A"
-            furnace_name = latest_charge_doc.get("scanned_machine") or scanned_name
-            start_time = _format_dt(latest_charge_doc.get("start_time"))
-            end_time = _format_dt(
-                latest_charge_doc.get("end_time") or latest_charge_doc.get("updatedat")
+        if not lite:
+            latest_charge_doc = heat_treatment.find_one(
+                {"scanned_machine": scanned_name},
+                sort=[("start_time", -1)],
             )
-            batch_details = latest_charge_doc.get("batch_no") or latest_charge_doc.get(
-                "process_name", "-"
-            )
-            work_orders = [
-                wo.get("workorder_no", "")
-                for wo in latest_charge_doc.get("work_orders", [])
-                if isinstance(wo, dict) and wo.get("workorder_no")
-            ]
+            if not latest_charge_doc:
+                latest_charge_doc = heat_treatment.find_one(
+                    {
+                        "scanned_machine": {
+                            "$regex": re.escape(scanned_name),
+                            "$options": "i",
+                        }
+                    },
+                    sort=[("start_time", -1)],
+                )
 
-        if charge_from_tag is not None and charge_from_tag > 0:
-            charge_number = str(int(charge_from_tag))
+            if latest_charge_doc:
+                charge_number = latest_charge_doc.get("chargeno") or "N/A"
+                furnace_name = latest_charge_doc.get("scanned_machine") or scanned_name
+                start_time = _format_dt(latest_charge_doc.get("start_time"))
+                end_time = _format_dt(
+                    latest_charge_doc.get("end_time")
+                    or latest_charge_doc.get("updatedat")
+                )
+                batch_details = latest_charge_doc.get(
+                    "batch_no"
+                ) or latest_charge_doc.get("process_name", "-")
+                work_orders = [
+                    wo.get("workorder_no", "")
+                    for wo in latest_charge_doc.get("work_orders", [])
+                    if isinstance(wo, dict) and wo.get("workorder_no")
+                ]
+
+            if charge_from_tag is not None and charge_from_tag > 0:
+                charge_number = str(int(charge_from_tag))
 
         active_alarms = {}
         any_alarm_active = False
@@ -825,26 +1161,42 @@ def furnace_dashboard_data(request):
         else:
             furnace_status = FURNACE_STATUS_IDLE
 
-        def get_trend_data(tag_variants, limit=50):
+        trend_limit = TREND_LIVE_LIMIT if not (shift_start and shift_end) else None
+
+        def get_trend_data(tag_variants, limit=trend_limit):
+            effective_limit = (
+                1_000_000 if shift_start and shift_end else (limit or TREND_LIVE_LIMIT)
+            )
             return _build_trends_from_scan(
-                recent_docs,
+                trend_docs,
                 tag_variants,
-                limit=limit,
+                limit=effective_limit,
                 machine_id=machine_id,
                 topics=machine_topics,
+                time_start=shift_start,
+                time_end=shift_end,
             )
 
         def trend_variants(metric_keys, canonical_suffix):
             if isinstance(metric_keys, str):
                 metric_keys = [metric_keys]
+            seen = set()
+            ordered = []
+
+            def add_tags(tags):
+                for tag in tags or []:
+                    if tag and tag not in seen:
+                        seen.add(tag)
+                        ordered.append(tag)
+
             for key in metric_keys:
                 matched = matched_metrics.get(key)
                 if matched:
-                    return [matched]
-                variants = metric_variants.get(key)
-                if variants:
-                    return variants
-            return tag_lookup.get(f"{machine_id}_{canonical_suffix}", [])
+                    add_tags([matched])
+                add_tags(metric_variants.get(key))
+            if not ordered:
+                add_tags(tag_lookup.get(f"{machine_id}_{canonical_suffix}", []))
+            return ordered
 
         rpm_tags = tag_lookup.get(f"{machine_id}_Furnace_RPM", [])
 
@@ -881,6 +1233,19 @@ def furnace_dashboard_data(request):
             ],
             "rpm": get_trend_data(rpm_tags),
         }
+        if not (shift_start and shift_end):
+            trends = _downsample_trends(trends)
+
+        if lite and request.GET.get("today_shift") == "1":
+            payload = {
+                "trends": trends,
+                "machine_id": machine_id,
+                "date_filter": {
+                    "window_start": _format_dt(shift_start),
+                    "window_end": _format_dt(shift_end),
+                },
+            }
+            return JsonResponse(payload)
 
         agitator_details = [
             {
@@ -926,6 +1291,14 @@ def furnace_dashboard_data(request):
             "server": server_name,
             "agitator_details": agitator_details,
         }
+
+        if shift_start and shift_end:
+            response_payload["date_filter"] = {
+                "start_date": request.GET.get("start_date", ""),
+                "end_date": request.GET.get("end_date", ""),
+                "window_start": _format_dt(shift_start),
+                "window_end": _format_dt(shift_end),
+            }
 
         if debug_mode:
             non_zero = {

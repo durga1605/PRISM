@@ -61,24 +61,13 @@
           </li>
           {% endif %}
           {% if request.session.user_id %}
-          {% if role_id == "1" %}
           <li class="nav-item">
-            <a class="nav-link" href="{% url 'project_select' %}">
-              <i class="fas fa-home text-primary"></i>
-              <span class="d-none d-md-inline ms-1"></span>
-            </a>
-          </li>
-          {% else %}
-          <li class="nav-item">
-            <a class="nav-link" href="{% url 'plant_data_screen' %}" title="Switch plant">
+            <a class="nav-link" href="{% url 'plant_data_screen' %}" title="Home">
               <i class="fas fa-home text-primary"></i>
               <span class="d-none d-md-inline ms-1"></span>
             </a>
           </li>
           {% endif %}
-          {% endif %}
-
-
 
           <li class="nav-item dropdown">
             <a class="py-0 nav-link d-flex align-items-center" href="#" id="navbarDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">

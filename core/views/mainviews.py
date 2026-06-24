@@ -17,6 +17,7 @@ from pymongo import errors as pymongo_errors
 
 from core.mongo_connection import get_db_connection_machine
 from core.plant_access import set_login_plants
+from core.utility.log import log_traceability
 from core.utils import log_event, normalize_role_id, resolve_login_role_id
 
 # Plants that share the COE (002) MongoDB / access profile.

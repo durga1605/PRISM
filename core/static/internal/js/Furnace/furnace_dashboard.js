@@ -8,8 +8,11 @@ document.addEventListener("DOMContentLoaded", function () {
 
   let currentMachine = DEFAULT_MACHINE || "SQF1";
   let dataSeq = 0;
-  let loadingSeq = 0;
+  let fetchSeq = 0;
   let chartsInitialized = false;
+  let dateFilterActive = false;
+  let lastDashboardPayload = null;
+  let pendingModalChartKey = null;
   const charts = {};
 
   const KPI_TAGS = [
@@ -68,17 +71,96 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function init() {
     initChartShells();
+    initDateFilter();
+    initChartExpandButtons();
 
     const machineSelect = document.getElementById("machine_select");
     if (machineSelect) {
       currentMachine = machineSelect.value || currentMachine;
       machineSelect.addEventListener("change", function (e) {
         currentMachine = e.target.value;
-        fetchData({ showLoading: true });
+        fetchData({ showChartLoading: true });
       });
     }
-    fetchData({ showLoading: true });
+    fetchData({ showChartLoading: true });
     setInterval(() => fetchData({ background: true }), REFRESH_INTERVAL);
+  }
+
+  function getIstYmd(offsetDays = 0) {
+    const base = new Date(
+      new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }),
+    );
+    base.setDate(base.getDate() + offsetDays);
+    const y = base.getFullYear();
+    const m = String(base.getMonth() + 1).padStart(2, "0");
+    const d = String(base.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function initDateFilter() {
+    const startEl = document.getElementById("filter_start_date");
+    const endEl = document.getElementById("filter_end_date");
+    const applyBtn = document.getElementById("filter_apply");
+    const clearBtn = document.getElementById("filter_clear");
+    if (!startEl || !endEl) {
+      return;
+    }
+
+    startEl.value = "";
+    endEl.value = "";
+    dateFilterActive = false;
+
+    applyBtn?.addEventListener("click", () => {
+      if (!startEl.value || !endEl.value) {
+        return;
+      }
+      dateFilterActive = true;
+      fetchData({ showChartLoading: true });
+    });
+    clearBtn?.addEventListener("click", () => {
+      dateFilterActive = false;
+      startEl.value = "";
+      endEl.value = "";
+      updateShiftWindowLabel(null);
+      fetchData({ showChartLoading: true });
+    });
+    startEl.addEventListener("change", () => {
+      dateFilterActive = Boolean(startEl.value && endEl.value);
+    });
+    endEl.addEventListener("change", () => {
+      dateFilterActive = Boolean(startEl.value && endEl.value);
+    });
+  }
+
+  function getDateFilterQuery() {
+    if (!dateFilterActive) {
+      return "";
+    }
+    const startEl = document.getElementById("filter_start_date");
+    const endEl = document.getElementById("filter_end_date");
+    const start = startEl?.value || "";
+    const end = endEl?.value || "";
+    if (!start || !end) {
+      return "";
+    }
+    return (
+      `&start_date=${encodeURIComponent(start)}` +
+      `&end_date=${encodeURIComponent(end)}`
+    );
+  }
+
+  function updateShiftWindowLabel(filterMeta) {
+    const el = document.getElementById("shift_window_label");
+    if (!el) {
+      return;
+    }
+    if (!filterMeta?.window_start || !filterMeta?.window_end) {
+      el.textContent = "";
+      el.classList.add("d-none");
+      return;
+    }
+    el.textContent = `| Shift: ${filterMeta.window_start} → ${filterMeta.window_end} IST`;
+    el.classList.remove("d-none");
   }
 
   function initChartShells() {
@@ -102,35 +184,25 @@ document.addEventListener("DOMContentLoaded", function () {
     updateTrendChart("rpm_trend_chart", "RPM", [], []);
   }
 
-  function hideLoadingIfActive(seq) {
-    if (loadingSeq === seq) {
-      loadingSeq = 0;
-      setLoading(false);
+  function setDashboardFetching(show) {
+    const el = document.getElementById("dashboard_fetch_status");
+    if (el) {
+      el.classList.toggle("d-none", !show);
     }
   }
 
-  function setLoading(show, label) {
-    const overlay = document.getElementById("dashboard_loading");
-    const content = document.getElementById("dashboard_content");
-    const textEl = overlay?.querySelector(".dashboard-loading-text");
-    const machineSelect = document.getElementById("machine_select");
+  function setChartPanelsLoading(show) {
+    document.querySelectorAll(".chart-panel").forEach((panel) => {
+      panel.classList.toggle("is-data-loading", show);
+    });
+  }
 
-    if (textEl && label) {
-      textEl.textContent = `Loading ${label}…`;
-    } else if (textEl && show) {
-      textEl.textContent = "Loading furnace data…";
+  function endFetchUi(seq) {
+    if (seq !== fetchSeq) {
+      return;
     }
-
-    if (overlay) {
-      overlay.classList.toggle("is-active", show);
-      overlay.setAttribute("aria-hidden", show ? "false" : "true");
-    }
-    if (content) {
-      content.classList.toggle("is-loading", show);
-    }
-    if (machineSelect) {
-      machineSelect.disabled = show;
-    }
+    setDashboardFetching(false);
+    setChartPanelsLoading(false);
   }
 
   function kpiKey(suffix) {
@@ -160,22 +232,20 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   async function fetchData(options = {}) {
-    const { showLoading = false, background = false } = options;
+    const { showChartLoading = false, background = false } = options;
     const seq = ++dataSeq;
+    const uiSeq = ++fetchSeq;
 
-    if (showLoading) {
-      loadingSeq = seq;
-      const label =
-        document.getElementById("machine_select")?.selectedOptions?.[0]?.text ||
-        currentMachine;
-      setLoading(true, label);
+    if (showChartLoading) {
+      setDashboardFetching(true);
+      setChartPanelsLoading(true);
     }
 
     try {
       const plantQuery = PLANT_CODE
         ? `&plant_code=${encodeURIComponent(PLANT_CODE)}`
         : "";
-      const url = `${API_URL}?machine=${encodeURIComponent(currentMachine)}${plantQuery}`;
+      const url = `${API_URL}?machine=${encodeURIComponent(currentMachine)}${plantQuery}&lite=1${getDateFilterQuery()}`;
       const response = await fetch(url, { credentials: "same-origin" });
       const data = await response.json();
 
@@ -186,29 +256,25 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!response.ok || data.error) {
         console.error("API Error:", data.error || response.statusText);
         showFetchError(data.error || "Unable to load furnace data");
+        endFetchUi(uiSeq);
         return;
       }
 
       clearFetchError();
-      applyDashboardData(data, seq);
-
-      if (showLoading) {
-        hideLoadingIfActive(seq);
-      }
+      updateShiftWindowLabel(data.date_filter || null);
+      applyDashboardData(data, seq, uiSeq);
     } catch (error) {
       if (seq !== dataSeq) {
         return;
       }
       console.error("Error fetching dashboard data:", error);
       showFetchError(error.message);
-    } finally {
-      if (showLoading) {
-        hideLoadingIfActive(seq);
-      }
+      endFetchUi(uiSeq);
     }
   }
 
-  function applyDashboardData(data, seq) {
+  function applyDashboardData(data, seq, uiSeq) {
+    lastDashboardPayload = data;
     updateKPIs(data.metrics || {}, data.kpis || {});
     updateStatus(data);
     updateAlarms(data.alarms || {}, data.alarm_status);
@@ -219,8 +285,51 @@ document.addEventListener("DOMContentLoaded", function () {
       if (seq !== dataSeq) {
         return;
       }
-      updateCharts(data);
+      updateGaugeCharts(data);
+      updateTrendChartsAll(data);
+      endFetchUi(uiSeq);
     });
+  }
+
+  function updateTrendChartsAll(data) {
+    const trends = data.trends || {};
+
+    updateLineChart("oil_line_chart", "Oil Temperature (°C)", [
+      {
+        name: "Left Oil PV",
+        data: trends.oil?.[0]?.data || [],
+        color: CHART_THEME.oilL,
+      },
+      {
+        name: "Right Oil PV",
+        data: trends.oil?.[1]?.data || [],
+        color: CHART_THEME.oilR,
+      },
+      {
+        name: "Setpoint",
+        data: trends.oil?.[2]?.data || [],
+        color: CHART_THEME.sp,
+        dashStyle: "Dash",
+      },
+    ]);
+    updateTrendChart(
+      "temp_trend_chart",
+      "Furnace Temp (°C)",
+      trends.temp || [],
+      trends.temp_sp || [],
+    );
+    updateTrendChart(
+      "cp_trend_chart",
+      "Carbon Potential (%)",
+      trends.cp || [],
+      trends.cp_sp || [],
+    );
+    updateTrendChart(
+      "oil_trend_chart",
+      "Oil Temp (°C)",
+      trends.oil?.[0]?.data || [],
+    );
+    updateTrendChart("rpm_trend_chart", "RPM", trends.rpm || []);
   }
 
   function showFetchError(message) {
@@ -367,10 +476,9 @@ document.addEventListener("DOMContentLoaded", function () {
       .join("");
   }
 
-  function updateCharts(data) {
+  function updateGaugeCharts(data) {
     const metrics = data.metrics || {};
     const kpis = data.kpis || {};
-    const trends = data.trends || {};
 
     updateGauge(
       "temp_gauge",
@@ -416,44 +524,40 @@ document.addEventListener("DOMContentLoaded", function () {
       0,
       1000,
     );
+  }
 
-    updateLineChart("oil_line_chart", "Oil Temperature (°C)", [
-      {
-        name: "Left Oil PV",
-        data: trends.oil?.[0]?.data || [],
-        color: CHART_THEME.oilL,
-      },
-      {
-        name: "Right Oil PV",
-        data: trends.oil?.[1]?.data || [],
-        color: CHART_THEME.oilR,
-      },
-      {
-        name: "Setpoint",
-        data: trends.oil?.[2]?.data || [],
-        color: CHART_THEME.sp,
-        dashStyle: "Dash",
-      },
-    ]);
+  function updateCharts(data) {
+    updateGaugeCharts(data);
+    updateTrendChartsAll(data);
+  }
 
-    updateTrendChart(
-      "temp_trend_chart",
-      "Furnace Temp (°C)",
-      trends.temp || [],
-      trends.temp_sp || [],
+  function getTodayShiftBoundsMs() {
+    const istNow = new Date(
+      new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }),
     );
-    updateTrendChart(
-      "cp_trend_chart",
-      "Carbon Potential (%)",
-      trends.cp || [],
-      trends.cp_sp || [],
-    );
-    updateTrendChart(
-      "oil_trend_chart",
-      "Oil Temp (°C)",
-      trends.oil?.[0]?.data || [],
-    );
-    updateTrendChart("rpm_trend_chart", "RPM", trends.rpm || []);
+    const start = new Date(istNow);
+    start.setHours(8, 0, 0, 0);
+    if (istNow < start) {
+      start.setDate(start.getDate() - 1);
+    }
+    return { startMs: start.getTime(), endMs: Date.now() };
+  }
+
+  function filterTrendsToTodayShift(trends) {
+    const { startMs, endMs } = getTodayShiftBoundsMs();
+    const filterPts = (pts) =>
+      (pts || []).filter((p) => p.x >= startMs && p.x <= endMs);
+    return {
+      temp: filterPts(trends.temp),
+      temp_sp: filterPts(trends.temp_sp),
+      cp: filterPts(trends.cp),
+      cp_sp: filterPts(trends.cp_sp),
+      rpm: filterPts(trends.rpm),
+      oil: (trends.oil || []).map((s) => ({
+        ...s,
+        data: filterPts(s.data),
+      })),
+    };
   }
 
   function getGaugeStyle(elementId) {
@@ -698,6 +802,293 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     series.forEach((item) => chart.addSeries(item, false));
     chart.redraw(false);
+  }
+
+  let modalChart = null;
+
+  const CHART_EXPAND_META = {
+    oil_line: { title: "Oil Temperature", chartId: "oil_line_chart" },
+    temp_trend: { title: "Furnace Temp Trend", chartId: "temp_trend_chart" },
+    cp_trend: { title: "Carbon Potential Trend", chartId: "cp_trend_chart" },
+    oil_trend: { title: "Oil Temp Trend", chartId: "oil_trend_chart" },
+    rpm_trend: { title: "RPM Trend", chartId: "rpm_trend_chart" },
+  };
+
+  function buildExpandSeries(chartKey, trends) {
+    if (chartKey === "oil_line") {
+      return [
+        {
+          type: "line",
+          name: "Left Oil PV",
+          data: trends.oil?.[0]?.data || [],
+          color: CHART_THEME.oilL,
+          marker: { enabled: false },
+        },
+        {
+          type: "line",
+          name: "Right Oil PV",
+          data: trends.oil?.[1]?.data || [],
+          color: CHART_THEME.oilR,
+          marker: { enabled: false },
+        },
+        {
+          type: "line",
+          name: "Setpoint",
+          data: trends.oil?.[2]?.data || [],
+          color: CHART_THEME.sp,
+          dashStyle: "Dash",
+          marker: { enabled: false },
+        },
+      ];
+    }
+    if (chartKey === "temp_trend") {
+      return [
+        {
+          type: "line",
+          name: "PV",
+          data: trends.temp || [],
+          color: CHART_THEME.pv,
+          marker: { enabled: false },
+        },
+        {
+          type: "line",
+          name: "SP",
+          data: trends.temp_sp || [],
+          color: CHART_THEME.sp,
+          dashStyle: "Dash",
+          marker: { enabled: false },
+        },
+      ];
+    }
+    if (chartKey === "cp_trend") {
+      return [
+        {
+          type: "line",
+          name: "PV",
+          data: trends.cp || [],
+          color: CHART_THEME.pv,
+          marker: { enabled: false },
+        },
+        {
+          type: "line",
+          name: "SP",
+          data: trends.cp_sp || [],
+          color: CHART_THEME.sp,
+          dashStyle: "Dash",
+          marker: { enabled: false },
+        },
+      ];
+    }
+    if (chartKey === "oil_trend") {
+      return [
+        {
+          type: "line",
+          name: "Oil Temp PV",
+          data: trends.oil?.[0]?.data || [],
+          color: CHART_THEME.oilL,
+          marker: { enabled: false },
+        },
+      ];
+    }
+    return [
+      {
+        type: "line",
+        name: "RPM",
+        data: trends.rpm || [],
+        color: CHART_THEME.pv,
+        marker: { enabled: false },
+      },
+    ];
+  }
+
+  function setModalChartLoading(show) {
+    const loading = document.getElementById("chart_expand_loading");
+    if (loading) {
+      loading.classList.toggle("d-none", !show);
+    }
+  }
+
+  async function fetchTodayShiftData() {
+    const plantQuery = PLANT_CODE
+      ? `&plant_code=${encodeURIComponent(PLANT_CODE)}`
+      : "";
+    const url = `${API_URL}?machine=${encodeURIComponent(currentMachine)}${plantQuery}&today_shift=1&lite=1`;
+    const response = await fetch(url, { credentials: "same-origin" });
+    const data = await response.json();
+    if (!response.ok || data.error) {
+      throw new Error(data.error || "Unable to load chart data");
+    }
+    return data;
+  }
+
+  function renderModalChart(chartKey, trends, filterMeta, title) {
+    const container = document.getElementById("chart_expand_container");
+    if (!container || typeof Highcharts === "undefined") {
+      return;
+    }
+
+    if (modalChart) {
+      modalChart.destroy();
+      modalChart = null;
+    }
+
+    container.innerHTML = "";
+
+    const series = buildExpandSeries(chartKey, trends);
+    const { startMs, endMs } = getTodayShiftBoundsMs();
+
+    const modalBody = container.closest(".chart-expand-modal-body");
+    const width = Math.max(
+      container.clientWidth || 0,
+      modalBody?.clientWidth || 0,
+      640,
+    );
+    const chartHeight = Math.max(
+      360,
+      (modalBody?.clientHeight || window.innerHeight * 0.72) - 40,
+    );
+
+    modalChart = Highcharts.chart(container, {
+      ...baseChartOptions(),
+      chart: {
+        type: "line",
+        backgroundColor: CHART_THEME.bg,
+        height: chartHeight,
+        width,
+      },
+      title: {
+        text: title || CHART_EXPAND_META[chartKey]?.title || "Chart",
+        align: "left",
+        style: { color: "#e2e8f0", fontSize: "16px", fontWeight: "600" },
+      },
+      xAxis: {
+        ...baseChartOptions().xAxis,
+        min: startMs,
+        max: endMs,
+      },
+      legend: {
+        enabled: true,
+        itemStyle: { fontSize: "12px", color: CHART_THEME.text },
+      },
+      series,
+    });
+
+    const titleEl = document.getElementById("chartExpandTitle");
+    if (titleEl) {
+      titleEl.textContent =
+        title || CHART_EXPAND_META[chartKey]?.title || "Chart";
+    }
+
+    const subEl = document.getElementById("chartExpandSubtitle");
+    if (subEl && filterMeta?.window_start && filterMeta?.window_end) {
+      subEl.textContent = `${filterMeta.window_start} → ${filterMeta.window_end} IST`;
+    } else if (subEl) {
+      subEl.textContent = "Today 8:00 AM IST → now";
+    }
+  }
+
+  function waitForModalShown(modalEl) {
+    return new Promise((resolve) => {
+      if (modalEl.classList.contains("show")) {
+        resolve();
+        return;
+      }
+      modalEl.addEventListener("shown.bs.modal", () => resolve(), {
+        once: true,
+      });
+    });
+  }
+
+  async function openChartModal(chartKey) {
+    const meta = CHART_EXPAND_META[chartKey];
+    const modalEl = document.getElementById("chartExpandModal");
+    if (!meta || !modalEl || typeof bootstrap === "undefined") {
+      return;
+    }
+
+    pendingModalChartKey = chartKey;
+    setModalChartLoading(true);
+
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    modal.show();
+    await waitForModalShown(modalEl);
+
+    if (pendingModalChartKey !== chartKey) {
+      return;
+    }
+
+    let trends = null;
+    let filterMeta = null;
+    if (lastDashboardPayload?.trends) {
+      trends = filterTrendsToTodayShift(lastDashboardPayload.trends);
+      const { startMs, endMs } = getTodayShiftBoundsMs();
+      filterMeta = {
+        window_start: new Date(startMs).toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+        }),
+        window_end: new Date(endMs).toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+        }),
+      };
+      renderModalChart(chartKey, trends, filterMeta, meta.title);
+      setModalChartLoading(false);
+      requestAnimationFrame(() => modalChart?.reflow());
+    }
+
+    try {
+      const data = await fetchTodayShiftData();
+      if (pendingModalChartKey !== chartKey) {
+        return;
+      }
+      setModalChartLoading(false);
+      renderModalChart(
+        chartKey,
+        data.trends || {},
+        data.date_filter || filterMeta,
+        meta.title,
+      );
+      requestAnimationFrame(() => modalChart?.reflow());
+    } catch (error) {
+      setModalChartLoading(false);
+      if (!trends) {
+        console.error("Chart expand failed:", error);
+        showFetchError(error.message || "Unable to load expanded chart");
+      }
+    }
+  }
+
+  function initChartExpandButtons() {
+    document.querySelectorAll(".chart-expand-btn").forEach((btn) => {
+      btn.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const chartKey = btn.dataset.chartKey;
+        if (chartKey) {
+          openChartModal(chartKey);
+        }
+      });
+    });
+
+    const modalEl = document.getElementById("chartExpandModal");
+    if (!modalEl) {
+      return;
+    }
+
+    modalEl.addEventListener("hidden.bs.modal", () => {
+      pendingModalChartKey = null;
+      if (modalChart) {
+        modalChart.destroy();
+        modalChart = null;
+      }
+      const container = document.getElementById("chart_expand_container");
+      if (container) {
+        container.innerHTML = "";
+      }
+    });
+
+    modalEl.addEventListener("shown.bs.modal", () => {
+      requestAnimationFrame(() => modalChart?.reflow());
+    });
   }
 
   init();
