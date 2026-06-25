@@ -61,17 +61,32 @@
     const codes = items || [];
     const label = cover.packing_type === "BOX" ? "Box Label" : "Cover Label";
 
+    console.log("labrl", label);
+
     return `
         <div class="col-lg-4 col-md-6 col-sm-12">
           <div class="card shadow-sm">
-            <div class="card-header cover-header p-2">
-              <button class="btn w-100 text-start collapsed" type="button"
-                data-bs-toggle="collapse" data-bs-target="#cover-${boxIndex}-${coverIndex}">
-                🧾 <strong>${label} - ${escHtml(cover.gen_label_qr)}</strong><br>
-                <span class="badge bg-primary">${escHtml(cover.packing_type)}</span>
-                <span class="badge bg-secondary ms-1">Items: ${codes.length}</span>
-              </button>
-            </div>
+    <div class="card-header cover-header p-2 position-relative">
+
+    <button class="btn w-100 text-start collapsed pe-5"
+            type="button"
+            data-bs-toggle="collapse"
+            data-bs-target="#cover-${boxIndex}-${coverIndex}">
+        🧾 <strong>${label} - ${escHtml(cover.gen_label_qr)}</strong><br>
+        <span class="badge bg-primary">${escHtml(cover.packing_type)}</span>
+        <span class="badge bg-secondary ms-1">Items: ${codes.length}</span>
+    </button>
+
+   <button
+    type="button"
+    class="btn btn-dark position-absolute top-0 end-0 m-1 px-2 py-1 reprint-btn"
+    data-label="${cover.gen_label_qr}">
+    <i class="fa fa-print"></i>
+</button>
+
+</div>
+
+
             <div id="cover-${boxIndex}-${coverIndex}" class="collapse">
               <div class="card-body p-2">
                 <div class="table-responsive">
@@ -92,6 +107,27 @@
         </div>
       `;
   }
+
+  document.addEventListener("click", async function (e) {
+    const btn = e.target.closest(".reprint-btn");
+    if (!btn) return;
+
+    const label = btn.dataset.label;
+    const url = "/reprint_packing/";
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCSRF(),
+      },
+      body: JSON.stringify({
+        label_code: label,
+      }),
+    });
+
+    const result = await response.json();
+    alert(result.success || result.error);
+  });
 
   function renderAccordion(docs) {
     if (!docs || docs.length === 0) {

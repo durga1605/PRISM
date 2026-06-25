@@ -346,6 +346,7 @@ Dashboard_OEEproject = [
         asspack.packing_report_filter,
         name="packing_report_filter",
     ),
+    path("reprint_packing/", packing.reprint_for_packing, name="packing_print"),
     path(
         "packing_report_excel/",
         asspack.packing_report_excel,

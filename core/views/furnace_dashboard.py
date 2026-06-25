@@ -29,13 +29,65 @@ def get_plant_code(request):
     ).strip()
 
 
+def _sqf_probe_filter():
+    """Detect collections that contain SQF furnace telemetry."""
+    return {
+        "$or": [
+            {"topic": {"$regex": r"SQF", "$options": "i"}},
+            {"message.name": {"$regex": r"SQF|FURNACE|Furnace_RPM", "$options": "i"}},
+            {"name": {"$regex": r"SQF|FURNACE|Furnace_RPM", "$options": "i"}},
+        ]
+    }
+
+
 def _get_sqf_collection(db):
-    """Return sqf_data collection, falling back to sfq_data if needed."""
+    """
+    Return the Mongo collection that holds SQF telemetry for this plant.
+    Plant 034 uses sqf_data; plant 004 (factory_db) typically uses mqtt_data/opcua_data.
+    """
     names = set(db.list_collection_names())
+    preferred = [
+        "sqf_data",
+        "sfq_data",
+        "mqtt_data",
+        "opcua_data",
+        "mqtt_messages",
+        "opcua_messages",
+        "machine_telemetry",
+        "telemetry",
+    ]
+    probe = _sqf_probe_filter()
+
+    for name in preferred:
+        if name not in names:
+            continue
+        try:
+            if db[name].find_one(probe, {"_id": 1}, maxTimeMS=2500):
+                return db[name]
+        except Exception:
+            continue
+
+    for name in sorted(names):
+        lower = name.lower()
+        if not any(
+            token in lower
+            for token in ("sqf", "sfq", "opc", "mqtt", "telemetry", "furnace")
+        ):
+            continue
+        try:
+            if db[name].find_one(probe, {"_id": 1}, maxTimeMS=2500):
+                return db[name]
+        except Exception:
+            continue
+
     if "sqf_data" in names:
         return db["sqf_data"]
     if "sfq_data" in names:
         return db["sfq_data"]
+    if "mqtt_data" in names:
+        return db["mqtt_data"]
+    if "opcua_data" in names:
+        return db["opcua_data"]
     return db["sqf_data"]
 
 
@@ -271,14 +323,19 @@ def _time_range_or_clause(range_start, range_end):
     end_epoch = range_end.timestamp()
     start_ms = start_epoch * 1000.0
     end_ms = end_epoch * 1000.0
+    start_naive_ist = range_start.astimezone(IST).replace(tzinfo=None)
+    end_naive_ist = range_end.astimezone(IST).replace(tzinfo=None)
     return {
         "$or": [
             {"message.timestamp": {"$gte": start_epoch, "$lt": end_epoch}},
             {"message.timestamp": {"$gte": start_ms, "$lt": end_ms}},
             {"timestamp": {"$gte": range_start, "$lt": range_end}},
             {"timestamp": {"$gte": start_epoch, "$lt": end_epoch}},
+            {"timestamp": {"$gte": start_ms, "$lt": end_ms}},
             {"timestamp_ist": {"$gte": range_start, "$lt": range_end}},
+            {"timestamp_ist": {"$gte": start_naive_ist, "$lt": end_naive_ist}},
             {"message.timestamp_ist": {"$gte": range_start, "$lt": range_end}},
+            {"message.timestamp_ist": {"$gte": start_naive_ist, "$lt": end_naive_ist}},
         ]
     }
 
@@ -329,6 +386,82 @@ def _record_timestamp(record):
     return _parse_timestamp(record.get("timestamp"))
 
 
+def _timestamp_from_doc(doc):
+    """Resolve best timestamp from nested or flat Mongo telemetry document."""
+    if not doc:
+        return None
+    record = _record_from_doc(doc)
+    if record:
+        ts = _record_timestamp(record)
+        if ts:
+            return ts
+    for key in ("timestamp_ist", "timestamp"):
+        ts = _parse_timestamp(doc.get(key), source_is_ist=(key == "timestamp_ist"))
+        if ts:
+            return ts
+    msg = doc.get("message")
+    if isinstance(msg, dict):
+        for key in ("timestamp_ist", "timestamp"):
+            ts = _parse_timestamp(msg.get(key), source_is_ist=(key == "timestamp_ist"))
+            if ts:
+                return ts
+    return None
+
+
+def _latest_machine_timestamp(collection, machine_id, max_time_ms=10000):
+    """
+    Newest timestamp for one SQF machine.
+    Plant 004 often ingests null-value heartbeats; KPI scan skips those but
+    last_update must still reflect the latest message time.
+    """
+    topic_query = _machine_topic_query(machine_id)
+    if not topic_query:
+        return None
+
+    projection = {
+        "message": 1,
+        "name": 1,
+        "timestamp": 1,
+        "timestamp_ist": 1,
+        "topic": 1,
+    }
+    sort_candidates = [
+        [("message.timestamp_ist", -1)],
+        [("message.timestamp", -1)],
+        [("timestamp_ist", -1)],
+        [("timestamp", -1)],
+        [("_id", -1)],
+    ]
+
+    for sort_spec in sort_candidates:
+        try:
+            doc = collection.find_one(
+                topic_query,
+                projection,
+                sort=sort_spec,
+                maxTimeMS=max_time_ms,
+            )
+        except Exception:
+            continue
+        ts = _timestamp_from_doc(doc)
+        if ts:
+            return ts
+    return None
+
+
+def _record_numeric_value(record):
+    """Return float value from a telemetry record, or None when unusable."""
+    if not record:
+        return None
+    value = record.get("value")
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _machine_topic(machine_id):
     match = re.match(r"^SQF(\d+)$", _normalize_machine_id(machine_id))
     if not match:
@@ -347,6 +480,67 @@ def _machine_topics(machine_id):
         f"factory/opcua/SQF_{n}",
         f"factory/opcua/SQF-{n:02d}",
     }
+
+
+def _topic_matches_machine(doc_topic, machine_id, topic_set):
+    """Accept exact topic matches and plant-specific SQF topic spellings."""
+    if not doc_topic:
+        return True
+    if topic_set and doc_topic in topic_set:
+        return True
+    topic_n = _sqf_number_from_topic(doc_topic)
+    match = re.match(r"^SQF(\d+)$", _normalize_machine_id(machine_id))
+    return bool(topic_n and match and topic_n == int(match.group(1)))
+
+
+def _machine_topic_query(machine_id):
+    """Mongo filter for documents belonging to one SQF machine topic."""
+    topics = list(_machine_topics(machine_id))
+    match = re.match(r"^SQF(\d+)$", _normalize_machine_id(machine_id))
+    if not match:
+        return {"topic": {"$in": topics}} if topics else {}
+    n = int(match.group(1))
+    return {
+        "$or": [
+            {"topic": {"$in": topics}},
+            {"topic": {"$regex": rf"SQF[-_]?0?{n}(?:[^0-9]|$)", "$options": "i"}},
+        ]
+    }
+
+
+def _value_present_clause():
+    """Mongo filter excluding null telemetry values (plant 004 ingestion issue)."""
+    return {
+        "$or": [
+            {"message.value": {"$ne": None}},
+            {"value": {"$ne": None}},
+        ]
+    }
+
+
+def _with_value_filter(query):
+    if not query:
+        return _value_present_clause()
+    return {"$and": [query, _value_present_clause()]}
+
+
+def _machine_tag_queries(machine_id):
+    """Mongo name/message.name filters for one SQF machine."""
+    machine_id = _normalize_machine_id(machine_id)
+    prefix = f"{machine_id}_"
+    queries = [
+        {"message.name": {"$regex": f"^{re.escape(prefix)}", "$options": "i"}},
+        {"name": {"$regex": f"^{re.escape(prefix)}", "$options": "i"}},
+    ]
+    legacy = _legacy_tag_prefix(machine_id)
+    if legacy:
+        queries.extend(
+            [
+                {"message.name": {"$regex": f"^{re.escape(legacy)}", "$options": "i"}},
+                {"name": {"$regex": f"^{re.escape(legacy)}", "$options": "i"}},
+            ]
+        )
+    return queries
 
 
 def _legacy_tag_prefix(machine_id):
@@ -425,11 +619,10 @@ def _pick_tag_value_priority(records, tag_variants, default=0):
         record = records.get(tag)
         if not record:
             continue
-        value = record.get("value", default)
-        try:
-            return float(value), tag
-        except (TypeError, ValueError):
+        value = _record_numeric_value(record)
+        if value is None:
             continue
+        return value, tag
     return default, None
 
 
@@ -562,36 +755,37 @@ def _scan_machine_docs(collection, machine_id, limit=2500, max_time_ms=15000):
             if len(docs) >= limit:
                 break
 
-    def _fetch(query):
+    def _fetch(query, sort_field):
         return list(
             collection.find(query, projection)
-            .sort("_id", -1)
+            .sort(sort_field, -1)
             .limit(limit)
             .max_time_ms(max_time_ms)
         )
 
-    queries = []
-    if topics:
-        queries.append({"topic": {"$in": topics}})
-
-    prefix = f"{machine_id}_"
-    queries.append(
-        {"message.name": {"$regex": f"^{re.escape(prefix)}", "$options": "i"}}
-    )
-
-    legacy = _legacy_tag_prefix(machine_id)
-    if legacy:
-        queries.append(
-            {"message.name": {"$regex": f"^{re.escape(legacy)}", "$options": "i"}}
-        )
+    base_queries = []
+    topic_query = _machine_topic_query(machine_id)
+    if topic_query:
+        base_queries.append(topic_query)
+    base_queries.extend(_machine_tag_queries(machine_id))
+    queries = [_with_value_filter(query) for query in base_queries]
 
     for query in queries:
         try:
-            _extend(_fetch(query))
+            _extend(_fetch(query, "_id"))
             if len(docs) >= limit:
                 break
         except Exception:
             continue
+
+    if not docs:
+        for query in base_queries:
+            try:
+                _extend(_fetch(query, "_id"))
+                if len(docs) >= limit:
+                    break
+            except Exception:
+                continue
 
     if docs:
         docs.sort(key=lambda d: d.get("_id"), reverse=True)
@@ -636,35 +830,12 @@ def _scan_machine_docs_in_range(
             .max_time_ms(max_time_ms)
         )
 
+    topic_query = _machine_topic_query(machine_id)
     queries = []
-    if topics:
-        queries.append({"$and": [{"topic": {"$in": topics}}, time_clause]})
-
-    prefix = f"{machine_id}_"
-    queries.append(
-        {
-            "$and": [
-                {"message.name": {"$regex": f"^{re.escape(prefix)}", "$options": "i"}},
-                time_clause,
-            ]
-        }
-    )
-
-    legacy = _legacy_tag_prefix(machine_id)
-    if legacy:
-        queries.append(
-            {
-                "$and": [
-                    {
-                        "message.name": {
-                            "$regex": f"^{re.escape(legacy)}",
-                            "$options": "i",
-                        }
-                    },
-                    time_clause,
-                ]
-            }
-        )
+    if topic_query:
+        queries.append({"$and": [topic_query, time_clause, _value_present_clause()]})
+    for tag_query in _machine_tag_queries(machine_id):
+        queries.append({"$and": [tag_query, time_clause, _value_present_clause()]})
 
     for query in queries:
         try:
@@ -683,39 +854,23 @@ def _scan_machine_docs_in_range(
             range_start.astimezone(timezone.utc).replace(tzinfo=None)
         )
         oid_queries = []
-        if topics:
+        if topic_query:
             oid_queries.append(
                 {
                     "$and": [
-                        {"topic": {"$in": topics}},
+                        topic_query,
                         {"_id": {"$gte": oid_start}},
+                        _value_present_clause(),
                     ]
                 }
             )
-        oid_queries.append(
-            {
-                "$and": [
-                    {
-                        "message.name": {
-                            "$regex": f"^{re.escape(prefix)}",
-                            "$options": "i",
-                        }
-                    },
-                    {"_id": {"$gte": oid_start}},
-                ]
-            }
-        )
-        if legacy:
+        for tag_query in _machine_tag_queries(machine_id):
             oid_queries.append(
                 {
                     "$and": [
-                        {
-                            "message.name": {
-                                "$regex": f"^{re.escape(legacy)}",
-                                "$options": "i",
-                            }
-                        },
+                        tag_query,
                         {"_id": {"$gte": oid_start}},
+                        _value_present_clause(),
                     ]
                 }
             )
@@ -757,6 +912,8 @@ def _extract_latest_from_scan(docs, tag_names, machine_id=None, topics=None):
     def _store(record, canonical):
         if not record or not canonical:
             return
+        if _record_numeric_value(record) is None:
+            return
         ts = _record_timestamp(record)
         current = results.get(canonical)
         if not current:
@@ -775,19 +932,24 @@ def _extract_latest_from_scan(docs, tag_names, machine_id=None, topics=None):
         doc_topic = doc.get("topic")
         tag = record.get("name") or ""
 
-        if doc_topic and topic_set and doc_topic not in topic_set:
+        if (
+            doc_topic
+            and topic_set
+            and not _topic_matches_machine(doc_topic, machine_id, topic_set)
+        ):
             continue
 
         canonical = _canonical_tag_name(tag, machine_id, tag_set, bare_suffixes)
         if not canonical:
             continue
 
-        # Docs without topic: only accept machine-prefixed tags (plant 003 style).
+        legacy = _legacy_tag_prefix(machine_id)
         if (
             not doc_topic
             and canonical == tag
             and tag in bare_suffixes
             and not tag.startswith(f"{machine_id}_")
+            and not (legacy and str(tag).startswith(legacy))
         ):
             continue
 
@@ -825,7 +987,11 @@ def _build_trends_from_scan(
     points = []
     for doc in docs:
         doc_topic = doc.get("topic")
-        if doc_topic and topic_set and doc_topic not in topic_set:
+        if (
+            doc_topic
+            and topic_set
+            and not _topic_matches_machine(doc_topic, machine_id, topic_set)
+        ):
             continue
 
         record = _record_from_doc(doc)
@@ -838,10 +1004,12 @@ def _build_trends_from_scan(
             canonical = _canonical_tag_name(tag, machine_id, tag_set, bare_suffixes)
             if not canonical:
                 continue
+            legacy = _legacy_tag_prefix(machine_id)
             if (
                 not doc_topic
                 and tag in bare_suffixes
                 and not tag.startswith(f"{machine_id}_")
+                and not (legacy and str(tag).startswith(legacy))
             ):
                 continue
             matched = True
@@ -850,13 +1018,13 @@ def _build_trends_from_scan(
             continue
 
         ts = _doc_chart_ms(doc)
-        val = record.get("value")
+        val = _record_numeric_value(record)
         if ts is None or val is None:
             continue
         if filtered and (ts < start_ms or ts >= end_ms):
             continue
         try:
-            points.append({"x": ts, "y": float(val)})
+            points.append({"x": ts, "y": val})
         except (TypeError, ValueError):
             continue
         if not filtered and len(points) >= limit:
@@ -927,7 +1095,7 @@ def _pick_tag_value(records, tag_variants, default=0):
     matched_tag = None
     for tag in tag_variants:
         record = records.get(tag)
-        if not record:
+        if not record or _record_numeric_value(record) is None:
             continue
         ts = _record_timestamp(record)
         if best_record is None or (ts and (best_ts is None or ts > best_ts)):
@@ -936,11 +1104,10 @@ def _pick_tag_value(records, tag_variants, default=0):
             matched_tag = tag
     if best_record is None:
         return default, matched_tag
-    value = best_record.get("value", default)
-    try:
-        return float(value), matched_tag
-    except (TypeError, ValueError):
+    value = _record_numeric_value(best_record)
+    if value is None:
         return default, matched_tag
+    return value, matched_tag
 
 
 def furnace_dashboard(request):
@@ -1037,6 +1204,7 @@ def furnace_dashboard_data(request):
         shift_start, shift_end = _shift_range_from_request(request)
         recent_docs = _scan_machine_docs(sqf_data, machine_id)
         trend_docs = recent_docs
+        kpi_docs = recent_docs
         if shift_start and shift_end:
             scan_limit = _scan_limit_for_range(shift_start, shift_end)
             trend_docs = _scan_machine_docs_in_range(
@@ -1046,8 +1214,9 @@ def furnace_dashboard_data(request):
                 shift_end,
                 limit=scan_limit,
             )
+            kpi_docs = trend_docs or recent_docs
         records = _extract_latest_from_scan(
-            recent_docs,
+            kpi_docs,
             canonical_tags,
             machine_id=machine_id,
             topics=machine_topics,
@@ -1057,7 +1226,7 @@ def furnace_dashboard_data(request):
         latest_values = _metrics_to_canonical_kpis(metrics, machine_id)
         matched_tags = dict(matched_metrics)
 
-        latest_doc_dt = None
+        latest_doc_dt = _latest_machine_timestamp(sqf_data, machine_id)
         server_name = "-"
 
         for tag in matched_tags.values():
@@ -1310,6 +1479,9 @@ def furnace_dashboard_data(request):
                 "collection": sqf_data.name,
                 "machine_topics": sorted(machine_topics),
                 "records_found": len(records),
+                "recent_doc_count": len(recent_docs),
+                "trend_doc_count": len(trend_docs),
+                "kpi_doc_count": len(kpi_docs),
                 "matched_tags": matched_tags,
                 "non_zero_kpis": non_zero,
                 "latest_doc_dt": _format_dt(latest_doc_dt),
@@ -1399,50 +1571,8 @@ def _month_bounds(month_key):
 
 
 def _find_opc_collection(db):
-    preferred = [
-        "opcua_data",
-        "mqtt_data",
-        "mqtt_messages",
-        "opcua_messages",
-        "machine_telemetry",
-        "telemetry",
-    ]
-    all_names = set(db.list_collection_names())
-    names = [name for name in preferred if name in all_names]
-    probe_names = (
-        names
-        if names
-        else [
-            name
-            for name in all_names
-            if "opc" in name.lower() or "mqtt" in name.lower()
-        ]
-    )
-    for name in names:
-        collection = db[name]
-        sample = collection.find_one(
-            {
-                "topic": {"$in": ["factory/opcua/SQF_1", "factory/opcua/SQF_2"]},
-                "message.name": {"$exists": True},
-            },
-            {"_id": 0, "topic": 1, "message.name": 1},
-            max_time_ms=1200,
-        )
-        if sample:
-            return collection
-    for name in probe_names:
-        collection = db[name]
-        sample = collection.find_one(
-            {
-                "topic": {"$in": ["factory/opcua/SQF_1", "factory/opcua/SQF_2"]},
-                "message.name": {"$exists": True},
-            },
-            {"_id": 0, "topic": 1, "message.name": 1},
-            max_time_ms=1200,
-        )
-        if sample:
-            return collection
-    return None
+    """Return OPC/MQTT telemetry collection (same resolver as dashboard)."""
+    return _get_sqf_collection(db)
 
 
 def _classify_charge_doc(doc, opc_collection, config):

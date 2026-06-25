@@ -80,7 +80,12 @@ def get_shift_from_ist_time(current_dt: datetime):
 
 
 def calculate_bulk_oee_metrics(
-    db, machines, start_date_obj, end_date_obj, total_time_minutes
+    db,
+    machines,
+    start_date_obj,
+    end_date_obj,
+    total_time_minutes,
+    plant_code,
 ):
 
     plant_production_hour = 22.5
@@ -277,28 +282,39 @@ def calculate_bulk_oee_metrics(
             shift_start_utc = start_ist.astimezone(timezone.utc)
             shift_end_utc = end_ist.astimezone(timezone.utc)
 
-            api_url = f"http://10.100.5.2:3000/api/v1/equipment/{machine}/monitorings/PartsNum_path1_{machine}/logs"
+            api_url1 = f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartsNum_path1_{machine}/logs"
+            api_url2 = f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartCounter_{machine}/logs"
             params = {
                 "start": shift_start_utc.isoformat().replace("+00:00", "Z"),
                 "end": shift_end_utc.isoformat().replace("+00:00", "Z"),
             }
 
-            try:
-                response = requests.get(
-                    api_url,
-                    auth=HTTPBasicAuth("OTadmin", "OTadmin@2025"),
-                    params=params,
-                    timeout=1,
-                )
-                response.raise_for_status()
-                logs_json = response.json()
-                logs = logs_json if isinstance(logs_json, list) else []
-            except Exception:
-                log_traceability(
-                    request=None,
-                    level=2,
-                    message=f"API error for {machine}: {str(traceback.format_exc())}",
-                )
+            for api_url in [api_url1, api_url2]:
+                try:
+                    response = requests.get(
+                        api_url,
+                        auth=HTTPBasicAuth("OTadmin", "OTadmin@2025"),
+                        params=params,
+                        timeout=1,
+                    )
+
+                    response.raise_for_status()
+
+                    logs_json = response.json()
+                    temp_logs = logs_json if isinstance(logs_json, list) else []
+                    print(f"{machine} -> API Logs Count: {len(temp_logs)}")
+                    if temp_logs:
+                        logs = temp_logs
+                        print(f"✅ {machine} using {api_url}")
+                        break
+
+                except Exception:
+                    log_traceability(
+                        request=None,
+                        plant_code=plant_code,
+                        level=2,
+                        message=f"API error for {machine}: {str(traceback.format_exc())}",
+                    )
                 logs = []
 
             # Calculate part count from API logs with baseline tracking
@@ -313,6 +329,7 @@ def calculate_bulk_oee_metrics(
                     except Exception:
                         log_traceability(
                             request=None,
+                            plant_code=plant_code,
                             level=2,
                             message=f"Error parsing timestamp from log for {machine}: {str(traceback.format_exc())}",
                         )
@@ -391,6 +408,7 @@ def calculate_bulk_oee_metrics(
                     except Exception:
                         log_traceability(
                             request=None,
+                            plant_code=plant_code,
                             level=2,
                             message=f"Error parsing timestamp from log for {machine}: {str(traceback.format_exc())}",
                         )
@@ -420,6 +438,7 @@ def calculate_bulk_oee_metrics(
                     except Exception:
                         log_traceability(
                             request=None,
+                            plant_code=plant_code,
                             level=2,
                             message=f"Error parsing timestamps for {machine}: {str(traceback.format_exc())}",
                         )
@@ -460,6 +479,7 @@ def calculate_bulk_oee_metrics(
                                 except Exception:
                                     log_traceability(
                                         request=None,
+                                        plant_code=plant_code,
                                         level=2,
                                         message=f"Error parsing cycle time for {machine} from cell data: {str(traceback.format_exc())}",
                                     )
@@ -619,7 +639,12 @@ def save_shiftwise_oee(self, shift=None):
 
             # Process the current shift OEE data
             oee_results = calculate_bulk_oee_metrics(
-                db, all_machines, start_date_obj, end_date_obj, total_time_minutes
+                db,
+                all_machines,
+                start_date_obj,
+                end_date_obj,
+                total_time_minutes,
+                plant_code,
             )
 
             shift_collection = db["PMS_shiftwise_oee"]

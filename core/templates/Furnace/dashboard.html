@@ -35,24 +35,12 @@
                 Server: <span id="server_name">-</span> |
 
                 Last Update: <span id="last_update">-</span>
-                <span id="dashboard_fetch_status" class="dashboard-fetch-status d-none">Updating…</span>
-                <span id="shift_window_label" class="text-muted ms-2 d-none"></span>
 
             </div>
 
         </div>
 
         <div class="header-controls">
-
-            <div class="dashboard-date-filter d-flex flex-wrap align-items-center gap-2">
-                <label class="visually-hidden" for="filter_start_date">From date</label>
-                <input type="date" id="filter_start_date" class="form-control form-control-sm" title="From date (8 AM IST)">
-                <span class="text-muted small">to</span>
-                <label class="visually-hidden" for="filter_end_date">To date</label>
-                <input type="date" id="filter_end_date" class="form-control form-control-sm" title="To date (8 AM IST)">
-                <button type="button" id="filter_apply" class="btn btn-sm btn-primary">Apply</button>
-                <button type="button" id="filter_clear" class="btn btn-sm btn-outline-secondary">Live</button>
-            </div>
 
             <select id="machine_select" class="form-select form-select-sm" style="width: 150px;">
 
@@ -75,6 +63,20 @@
 
 
     <div class="dashboard-content" id="dashboard_content">
+
+        <div id="dashboard_loading" class="dashboard-loading" aria-hidden="true" aria-live="polite">
+
+            <div class="dashboard-loading-panel">
+
+                <div class="dashboard-loading-spinner" role="status"></div>
+
+                <p class="dashboard-loading-text">Loading furnace data…</p>
+
+            </div>
+
+        </div>
+
+
 
         <div class="row g-3 mb-3 kpi-row">
 
@@ -222,11 +224,7 @@
 
                     <div class="col-md-4">
 
-                        <div class="chart-section chart-section--gauge gauge-card gauge-card--temp chart-panel">
-
-                            <button type="button" class="chart-expand-btn" data-chart-key="temp_trend" title="Expand — today 8 AM to now" aria-label="Expand chart">
-                                <i class="fas fa-up-right-from-square"></i>
-                            </button>
+                        <div class="chart-section chart-section--gauge gauge-card gauge-card--temp">
 
                             <h3 class="section-title section-title--temp">Furnace Temp</h3>
 
@@ -238,11 +236,7 @@
 
                     <div class="col-md-4">
 
-                        <div class="chart-section chart-section--gauge gauge-card gauge-card--cp chart-panel">
-
-                            <button type="button" class="chart-expand-btn" data-chart-key="cp_trend" title="Expand — today 8 AM to now" aria-label="Expand chart">
-                                <i class="fas fa-up-right-from-square"></i>
-                            </button>
+                        <div class="chart-section chart-section--gauge gauge-card gauge-card--cp">
 
                             <h3 class="section-title section-title--cp">Carbon Potential</h3>
 
@@ -254,11 +248,7 @@
 
                     <div class="col-md-4">
 
-                        <div class="chart-section chart-section--gauge gauge-card gauge-card--agit chart-panel">
-
-                            <button type="button" class="chart-expand-btn" data-chart-key="rpm_trend" title="Expand — today 8 AM to now" aria-label="Expand chart">
-                                <i class="fas fa-up-right-from-square"></i>
-                            </button>
+                        <div class="chart-section chart-section--gauge gauge-card gauge-card--agit">
 
                             <h3 class="section-title section-title--agit">Agitator Speed</h3>
 
@@ -276,12 +266,7 @@
 
                     <div class="col-lg-4">
 
-                        <div class="chart-section chart-section--trend trend-card trend-card--oil chart-panel">
-
-                            <button type="button" class="chart-expand-btn" data-chart-key="oil_line" title="Expand — today 8 AM to now" aria-label="Expand chart">
-                                <i class="fas fa-up-right-from-square"></i>
-                            </button>
-
+                        <div class="chart-section chart-section--trend trend-card trend-card--oil">
                             <h3 class="section-title section-title--oil">Oil Temperature</h3>
 
                             <div id="oil_line_chart" class="chart-h-trend"></div>
@@ -292,12 +277,7 @@
 
                     <div class="col-lg-4">
 
-                        <div class="chart-section chart-section--trend trend-card trend-card--temp chart-panel">
-
-                            <button type="button" class="chart-expand-btn" data-chart-key="temp_trend" title="Expand — today 8 AM to now" aria-label="Expand chart">
-                                <i class="fas fa-up-right-from-square"></i>
-                            </button>
-
+                        <div class="chart-section chart-section--trend trend-card trend-card--temp">
                             <h3 class="section-title section-title--temp">Temp Trend</h3>
 
                             <div id="temp_trend_chart" class="chart-h-trend"></div>
@@ -308,12 +288,7 @@
 
                     <div class="col-lg-4">
 
-                        <div class="chart-section chart-section--trend trend-card trend-card--cp chart-panel">
-
-                            <button type="button" class="chart-expand-btn" data-chart-key="cp_trend" title="Expand — today 8 AM to now" aria-label="Expand chart">
-                                <i class="fas fa-up-right-from-square"></i>
-                            </button>
-
+                        <div class="chart-section chart-section--trend trend-card trend-card--cp">
                             <h3 class="section-title section-title--cp">CP Trend</h3>
 
                             <div id="cp_trend_chart" class="chart-h-trend"></div>
@@ -330,11 +305,7 @@
 
                     <div class="col-lg-4">
 
-                        <div class="chart-section chart-section--trend chart-panel">
-
-                            <button type="button" class="chart-expand-btn" data-chart-key="oil_trend" title="Expand — today 8 AM to now" aria-label="Expand chart">
-                                <i class="fas fa-up-right-from-square"></i>
-                            </button>
+                        <div class="chart-section chart-section--trend">
 
                             <h3 class="section-title">Oil Temp Trend</h3>
 
@@ -346,11 +317,7 @@
 
                     <div class="col-lg-4">
 
-                        <div class="chart-section chart-section--trend chart-panel">
-
-                            <button type="button" class="chart-expand-btn" data-chart-key="rpm_trend" title="Expand — today 8 AM to now" aria-label="Expand chart">
-                                <i class="fas fa-up-right-from-square"></i>
-                            </button>
+                        <div class="chart-section chart-section--trend">
 
                             <h3 class="section-title">RPM Trend</h3>
 
@@ -536,26 +503,6 @@
 
     </div><!-- /.dashboard-content -->
 
-</div>
-
-
-
-<div class="modal fade" id="chartExpandModal" tabindex="-1" aria-labelledby="chartExpandTitle" aria-hidden="true">
-    <div class="modal-dialog modal-fullscreen chart-expand-modal-dialog">
-        <div class="modal-content chart-expand-modal-content">
-            <div class="modal-header chart-expand-modal-header">
-                <div>
-                    <h5 class="modal-title" id="chartExpandTitle">Chart</h5>
-                    <p class="chart-expand-subtitle mb-0" id="chartExpandSubtitle">Today 8:00 AM IST → now</p>
-                </div>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body chart-expand-modal-body">
-                <div id="chart_expand_loading" class="chart-expand-loading d-none">Loading chart…</div>
-                <div id="chart_expand_container" class="chart-expand-container"></div>
-            </div>
-        </div>
-    </div>
 </div>
 
 

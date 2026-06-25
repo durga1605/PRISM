@@ -1,5 +1,7 @@
 """Package/module `core.views.asspack`."""
 
+import json
+import socket
 from datetime import datetime, time
 
 from bson import ObjectId
@@ -14,6 +16,7 @@ from openpyxl import Workbook
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
+from PMS import settings
 
 
 def _json_safe_value(value):

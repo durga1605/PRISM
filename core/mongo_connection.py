@@ -14,7 +14,7 @@ def get_db_connection_machine(plant_code):
         db_name = "Testdb"
 
     elif plant_code == "034":
-        print("im into pongalur (034hjghjg) database")
+        print("im into pongalur (034) database")
         uri = "mongodb://pgruser:pgr2200@10.100.4.100:27017/?directConnection=true&serverSelectionTimeoutMS=2000&authSource=admin&appName=mongosh+2.5.6"
         db_name = "pgr_trace"
 
