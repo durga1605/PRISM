@@ -1,6 +1,8 @@
 document.addEventListener("DOMContentLoaded", () => {
   const _meta = document.getElementById("charge-analysis-meta").dataset;
   const API_URL = _meta.urlApi;
+  const PLANT_CODE = _meta.plantCode || "";
+  const DEFAULT_MONTH = _meta.defaultMonth || "";
   const runBtn = document.getElementById("runAnalysisBtn");
   const monthFilter = document.getElementById("monthFilter");
   const machineFilter = document.getElementById("machineFilter");
@@ -54,12 +56,17 @@ document.addEventListener("DOMContentLoaded", () => {
       };
 
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000);
-      const response = await fetch(API_URL, {
+      const timeoutId = setTimeout(() => controller.abort(), 120000);
+      const url = new URL(API_URL, window.location.origin);
+      if (PLANT_CODE) {
+        url.searchParams.set("plant_code", PLANT_CODE);
+      }
+      const response = await fetch(url.toString(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
         signal: controller.signal,
+        credentials: "same-origin",
       });
       clearTimeout(timeoutId);
       const data = await response.json();
@@ -78,7 +85,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch (error) {
       const msg =
         error.name === "AbortError"
-          ? "Request timeout after 15s (check DB query/index/collection mapping)."
+          ? "Request timeout after 120s (check DB query/index/collection mapping)."
           : error.message;
       ruleNote.textContent = `(failed) ${msg}`;
       analysisRows.innerHTML = "";
@@ -89,15 +96,16 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function currentMonthKey() {
+    if (DEFAULT_MONTH) {
+      return DEFAULT_MONTH;
+    }
     const now = new Date();
     const y = now.getFullYear();
     const m = String(now.getMonth() + 1).padStart(2, "0");
     return `${y}-${m}`;
   }
 
-  if (!monthFilter.value) {
-    monthFilter.value = currentMonthKey();
-  }
+  monthFilter.value = currentMonthKey();
   runBtn.addEventListener("click", runAnalysis);
   monthFilter.addEventListener("change", runAnalysis);
   machineFilter.addEventListener("change", runAnalysis);

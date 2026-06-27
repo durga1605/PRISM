@@ -14,7 +14,6 @@ from core.views import (
     devicestatus,
     downtime,
     finalassembly,
-    furnace_dashboard,
     heattreatment,
     home,
     machinecost,
@@ -39,6 +38,11 @@ from core.views import (
     wip_report,
     wipdashboard,
     wipreport,
+)
+from core.views.furnace import (
+    dashboard,
+    utilization_analysis,
+    utilization_calculator,
 )
 from core.views.downtime import (
     Planneddowntime,
@@ -200,62 +204,62 @@ Dashboard_OEEproject = [
     path("set_plant_code/", home.set_plant_code, name="set_plant_code"),
     path(
         "furnace/utilization/",
-        furnace_dashboard.utilization_analysis,
+        utilization_analysis.utilization_analysis_view,
         name="furnace_utilization",
     ),
     path(
         "furnace/energy/",
-        furnace_dashboard.energy_monitoring,
+        dashboard.energy_monitoring,
         name="furnace_energy",
     ),
     path(
         "furnace/charge/",
-        furnace_dashboard.charge_analysis,
+        dashboard.charge_analysis,
         name="furnace_charge",
     ),
     path(
         "furnace/loading-time/",
-        furnace_dashboard.loading_time_analysis,
+        dashboard.loading_time_analysis,
         name="furnace_loading",
     ),
     path(
         "furnace/cycle-time/",
-        furnace_dashboard.cycle_time_analysis,
+        dashboard.cycle_time_analysis,
         name="furnace_cycle",
     ),
     path(
         "furnace/ajax/utilization/",
-        furnace_dashboard.furnace_utilization_data,
+        utilization_analysis.furnace_utilization_data,
         name="furnace_utilization_data",
     ),
     path(
         "furnace/ajax/energy/",
-        furnace_dashboard.furnace_energy_data,
+        dashboard.furnace_energy_data,
         name="furnace_energy_data",
     ),
     path(
         "furnace/ajax/charge/",
-        furnace_dashboard.furnace_charge_data,
+        dashboard.furnace_charge_data,
         name="furnace_charge_data",
     ),
     path(
         "furnace/ajax/loading/",
-        furnace_dashboard.furnace_loading_data,
+        dashboard.furnace_loading_data,
         name="furnace_loading_data",
     ),
     path(
         "furnace/ajax/cycle/",
-        furnace_dashboard.furnace_cycle_data,
+        dashboard.furnace_cycle_data,
         name="furnace_cycle_data",
     ),
     path(
         "furnace-dashboard/",
-        furnace_dashboard.furnace_dashboard,
+        dashboard.furnace_dashboard,
         name="furnace_dashboard",
     ),
     path(
         "furnace-dashboard/api/data/",
-        furnace_dashboard.furnace_dashboard_data,
+        dashboard.furnace_dashboard_data,
         name="furnace_dashboard_data",
     ),
     path("heat_treatment/", heattreatment.heattreatment, name="heat_treatment"),

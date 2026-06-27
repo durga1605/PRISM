@@ -270,23 +270,13 @@ def calculate_bulk_oee_metrics(
             ct_minutes = round(ct_seconds / 60, 2)
             print(f"⏱ Using MBD cycle time for {machine}: {ct_seconds} seconds")
 
-        # **NEW: Fetch API data if daywise flag is True**
-        if start_date_obj.astimezone(IST).date() == local_today:
-            # Compute IST shift window (8:00 to next day 8:00)
-            start_ist = local_now.replace(hour=8, minute=0, second=0, microsecond=0)
-            if local_now.hour < 8:
-                start_ist -= timedelta(days=1)
-            end_ist = start_ist + timedelta(days=1)
-
-            # Convert IST window to UTC for API query
-            shift_start_utc = start_ist.astimezone(timezone.utc)
-            shift_end_utc = end_ist.astimezone(timezone.utc)
-
+        # **NEW: Fetch API data if shift is recent**
+        if (local_now - start_date_obj.astimezone(IST)).days < 1:
             api_url1 = f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartsNum_path1_{machine}/logs"
             api_url2 = f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartCounter_{machine}/logs"
             params = {
-                "start": shift_start_utc.isoformat().replace("+00:00", "Z"),
-                "end": shift_end_utc.isoformat().replace("+00:00", "Z"),
+                "start": start_date_obj.isoformat().replace("+00:00", "Z"),
+                "end": end_date_obj.isoformat().replace("+00:00", "Z"),
             }
 
             for api_url in [api_url1, api_url2]:
@@ -317,8 +307,8 @@ def calculate_bulk_oee_metrics(
                     )
                 logs = []
 
-            # Calculate part count from API logs with baseline tracking
-            if logs and not total_part_count:
+            # Calculate part count from API logs
+            if logs:
                 processed = []
                 for log in logs:
                     ts = log.get("end") or log.get("timestamp") or log.get("start")
@@ -334,8 +324,7 @@ def calculate_bulk_oee_metrics(
                             message=f"Error parsing timestamp from log for {machine}: {str(traceback.format_exc())}",
                         )
 
-                    ts_local = ts_dt.astimezone(IST)
-                    if not (start_ist <= ts_local < end_ist):
+                    if not (start_date_obj <= ts_dt < end_date_obj):
                         continue
 
                     processed.append(
@@ -402,17 +391,17 @@ def calculate_bulk_oee_metrics(
                     if not ts:
                         continue
                     try:
-                        ts_dt = datetime.fromisoformat(
-                            ts.replace("Z", "+00:00")
-                        ).astimezone(IST)
+                        ts_dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
                     except Exception:
                         log_traceability(
                             request=None,
                             plant_code=plant_code,
                             level=2,
-                            message=f"Error parsing timestamp from log for {machine}: {str(traceback.format_exc())}",
+                            message=f"Error parsing timestamp for {machine}: {str(traceback.format_exc())}",
                         )
-                    if start_ist <= ts_dt < end_ist:
+                        continue
+
+                    if start_date_obj <= ts_dt < end_date_obj:
                         valid_logs.append(log)
 
                 valid_logs_sorted = sorted(
@@ -582,30 +571,27 @@ def save_shiftwise_oee(self, shift=None):
 
             # Set shift start and end times based on the shift
             if current_shift == "Shift 1":
-                start_date_obj = today_datetime.replace(
-                    hour=7, minute=55, second=0, microsecond=0
-                )
-                end_date_obj = today_datetime.replace(
-                    hour=16, minute=30, second=0, microsecond=0
-                )
-
-                total_time_minutes = 8.5 * 60  # 8.5 hours
+                start_ist = datetime.combine(today_date, dtime(7, 55, 0), tzinfo=ist)
+                end_ist = datetime.combine(today_date, dtime(16, 30, 0), tzinfo=ist)
+                start_date_obj = start_ist.astimezone(timezone.utc)
+                end_date_obj = end_ist.astimezone(timezone.utc)
+                total_time_minutes = (end_ist - start_ist).total_seconds() / 60
 
             elif current_shift == "Shift 2":
-                start_date_obj = today_datetime.replace(
-                    hour=16, minute=30, second=0, microsecond=0
+                start_ist = datetime.combine(today_date, dtime(16, 30, 0), tzinfo=ist)
+                end_ist = datetime.combine(
+                    today_date + timedelta(days=1), dtime(0, 55, 0), tzinfo=ist
                 )
-                end_date_obj = start_date_obj + timedelta(hours=12, minutes=55)
-                total_time_minutes = 8.5 * 60  # 8.5 hours
+                start_date_obj = start_ist.astimezone(timezone.utc)
+                end_date_obj = end_ist.astimezone(timezone.utc)
+                total_time_minutes = (end_ist - start_ist).total_seconds() / 60
 
             elif current_shift == "Shift 3":
-                start_date_obj = today_datetime.replace(
-                    hour=1, minute=0, second=0, microsecond=0
-                )
-                end_date_obj = today_datetime.replace(
-                    hour=7, minute=55, second=0, microsecond=0
-                )
-                total_time_minutes = 7 * 60  # 7 hours
+                start_ist = datetime.combine(today_date, dtime(1, 0, 0), tzinfo=ist)
+                end_ist = datetime.combine(today_date, dtime(7, 55, 0), tzinfo=ist)
+                start_date_obj = start_ist.astimezone(timezone.utc)
+                end_date_obj = end_ist.astimezone(timezone.utc)
+                total_time_minutes = (end_ist - start_ist).total_seconds() / 60
             else:
                 print(f"Unknown shift: {current_shift}")
                 continue

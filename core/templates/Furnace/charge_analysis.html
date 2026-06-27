@@ -303,7 +303,7 @@
 </div>
 </div>
 
-<div id="charge-analysis-meta" hidden data-url-api="{% url 'furnace_charge_data' %}"></div>
+<div id="charge-analysis-meta" hidden data-url-api="{% url 'furnace_charge_data' %}" data-plant-code="{{ plant_code }}" data-default-month="{{ default_month }}"></div>
 <script src="{% static 'internal/js/Furnace/charge_analysis.js' %}"></script>
 
 {% endblock body%}

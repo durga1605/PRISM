@@ -319,23 +319,13 @@ def _shift_range_from_request(request):
 
 
 def _time_range_or_clause(range_start, range_end):
-    start_epoch = range_start.timestamp()
-    end_epoch = range_end.timestamp()
-    start_ms = start_epoch * 1000.0
-    end_ms = end_epoch * 1000.0
-    start_naive_ist = range_start.astimezone(IST).replace(tzinfo=None)
-    end_naive_ist = range_end.astimezone(IST).replace(tzinfo=None)
+    """Simplified time range clause using most likely indexed fields."""
     return {
         "$or": [
-            {"message.timestamp": {"$gte": start_epoch, "$lt": end_epoch}},
-            {"message.timestamp": {"$gte": start_ms, "$lt": end_ms}},
-            {"timestamp": {"$gte": range_start, "$lt": range_end}},
-            {"timestamp": {"$gte": start_epoch, "$lt": end_epoch}},
-            {"timestamp": {"$gte": start_ms, "$lt": end_ms}},
             {"timestamp_ist": {"$gte": range_start, "$lt": range_end}},
-            {"timestamp_ist": {"$gte": start_naive_ist, "$lt": end_naive_ist}},
+            {"timestamp": {"$gte": range_start, "$lt": range_end}},
             {"message.timestamp_ist": {"$gte": range_start, "$lt": range_end}},
-            {"message.timestamp_ist": {"$gte": start_naive_ist, "$lt": end_naive_ist}},
+            {"message.timestamp": {"$gte": range_start, "$lt": range_end}},
         ]
     }
 
@@ -458,6 +448,19 @@ def _record_numeric_value(record):
         return None
     try:
         return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _normalize_cp_value(value):
+    """Normalize CP value: 45 -> 0.45, 0.45 -> 0.45."""
+    if value is None:
+        return None
+    try:
+        val = float(value)
+        if val > 1.0:
+            return val / 100.0
+        return val
     except (TypeError, ValueError):
         return None
 
@@ -638,6 +641,11 @@ def resolve_furnace_tags(records, machine_id, defaults=None):
 
     for key in ("temp_pv", "temp_sp", "cp_pv", "cp_sp", "oil_temp_sp"):
         value, tag = _pick_tag_value_priority(records, variants[key], default=None)
+
+        # Normalize CP values
+        if key in ("cp_pv", "cp_sp") and value is not None:
+            value = _normalize_cp_value(value)
+
         metrics[key] = value if value is not None else defaults.get(key, 0)
         if tag:
             matched[key] = tag
@@ -799,7 +807,7 @@ def _scan_machine_docs_in_range(
     machine_id,
     range_start,
     range_end,
-    limit=100000,
+    limit=10000,
     max_time_ms=90000,
 ):
     """Fetch SQF docs whose timestamps fall in [range_start, range_end)."""
@@ -830,52 +838,45 @@ def _scan_machine_docs_in_range(
             .max_time_ms(max_time_ms)
         )
 
-    topic_query = _machine_topic_query(machine_id)
-    queries = []
-    if topic_query:
-        queries.append({"$and": [topic_query, time_clause, _value_present_clause()]})
-    for tag_query in _machine_tag_queries(machine_id):
-        queries.append({"$and": [tag_query, time_clause, _value_present_clause()]})
-
-    for query in queries:
-        try:
-            _extend(_fetch(query, "message.timestamp"))
-            if len(docs) >= limit:
-                break
-        except Exception:
-            try:
-                _extend(_fetch(query, "_id"))
-            except Exception:
-                continue
-
-    # ObjectId embeds insert time — reliable when timestamp fields vary by document shape.
+    # 1. Use _id range query as primary method (extremely fast due to index)
+    # This avoids heavy sorts on non-indexed timestamp fields.
     try:
         oid_start = ObjectId.from_datetime(
             range_start.astimezone(timezone.utc).replace(tzinfo=None)
         )
-        oid_queries = []
+        oid_end = ObjectId.from_datetime(
+            range_end.astimezone(timezone.utc).replace(tzinfo=None)
+        )
+
+        topic_query = _machine_topic_query(machine_id)
+
+        # Build queries that use the _id range to bound the scan
+        id_range_queries = []
         if topic_query:
-            oid_queries.append(
+            id_range_queries.append(
                 {
                     "$and": [
                         topic_query,
-                        {"_id": {"$gte": oid_start}},
+                        {"_id": {"$gte": oid_start, "$lt": oid_end}},
                         _value_present_clause(),
                     ]
                 }
             )
+
         for tag_query in _machine_tag_queries(machine_id):
-            oid_queries.append(
+            id_range_queries.append(
                 {
                     "$and": [
                         tag_query,
-                        {"_id": {"$gte": oid_start}},
+                        {"_id": {"$gte": oid_start, "$lt": oid_end}},
                         _value_present_clause(),
                     ]
                 }
             )
-        for query in oid_queries:
+
+        for query in id_range_queries:
             try:
+                # Sort by _id descending to get most recent docs in range first
                 _extend(_fetch(query, "_id"))
                 if len(docs) >= limit:
                     break
@@ -884,6 +885,24 @@ def _scan_machine_docs_in_range(
     except Exception:
         pass
 
+    # 2. Fallback to recent docs if _id range didn't yield enough docs
+    # This avoids slow $or time-clause scans that cause MaxTimeExpired.
+    if len(docs) < limit:
+        try:
+            for doc in _scan_machine_docs(
+                collection, machine_id, limit=limit, max_time_ms=max_time_ms
+            ):
+                if _doc_in_time_range(doc, range_start, range_end):
+                    oid = doc.get("_id")
+                    if oid not in seen_ids:
+                        seen_ids.add(oid)
+                        docs.append(doc)
+                        if len(docs) >= limit:
+                            break
+        except Exception:
+            pass
+
+    # 3. Final fallback: scan recent docs
     if len(docs) < limit:
         fallback_limit = min(limit, 80000)
         try:
@@ -1493,21 +1512,22 @@ def furnace_dashboard_data(request):
         return JsonResponse({"error": str(e)}, status=500)
 
 
-def utilization_analysis(request):
-    plant_code = get_plant_code(request)
-    return render(
-        request, "Furnace/utilization_analysis.html", {"plant_code": plant_code}
-    )
-
-
 def energy_monitoring(request):
     plant_code = get_plant_code(request)
     return render(request, "Furnace/energy_monitoring.html", {"plant_code": plant_code})
 
 
 def charge_analysis(request):
-    plant_code = get_plant_code(request)
-    return render(request, "Furnace/charge_analysis.html", {"plant_code": plant_code})
+    plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
+    default_month = _current_month_key_ist()
+    return render(
+        request,
+        "Furnace/charge_analysis.html",
+        {
+            "plant_code": plant_code,
+            "default_month": default_month,
+        },
+    )
 
 
 def loading_time_analysis(request):
@@ -1555,9 +1575,14 @@ def _normalize_machine(machine_name):
     return (machine_name or "").strip().upper()
 
 
+def _current_month_key_ist():
+    now = datetime.now(IST)
+    return f"{now.year:04d}-{now.month:02d}"
+
+
 def _month_bounds(month_key):
     if not month_key:
-        return None, None
+        month_key = _current_month_key_ist()
     try:
         year, month = month_key.split("-")
         year = int(year)
@@ -1575,19 +1600,92 @@ def _find_opc_collection(db):
     return _get_sqf_collection(db)
 
 
-def _classify_charge_doc(doc, opc_collection, config):
-    machine = _normalize_machine(doc.get("scanned_machine"))
-    topic_map = {
-        "SQF-01": "factory/opcua/SQF_1",
-        "SQF-02": "factory/opcua/SQF_2",
-    }
-    tag_map = {
-        "SQF-01": {"pv": "SQF1A_CP_PV", "sp": "SQF1A_CP_SP"},
-        "SQF-02": {"pv": "SQF2A_CP_PV", "sp": "SQF2A_CP_SP"},
+def _charge_cp_context(scanned_machine):
+    """Map heat_treatment scanned_machine to sqf_data topic + CP tag names."""
+    machine = _normalize_machine(scanned_machine)
+    number = _sqf_number_from_scanned_name(machine)
+    if not number:
+        return None
+
+    machine_id = f"SQF{number}"
+    variants = _furnace_metric_tag_variants(machine_id)
+    pv_tags = variants.get("cp_pv") or []
+    sp_tags = variants.get("cp_sp") or []
+    if not pv_tags:
+        return None
+
+    return {
+        "topics": list(_machine_topics(machine_id)),
+        "pv_tags": set(pv_tags),
+        "sp_tags": set(sp_tags),
+        "primary_pv": pv_tags[0],
     }
 
-    topic = topic_map.get(machine)
-    tags = tag_map.get(machine)
+
+def _fetch_charge_cp_points(opc_collection, ctx, start_dt, end_dt, max_time_ms=12000):
+    """Fast sqf_data fetch: _id window + topic/tags, filter epoch in Python."""
+    start_epoch = _to_epoch_seconds(start_dt)
+    end_epoch = _to_epoch_seconds(end_dt)
+    if start_epoch is None or end_epoch is None:
+        return []
+
+    tag_names = list(ctx["pv_tags"] | ctx["sp_tags"])
+    query = {
+        "topic": {"$in": ctx["topics"]},
+        "message.name": {"$in": tag_names},
+    }
+
+    try:
+        range_start = (
+            start_dt.replace(tzinfo=timezone.utc)
+            if start_dt.tzinfo is None
+            else start_dt.astimezone(timezone.utc)
+        )
+        range_end = (
+            end_dt.replace(tzinfo=timezone.utc)
+            if end_dt.tzinfo is None
+            else end_dt.astimezone(timezone.utc)
+        )
+        oid_start = ObjectId.from_datetime(range_start.replace(tzinfo=None))
+        oid_end = ObjectId.from_datetime(
+            (range_end + timedelta(minutes=1)).replace(tzinfo=None)
+        )
+        query["_id"] = {"$gte": oid_start, "$lte": oid_end}
+    except Exception:
+        pass
+
+    docs = list(
+        opc_collection.find(query, {"_id": 0, "message": 1})
+        .sort("_id", 1)
+        .limit(8000)
+        .max_time_ms(max_time_ms)
+    )
+
+    points = []
+    for row in docs:
+        message = row.get("message", {}) if isinstance(row, dict) else {}
+        tag = message.get("name")
+        if tag not in ctx["pv_tags"] and tag not in ctx["sp_tags"]:
+            continue
+        ts = message.get("timestamp")
+        value = message.get("value")
+        if ts is None:
+            continue
+        try:
+            ts = float(ts)
+            value = float(value)
+        except Exception:
+            continue
+        if ts < start_epoch or ts > end_epoch:
+            continue
+        points.append((ts, tag, value))
+
+    points.sort(key=lambda item: item[0])
+    return points
+
+
+def _classify_charge_doc(doc, opc_collection, config):
+    machine = _normalize_machine(doc.get("scanned_machine"))
     start_dt = _safe_datetime(doc.get("start_time"))
     end_dt = _safe_datetime(doc.get("end_time")) or _safe_datetime(doc.get("updatedat"))
     if start_dt and not end_dt:
@@ -1611,29 +1709,12 @@ def _classify_charge_doc(doc, opc_collection, config):
         ],
     }
 
-    if not topic or not tags or not start_dt or not end_dt or opc_collection is None:
+    ctx = _charge_cp_context(machine)
+    if not ctx or not start_dt or not end_dt or opc_collection is None:
         result["why"] = "Insufficient machine/window/opc mapping."
         return result
 
-    start_epoch = _to_epoch_seconds(start_dt)
-    end_epoch = _to_epoch_seconds(end_dt)
-    if start_epoch is None or end_epoch is None:
-        result["why"] = "Invalid time window."
-        return result
-
-    cursor = (
-        opc_collection.find(
-            {
-                "topic": topic,
-                "message.name": {"$in": [tags["pv"], tags["sp"]]},
-                "message.timestamp": {"$gte": start_epoch, "$lte": end_epoch},
-            },
-            {"_id": 0, "message": 1},
-        )
-        .sort("message.timestamp", 1)
-        .max_time_ms(3000)
-    )
-    points = list(cursor)
+    points = _fetch_charge_cp_points(opc_collection, ctx, start_dt, end_dt)
     if not points:
         result["why"] = "No CP telemetry found in charge window."
         return result
@@ -1646,25 +1727,14 @@ def _classify_charge_doc(doc, opc_collection, config):
     breach_start = None
     max_pv = None
     samples = 0
+    primary_pv = ctx["primary_pv"]
 
-    for row in points:
-        message = row.get("message", {}) if isinstance(row, dict) else {}
-        tag = message.get("name")
-        ts = message.get("timestamp")
-        value = message.get("value")
-        if ts is None:
-            continue
-        try:
-            ts = float(ts)
-            value = float(value)
-        except Exception:
-            continue
+    for ts, tag, value in points:
         samples += 1
-
-        if tag == tags["sp"]:
+        if tag in ctx["sp_tags"]:
             current_sp = value
             continue
-        if tag != tags["pv"]:
+        if tag not in ctx["pv_tags"]:
             continue
 
         max_pv = value if max_pv is None else max(max_pv, value)
@@ -1675,9 +1745,10 @@ def _classify_charge_doc(doc, opc_collection, config):
             if ts - breach_start >= breach_window_sec:
                 result["status"] = "RED"
                 result["violations"] = 1
-                result["violated_kpis"] = [tags["pv"]]
+                result["violated_kpis"] = [tag or primary_pv]
                 result["why"] = (
-                    f"{tags['pv']} exceeded threshold {threshold:.2f} for >= {int(config.get('window_minutes', 10))} minutes "
+                    f"{tag or primary_pv} exceeded threshold {threshold:.2f} for >= "
+                    f"{int(config.get('window_minutes', 10))} minutes "
                     f"(PV {value:.2f}, SP {current_sp:.2f})."
                 )
                 return result
@@ -1689,18 +1760,6 @@ def _classify_charge_doc(doc, opc_collection, config):
         f"Samples={samples}, peak PV={max_pv if max_pv is not None else '-'}."
     )
     return result
-
-
-@csrf_exempt
-def furnace_utilization_data(request):
-    plant_code = get_plant_code(request)
-    try:
-        db = get_db_connection_machine(plant_code)
-        collection = db["furnace_utilization"]
-        data = list(collection.find({}, {"_id": 0}))
-        return JsonResponse({"data": data})
-    except Exception as e:
-        return JsonResponse({"error": str(e)}, status=500)
 
 
 @csrf_exempt
@@ -1717,7 +1776,10 @@ def furnace_energy_data(request):
 
 @csrf_exempt
 def furnace_charge_data(request):
-    plant_code = get_plant_code(request)
+    plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
+    if not plant_code:
+        return JsonResponse({"error": "Invalid plant code"}, status=400)
+
     try:
         db = get_db_connection_machine(plant_code)
         collection = db["heat_treatment"]
@@ -1732,7 +1794,10 @@ def furnace_charge_data(request):
         else:
             payload = request.GET.dict()
 
-        month_key = payload.get("month")
+        month_key = (payload.get("month") or "").strip()
+        if not month_key:
+            month_key = _current_month_key_ist()
+
         machine_filter = _normalize_machine(payload.get("machine") or "ALL")
         status_filter = (payload.get("status") or "ALL").upper()
         config = {
@@ -1764,14 +1829,40 @@ def furnace_charge_data(request):
             )
             .sort("start_time", -1)
             .limit(80)
+            .max_time_ms(45000)
         )
 
         rows = []
         red_count = 0
         green_count = 0
+        failed = 0
 
         for doc in docs:
-            row = _classify_charge_doc(doc, opc_collection, config)
+            try:
+                row = _classify_charge_doc(doc, opc_collection, config)
+            except Exception as exc:
+                failed += 1
+                machine = _normalize_machine(doc.get("scanned_machine"))
+                start_dt = _safe_datetime(doc.get("start_time"))
+                end_dt = _safe_datetime(doc.get("end_time")) or _safe_datetime(
+                    doc.get("updatedat")
+                )
+                row = {
+                    "charge_no": (doc.get("chargeno") or "").strip(),
+                    "machine": machine or "-",
+                    "start": _display_dt(start_dt),
+                    "end": _display_dt(end_dt),
+                    "status": "GREEN",
+                    "violations": 0,
+                    "violated_kpis": [],
+                    "why": f"Classification error: {exc}",
+                    "work_orders": [
+                        wo.get("workorder_no", "")
+                        for wo in doc.get("work_orders", [])
+                        if isinstance(wo, dict)
+                    ],
+                }
+
             if status_filter in {"RED", "GREEN"} and row["status"] != status_filter:
                 continue
             if row["status"] == "RED":
@@ -1784,14 +1875,15 @@ def furnace_charge_data(request):
         red_pct = round((red_count / total) * 100, 2) if total else 0.0
         meta = {
             "processed": len(docs),
-            "written": total,
-            "skipped_invalid": max(len(docs) - total, 0),
-            "failed": 0,
-            "opc_collection": opc_collection.name if opc_collection else "",
+            "written": len(rows),
+            "skipped_invalid": max(len(docs) - len(rows), 0),
+            "failed": failed,
+            "opc_collection": opc_collection.name if opc_collection is not None else "",
         }
 
         return JsonResponse(
             {
+                "month": month_key,
                 "summary": {
                     "red": red_count,
                     "green": green_count,

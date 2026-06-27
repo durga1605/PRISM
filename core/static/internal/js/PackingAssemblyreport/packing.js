@@ -112,6 +112,8 @@
     const btn = e.target.closest(".reprint-btn");
     if (!btn) return;
 
+    console.log("Reprint clicked");
+
     const label = btn.dataset.label;
     const url = "/reprint_packing/";
     const response = await fetch(url, {
@@ -126,7 +128,6 @@
     });
 
     const result = await response.json();
-    alert(result.success || result.error);
   });
 
   function renderAccordion(docs) {

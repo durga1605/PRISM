@@ -1,234 +1,382 @@
-const monthLabelMap = {
-    "2026-01": "January 2026",
-    "2026-02": "February 2026",
-    "2026-03": "March 2026",
-};
-
 const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const machines = ["SQF-01", "SQF-02", "SQF-03", "SQF-04", "SQF-05"];
-let activeMachine = "SQF-01";
+const FETCH_TIMEOUT_MS = 90000;
 
-const utilizationDB = {
-    "SQF-01": {
-        "2026-02": [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16.38, 15.28, 93.61, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0,
-        ],
-        "2026-01": [
-            24.1, 18.2, 0, 0, 0, 34.2, 0, 0, 0, 0, 29.1, 0, 18.8, 9.2, 0, 0, 0,
-            0, 0, 0, 0, 13.1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        ],
-        "2026-03": [
-            0, 0, 7.2, 0, 0, 0, 0, 11.4, 0, 0, 0, 0, 6.8, 0, 0, 0, 0, 12.4, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        ],
-    },
-    "SQF-02": {
-        "2026-02": [
-            10.5, 0, 0, 0, 0, 17.2, 0, 0, 0, 0, 0, 12.1, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0,
-        ],
-        "2026-01": [
-            18.2, 19.3, 16.2, 0, 0, 0, 11.7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        ],
-        "2026-03": [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0,
-        ],
-    },
-    "SQF-03": {
-        "2026-02": [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9.3, 8.2, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0,
-        ],
-        "2026-01": [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0,
-        ],
-        "2026-03": [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0,
-        ],
-    },
-    "SQF-04": {
-        "2026-02": [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0,
-        ],
-        "2026-01": [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0,
-        ],
-        "2026-03": [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0,
-        ],
-    },
-    "SQF-05": {
-        "2026-02": [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0,
-        ],
-        "2026-01": [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0,
-        ],
-        "2026-03": [
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0,
-        ],
-    },
-};
+let activeMachine = "SQF-01";
+let monthLabelMap = {};
+let utilizationCache = {};
+let apiUrl = "";
+let plantCode = "";
+let defaultMonth = "";
+
+function currentMonthKey() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  return `${now.getFullYear()}-${month}`;
+}
+
+function readMeta() {
+  const meta = document.getElementById("utilization-meta");
+  if (!meta) return;
+  apiUrl = meta.dataset.apiUrl || "";
+  plantCode = meta.dataset.plantCode || "";
+  defaultMonth = meta.dataset.defaultMonth || currentMonthKey();
+}
+
+function buildClientMonthList() {
+  const anchor = defaultMonth || currentMonthKey();
+  const [yearStr, monthStr] = anchor.split("-");
+  let year = parseInt(yearStr, 10);
+  let month = parseInt(monthStr, 10);
+  const items = [];
+
+  for (let i = 0; i < 12; i += 1) {
+    const key = `${year}-${String(month).padStart(2, "0")}`;
+    const labelDate = new Date(year, month - 1, 1);
+    items.push({
+      key,
+      label: labelDate.toLocaleString("en-US", {
+        month: "long",
+        year: "numeric",
+      }),
+    });
+    month -= 1;
+    if (month === 0) {
+      month = 12;
+      year -= 1;
+    }
+  }
+  return items;
+}
+
+function buildApiUrl(params) {
+  const url = new URL(apiUrl, window.location.origin);
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") {
+      url.searchParams.set(key, value);
+    }
+  });
+  if (plantCode) {
+    url.searchParams.set("plant_code", plantCode);
+  }
+  return url.toString();
+}
+
+async function fetchUtilizationData(monthKey, options = {}) {
+  const machineScope = options.machines || activeMachine;
+  const cacheKey = `${monthKey || "current"}:${machineScope}:${options.compare || ""}`;
+  if (utilizationCache[cacheKey] && !options.force) {
+    return utilizationCache[cacheKey];
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(
+      buildApiUrl({
+        month: monthKey || undefined,
+        months: options.months,
+        machines: options.machines || activeMachine,
+        gap_minutes: options.gapMinutes || 5,
+        compare: options.compare ? "1" : undefined,
+        first_month: options.firstMonth,
+        second_month: options.secondMonth,
+        first_machine: options.firstMachine,
+        second_machine: options.secondMachine,
+      }),
+      { signal: controller.signal, credentials: "same-origin" },
+    );
+
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(
+        body.error || `Utilization API failed (${response.status})`,
+      );
+    }
+
+    const payload = await response.json();
+    if (payload.error) {
+      throw new Error(payload.error);
+    }
+    utilizationCache[cacheKey] = payload;
+    return payload;
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error("Request timed out. Try again or pick another month.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function applyMonthOptions(availableMonths, selectedMonth, compareSecondMonth) {
+  const monthSelect = document.getElementById("monthSelect");
+  const firstMonth = document.getElementById("firstMonth");
+  const secondMonth = document.getElementById("secondMonth");
+  monthLabelMap = {};
+
+  availableMonths.forEach((entry) => {
+    monthLabelMap[entry.key] = entry.label;
+  });
+
+  monthSelect.innerHTML = "";
+  availableMonths.forEach((entry) => {
+    monthSelect.add(new Option(entry.label, entry.key));
+  });
+  monthSelect.value =
+    selectedMonth && monthLabelMap[selectedMonth]
+      ? selectedMonth
+      : availableMonths[0]?.key || defaultMonth;
+
+  firstMonth.innerHTML = "";
+  secondMonth.innerHTML = "";
+  availableMonths.forEach((entry) => {
+    firstMonth.add(new Option(entry.label, entry.key));
+    secondMonth.add(new Option(entry.label, entry.key));
+  });
+
+  const primary = monthSelect.value || defaultMonth;
+  firstMonth.value = primary;
+  secondMonth.value =
+    compareSecondMonth && monthLabelMap[compareSecondMonth]
+      ? compareSecondMonth
+      : availableMonths[1]?.key || primary;
+}
+
+function seedMonthOptions() {
+  applyMonthOptions(buildClientMonthList(), defaultMonth);
+}
 
 function getColor(util) {
-    if (util === null || util === undefined) return "#f1f5f9";
-    if (util === 0) return "#edf2f7";
-    if (util <= 20) return "#d6eef6";
-    if (util <= 40) return "#b6e4f2";
-    if (util <= 60) return "#7dc8de";
-    if (util <= 80) return "#379dc0";
-    return "#0d5f7f";
+  if (util === null || util === undefined) return "#f1f5f9";
+  if (util === 0) return "#edf2f7";
+  if (util <= 20) return "#d6eef6";
+  if (util <= 40) return "#b6e4f2";
+  if (util <= 60) return "#7dc8de";
+  if (util <= 80) return "#379dc0";
+  return "#0d5f7f";
 }
 
 function buildMachineTabs() {
-    const tabs = document.getElementById("machineTabs");
-    tabs.innerHTML = "";
-    machines.forEach((name) => {
-        const btn = document.createElement("button");
-        btn.className = `machine-pill ${name === activeMachine ? "active" : ""}`;
-        btn.type = "button";
-        btn.textContent = name;
-        btn.addEventListener("click", () => {
-            activeMachine = name;
-            buildMachineTabs();
-            renderCalendar();
-            renderComparison();
-        });
-        tabs.appendChild(btn);
+  const tabs = document.getElementById("machineTabs");
+  tabs.innerHTML = "";
+  machines.forEach((name) => {
+    const btn = document.createElement("button");
+    btn.className = `machine-pill ${name === activeMachine ? "active" : ""}`;
+    btn.type = "button";
+    btn.textContent = name;
+    btn.addEventListener("click", () => {
+      activeMachine = name;
+      buildMachineTabs();
+      loadDashboard();
     });
+    tabs.appendChild(btn);
+  });
 }
 
-function renderCalendar() {
-    const monthKey = document.getElementById("monthSelect").value;
-    const data = utilizationDB[activeMachine][monthKey] || [];
-    const [year, month] = monthKey.split("-").map((x) => parseInt(x, 10));
-    const daysInMonth = new Date(year, month, 0).getDate();
+function machinePayload(payload, machine, monthKey) {
+  return payload?.data?.[monthKey]?.[machine] || null;
+}
 
-    document.getElementById("activeMachineLabel").textContent = activeMachine;
-    document.getElementById("subTitleMonth").textContent =
-        monthLabelMap[monthKey];
+function renderCalendarFromPayload(payload, monthKey) {
+  const entry = machinePayload(payload, activeMachine, monthKey);
+  const data = entry?.daily || [];
+  const summary = entry?.summary || {};
+  const [year, month] = monthKey.split("-").map((x) => parseInt(x, 10));
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const monthLabel = monthLabelMap[monthKey] || monthKey;
 
-    let activeDays = 0;
-    let total = 0;
-    data.forEach((value) => {
-        if (value > 0) {
-            activeDays += 1;
-            total += value;
-        }
-    });
-    const avg = daysInMonth ? (total / daysInMonth).toFixed(2) : "0.00";
-    const downDays = Math.max(daysInMonth - activeDays, 0);
-    document.getElementById("machineMonthMeta").textContent =
-        `${monthLabelMap[monthKey]} | Avg ${avg}% | Active ${activeDays} | Downtime ${downDays}`;
+  document.getElementById("activeMachineLabel").textContent = activeMachine;
+  document.getElementById("subTitleMonth").textContent = monthLabel;
 
-    const grid = document.getElementById("calendarGrid");
-    grid.innerHTML = "";
+  const avg = Number(summary.avg_utilization || 0).toFixed(2);
+  const activeDays = summary.active_days || 0;
+  const downDays = summary.downtime_days || 0;
+  document.getElementById("machineMonthMeta").textContent =
+    `${monthLabel} | Avg ${avg}% | Active ${activeDays} | Downtime ${downDays}`;
 
-    for (let day = 1; day <= daysInMonth; day += 1) {
-        const dayDate = new Date(year, month - 1, day);
-        const value = Number(data[day - 1] || 0);
+  const grid = document.getElementById("calendarGrid");
+  grid.innerHTML = "";
 
-        const cell = document.createElement("div");
-        cell.className = "day-card";
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const dayDate = new Date(year, month - 1, day);
+    const value = Number(data[day - 1] || 0);
 
-        const title = document.createElement("div");
-        title.className = "day-title";
-        title.textContent = dayNames[dayDate.getDay()];
+    const cell = document.createElement("div");
+    cell.className = "day-card";
 
-        const num = document.createElement("div");
-        num.className = "day-num";
-        num.textContent = day;
+    const title = document.createElement("div");
+    title.className = "day-title";
+    title.textContent = dayNames[dayDate.getDay()];
 
-        const util = document.createElement("div");
-        util.className = "day-util";
-        util.style.backgroundColor = getColor(value);
-        util.textContent = `${value.toFixed(0)}%`;
-        util.style.color = value >= 61 ? "#ffffff" : "#1f2937";
+    const num = document.createElement("div");
+    num.className = "day-num";
+    num.textContent = day;
 
-        cell.appendChild(title);
-        cell.appendChild(num);
-        cell.appendChild(util);
-        grid.appendChild(cell);
+    const util = document.createElement("div");
+    util.className = "day-util";
+    util.style.backgroundColor = getColor(value);
+    util.textContent = `${value.toFixed(0)}%`;
+    util.style.color = value >= 61 ? "#ffffff" : "#1f2937";
+
+    cell.appendChild(title);
+    cell.appendChild(num);
+    cell.appendChild(util);
+    grid.appendChild(cell);
+  }
+}
+
+async function renderCalendar(force = false) {
+  const monthSelect = document.getElementById("monthSelect");
+  if (!monthSelect.value) {
+    monthSelect.value = defaultMonth || currentMonthKey();
+  }
+  const monthKey = monthSelect.value || defaultMonth || currentMonthKey();
+  document.getElementById("machineMonthMeta").textContent =
+    "Loading utilization data...";
+
+  try {
+    const payload = await fetchUtilizationData(monthKey, { force });
+    const resolvedMonth =
+      payload.current_month ||
+      monthSelect.value ||
+      defaultMonth ||
+      currentMonthKey();
+
+    if (payload.available_months?.length) {
+      applyMonthOptions(payload.available_months, resolvedMonth);
     }
+
+    const activeMonthKey = monthSelect.value || resolvedMonth;
+    renderCalendarFromPayload(payload, activeMonthKey);
+    return payload;
+  } catch (error) {
+    document.getElementById("machineMonthMeta").textContent =
+      `Failed to load data: ${error.message}`;
+    document.getElementById("subTitleMonth").textContent = "Unavailable";
+    return null;
+  }
 }
 
-function calcMetrics(machine, monthKey) {
-    const arr = utilizationDB[machine][monthKey] || [];
-    const [year, month] = monthKey.split("-").map((x) => parseInt(x, 10));
-    const daysInMonth = new Date(year, month, 0).getDate();
-    const totalUtil = arr.reduce((sum, value) => sum + Number(value || 0), 0);
-    const avgUtil = daysInMonth ? totalUtil / daysInMonth : 0;
-    const utilizedDays = arr.filter((value) => Number(value) > 0).length;
-    const activeDays = utilizedDays;
-    const downtimeDays = Math.max(daysInMonth - activeDays, 0);
-    const totalHours = (totalUtil / 100) * 24;
-    return { avgUtil, totalHours, activeDays, downtimeDays };
+function calcMetricsFromSummary(summary) {
+  return {
+    avgUtil: Number(summary.avg_utilization || 0),
+    totalHours: Number(summary.total_active_hours || 0),
+    activeDays: Number(summary.active_days || 0),
+    downtimeDays: Number(summary.downtime_days || 0),
+  };
 }
 
 function formatDiff(current, previous, suffix) {
-    const diff = current - previous;
-    const sign = diff > 0 ? "+" : "";
-    return `${sign}${diff.toFixed(2)}${suffix}`;
+  const diff = current - previous;
+  const sign = diff > 0 ? "+" : "";
+  return `${sign}${diff.toFixed(2)}${suffix}`;
 }
 
-function renderComparison() {
-    const firstMonth = document.getElementById("firstMonth").value;
-    const secondMonth = document.getElementById("secondMonth").value;
-    const firstMachine =
-        document.getElementById("firstMachine").value || activeMachine;
-    const secondMachine =
-        document.getElementById("secondMachine").value || activeMachine;
+async function renderComparison(calendarPayload = null) {
+  const firstMonthEl = document.getElementById("firstMonth");
+  const secondMonthEl = document.getElementById("secondMonth");
+  const firstMonth = firstMonthEl.value || defaultMonth;
+  const secondMonth = secondMonthEl.value || firstMonth;
+  const firstMachine =
+    document.getElementById("firstMachine").value || activeMachine;
+  const secondMachine =
+    document.getElementById("secondMachine").value || activeMachine;
 
-    const left = calcMetrics(firstMachine, firstMonth);
-    const right = calcMetrics(secondMachine, secondMonth);
+  document.getElementById("comparisonBody").innerHTML =
+    `<tr><td colspan="4">Loading comparison...</td></tr>`;
+
+  try {
+    let payload = calendarPayload;
+    const sameScope =
+      calendarPayload &&
+      machinePayload(calendarPayload, firstMachine, firstMonth) &&
+      machinePayload(calendarPayload, secondMachine, secondMonth);
+
+    if (!sameScope) {
+      const months = [...new Set([firstMonth, secondMonth])].join(",");
+      payload = await fetchUtilizationData(firstMonth, {
+        months,
+        machines: [...new Set([firstMachine, secondMachine])].join(","),
+        compare: "1",
+        firstMonth,
+        secondMonth,
+        firstMachine,
+        secondMachine,
+        force: true,
+      });
+    } else {
+      payload = {
+        ...calendarPayload,
+        comparison: {
+          left: {
+            summary:
+              machinePayload(calendarPayload, firstMachine, firstMonth)
+                ?.summary || {},
+          },
+          right: {
+            summary:
+              machinePayload(calendarPayload, secondMachine, secondMonth)
+                ?.summary || {},
+          },
+        },
+      };
+    }
+
+    if (payload.available_months?.length) {
+      applyMonthOptions(payload.available_months, firstMonth, secondMonth);
+      firstMonthEl.value = firstMonth;
+      secondMonthEl.value = secondMonth;
+    }
+
+    const left = calcMetricsFromSummary(
+      payload.comparison?.left?.summary ||
+        machinePayload(payload, firstMachine, firstMonth)?.summary ||
+        {},
+    );
+    const right = calcMetricsFromSummary(
+      payload.comparison?.right?.summary ||
+        machinePayload(payload, secondMachine, secondMonth)?.summary ||
+        {},
+    );
 
     document.getElementById("leftMetricHeader").textContent =
-        `${monthLabelMap[firstMonth]} / ${firstMachine}`;
+      `${monthLabelMap[firstMonth] || firstMonth} / ${firstMachine}`;
     document.getElementById("rightMetricHeader").textContent =
-        `${monthLabelMap[secondMonth]} / ${secondMachine}`;
+      `${monthLabelMap[secondMonth] || secondMonth} / ${secondMachine}`;
 
     const rows = [
-        {
-            metric: "Avg Utilization %",
-            left: `${left.avgUtil.toFixed(2)}%`,
-            right: `${right.avgUtil.toFixed(2)}%`,
-            diff: formatDiff(right.avgUtil, left.avgUtil, "%"),
-        },
-        {
-            metric: "Total Utilized Hours",
-            left: `${left.totalHours.toFixed(2)}`,
-            right: `${right.totalHours.toFixed(2)}`,
-            diff: formatDiff(right.totalHours, left.totalHours, ""),
-        },
-        {
-            metric: "Active Days",
-            left: left.activeDays,
-            right: right.activeDays,
-            diff: `${right.activeDays - left.activeDays > 0 ? "+" : ""}${right.activeDays - left.activeDays}`,
-        },
-        {
-            metric: "Downtime Days",
-            left: left.downtimeDays,
-            right: right.downtimeDays,
-            diff: `${right.downtimeDays - left.downtimeDays > 0 ? "+" : ""}${right.downtimeDays - left.downtimeDays}`,
-        },
+      {
+        metric: "Avg Utilization %",
+        left: `${left.avgUtil.toFixed(2)}%`,
+        right: `${right.avgUtil.toFixed(2)}%`,
+        diff: formatDiff(right.avgUtil, left.avgUtil, "%"),
+      },
+      {
+        metric: "Total Utilized Hours",
+        left: `${left.totalHours.toFixed(2)}`,
+        right: `${right.totalHours.toFixed(2)}`,
+        diff: formatDiff(right.totalHours, left.totalHours, ""),
+      },
+      {
+        metric: "Active Days",
+        left: left.activeDays,
+        right: right.activeDays,
+        diff: `${right.activeDays - left.activeDays > 0 ? "+" : ""}${right.activeDays - left.activeDays}`,
+      },
+      {
+        metric: "Downtime Days",
+        left: left.downtimeDays,
+        right: right.downtimeDays,
+        diff: `${right.downtimeDays - left.downtimeDays > 0 ? "+" : ""}${right.downtimeDays - left.downtimeDays}`,
+      },
     ];
 
-    const body = document.getElementById("comparisonBody");
-    body.innerHTML = rows
-        .map(
-            (row) => `
+    document.getElementById("comparisonBody").innerHTML = rows
+      .map(
+        (row) => `
                 <tr>
                     <td>${row.metric}</td>
                     <td>${row.left}</td>
@@ -236,40 +384,49 @@ function renderComparison() {
                     <td class="positive-diff">${row.diff}</td>
                 </tr>
             `,
-        )
-        .join("");
+      )
+      .join("");
+  } catch (error) {
+    document.getElementById("comparisonBody").innerHTML =
+      `<tr><td colspan="4">Failed to load comparison: ${error.message}</td></tr>`;
+  }
 }
 
 function seedMachineSelects() {
-    const firstMachine = document.getElementById("firstMachine");
-    const secondMachine = document.getElementById("secondMachine");
-    firstMachine.innerHTML = "";
-    secondMachine.innerHTML = "";
-    machines.forEach((name) => {
-        firstMachine.add(new Option(name, name));
-        secondMachine.add(new Option(name, name));
-    });
-    firstMachine.value = activeMachine;
-    secondMachine.value = activeMachine;
+  const firstMachine = document.getElementById("firstMachine");
+  const secondMachine = document.getElementById("secondMachine");
+  firstMachine.innerHTML = "";
+  secondMachine.innerHTML = "";
+  machines.forEach((name) => {
+    firstMachine.add(new Option(name, name));
+    secondMachine.add(new Option(name, name));
+  });
+  firstMachine.value = activeMachine;
+  secondMachine.value = activeMachine;
 }
 
 function wireEvents() {
-    document
-        .getElementById("monthSelect")
-        .addEventListener("change", renderCalendar);
-    ["firstMonth", "secondMonth", "firstMachine", "secondMachine"].forEach(
-        (id) => {
-            document
-                .getElementById(id)
-                .addEventListener("change", renderComparison);
-        },
-    );
+  document
+    .getElementById("monthSelect")
+    .addEventListener("change", () => loadDashboard());
+  ["firstMonth", "secondMonth", "firstMachine", "secondMachine"].forEach(
+    (id) => {
+      document.getElementById(id).addEventListener("change", renderComparison);
+    },
+  );
+}
+
+async function loadDashboard() {
+  utilizationCache = {};
+  const payload = await renderCalendar(true);
+  await renderComparison(payload);
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-    buildMachineTabs();
-    seedMachineSelects();
-    renderCalendar();
-    renderComparison();
-    wireEvents();
+  readMeta();
+  seedMonthOptions();
+  buildMachineTabs();
+  seedMachineSelects();
+  wireEvents();
+  loadDashboard();
 });

@@ -6,11 +6,12 @@
 {% endblock %}
 
 {% block body %}
+<div id="utilization-meta" data-api-url="{% url 'furnace_utilization_data' %}" data-plant-code="{{ plant_code }}" data-default-month="{{ default_month }}"></div>
 <div class="container-fluid furnace-page">
     <div class="furnace-title-row">
         <div>
             <h1 class="furnace-title">Utilization Analysis</h1>
-            <p class="furnace-subtitle">Machine calendar view for <span id="subTitleMonth">February 2026</span></p>
+            <p class="furnace-subtitle">Machine calendar view for <span id="subTitleMonth">Loading...</span></p>
         </div>
         <div class="legend-wrap">
             <span>Utilization</span>
@@ -29,14 +30,10 @@
         <div class="machine-month-row">
             <div>
                 <h2 class="machine-label" id="activeMachineLabel">SQF-01</h2>
-                <p class="machine-meta" id="machineMonthMeta">February 2026 | Avg 4.47% | Active 3 | Downtime 25</p>
+                <p class="machine-meta" id="machineMonthMeta">Loading utilization data...</p>
             </div>
             <div>
-                <select class="month-picker" id="monthSelect">
-                    <option value="2026-02">February 2026</option>
-                    <option value="2026-01">January 2026</option>
-                    <option value="2026-03">March 2026</option>
-                </select>
+                <select class="month-picker" id="monthSelect"></select>
             </div>
         </div>
         <div class="calendar-grid" id="calendarGrid"></div>
@@ -51,19 +48,11 @@
         <div class="compare-filter-row">
             <div class="filter-block">
                 <label for="firstMonth">First Month</label>
-                <select id="firstMonth">
-                    <option value="2026-02" selected>February 2026</option>
-                    <option value="2026-01">January 2026</option>
-                    <option value="2026-03">March 2026</option>
-                </select>
+                <select id="firstMonth"></select>
             </div>
             <div class="filter-block">
                 <label for="secondMonth">Second Month</label>
-                <select id="secondMonth">
-                    <option value="2026-02" selected>February 2026</option>
-                    <option value="2026-01">January 2026</option>
-                    <option value="2026-03">March 2026</option>
-                </select>
+                <select id="secondMonth"></select>
             </div>
             <div class="filter-block">
                 <label for="firstMachine">First Machine</label>
@@ -80,8 +69,8 @@
                 <thead>
                     <tr>
                         <th>Metric</th>
-                        <th id="leftMetricHeader">February 2026 / SQF-01</th>
-                        <th id="rightMetricHeader">February 2026 / SQF-01</th>
+                        <th id="leftMetricHeader">—</th>
+                        <th id="rightMetricHeader">—</th>
                         <th>Difference</th>
                     </tr>
                 </thead>
