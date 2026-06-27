@@ -41,6 +41,7 @@ from core.views import (
 )
 from core.views.furnace import (
     dashboard,
+    furnace_report,
     utilization_analysis,
     utilization_calculator,
 )
@@ -261,6 +262,26 @@ Dashboard_OEEproject = [
         "furnace-dashboard/api/data/",
         dashboard.furnace_dashboard_data,
         name="furnace_dashboard_data",
+    ),
+    path(
+        "furnace/data-logger/",
+        furnace_report.data_logger_report_page,
+        name="furnace_data_logger_report",
+    ),
+    path(
+        "furnace/ajax/data-logger/",
+        furnace_report.data_logger_report_query,
+        name="furnace_data_logger_query",
+    ),
+    path(
+        "furnace/data-logger/export/excel/",
+        furnace_report.data_logger_report_export_excel,
+        name="furnace_data_logger_export_excel",
+    ),
+    path(
+        "furnace/data-logger/export/pdf/",
+        furnace_report.data_logger_report_export_pdf,
+        name="furnace_data_logger_export_pdf",
     ),
     path("heat_treatment/", heattreatment.heattreatment, name="heat_treatment"),
     path(

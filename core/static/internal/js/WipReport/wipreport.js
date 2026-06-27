@@ -39,19 +39,20 @@ $(document).ready(function () {
           );
         } else {
           $.each(data.wipreport, function (index, trace) {
-            var date = trace.timestamp
-              ? trace.timestamp.substring(0, 10)
-              : "";
+            var date = trace.timestamp ? trace.timestamp.substring(0, 10) : "";
             var row = `
                                 <tr>
-                                    <td>${date}</td>
-                                    <td>${trace.shift || "-"}</td>
-                                    <td>${trace.machine_id || ""}</td>
-                                    <td>${trace.machine_description || ""}</td>
-                                    <td>${trace.work_order || ""}</td>
-                                    <td>${trace.work_order_count || ""}</td>
-                                    <td>${trace.ok_qty || ""}</td>
-                                    <td>${trace.rejected_count || 0}</td>
+                                    <td>${item.timestamp?.substring(0, 10) || "-"}</td>
+                                    <td>${item.shift || "-"}</td>
+                                    <td>${item.machine_id || "-"}</td>
+                                    <td>${item.machine_description || "-"}</td>
+                                    <td>${item.work_order || "-"}</td>
+                                    <td>${item.work_order_count || 0}</td>
+                                    <td>${item.ok_qty || 0}</td>
+                                    <td>${item.rejected_count || 0}</td>
+                                    <td>${item.start_time || "-"}</td>
+                                    <td>${item.completed_time || "-"}</td>
+                                    <td>${item.time_difference || "-"}</td>
                                 </tr>`;
             tableBody.append(row);
           });

@@ -125,6 +125,7 @@ $(document).ready(function () {
   }
 
   renderRows(readInitialData());
+  $("#filterBtn").trigger("click");
 
   $("#filterBtn").click(function () {
     $("#loading").removeClass("d-none");

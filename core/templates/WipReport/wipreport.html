@@ -73,14 +73,21 @@
             <table class="table table-bordered mb-0" id="wipreport">
                 <thead>
                     <tr>
-                        <th>Date</th>
-                        <th>Shift</th>
-                        <th>Machine ID</th>
-                        <th>Process Description</th>
-                        <th>Work Order</th>
-                        <th>WO Qty</th>
-                        <th>Ok Qty</th>
-                        <th>Rejected Qty</th>
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Shift</th>
+                                <th>Machine ID</th>
+                                <th>Process Description</th>
+                                <th>Work Order</th>
+                                <th>WO Qty</th>
+                                <th>Ok Qty</th>
+                                <th>Rejected Qty</th>
+                                <th>Start Time</th>
+                                <th>Complete Time</th>
+                                <th>Time Difference</th>
+                            </tr>
+                        </thead>
                     </tr>
                 </thead>
                 <tbody>
@@ -94,6 +101,10 @@
                         <td>{{ trace.work_order_count }}</td>
                         <td>{{ trace.ok_qty }}</td>
                         <td>{{ trace.rejected_count|default:"0" }}</td>
+
+                        <td>{{ trace.start_time|default:"-" }}</td>
+                        <td>{{ trace.completed_time|default:"-" }}</td>
+                        <td>{{ trace.time_difference|default:"-" }}</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -108,9 +119,7 @@
 <script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
 
-<div id="wipreport-meta"
-    data-url-filter="{% url 'wipreport_filter' %}"
-    hidden></div>
+<div id="wipreport-meta" data-url-filter="{% url 'wipreport_filter' %}" hidden></div>
 <script src="{% static 'internal/js/WipReport/wipreport.js' %}"></script>
 
 {% endblock body %}

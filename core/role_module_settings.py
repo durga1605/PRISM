@@ -9,6 +9,7 @@ from core.nav_module_settings import (
     _normalize_module_key,
     _settings_module,
     get_enabled_map,
+    is_nav_admin,
     module_visible,
 )
 from core.nav_modules import NAV_MODULE_KEYS, get_nav_modules
@@ -217,3 +218,24 @@ def get_effective_enabled_map(plant_code, role_id):
     return {
         key: module_visible(plant_enabled, role_id, key, role_enabled) for key in keys
     }
+
+
+def get_nav_modules_for_user(plant_code, role_id, *, is_cross_plant_view=False):
+    """
+    Navbar visibility for current session context.
+
+    Admin: all modules at every plant.
+    Home plant: plant toggles AND role toggles.
+    Other plant (read-only view): plant toggles only for that plant.
+    """
+    if is_nav_admin(role_id):
+        enabled = _base_enabled_map()
+        enabled["settings"] = True
+        return enabled
+
+    if is_cross_plant_view:
+        enabled = get_enabled_map(plant_code)
+        enabled["settings"] = False
+        return enabled
+
+    return get_effective_enabled_map(plant_code, role_id)

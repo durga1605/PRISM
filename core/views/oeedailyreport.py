@@ -56,15 +56,16 @@ def _date_range_query(start_date, end_date):
         raise ValueError("End date must be on or after start date.")
     if (end_d - start_d).days > MAX_REPORT_DAYS:
         raise ValueError(f"Date range cannot exceed {MAX_REPORT_DAYS} days.")
+
     start_bound = datetime.combine(start_d, dtime(0, 0), tzinfo=ist)
     end_exclusive = datetime.combine(end_d + timedelta(days=1), dtime(0, 0), tzinfo=ist)
-    created_end = datetime.combine(end_d, dtime(23, 59, 59), tzinfo=ist)
-    # Match business `date`, legacy string dates, and records keyed by `created_at`
+
+    # Strictly filter on the business `date` field to avoid including records
+    # from adjacent days that might have been created at the boundaries.
     return {
         "$or": [
             {"date": {"$gte": start_bound, "$lt": end_exclusive}},
             {"date": {"$gte": start_date, "$lte": end_date}},
-            {"created_at": {"$gte": start_bound, "$lte": created_end}},
         ]
     }
 

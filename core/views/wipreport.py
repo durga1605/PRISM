@@ -33,8 +33,36 @@ def wipreport(request):
     data = list(db["PCB_Trace"].find(filters, {"_id": 0}))
 
     for item in data:
+        # Timestamp
         if isinstance(item.get("timestamp"), datetime):
             item["timestamp"] = item["timestamp"].strftime("%Y-%m-%d %H:%M:%S")
+
+        # Start Time
+        start = _coerce_trace_datetime(item.get("start_time"))
+        if start:
+            item["start_time"] = start.strftime("%Y-%m-%d %H:%M:%S")
+        else:
+            item["start_time"] = "-"
+
+        # Complete Time
+        completed = _coerce_trace_datetime(item.get("completed_time"))
+        if completed:
+            item["completed_time"] = completed.strftime("%Y-%m-%d %H:%M:%S")
+        else:
+            item["completed_time"] = "-"
+
+        # Time Difference
+        if start and completed:
+            diff = completed - start
+
+            total_seconds = int(diff.total_seconds())
+            hours = total_seconds // 3600
+            minutes = (total_seconds % 3600) // 60
+            seconds = total_seconds % 60
+
+            item["time_difference"] = f"{hours:02}:{minutes:02}:{seconds:02}"
+        else:
+            item["time_difference"] = "-"
 
     # Calculate total OK qty for initial load
     total_count = sum(int(item.get("ok_qty") or 0) for item in data)
@@ -106,6 +134,27 @@ def wipreport_filter(request):
         for item in data:
             if isinstance(item.get("timestamp"), datetime):
                 item["timestamp"] = item["timestamp"].strftime("%Y-%m-%d %H:%M:%S")
+
+            start = _coerce_trace_datetime(item.get("start_time"))
+            completed = _coerce_trace_datetime(item.get("completed_time"))
+
+            item["start_time"] = start.strftime("%Y-%m-%d %H:%M:%S") if start else "-"
+
+            item["completed_time"] = (
+                completed.strftime("%Y-%m-%d %H:%M:%S") if completed else "-"
+            )
+
+            if start and completed:
+                diff = completed - start
+
+                total_seconds = int(diff.total_seconds())
+                hours = total_seconds // 3600
+                minutes = (total_seconds % 3600) // 60
+                seconds = total_seconds % 60
+
+                item["time_difference"] = f"{hours:02}:{minutes:02}:{seconds:02}"
+            else:
+                item["time_difference"] = "-"
 
         # Calculate total OK qty count (ensure integer conversion)
         total_count = sum(int(item.get("ok_qty") or 0) for item in data)

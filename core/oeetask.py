@@ -66,7 +66,7 @@ def get_shift_from_ist_time(current_dt: datetime):
 
     elif shift_2_start <= current_time < shift_2_end:
         # For Shift 2, if time is after midnight, use next day's date
-        if current_time >= time(0, 0):  # After midnight (00:00)
+        if current_time >= dtime(0, 0):  # After midnight (00:00)
             next_day = current_dt.date() + timedelta(days=1)
             return "Shift 2", next_day
         else:
@@ -249,7 +249,6 @@ def calculate_bulk_oee_metrics(
     local_today = local_now.date()
 
     for machine in machines:
-        start_loop = kolkata_time.now()
         unplanned_minutes = sum(unplanned_data_by_date.get(machine, {}).values())
         rejected_count = rejected_data.get(machine, 0)
         total_part_count = 0
@@ -271,7 +270,10 @@ def calculate_bulk_oee_metrics(
             print(f"⏱ Using MBD cycle time for {machine}: {ct_seconds} seconds")
 
         # **NEW: Fetch API data if shift is recent**
-        if (local_now - start_date_obj.astimezone(IST)).days < 1:
+        # We use a slightly more generous window for "recent" to ensure we catch the shift being processed
+        if (
+            local_now - start_date_obj.astimezone(IST)
+        ).total_seconds() < 172800:  # 48 hours
             api_url1 = f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartsNum_path1_{machine}/logs"
             api_url2 = f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartCounter_{machine}/logs"
             params = {
@@ -285,7 +287,7 @@ def calculate_bulk_oee_metrics(
                         api_url,
                         auth=HTTPBasicAuth("OTadmin", "OTadmin@2025"),
                         params=params,
-                        timeout=1,
+                        timeout=2,  # Increased timeout slightly
                     )
 
                     response.raise_for_status()
@@ -298,12 +300,13 @@ def calculate_bulk_oee_metrics(
                         print(f"✅ {machine} using {api_url}")
                         break
 
-                except Exception:
+                except Exception as e:
+                    print(f"⚠️ API error for {machine}: {e}")
                     log_traceability(
                         request=None,
                         plant_code=plant_code,
                         level=2,
-                        message=f"API error for {machine}: {str(traceback.format_exc())}",
+                        message=f"API error for {machine}: {str(e)}",
                     )
                 logs = []
 
@@ -559,6 +562,9 @@ def save_shiftwise_oee(self, shift=None):
 
     # Business date at midnight IST (matches report filters)
     business_date = datetime.combine(today_date, dtime(0, 0), tzinfo=ist)
+    print(
+        f"DEBUG: Saving shiftwise OEE for {current_shift} on business date: {business_date.date()}"
+    )
     # UTC anchor used for shift window hour math (existing behaviour)
     today_datetime = datetime.combine(today_date, datetime.min.time()).replace(
         tzinfo=timezone.utc
@@ -639,16 +645,6 @@ def save_shiftwise_oee(self, shift=None):
                 machine = result["machine"]
                 current_part_count = result["total_count"]
 
-                # Check if a reset occurred and if so, add the previous shift's count
-                if (
-                    current_part_count == 0
-                    and previous_shift_part_count.get(machine, 0) > 0
-                ):
-                    # If current shift part count is reset, add the previous part count
-                    result["total_count"] = (
-                        previous_shift_part_count[machine] + 1
-                    )  # Add 1 for the current shift's count
-
                 shift_doc = {
                     "machine": machine,
                     "date": business_date,
@@ -672,6 +668,9 @@ def save_shiftwise_oee(self, shift=None):
                     },
                     {"$set": shift_doc},
                     upsert=True,
+                )
+                print(
+                    f"✅ Saved OEE for {machine} on {business_date.date()} ({current_shift})"
                 )
 
                 # Reset part count and cycle time at shift end for all machines

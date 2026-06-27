@@ -3,11 +3,10 @@
 from core.nav_module_settings import is_nav_admin
 from core.plant_access import (
     ensure_home_plant_session,
-    filter_cross_plant_nav_modules,
     get_home_plant_code,
     is_readonly_plant_view,
 )
-from core.role_module_settings import get_effective_enabled_map
+from core.role_module_settings import get_nav_modules_for_user
 from core.utils import sync_session_role
 
 
@@ -70,13 +69,15 @@ def show_sidebar(request):
 
 
 def nav_modules(request):
-    """Navbar module toggles merged for current plant and user role."""
+    """Navbar module toggles for current plant, role, and home/cross-plant context."""
 
     plant_code = request.session.get("plant_code", "") or ""
     role_id = sync_session_role(request)
-    enabled = get_effective_enabled_map(plant_code, role_id)
-    if is_readonly_plant_view(request):
-        enabled = filter_cross_plant_nav_modules(enabled)
+    enabled = get_nav_modules_for_user(
+        plant_code,
+        role_id,
+        is_cross_plant_view=is_readonly_plant_view(request),
+    )
     return {
         "nav_modules_enabled": enabled,
         "is_nav_admin": is_nav_admin(role_id),

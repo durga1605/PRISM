@@ -12,11 +12,21 @@ from .dashboard import (
     furnace_loading_data,
     loading_time_analysis,
 )
+from .furnace_report import (
+    data_logger_report_export_excel,
+    data_logger_report_export_pdf,
+    data_logger_report_page,
+    data_logger_report_query,
+)
 from .utilization_analysis import furnace_utilization_data, utilization_analysis_view
 
 __all__ = [
     "charge_analysis",
     "cycle_time_analysis",
+    "data_logger_report_export_excel",
+    "data_logger_report_export_pdf",
+    "data_logger_report_page",
+    "data_logger_report_query",
     "energy_monitoring",
     "furnace_charge_data",
     "furnace_cycle_data",
