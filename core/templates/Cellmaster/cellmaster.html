@@ -12,13 +12,13 @@
             <div class="col-md-6">
                 <div class="card shadow-sm">
                     <div class="card-body">
-                        <h6 class="text-center mb-2">Cell Master List</h6>
+                        <h6 class="text-center mb-2">Customer List</h6>
                         <div class="table-responsive">
                             <table class="table table-bordered table-sm table-hover text-center">
                                 <thead class="table-light">
                                     <tr>
-                                        <th class="text-center">Cell ID</th>
-                                        <th class="text-center">Cell Name</th>
+                                        <th class="text-center">Customer ID</th>
+                                        <th class="text-center">Customer Name</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -55,15 +55,13 @@
                             {% endif %}
 
                             <div class="form-group">
-                                <label class="form-label">Cell ID</label>
-                                <input type="number" name="cell_id" class="form-control form-control-sm"
-                                    value="{{ edit_cell.cell_id }}" {% if edit_cell %}readonly{% endif %} required>
+                                <label class="form-label">Customer ID</label>
+                                <input type="number" name="cell_id" class="form-control form-control-sm" value="{{ edit_cell.cell_id }}" {% if edit_cell %}readonly{% endif %} required>
                             </div>
 
                             <div class="form-group mt-2">
-                                <label class="form-label">Cell Name</label>
-                                <input type="text" name="cell_name" id="cell_name" class="form-control form-control-sm"
-                                    value="{{ edit_cell.cell_name }}" required>
+                                <label class="form-label">Customer Name</label>
+                                <input type="text" name="cell_name" id="cell_name" class="form-control form-control-sm" value="{{ edit_cell.cell_name }}" required>
                             </div>
 
                             <button type="submit" class="btn btn-success btn-sm w-100 mt-3">

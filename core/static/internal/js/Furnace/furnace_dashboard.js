@@ -245,7 +245,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const plantQuery = PLANT_CODE
         ? `&plant_code=${encodeURIComponent(PLANT_CODE)}`
         : "";
-      const url = `${API_URL}?machine=${encodeURIComponent(currentMachine)}${plantQuery}&lite=1${getDateFilterQuery()}`;
+      const url = `${API_URL}?machine=${encodeURIComponent(currentMachine)}${plantQuery}${getDateFilterQuery()}`;
       const response = await fetch(url, { credentials: "same-origin" });
       const data = await response.json();
 

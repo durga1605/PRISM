@@ -5,7 +5,6 @@ import traceback
 from datetime import datetime
 from functools import wraps
 
-# import pandas as pd
 import requests
 from django.conf import settings
 from django.contrib import messages
@@ -20,10 +19,10 @@ from core.plant_access import set_login_plants
 from core.utility.log import log_traceability
 from core.utils import log_event, normalize_role_id, resolve_login_role_id
 
-# Plants that share the COE (002) MongoDB / access profile.
 PLANT_CODE_ALIASES = {
     "002": "002",
     "045": "002",
+    "001": "002",
 }
 COE_ROLE_ID = "11"
 

@@ -1,6 +1,8 @@
 """Package/module `core.views.oeereport`."""
 
-from datetime import datetime, timedelta, time as dtime
+from datetime import datetime
+from datetime import time as dtime
+from datetime import timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from django.contrib import messages
@@ -37,29 +39,39 @@ def _default_range():
 
 
 def _date_range_query(start_date, end_date):
-    """Default Range."""
     start_d = datetime.strptime(start_date, "%Y-%m-%d").date()
     end_d = datetime.strptime(end_date, "%Y-%m-%d").date()
+
     if end_d < start_d:
         raise ValueError("End date must be on or after start date.")
+
     if (end_d - start_d).days > MAX_REPORT_DAYS:
         raise ValueError(f"Date range cannot exceed {MAX_REPORT_DAYS} days.")
-    start_bound = datetime.combine(start_d, dtime(0, 0), tzinfo=ist)
-    end_exclusive = datetime.combine(end_d + timedelta(days=1), dtime(0, 0), tzinfo=ist)
-    created_end = datetime.combine(end_d, dtime(23, 59, 59), tzinfo=ist)
+
+    start_bound = datetime.combine(start_d, dtime.min, tzinfo=ist)
+    end_bound = datetime.combine(
+        end_d + timedelta(days=1),
+        dtime.min,
+        tzinfo=ist,
+    )
+
     return {
-        "$or": [
-            {"date": {"$gte": start_bound, "$lt": end_exclusive}},
-            {"date": {"$gte": start_date, "$lte": end_date}},
-            {"created_at": {"$gte": start_bound, "$lte": created_end}},
-        ]
+        "date": {
+            "$gte": start_bound,
+            "$lt": end_bound,
+        }
     }
 
 
 def _fmt_field(value):
-    """Fmt Field."""
+    """Convert MongoDB UTC datetime to IST."""
     if isinstance(value, datetime):
-        return value.isoformat()
+        # Mongo returned a naive datetime (actually UTC)
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+
+        return value.astimezone(ist).strftime("%Y-%m-%d")
+
     return value
 
 

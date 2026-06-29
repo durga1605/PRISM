@@ -146,12 +146,21 @@ MTLINK_API_TIMEOUT = int(config("MTLINK_API_TIMEOUT", 10))
 if MTLINK_API_TIMEOUT < 5:
     MTLINK_API_TIMEOUT = 10
 
+CACHES = {
+    "default": {
+        "BACKEND": "django_redis.cache.RedisCache",
+        "LOCATION": "redis://127.0.0.1:6379/1",
+        "OPTIONS": {
+            "CLIENT_CLASS": "django_redis.client.DefaultClient",
+        },
+    }
+}
 
 CELERY_BEAT_SCHEDULE = {
     # Shift 1: 8:00 AM to 4:30 PM (save at 4:30 PM)
     "save-shiftwise-oee-shift1": {
         "task": "shiftwiseoee",
-        "schedule": crontab(hour=14, minute=21),
+        "schedule": crontab(hour=16, minute=25),
         "kwargs": {"shift": "Shift 1"},
     },
     # Shift 2: 16:30–01:00 IST — save 5 minutes before shift ends (00:55)

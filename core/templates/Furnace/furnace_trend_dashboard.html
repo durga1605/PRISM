@@ -1,0 +1,85 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/furnace_trend_dashboard.css' %}">
+{% endblock %}
+
+{% block body %}
+<div id="furnace-trend-meta" data-api-url="{% url 'furnace_trend_dashboard_data' %}" data-plant-code="{{ default_plant_code }}" data-default-machine="{{ default_machine }}" data-default-date="{{ default_date }}"></div>
+
+<div class="trend-dashboard">
+    <header class="trend-header">
+        <h1 class="trend-title">Heat Treatment Furnace Dashboard</h1>
+
+        <form id="filter-form" class="trend-filters">
+            <div class="filter-group">
+                <label for="plant">Plant</label>
+                <select id="plant" class="form-select form-select-sm" name="plant_code">
+                    {% for option in plant_options %}
+                    <option value="{{ option.code }}" '{% if option.code == default_plant_code %}' selected{% endif %}>{{ option.code }} — {{ option.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="filter-group">
+                <label for="machine">Furnace</label>
+                <select id="machine" class="form-select form-select-sm" name="machine">
+                    {% for option in furnace_options %}
+                    <option value="{{ option.id }}" '{% if option.id == default_machine %}' selected{% endif %}>{{ option.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="filter-group">
+                <label for="date">Date</label>
+                <input type="date" id="date" class="form-control form-control-sm" name="date" value="{{ default_date }}">
+            </div>
+
+            <div class="filter-group">
+                <label for="shift">Shift</label>
+                <select id="shift" class="form-select form-select-sm" name="shift">
+                    {% for option in shift_options %}
+                    <option value="{{ option.code }}" '{% if option.code == "A" %}' selected{% endif %}>{{ option.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="filter-group filter-actions">
+                <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+                <div class="form-check form-switch auto-refresh-toggle">
+                    <input class="form-check-input" type="checkbox" id="auto_refresh" checked>
+                    <label class="form-check-label" for="auto_refresh">Auto Refresh (10s)</label>
+                </div>
+            </div>
+        </form>
+
+        <div class="trend-header-meta">
+            <span id="window_label">—</span>
+            <span id="clock_label">—</span>
+            <span id="loading-overlay" class="trend-loading-indicator d-none" aria-live="polite">
+                <span class="trend-loading-spinner" aria-hidden="true"></span>
+                Updating…
+            </span>
+        </div>
+    </header>
+
+    <div id="dashboard_error" class="trend-error d-none"></div>
+
+    <main id="charts-container" class="charts-grid"></main>
+
+    <footer class="trend-footer">
+        <span>© Heat Treatment Monitoring</span>
+        <span>Timezone: IST (UTC +05:30)</span>
+        <span id="connection_status" class="connection-status connection-status--ok">● Connected</span>
+    </footer>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
+<script src="{% static 'assets/plugin/js/highcharts/highcharts-more.js' %}"></script>
+<script src="{% static 'assets/plugin/js/highcharts/exporting.js' %}"></script>
+<script src="{% static 'assets/plugin/js/highcharts/accessibility.js' %}"></script>
+<script src="{% static 'internal/js/Furnace/furnace_trend_dashboard.js' %}"></script>
+{% endblock %}

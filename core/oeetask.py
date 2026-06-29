@@ -287,7 +287,7 @@ def calculate_bulk_oee_metrics(
                         api_url,
                         auth=HTTPBasicAuth("OTadmin", "OTadmin@2025"),
                         params=params,
-                        timeout=2,  # Increased timeout slightly
+                        timeout=10,  # Increased timeout slightly
                     )
 
                     response.raise_for_status()

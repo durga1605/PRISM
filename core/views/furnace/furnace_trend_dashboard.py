@@ -1,0 +1,574 @@
+"""Furnace Trend Analysis Dashboard — SQF multi-chart grid for selected furnace."""
+
+from collections import defaultdict
+from datetime import datetime, time, timedelta, timezone
+
+from django.http import JsonResponse
+from django.shortcuts import render
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET
+
+from core.mongo_connection import get_db_connection_machine
+from core.plants import PLANT_NAMES, get_plant_display
+from core.views.furnace.dashboard import (
+    FURNACE_CANONICAL_SUFFIX,
+    TREND_DOWNSAMPLE_MAX,
+    _bare_tag_suffixes,
+    _canonical_tag_name,
+    _discover_sqf_machines,
+    _doc_chart_ms,
+    _downsample_points,
+    _extract_latest_from_scan,
+    _flatten_tag_variants,
+    _format_dt,
+    _furnace_metric_tag_variants,
+    _get_sqf_collection,
+    _legacy_tag_prefix,
+    _machine_display_label,
+    _machine_tag_variants,
+    _machine_topics,
+    _normalize_machine_id,
+    _record_from_doc,
+    _record_numeric_value,
+    _scan_limit_for_range,
+    _scan_machine_docs,
+    _scan_machine_docs_in_range,
+    _topic_matches_machine,
+    resolve_furnace_tags,
+)
+from core.views.mainviews import mongo_login_required, resolve_plant_code
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+SHIFT_LABELS = {
+    "A": "A — 08:00 to 16:00",
+    "B": "B — 16:00 to 00:00",
+    "C": "C — 00:00 to 08:00",
+    "FULL": "Full shift (08:00 to 08:00)",
+}
+
+CHART_COLORS = {
+    "pv": "#f5a623",
+    "sp": "#e2e8f0",
+    "cp_pv": "#26d07c",
+    "agit": "#38bdf8",
+    "oil": "#22d3ee",
+    "rpm": "#a78bfa",
+    "alarm": "#f87171",
+    "power": "#facc15",
+}
+
+
+def _parse_date_param(value):
+    if not value:
+        return None
+    try:
+        return datetime.strptime(str(value).strip()[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _shift_range_from_date_shift(selected_date, shift_code):
+    """IST window for one calendar date + shift letter."""
+    if not selected_date:
+        return None, None
+
+    shift_code = (shift_code or "A").upper()
+    if shift_code == "FULL":
+        range_start = datetime.combine(selected_date, time(8, 0, 0), tzinfo=IST)
+        range_end = range_start + timedelta(days=1)
+    elif shift_code == "A":
+        range_start = datetime.combine(selected_date, time(8, 0, 0), tzinfo=IST)
+        range_end = datetime.combine(selected_date, time(16, 0, 0), tzinfo=IST)
+    elif shift_code == "B":
+        range_start = datetime.combine(selected_date, time(16, 0, 0), tzinfo=IST)
+        range_end = datetime.combine(
+            selected_date + timedelta(days=1), time(0, 0, 0), tzinfo=IST
+        )
+    elif shift_code == "C":
+        range_start = datetime.combine(selected_date, time(0, 0, 0), tzinfo=IST)
+        range_end = datetime.combine(selected_date, time(8, 0, 0), tzinfo=IST)
+    else:
+        range_start = datetime.combine(selected_date, time(8, 0, 0), tzinfo=IST)
+        range_end = datetime.combine(selected_date, time(16, 0, 0), tzinfo=IST)
+
+    now_ist = datetime.now(IST)
+    if range_end > now_ist:
+        range_end = now_ist
+    if range_start >= range_end:
+        return None, None
+    return range_start, range_end
+
+
+def _live_hour_range():
+    """Default live window — last 60 minutes (matches reference UI)."""
+    now_ist = datetime.now(IST)
+    return now_ist - timedelta(hours=1), now_ist
+
+
+def _resolve_trend_window(request):
+    selected_date = _parse_date_param(request.GET.get("date"))
+    shift_code = (request.GET.get("shift") or "A").strip().upper()
+
+    if selected_date:
+        return _shift_range_from_date_shift(selected_date, shift_code)
+
+    if request.GET.get("today_shift") == "1":
+        now_ist = datetime.now(IST)
+        range_start = datetime.combine(now_ist.date(), time(8, 0, 0), tzinfo=IST)
+        if now_ist < range_start:
+            range_start -= timedelta(days=1)
+        return range_start, now_ist
+
+    return _live_hour_range()
+
+
+def _build_trend_point_cache(
+    trend_docs,
+    tag_variant_lists,
+    machine_id,
+    machine_topics,
+    range_start,
+    range_end,
+    max_points=TREND_DOWNSAMPLE_MAX,
+):
+    """One Mongo doc scan → downsampled points per tag."""
+    tag_set = set()
+    for variants in tag_variant_lists:
+        for tag in variants or []:
+            if tag:
+                tag_set.add(tag)
+    if not tag_set:
+        return {}
+
+    machine_id = _normalize_machine_id(machine_id)
+    start_ms = int(range_start.timestamp() * 1000) if range_start else None
+    end_ms = int(range_end.timestamp() * 1000) if range_end else None
+    filtered = start_ms is not None and end_ms is not None
+    bare_suffixes = _bare_tag_suffixes(tag_set, machine_id)
+    topic_set = set(machine_topics) if machine_topics else None
+    by_tag = defaultdict(list)
+
+    for doc in trend_docs:
+        doc_topic = doc.get("topic")
+        if (
+            doc_topic
+            and topic_set
+            and not _topic_matches_machine(doc_topic, machine_id, topic_set)
+        ):
+            continue
+
+        record = _record_from_doc(doc)
+        if not record:
+            continue
+
+        tag = record.get("name") or ""
+        cache_key = tag if tag in tag_set else None
+        if not cache_key:
+            cache_key = _canonical_tag_name(tag, machine_id, tag_set, bare_suffixes)
+            if not cache_key:
+                continue
+            legacy = _legacy_tag_prefix(machine_id)
+            if (
+                not doc_topic
+                and tag in bare_suffixes
+                and not tag.startswith(f"{machine_id}_")
+                and not (legacy and str(tag).startswith(legacy))
+            ):
+                continue
+
+        ts = _doc_chart_ms(doc)
+        val = _record_numeric_value(record)
+        if ts is None or val is None:
+            continue
+        if filtered and (ts < start_ms or ts >= end_ms):
+            continue
+        by_tag[cache_key].append({"x": ts, "y": val})
+
+    cache = {}
+    for tag, points in by_tag.items():
+        cache[tag] = _downsample_points(
+            sorted(points, key=lambda item: item["x"]),
+            max_points=max_points,
+        )
+    return cache
+
+
+def _pick_from_cache(cache, tag_variants):
+    for tag in tag_variants or []:
+        points = cache.get(tag)
+        if points:
+            return points
+    return []
+
+
+def _trend_series(
+    cache,
+    tag_variants,
+):
+    return _pick_from_cache(cache, tag_variants)
+
+
+def _chart_entry(key, title, unit, series):
+    valid = [s for s in series if s.get("data")]
+    if not valid:
+        return None
+    return {
+        "key": key,
+        "title": title,
+        "unit": unit,
+        "series": valid,
+    }
+
+
+def _line_series(name, data, color, dash_style="Solid"):
+    return {
+        "name": name,
+        "data": data,
+        "color": color,
+        "dashStyle": dash_style,
+    }
+
+
+def _build_chart_grid(
+    machine_id,
+    trend_cache,
+    metric_variants,
+    matched_metrics,
+    tag_lookup,
+):
+    machine_id = _normalize_machine_id(machine_id)
+
+    def tags_for(metric_keys, canonical_suffix):
+        if isinstance(metric_keys, str):
+            metric_keys = [metric_keys]
+        seen = set()
+        ordered = []
+
+        def add(items):
+            for tag in items or []:
+                if tag and tag not in seen:
+                    seen.add(tag)
+                    ordered.append(tag)
+
+        for key in metric_keys:
+            matched = matched_metrics.get(key)
+            if matched:
+                add([matched])
+            add(metric_variants.get(key))
+        if not ordered:
+            add(tag_lookup.get(f"{machine_id}_{canonical_suffix}", []))
+        return ordered
+
+    def pv_sp_chart(key, title, unit, pv_key, sp_key, pv_suffix, sp_suffix, pv_color):
+        pv_data = _trend_series(cache, tags_for(pv_key, pv_suffix))
+        sp_data = _trend_series(cache, tags_for(sp_key, sp_suffix))
+        return _chart_entry(
+            key,
+            title,
+            unit,
+            [
+                _line_series("PV", pv_data, pv_color),
+                _line_series("SP", sp_data, CHART_COLORS["sp"], "Dash"),
+            ],
+        )
+
+    cache = trend_cache
+    agit_pv = _trend_series(cache, tag_lookup.get(f"{machine_id}_AGIT_SPEED_PV", []))
+    agit_sp = _trend_series(cache, tag_lookup.get(f"{machine_id}_AGIT_SPEED_SP", []))
+    rpm_data = _trend_series(cache, tag_lookup.get(f"{machine_id}_Furnace_RPM", []))
+    oil_l = _trend_series(
+        cache, tags_for(["oil_temp_l_pv", "oil_temp_pv"], "OIL_TEMP_L_PV")
+    )
+    oil_r = _trend_series(cache, tags_for("oil_temp_r_pv", "OIL_TEMP_R_PV"))
+
+    alarm_series = []
+    alarm_colors = ["#f87171", "#fb923c", "#60a5fa", "#4ade80"]
+    for idx, alarm in enumerate(["Alarm1", "Alarm2", "Alarm3", "Alarm4"], start=1):
+        alarm_data = _trend_series(
+            cache,
+            tag_lookup.get(f"{machine_id}_{alarm}", [alarm, f"{machine_id}_{alarm}"]),
+        )
+        if alarm_data:
+            alarm_series.append(
+                _line_series(
+                    f"Alarm {idx}",
+                    alarm_data,
+                    alarm_colors[idx - 1],
+                )
+            )
+
+    optional_charts = [
+        (
+            "oil_level",
+            "Oil Level",
+            "%",
+            ["OIL_LEVEL_PV", "OIL_LEVEL"],
+            CHART_COLORS["power"],
+        ),
+        (
+            "gas_pressure",
+            "Gas Pressure",
+            "mbar",
+            ["GAS_PRESSURE_PV", "GAS_PRESSURE"],
+            "#f472b6",
+        ),
+        ("intake_air", "Intake Air Temp", "°C", ["INTAKE_AIR_TEMP_PV"], "#84cc16"),
+        ("stack_temp", "Stack Temp", "°C", ["STACK_TEMP_PV"], "#ef4444"),
+        (
+            "diff_pressure",
+            "Differential Pressure",
+            "Pa",
+            ["DIFF_PRESSURE_PV", "DIFFERENTIAL_PRESSURE_PV"],
+            "#60a5fa",
+        ),
+        (
+            "power",
+            "Power Consumption",
+            "kW",
+            ["POWER_KW", "POWER_CONSUMPTION", "FURNACE_POWER_KW"],
+            CHART_COLORS["power"],
+        ),
+    ]
+
+    charts = [
+        pv_sp_chart(
+            "temp",
+            "Furnace Temperature",
+            "°C",
+            "temp_pv",
+            "temp_sp",
+            "FURNACE_TEMP_PV",
+            "FURNACE_TEMP_SP",
+            CHART_COLORS["pv"],
+        ),
+        pv_sp_chart(
+            "cp",
+            "Carbon Potential",
+            "%",
+            "cp_pv",
+            "cp_sp",
+            "FURNACE_CP_PV",
+            "FURNACE_CP_SP",
+            CHART_COLORS["cp_pv"],
+        ),
+        _chart_entry(
+            "agit",
+            "Agitator Speed",
+            "RPM",
+            [
+                _line_series("PV", agit_pv, CHART_COLORS["agit"]),
+                _line_series("SP", agit_sp, CHART_COLORS["sp"], "Dash"),
+            ],
+        ),
+        _chart_entry(
+            "oil_temp",
+            "Oil Temperature",
+            "°C",
+            [
+                _line_series("Left PV", oil_l, CHART_COLORS["oil"]),
+                _line_series("Right PV", oil_r, "#38bdf8"),
+            ],
+        ),
+        _chart_entry(
+            "rpm",
+            "Furnace RPM",
+            "RPM",
+            [_line_series("PV", rpm_data, CHART_COLORS["rpm"])],
+        ),
+    ]
+
+    for key, title, unit, suffixes, color in optional_charts:
+        tag_names = _machine_tag_variants(machine_id, suffixes)
+        data = _trend_series(cache, tag_names)
+        charts.append(
+            _chart_entry(
+                key,
+                title,
+                unit,
+                [_line_series("PV", data, color)],
+            )
+        )
+
+    charts.append(
+        _chart_entry(
+            "alarms",
+            "Alarm Status",
+            "",
+            alarm_series,
+        )
+    )
+
+    return [chart for chart in charts if chart and chart["series"]]
+
+
+@mongo_login_required
+@require_GET
+def furnace_trend_dashboard_page(request):
+    """Render SQF trend grid dashboard."""
+    session_plant = (request.session.get("plant_code") or "").strip()
+    session_name = (request.session.get("plant_name") or "").strip()
+
+    furnace_options = [{"id": "SQF1", "label": "SQF-1"}]
+    default_machine = "SQF1"
+
+    if session_plant:
+        try:
+            db = get_db_connection_machine(session_plant)
+            machine_ids = _discover_sqf_machines(db)
+            default_machine = machine_ids[0] if machine_ids else "SQF1"
+            furnace_options = [
+                {"id": mid, "label": _machine_display_label(mid)} for mid in machine_ids
+            ]
+        except Exception:
+            pass
+
+    requested = _normalize_machine_id(request.GET.get("machine"))
+    if any(opt["id"] == requested for opt in furnace_options):
+        default_machine = requested
+
+    plant_options = []
+    if session_plant:
+        plant_options.append(
+            {
+                "code": session_plant,
+                "name": get_plant_display(session_plant, session_name),
+            }
+        )
+    for code, name in sorted(PLANT_NAMES.items()):
+        if code != session_plant:
+            plant_options.append({"code": code, "name": name})
+
+    today_ist = datetime.now(IST).date().isoformat()
+
+    return render(
+        request,
+        "Furnace/furnace_trend_dashboard.html",
+        {
+            "plant_options": plant_options,
+            "default_plant_code": session_plant,
+            "furnace_options": furnace_options,
+            "default_machine": default_machine,
+            "default_date": today_ist,
+            "shift_options": [
+                {"code": code, "label": label} for code, label in SHIFT_LABELS.items()
+            ],
+        },
+    )
+
+
+@csrf_exempt
+@mongo_login_required
+@require_GET
+def furnace_trend_dashboard_data(request):
+    """GET trend grid data for one SQF furnace."""
+    plant_code = resolve_plant_code(
+        (request.GET.get("plant_code") or request.GET.get("plant") or "").strip()
+    )
+    if not plant_code:
+        plant_code = (request.session.get("plant_code") or "").strip()
+    if not plant_code:
+        return JsonResponse({"error": "Plant is required."}, status=400)
+
+    machine_id = _normalize_machine_id(request.GET.get("machine", "SQF1"))
+    range_start, range_end = _resolve_trend_window(request)
+
+    try:
+        db = get_db_connection_machine(plant_code)
+        sqf_data = _get_sqf_collection(db)
+        machine_topics = _machine_topics(machine_id)
+        metric_variants = _furnace_metric_tag_variants(machine_id)
+
+        auxiliary_tag_suffixes = {
+            "AGIT_SPEED_PV": ["AGIT_SPEED_PV"],
+            "AGIT_SPEED_SP": ["AGIT_SPEED_SP"],
+            "Furnace_RPM": ["FURNACE_RPM", "Furnace_RPM"],
+        }
+        alarm_tags = ["Alarm1", "Alarm2", "Alarm3", "Alarm4"]
+
+        tag_lookup = {}
+        canonical_tags = _flatten_tag_variants(metric_variants)
+        for metric_key, variants in metric_variants.items():
+            suffix = FURNACE_CANONICAL_SUFFIX.get(metric_key)
+            if suffix:
+                tag_lookup[f"{machine_id}_{suffix}"] = variants
+            elif metric_key == "oil_temp_pv":
+                tag_lookup[f"{machine_id}_OIL_TEMP_L_PV"] = variants
+
+        for suffix, variants in auxiliary_tag_suffixes.items():
+            names = _machine_tag_variants(machine_id, variants)
+            tag_lookup[f"{machine_id}_{suffix}"] = names
+            canonical_tags.extend(names)
+
+        for alarm in alarm_tags:
+            canonical = f"{machine_id}_{alarm}"
+            tag_lookup[canonical] = [canonical, alarm]
+            canonical_tags.extend([canonical, alarm])
+
+        if range_start and range_end:
+            scan_limit = _scan_limit_for_range(range_start, range_end)
+            trend_docs = _scan_machine_docs_in_range(
+                sqf_data,
+                machine_id,
+                range_start,
+                range_end,
+                limit=scan_limit,
+            )
+        else:
+            trend_docs = _scan_machine_docs(sqf_data, machine_id)
+
+        records = _extract_latest_from_scan(
+            trend_docs,
+            canonical_tags,
+            machine_id=machine_id,
+            topics=machine_topics,
+        )
+        _, matched_metrics = resolve_furnace_tags(records, machine_id)
+
+        if not range_start or not range_end:
+            range_start, range_end = _live_hour_range()
+
+        tag_variant_lists = list(tag_lookup.values())
+        for metric_key, variants in metric_variants.items():
+            tag_variant_lists.append(variants)
+        for suffixes in [
+            ["OIL_LEVEL_PV", "OIL_LEVEL"],
+            ["GAS_PRESSURE_PV", "GAS_PRESSURE"],
+            ["INTAKE_AIR_TEMP_PV"],
+            ["STACK_TEMP_PV"],
+            ["DIFF_PRESSURE_PV", "DIFFERENTIAL_PRESSURE_PV"],
+            ["POWER_KW", "POWER_CONSUMPTION", "FURNACE_POWER_KW"],
+        ]:
+            tag_variant_lists.append(_machine_tag_variants(machine_id, suffixes))
+
+        trend_cache = _build_trend_point_cache(
+            trend_docs,
+            tag_variant_lists,
+            machine_id,
+            machine_topics,
+            range_start,
+            range_end,
+        )
+
+        charts = _build_chart_grid(
+            machine_id,
+            trend_cache,
+            metric_variants,
+            matched_metrics,
+            tag_lookup,
+        )
+
+        return JsonResponse(
+            {
+                "machine_id": machine_id,
+                "machine_label": _machine_display_label(machine_id),
+                "last_update": _format_dt(range_end),
+                "window": {
+                    "start": _format_dt(range_start),
+                    "end": _format_dt(range_end),
+                },
+                "charts": charts,
+            }
+        )
+    except Exception as exc:
+        return JsonResponse({"error": str(exc)}, status=500)

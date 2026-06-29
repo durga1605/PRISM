@@ -4,6 +4,7 @@ import re
 from datetime import datetime, time, timedelta, timezone
 
 from bson import ObjectId
+from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
@@ -1137,10 +1138,25 @@ def furnace_dashboard(request):
 
     if plant_code:
         try:
-            db = get_db_connection_machine(plant_code)
-            machine_ids = _discover_sqf_machines(db)
+            cache_key = f"sqf_machine_list_{plant_code}"
+
+            # Get machine list from cache
+            machine_ids = cache.get(cache_key)
+
+            if machine_ids is None:
+                db = get_db_connection_machine(plant_code)
+                machine_ids = _discover_sqf_machines(db)
+
+                # Cache for 1 hour
+                cache.set(cache_key, machine_ids, timeout=3600)
+
             requested = _normalize_machine_id(request.GET.get("machine"))
-            default_machine = requested if requested in machine_ids else machine_ids[0]
+            default_machine = (
+                requested
+                if requested in machine_ids
+                else (machine_ids[0] if machine_ids else "SQF1")
+            )
+
             sqf_machines = [
                 {
                     "id": machine_id,
@@ -1149,6 +1165,7 @@ def furnace_dashboard(request):
                 }
                 for machine_id in machine_ids
             ]
+
         except Exception:
             sqf_machines = [{"id": "SQF1", "label": "SQF-1", "selected": True}]
             default_machine = "SQF1"
@@ -1289,41 +1306,42 @@ def furnace_dashboard_data(request):
         start_time = "-"
         end_time = "-"
 
-        if not lite:
+        latest_charge_doc = heat_treatment.find_one(
+            {"scanned_machine": scanned_name},
+            sort=[("start_time", -1)],
+        )
+        if not latest_charge_doc:
             latest_charge_doc = heat_treatment.find_one(
-                {"scanned_machine": scanned_name},
+                {
+                    "scanned_machine": {
+                        "$regex": re.escape(scanned_name),
+                        "$options": "i",
+                    }
+                },
                 sort=[("start_time", -1)],
             )
-            if not latest_charge_doc:
-                latest_charge_doc = heat_treatment.find_one(
-                    {
-                        "scanned_machine": {
-                            "$regex": re.escape(scanned_name),
-                            "$options": "i",
-                        }
-                    },
-                    sort=[("start_time", -1)],
-                )
 
-            if latest_charge_doc:
-                charge_number = latest_charge_doc.get("chargeno") or "N/A"
-                furnace_name = latest_charge_doc.get("scanned_machine") or scanned_name
-                start_time = _format_dt(latest_charge_doc.get("start_time"))
-                end_time = _format_dt(
-                    latest_charge_doc.get("end_time")
-                    or latest_charge_doc.get("updatedat")
-                )
-                batch_details = latest_charge_doc.get(
-                    "batch_no"
-                ) or latest_charge_doc.get("process_name", "-")
-                work_orders = [
-                    wo.get("workorder_no", "")
-                    for wo in latest_charge_doc.get("work_orders", [])
-                    if isinstance(wo, dict) and wo.get("workorder_no")
-                ]
+        if latest_charge_doc:
+            charge_number = latest_charge_doc.get("chargeno") or "N/A"
+            furnace_name = latest_charge_doc.get("scanned_machine") or scanned_name
+            start_time = _format_dt(latest_charge_doc.get("start_time"))
+            end_time = _format_dt(
+                latest_charge_doc.get("end_time") or latest_charge_doc.get("updatedat")
+            )
+            batch_no = latest_charge_doc.get("batch_no", [])
 
-            if charge_from_tag is not None and charge_from_tag > 0:
-                charge_number = str(int(charge_from_tag))
+            if isinstance(batch_no, list) and batch_no:
+                batch_details = batch_no[0].get("batch_no", "-")
+            else:
+                batch_details = latest_charge_doc.get("process_name", "-")
+            work_orders = [
+                wo.get("workorder_no", "")
+                for wo in latest_charge_doc.get("work_orders", [])
+                if isinstance(wo, dict) and wo.get("workorder_no")
+            ]
+
+        if charge_from_tag is not None and charge_from_tag > 0:
+            charge_number = str(int(charge_from_tag))
 
         active_alarms = {}
         any_alarm_active = False

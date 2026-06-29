@@ -2,7 +2,7 @@ const _meta = document.getElementById("oeedaily-meta").dataset;
 const OEE_DAILY_URL = _meta.urlOeedaily;
 const LEFT_LOGO_URL = _meta.urlLogoLeft;
 const RIGHT_LOGO_URL = _meta.urlLogoRight;
-
+const CSRFToken = document.getElementById("csrfToken").value;
 let leftLogoBase64 = null;
 let rightLogoBase64 = null;
 let logosLoading = null;
@@ -116,11 +116,14 @@ $(document).ready(function () {
   });
 
   function renderRows(data) {
+    console.log("Updating table...");
+    console.log(data);
+
     try {
       oeeTable.setData(data || []);
-    } catch (err) {
-      console.error("OEE table update failed:", err);
-      alert("Could not update the report table.");
+      console.log("Updated successfully");
+    } catch (e) {
+      console.error(e);
     }
   }
 
@@ -136,14 +139,19 @@ $(document).ready(function () {
       data: $("#filterForm").serialize(),
       dataType: "json",
       headers: {
-        "X-CSRFToken": getCSRFToken(),
+        "X-CSRFToken": CSRFToken,
         "X-Requested-With": "XMLHttpRequest",
       },
       success: function (resp) {
+        console.log("Response:", resp);
+        console.log("Rows:", resp.oee_results);
+        console.log("Table:", oeeTable);
+
         if (resp.error) {
           alert(resp.error);
           return;
         }
+
         showTruncationWarning(resp.truncated, resp.max_rows);
         renderRows(resp.oee_results);
       },

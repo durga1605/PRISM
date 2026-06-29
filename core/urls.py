@@ -39,12 +39,6 @@ from core.views import (
     wipdashboard,
     wipreport,
 )
-from core.views.furnace import (
-    dashboard,
-    furnace_report,
-    utilization_analysis,
-    utilization_calculator,
-)
 from core.views.downtime import (
     Planneddowntime,
     Plannedlist,
@@ -60,6 +54,13 @@ from core.views.Email import (
     email_config_rows,
     email_config_save,
     email_page,
+)
+from core.views.furnace import (
+    dashboard,
+    furnace_report,
+    furnace_trend_dashboard,
+    utilization_analysis,
+    utilization_calculator,
 )
 from core.views.module_settings import (
     module_settings_list,
@@ -94,6 +95,16 @@ Dashboard_OEEproject = [
         "machine_dashboard/",
         machinedashboard.machine_dashboard,
         name="machine_dashboard",
+    ),
+    path(
+        "furnace/trend-dashboard/",
+        furnace_trend_dashboard.furnace_trend_dashboard_page,
+        name="furnace_trend_dashboard",
+    ),
+    path(
+        "furnace/trend-dashboard/data/",
+        furnace_trend_dashboard.furnace_trend_dashboard_data,
+        name="furnace_trend_dashboard_data",
     ),
     path("project/", project.ProjectCreation, name="project"),
     path("customer_select/", project.customer_select, name="customer_select"),
