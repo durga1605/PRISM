@@ -37,7 +37,7 @@ document.addEventListener("DOMContentLoaded", function () {
     { key: "agit", fallbackTitle: "Agitator Speed", unit: "RPM" },
     { key: "oil_temp", fallbackTitle: "Oil Temperature", unit: "°C" },
     { key: "rpm", fallbackTitle: "Furnace RPM", unit: "RPM" },
-    { key: "oil_level", fallbackTitle: "Oil Level", unit: "%" },
+    // { key: "oil_level", fallbackTitle: "Oil Level", unit: "%" },
     // { key: "gas_pressure", fallbackTitle: "Gas Pressure", unit: "mbar" },
     // { key: "intake_air", fallbackTitle: "Intake Air Temp", unit: "°C" },
     // { key: "stack_temp", fallbackTitle: "Stack Temp", unit: "°C" },

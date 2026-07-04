@@ -259,12 +259,11 @@ def _doc_chart_ms(doc):
 
 
 def _format_dt(value):
-    dt = _parse_timestamp(value)
-    if not dt:
+    if not value:
         return "-"
-    return dt.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime(
-        "%d-%m-%Y %H:%M:%S"
-    )
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=IST)
+    return value.strftime("%d-%m-%Y %H:%M:%S")
 
 
 def _parse_shift_date_param(value):

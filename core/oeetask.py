@@ -630,7 +630,7 @@ def save_shiftwise_oee(self, shift=None):
                     )
 
             # Process the current shift OEE data
-            oee_results = calculate_bulk_oee_metrics(
+            oee_results = calculate_bulk_oee_metrics_day(
                 db,
                 all_machines,
                 start_date_obj,

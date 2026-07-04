@@ -1,8 +1,8 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 
-<link rel="stylesheet" href="{% static 'internal/css/Reversetraceability/revtracereport.css' %}">
 {% block body %}
+<link rel="stylesheet" href="{% static 'internal/css/Reversetraceability/revtracereport.css' %}">
 
 <!-- ================= HEADER ================= -->
 <div class="card-header d-flex align-items-center gap-2 report-header">
@@ -12,8 +12,7 @@
         {% csrf_token %}
 
         <div class="input-group input-group-sm ">
-            <input type="text" class="form-control ml-2" name="qr" id="qrInput" placeholder="SCAN / ENTER QR CODE"
-                value="{{ qr|default_if_none:'' }}">
+            <input type="text" class="form-control ml-2" name="qr" id="qrInput" placeholder="SCAN / ENTER QR CODE" value="{{ qr|default_if_none:'' }}">
 
             <button class="btn btn-outline-primary" type="submit">
                 SEARCH

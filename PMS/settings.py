@@ -21,6 +21,7 @@ if len(sys.argv) > 1 and sys.argv[1] == "runserver":
 
 INSTALLED_APPS = [
     "csp",
+    "django_crontab",
     "core",
     "django.contrib.admin",
     "django.contrib.auth",
@@ -156,49 +157,59 @@ CACHES = {
     }
 }
 
-CELERY_BEAT_SCHEDULE = {
-    # Shift 1: 8:00 AM to 4:30 PM (save at 4:30 PM)
-    "save-shiftwise-oee-shift1": {
-        "task": "shiftwiseoee",
-        "schedule": crontab(hour=16, minute=25),
-        "kwargs": {"shift": "Shift 1"},
-    },
-    # Shift 2: 16:30–01:00 IST — save 5 minutes before shift ends (00:55)
-    "save-shiftwise-oee-shift2": {
-        "task": "shiftwiseoee",
-        "schedule": crontab(hour=0, minute=55),
-        "kwargs": {"shift": "Shift 2"},
-    },
-    # Shift 3: 1:00 AM to 8:00 AM (save at 8:00 AM)
-    "save-shiftwise-oee-shift3": {
-        "task": "shiftwiseoee",
-        "schedule": crontab(hour=7, minute=55),  # 8:00 AM
-        "kwargs": {"shift": "Shift 3"},
-    },
-    # WIP Dashboard: Save daily at 7:57 AM (data from 8 AM previous day to 8 AM today)
-    "save-wip-daily": {
-        "task": "core.tasks.save_wip_daily",
-        "schedule": crontab(hour=7, minute=57),
-    },
-    "save-daywise-oee": {
-        "task": "core.tasks.save_daywise_oee",
-        "schedule": crontab(hour=7, minute=55),
-    },
-    # "save-data-every-5-sec": {
-    #     "task": "core.tasks.save_data_task",  # ✅ FIXED PATH
-    #     "schedule": 5.0,
-    # },
-    # Tool calibration mails (migrated from django-crontab)
-    "send-tool-calibration-due-soon": {
-        "task": "core.tasks.run_tool_calibration_due_soon_mail",
-        "schedule": crontab(hour=6, minute=0),
-    },
-    "send-tool-calibration-overdue": {
-        "task": "core.tasks.run_tool_calibration_overdue_mail",
-        "schedule": crontab(hour=6, minute=0),
-    },
-    "send-tool-calibration-completed": {
-        "task": "core.tasks.run_tool_calibration_completed_mail",
-        "schedule": crontab(hour=6, minute=0, day_of_week="1"),
-    },
-}
+CRONJOBS = [
+    # Shift 1 - 4:25 PM IST -> 10:55 UTC
+    (
+        "55 10 * * *",
+        "django.core.management.call_command",
+        ["save_shiftwise_oee", "--shift=Shift 1"],
+    ),
+    # Shift 2 - 12:55 AM IST -> 7:25 PM UTC (previous evening)
+    (
+        "25 19 * * *",
+        "django.core.management.call_command",
+        ["save_shiftwise_oee", "--shift=Shift 2"],
+    ),
+    # Shift 3 - 7:55 AM IST -> 2:25 AM UTC
+    (
+        "25 2 * * *",
+        "django.core.management.call_command",
+        ["save_shiftwise_oee", "--shift=Shift 3"],
+    ),
+    # WIP Daily - 7:57 AM IST -> 2:27 AM UTC
+    (
+        "27 2 * * *",
+        "django.core.management.call_command",
+        ["save_wip_daily"],
+    ),
+    # Daywise OEE Night - 7:55 AM IST -> 2:25 AM UTC
+    (
+        "25 2 * * *",
+        "django.core.management.call_command",
+        ["save_daywise_oee_night"],
+    ),
+    # Daywise OEE - 11:55 AM IST -> 6:25 AM UTC
+    (
+        "25 6 * * *",
+        "django.core.management.call_command",
+        ["save_daywise_oee"],
+    ),
+    # Tool Calibration Due Soon - 6:00 AM IST -> 12:30 AM UTC
+    (
+        "30 0 * * *",
+        "django.core.management.call_command",
+        ["send_tool_calibration_due_soon_mail"],
+    ),
+    # Tool Calibration Overdue - 6:00 AM IST -> 12:30 AM UTC
+    (
+        "30 0 * * *",
+        "django.core.management.call_command",
+        ["send_tool_calibration_overdue_mail"],
+    ),
+    # Weekly Completed - Monday 6:00 AM IST -> Monday 12:30 AM UTC
+    (
+        "30 0 * * 1",
+        "django.core.management.call_command",
+        ["send_tool_calibration_completed_mail"],
+    ),
+]
