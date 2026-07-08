@@ -1,13 +1,16 @@
 """Package/module `core.views.qualityfeeder`."""
 
+import calendar
 import json
 import traceback
-from django.shortcuts import render, redirect
-from django.http import JsonResponse
-from datetime import datetime
-from core.mongo_connection import get_db_connection_machine
-from core.Callbapi import call_bapi
+from datetime import date, datetime, timedelta
+
 from django.contrib import messages
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
+
+from core.Callbapi import call_bapi
+from core.mongo_connection import get_db_connection_machine
 
 
 def quality_feeder(request):
@@ -20,13 +23,34 @@ def quality_feeder(request):
         # Cannot log without knowing which DB to use
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
+
     db = get_db_connection_machine(plant_code)
-    data = list(db["Quality_Feeder"].find({}))
+
+    # Default to current month
+    today = date.today()
+    start_date = datetime(today.year, today.month, 1)
+    last_day = calendar.monthrange(today.year, today.month)[1]
+    end_date = datetime(today.year, today.month, last_day, 23, 59, 59)
+
+    filters = {"timestamp": {"$gte": start_date, "$lte": end_date}}
+
+    # Get data with descending order
+    data = list(db["Quality_Feeder"].find(filters, {"_id": 0}).sort("timestamp", -1))
+
     # Convert timestamp for template
     for item in data:
         if isinstance(item.get("timestamp"), datetime):
             item["timestamp"] = item["timestamp"].strftime("%Y-%m-%d %H:%M:%S")
-    return render(request, "Quality/qualityfeeder.html", {"wipreport": data})
+
+    return render(
+        request,
+        "Quality/qualityfeeder.html",
+        {
+            "wipreport": data,
+            "start_date": start_date.strftime("%Y-%m-%d"),
+            "end_date": end_date.strftime("%Y-%m-%d"),
+        },
+    )
 
 
 def qualityfeeder_filter(request):

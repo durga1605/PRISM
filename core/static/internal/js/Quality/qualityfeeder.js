@@ -10,8 +10,8 @@ $(document).ready(function () {
     info: true,
     responsive: false,
     scrollX: true,
-    autoWidth: false, 
-    order: [[0, "asc"]],
+    autoWidth: false,
+    order: [[0, "desc"]],
   });
 
   function qfAdjustTable() {
@@ -61,8 +61,8 @@ $(document).ready(function () {
       success: function (data) {
         table.clear();
         if (data.wipreport.length === 0) {
-          table
-            .row.add([
+          table.row
+            .add([
               "No data found",
               "",
               "",

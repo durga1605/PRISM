@@ -13,10 +13,10 @@
 
     <form id="filterForm" class="row g-2 mb-3 mt-4">
         <div class="col-md-4">
-            <input type="date" name="start_date" class="form-control" placeholder="Start Date">
+            <input type="date" name="start_date" class="form-control" placeholder="Start Date" value="{{ start_date }}">
         </div>
         <div class="col-md-4">
-            <input type="date" name="end_date" class="form-control" placeholder="End Date">
+            <input type="date" name="end_date" class="form-control" placeholder="End Date" value="{{ end_date }}">
         </div>
         <div class="col-md-2">
             <input type="text" name="work_order" class="form-control" placeholder="Work Order">
@@ -66,7 +66,7 @@
                     <td>{{ trace.partial_qty }}</td>
                     {% comment %} <td>0</td> {% endcomment %}
                     <td>{{ trace.rejected_count }}</td>
-                    <td><input type="number" class="form-control rework-count-input input-w-80" value="{{ trace.rework_count|default:'0' }}" min="0" {% if trace.status == 'Approved' %}readonly{% endif %}></td>
+                    <td><input type="number" class="form-control rework-count-input input-w-80" value="{{ trace.rework_count|default:'0' }}" min="0" '{% if trace.status == ' Approved' %}' readonly{% endif %}></td>
                     <td><input type="number" class="form-control rejection-qty-input input-w-80" value="{{ trace.rejection_by_qa|default:'0' }}" min="0" readonly></td>
                     <td>
                         {% if trace.status == 'Approved' %}
@@ -88,7 +88,6 @@
 
 {% block page_scripts %}
 <script src="{% static 'internal/js/csrf.js' %}"></script>
-<div id="qualityfeeder-meta" hidden data-url-filter="{% url 'qualityfeeder_filter' %}"
-    data-url-approve="{% url 'approve_workorder' %}"></div>
+<div id="qualityfeeder-meta" hidden data-url-filter="{% url 'qualityfeeder_filter' %}" data-url-approve="{% url 'approve_workorder' %}"></div>
 <script src="{% static 'internal/js/Quality/qualityfeeder.js' %}"></script>
 {% endblock page_scripts %}
