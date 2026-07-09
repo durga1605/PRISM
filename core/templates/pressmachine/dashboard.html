@@ -1,0 +1,234 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/dashboard.css' %}">
+{% endblock %}
+
+{% block body %}
+<div id="pm-meta" data-api-url="{% url 'press_machine_api_dashboard' %}" data-filters-url="{% url 'press_machine_api_filters' %}" data-export-url="{% url 'press_machine_api_export' %}" data-detail-base="{% url 'press_machine_dashboard' %}" data-default-date="{{ default_date }}" hidden></div>
+
+<div class="pm-dash">
+  <!-- Header / Filters -->
+  <header class="pm-header">
+    <div class="pm-brand">
+      <div class="pm-brand-mark" aria-hidden="true"></div>
+      <div>
+        <h1 class="pm-title">Press Machine Dashboard</h1>
+        <p class="pm-subtitle">MES · Live production &amp; downtime analytics</p>
+      </div>
+    </div>
+
+    <form id="pm-filters" class="pm-filters" autocomplete="off">
+      <div class="pm-field">
+        <label for="pm-date">Date</label>
+        <input type="date" id="pm-date" name="date" class="form-control form-control-sm" value="{{ default_date }}">
+      </div>
+      <div class="pm-field">
+        <label for="pm-shift">Shift</label>
+        <select id="pm-shift" name="shift" class="form-select form-select-sm">
+          <option value="ALL">All (08–08)</option>
+          <option value="1">Shift 1 · 08:00–16:30</option>
+          <option value="2">Shift 2 · 16:30–01:00</option>
+          <option value="3">Shift 3 · 01:00–08:00</option>
+        </select>
+      </div>
+      <div class="pm-field">
+        <label for="pm-machine">Machine</label>
+        <select id="pm-machine" name="machine" class="form-select form-select-sm">
+          <option value="">All</option>
+        </select>
+      </div>
+      <div class="pm-field">
+        <label for="pm-process">Process</label>
+        <select id="pm-process" name="process" class="form-select form-select-sm">
+          <option value="">All</option>
+        </select>
+      </div>
+      <div class="pm-field">
+        <label for="pm-wo">Work Order</label>
+        <select id="pm-wo" name="work_order" class="form-select form-select-sm">
+          <option value="">All</option>
+        </select>
+      </div>
+      <div class="pm-field pm-field-search">
+        <label for="pm-search">Search</label>
+        <input type="search" id="pm-search" name="search" class="form-control form-control-sm" placeholder="Machine / WO…">
+      </div>
+      <div class="pm-actions">
+        <button type="submit" class="btn btn-primary btn-sm pm-btn">Apply</button>
+        <button type="button" id="pm-reset" class="btn btn-outline-secondary btn-sm pm-btn">Reset</button>
+        <div class="form-check form-switch pm-refresh">
+          <input class="form-check-input" type="checkbox" id="pm-auto" checked>
+          <label class="form-check-label" for="pm-auto">Auto 30s</label>
+        </div>
+      </div>
+    </form>
+
+    <div class="pm-toolbar">
+      <span id="pm-clock" class="pm-meta-text">—</span>
+      <span id="pm-status" class="pm-conn pm-conn--ok">● Live</span>
+      <div class="pm-export">
+        <button type="button" class="btn btn-sm btn-outline-primary" id="pm-excel" title="Export Excel">Excel</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="pm-pdf" title="Export PDF">PDF</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="pm-print" title="Print">Print</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="pm-error" class="pm-error d-none" role="alert"></div>
+
+  <!-- KPI Row -->
+  <section class="pm-kpis" id="pm-kpis" aria-label="KPIs">
+    <div class="pm-kpi skeleton" data-kpi="active_machines"><span class="pm-kpi-label">Active Machines</span><span class="pm-kpi-val">—</span></div>
+    <div class="pm-kpi skeleton" data-kpi="running_machines"><span class="pm-kpi-label">Running</span><span class="pm-kpi-val pm-c-run">—</span></div>
+    <div class="pm-kpi skeleton" data-kpi="idle_machines"><span class="pm-kpi-label">Idle</span><span class="pm-kpi-val pm-c-idle">—</span></div>
+    <div class="pm-kpi skeleton" data-kpi="setup_machines"><span class="pm-kpi-label">Setup</span><span class="pm-kpi-val pm-c-setup">—</span></div>
+    <div class="pm-kpi skeleton" data-kpi="total_stroke_count"><span class="pm-kpi-label">Stroke Count</span><span class="pm-kpi-val">—</span></div>
+    <div class="pm-kpi skeleton" data-kpi="production_time"><span class="pm-kpi-label">Production Time</span><span class="pm-kpi-val">—</span></div>
+    <div class="pm-kpi skeleton" data-kpi="total_downtime"><span class="pm-kpi-label">Total Downtime</span><span class="pm-kpi-val pm-c-down">—</span></div>
+    <div class="pm-kpi skeleton" data-kpi="total_idle_time"><span class="pm-kpi-label">Total Idle</span><span class="pm-kpi-val">—</span></div>
+    <div class="pm-kpi skeleton" data-kpi="total_unplanned_downtime"><span class="pm-kpi-label">Unplanned DT</span><span class="pm-kpi-val pm-c-down">—</span></div>
+    <div class="pm-kpi skeleton" data-kpi="total_rejected_count"><span class="pm-kpi-label">Rejected</span><span class="pm-kpi-val">—</span></div>
+  </section>
+
+  <!-- Charts Row 2 -->
+  <section class="pm-charts-row">
+    <article class="pm-card">
+      <header class="pm-card-h">
+        <h2>Machine Status</h2>
+      </header>
+      <div id="chart-status" class="pm-chart"></div>
+      <div class="pm-empty d-none" data-empty="status">No status data</div>
+    </article>
+    <article class="pm-card pm-card-wide">
+      <header class="pm-card-h">
+        <h2>Production Trend</h2><span class="pm-hint">Strokes vs Time</span>
+      </header>
+      <div id="chart-trend" class="pm-chart"></div>
+      <div class="pm-empty d-none" data-empty="trend">No production data</div>
+    </article>
+    <article class="pm-card">
+      <header class="pm-card-h">
+        <h2>Time Distribution</h2>
+      </header>
+      <div id="chart-time" class="pm-chart"></div>
+      <div class="pm-empty d-none" data-empty="time">No time data</div>
+    </article>
+  </section>
+
+  <!-- Machine Summary -->
+  <section class="pm-card pm-table-card">
+    <header class="pm-card-h">
+      <h2>Machine Summary</h2>
+      <span class="pm-hint">Click row → machine detail</span>
+    </header>
+    <div class="pm-table-wrap">
+      <table class="table table-sm pm-table" id="pm-summary-table">
+        <thead>
+          <tr>
+            <th>Machine</th>
+            <th>Process</th>
+            <th>Operator</th>
+            <th>Work Order</th>
+            <th>Status</th>
+            <th>Strokes</th>
+            <th>Running</th>
+            <th>Idle</th>
+            <th>Downtime</th>
+            <th>Unplanned</th>
+            <th>Rejected</th>
+          </tr>
+        </thead>
+        <tbody id="pm-summary-body">
+          <tr class="pm-skel-row">
+            <td colspan="11">Loading…</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Downtime Analytics -->
+  <section class="pm-charts-row pm-charts-row-3">
+    <article class="pm-card">
+      <header class="pm-card-h">
+        <h2>Top Downtime Reasons</h2><span class="pm-hint">Minutes</span>
+      </header>
+      <div id="chart-reasons" class="pm-chart"></div>
+    </article>
+    <article class="pm-card">
+      <header class="pm-card-h">
+        <h2>Downtime by Machine</h2>
+      </header>
+      <div id="chart-dt-machine" class="pm-chart"></div>
+    </article>
+    <article class="pm-card">
+      <header class="pm-card-h">
+        <h2>Downtime Trend</h2><span class="pm-hint">7 days</span>
+      </header>
+      <div id="chart-dt-trend" class="pm-chart"></div>
+    </article>
+  </section>
+
+  <!-- Recent + Ranking -->
+  <section class="pm-bottom-row">
+    <article class="pm-card">
+      <header class="pm-card-h">
+        <h2>Recent Work Orders</h2>
+      </header>
+      <div class="pm-table-wrap pm-table-compact">
+        <table class="table table-sm pm-table">
+          <thead>
+            <tr>
+              <th>Machine</th>
+              <th>Operator</th>
+              <th>Work Order</th>
+              <th>Start</th>
+              <th>End</th>
+              <th>Duration</th>
+              <th>Strokes</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="pm-recent-body">
+            <tr>
+              <td colspan="8">Loading…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+    <article class="pm-card">
+      <header class="pm-card-h">
+        <h2>Top Performing Machines</h2>
+      </header>
+      <div class="pm-table-wrap pm-table-compact">
+        <table class="table table-sm pm-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Machine</th>
+              <th>Strokes</th>
+              <th>Running</th>
+              <th>Downtime</th>
+              <th>Eff %</th>
+            </tr>
+          </thead>
+          <tbody id="pm-rank-body">
+            <tr>
+              <td colspan="6">Loading…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+  </section>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
+<script src="{% static 'assets/plugin/js/highcharts/exporting.js' %}"></script>
+<script src="{% static 'internal/js/pressmachine/dashboard.js' %}"></script>
+{% endblock %}

@@ -11,6 +11,8 @@
     index: "id",
     placeholder: "No Records",
 
+    pagination: "local",
+    paginationSize: 10,
     columns: [
       { title: "Calibration Date", field: "calibration_date" },
       { title: "Service By", field: "service_by" },
@@ -37,7 +39,9 @@
         formatter: function (cell) {
           const d = cell.getRow().getData();
 
-          const approvedBy = typeof d.approved_by === "string" && d.approved_by.trim().length > 0;
+          const approvedBy =
+            typeof d.approved_by === "string" &&
+            d.approved_by.trim().length > 0;
 
           const allowedRoles = ["2", "8"];
           const isAllowed = allowedRoles.includes(userRole);

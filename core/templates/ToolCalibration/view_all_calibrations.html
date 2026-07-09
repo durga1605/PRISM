@@ -18,9 +18,6 @@
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
 <script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
-<div id="view-all-calibrations-meta" class="d-none"
-    data-user-role="{{ role_id|default:'' }}"
-    data-url-approve-calibration="{% url 'approve_calibration' %}"
-    data-csrf-token="{{ csrf_token }}"></div>
+<div id="view-all-calibrations-meta" class="d-none" data-user-role="{{ role_id|default:'' }}" data-url-approve-calibration="{% url 'approve_calibration' %}" data-csrf-token="{{ csrf_token }}"></div>
 <script src="{% static 'internal/js/ToolCalibration/view_all_calibrations.js' %}"></script>
 {% endblock %}

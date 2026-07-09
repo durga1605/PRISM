@@ -17,7 +17,10 @@ from django.http import HttpResponseRedirect, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 
-from core.decorators.plant_access import block_if_readonly_view, require_home_plant_write
+from core.decorators.plant_access import (
+    block_if_readonly_view,
+    require_home_plant_write,
+)
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
 
@@ -765,6 +768,16 @@ def completed_calibration_list(request):
     col = db["tool_calibration_history"]
 
     if request.GET.get("ajax"):
+        # Get all non-rejected records to calculate status for each tool
+        all_non_rejected = list(col.find({"status": {"$ne": "Rejection"}}))
+        tool_status_map = {}
+        for rec in all_non_rejected:
+            t_num = rec.get("tool_number")
+            if t_num not in tool_status_map:
+                tool_status_map[t_num] = {"all_approved": True}
+            if not rec.get("approved_by"):
+                tool_status_map[t_num]["all_approved"] = False
+
         pipeline = [
             # ❌ Exclude rejected
             {"$match": {"status": {"$ne": "Rejection"}}},
@@ -780,6 +793,12 @@ def completed_calibration_list(request):
 
         rows = []
         for d in col.aggregate(pipeline):
+            # Determine approval status from the map
+            is_all_approved = tool_status_map.get(d.get("tool_number"), {}).get(
+                "all_approved", True
+            )
+            approval_status = "Approved" if is_all_approved else "Pending"
+
             rows.append(
                 {
                     "tool_number": d.get("tool_number"),
@@ -789,6 +808,7 @@ def completed_calibration_list(request):
                     "duration": d.get("duration_minutes"),
                     "approved_by": d.get("approved_by"),
                     "file": d.get("calibration_file"),
+                    "approval_status": approval_status,
                 }
             )
 
@@ -805,9 +825,18 @@ def calibration_history_by_tool(request, tool_number):
 
     if request.GET.get("ajax"):
         rows = []
-        for d in col.find(
-            {"tool_number": tool_number, "status": {"$ne": "Rejection"}}
-        ).sort("calibration_date", -1):
+        # Get all non-rejected records for this tool to determine overall approval status
+        all_records = list(
+            col.find({"tool_number": tool_number, "status": {"$ne": "Rejection"}}).sort(
+                "calibration_date", -1
+            )
+        )
+
+        # Check if every record has an approved_by value
+        all_approved = all(d.get("approved_by") for d in all_records)
+        overall_approval_status = "Approved" if all_approved else "Pending"
+
+        for d in all_records:
             rows.append(
                 {
                     "id": str(d["_id"]),
@@ -818,6 +847,7 @@ def calibration_history_by_tool(request, tool_number):
                     "status": d.get("status"),
                     "approved_by": d.get("approved_by"),
                     "file": d.get("calibration_file"),
+                    "approval_status": overall_approval_status,
                 }
             )
 

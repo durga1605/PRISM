@@ -7,7 +7,8 @@
     autoResize: false,
     layout: "fitColumns",
     placeholder: "No Completed Calibrations",
-
+    pagination: "local",
+    paginationSize: 10,
     columns: [
       { title: "Tool No", field: "tool_number" },
       { title: "Calibration Date", field: "calibration_date" },
@@ -23,6 +24,19 @@
             : "-",
       },
       {
+        title: "Approval Status",
+        field: "approval_status",
+        formatter: (c) => {
+          const val = c.getValue();
+          if (val === "Approved") {
+            return `<span class="badge bg-success">${val}</span>`;
+          } else if (val === "Pending") {
+            return `<span class="badge bg-warning text-dark">${val}</span>`;
+          }
+          return val || "-";
+        },
+      },
+      {
         title: "Action",
         hozAlign: "center",
         formatter: () => `
@@ -32,7 +46,10 @@
             `,
         cellClick: (e, cell) => {
           const row = cell.getRow().getData();
-          const href = historyTpl.replace("PLACEHOLDER", encodeURIComponent(row.tool_number));
+          const href = historyTpl.replace(
+            "PLACEHOLDER",
+            encodeURIComponent(row.tool_number),
+          );
           window.location.href = href;
         },
       },

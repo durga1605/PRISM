@@ -1,0 +1,166 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/dashboard.css' %}">
+{% endblock %}
+
+{% block body %}
+<div id="pm-detail-meta" data-api-url="{% url 'press_machine_api_detail' machine_id=machine_id %}" data-back-url="{% url 'press_machine_dashboard' %}" data-machine-id="{{ machine_id }}" data-default-date="{{ default_date }}" hidden></div>
+
+<div class="pm-dash pm-detail">
+  <header class="pm-header pm-header-detail">
+    <div class="pm-brand">
+      <a href="{% url 'press_machine_dashboard' %}" class="pm-back">← Dashboard</a>
+      <div>
+        <h1 class="pm-title">Machine <span id="pm-d-id">{{ machine_id }}</span></h1>
+        <p class="pm-subtitle">Drill-down · production timeline &amp; downtime</p>
+      </div>
+    </div>
+
+    <form id="pm-d-filters" class="pm-filters">
+      <div class="pm-field">
+        <label for="pm-d-date">Date</label>
+        <input type="date" id="pm-d-date" class="form-control form-control-sm" value="{{ default_date }}">
+      </div>
+      <div class="pm-field">
+        <label for="pm-d-shift">Shift</label>
+        <select id="pm-d-shift" class="form-select form-select-sm">
+          <option value="ALL">All</option>
+          <option value="1">Shift 1</option>
+          <option value="2">Shift 2</option>
+          <option value="3">Shift 3</option>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+      <div class="form-check form-switch pm-refresh">
+        <input class="form-check-input" type="checkbox" id="pm-d-auto" checked>
+        <label class="form-check-label" for="pm-d-auto">Auto 30s</label>
+      </div>
+    </form>
+  </header>
+
+  <div id="pm-d-error" class="pm-error d-none"></div>
+
+  <section class="pm-info-grid">
+    <article class="pm-card pm-info-card">
+      <header class="pm-card-h">
+        <h2>Machine Information</h2>
+      </header>
+      <dl class="pm-dl">
+        <div>
+          <dt>Machine ID</dt>
+          <dd id="d-machine">{{ machine_id }}</dd>
+        </div>
+        <div>
+          <dt>Process</dt>
+          <dd id="d-process">—</dd>
+        </div>
+        <div>
+          <dt>Work Type</dt>
+          <dd id="d-type">—</dd>
+        </div>
+        <div>
+          <dt>Status</dt>
+          <dd id="d-status"><span class="pm-badge">—</span></dd>
+        </div>
+      </dl>
+    </article>
+    <article class="pm-card pm-info-card">
+      <header class="pm-card-h">
+        <h2>Current Operator</h2>
+      </header>
+      <p class="pm-big" id="d-operator">—</p>
+    </article>
+    <article class="pm-card pm-info-card">
+      <header class="pm-card-h">
+        <h2>Current Work Order</h2>
+      </header>
+      <p class="pm-big" id="d-wo">—</p>
+    </article>
+    <article class="pm-card pm-info-card">
+      <header class="pm-card-h">
+        <h2>Rejected Count</h2>
+      </header>
+      <p class="pm-big pm-c-down" id="d-reject">0</p>
+    </article>
+  </section>
+
+  <section class="pm-charts-row">
+    <article class="pm-card">
+      <header class="pm-card-h">
+        <h2>Running vs Idle vs Downtime</h2>
+      </header>
+      <div id="d-chart-time" class="pm-chart"></div>
+    </article>
+    <article class="pm-card pm-card-wide">
+      <header class="pm-card-h">
+        <h2>Stroke Trend</h2>
+      </header>
+      <div id="d-chart-stroke" class="pm-chart"></div>
+    </article>
+    <article class="pm-card">
+      <header class="pm-card-h">
+        <h2>Downtime Reasons</h2>
+      </header>
+      <div id="d-chart-reasons" class="pm-chart"></div>
+    </article>
+  </section>
+
+  <section class="pm-bottom-row">
+    <article class="pm-card">
+      <header class="pm-card-h">
+        <h2>Unplanned Downtime History</h2>
+      </header>
+      <div class="pm-table-wrap">
+        <table class="table table-sm pm-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Code</th>
+              <th>Group</th>
+              <th>Reason</th>
+              <th>Minutes</th>
+            </tr>
+          </thead>
+          <tbody id="d-hist-body">
+            <tr>
+              <td colspan="5">Loading…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+    <article class="pm-card">
+      <header class="pm-card-h">
+        <h2>Recent Activities</h2>
+      </header>
+      <div class="pm-table-wrap">
+        <table class="table table-sm pm-table">
+          <thead>
+            <tr>
+              <th>WO</th>
+              <th>Operator</th>
+              <th>Process</th>
+              <th>Start</th>
+              <th>End</th>
+              <th>Strokes</th>
+              <th>Rejects</th>
+            </tr>
+          </thead>
+          <tbody id="d-act-body">
+            <tr>
+              <td colspan="7">Loading…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+  </section>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
+<script src="{% static 'internal/js/pressmachine/machine_detail.js' %}"></script>
+{% endblock %}

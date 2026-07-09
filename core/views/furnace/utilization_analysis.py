@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import calendar
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -30,6 +30,11 @@ from .utilization_calculator import (
     month_production_range,
     parse_month_key,
 )
+
+# Per production-day scan budget. Month-wide DESC scan + hard limit was
+# starving older days (only newest ~today survived the cap).
+_PER_DAY_DOC_LIMIT = 8000
+_PER_DAY_MAX_TIME_MS = 20000
 
 
 def _rolling_month_keys(count: int = 12, anchor: datetime | None = None) -> list[str]:
@@ -58,26 +63,13 @@ def utilization_analysis_view(request):
     )
 
 
-def fetch_machine_timestamps(
-    collection,
-    machine_id: str,
+def _collect_minute_timestamps(
+    docs,
     range_start: datetime,
     range_end: datetime,
-    max_time_ms: int = 45000,
-) -> list[datetime]:
-    """Fetch one timestamp per telemetry doc in range (minute dedupe in Python)."""
-    docs = _scan_machine_docs_in_range(
-        collection,
-        machine_id,
-        range_start,
-        range_end,
-        limit=60000,
-        max_time_ms=max_time_ms,
-    )
-
-    timestamps: list[datetime] = []
-    seen_minutes: set[str] = set()
-
+    seen_minutes: set[str],
+    timestamps: list[datetime],
+) -> None:
     for doc in docs:
         ts = _timestamp_from_doc(doc)
         if not ts or not (range_start <= ts < range_end):
@@ -88,6 +80,47 @@ def fetch_machine_timestamps(
             continue
         seen_minutes.add(minute_key)
         timestamps.append(ts)
+
+
+def fetch_machine_timestamps(
+    collection,
+    machine_id: str,
+    range_start: datetime,
+    range_end: datetime,
+    max_time_ms: int = 45000,
+) -> list[datetime]:
+    """
+    Fetch minute-deduped timestamps across [range_start, range_end).
+
+    Scans one production day at a time. A single month-wide scan sorts by
+    ``_id`` DESC and applies a hard limit, so only the newest docs (often
+    today) were returned and earlier days showed 0% despite DB data.
+    """
+    timestamps: list[datetime] = []
+    seen_minutes: set[str] = set()
+
+    if range_end <= range_start:
+        return timestamps
+
+    day_start = range_start
+    while day_start < range_end:
+        day_end = min(day_start + timedelta(days=1), range_end)
+        try:
+            docs = _scan_machine_docs_in_range(
+                collection,
+                machine_id,
+                day_start,
+                day_end,
+                limit=_PER_DAY_DOC_LIMIT,
+                max_time_ms=min(max_time_ms, _PER_DAY_MAX_TIME_MS),
+            )
+            _collect_minute_timestamps(
+                docs, day_start, day_end, seen_minutes, timestamps
+            )
+        except Exception:
+            # Keep other days even if one day scan fails / times out.
+            pass
+        day_start = day_end
 
     timestamps.sort()
     return timestamps

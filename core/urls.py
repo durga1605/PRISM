@@ -39,6 +39,8 @@ from core.views import (
     wipdashboard,
     wipreport,
 )
+from core.views.pressmachine import dashboard as pressmachine_dashboard
+
 from core.views.downtime import (
     Planneddowntime,
     Plannedlist,
@@ -757,6 +759,36 @@ Dashboard_OEEproject = [
         "settings/role-module/api/toggle/",
         role_module_settings_toggle,
         name="role_module_settings_toggle",
+    ),
+    path(
+        "pressmachine/",
+        pressmachine_dashboard.press_machine_dashboard,
+        name="press_machine_dashboard",
+    ),
+    path(
+        "pressmachine/machine/<str:machine_id>/",
+        pressmachine_dashboard.press_machine_detail,
+        name="press_machine_detail",
+    ),
+    path(
+        "pressmachine/api/dashboard/",
+        pressmachine_dashboard.press_machine_api_dashboard,
+        name="press_machine_api_dashboard",
+    ),
+    path(
+        "pressmachine/api/filters/",
+        pressmachine_dashboard.press_machine_api_filters,
+        name="press_machine_api_filters",
+    ),
+    path(
+        "pressmachine/api/machine/<str:machine_id>/",
+        pressmachine_dashboard.press_machine_api_detail,
+        name="press_machine_api_detail",
+    ),
+    path(
+        "pressmachine/api/export/",
+        pressmachine_dashboard.press_machine_api_export,
+        name="press_machine_api_export",
     ),
 ]
 
