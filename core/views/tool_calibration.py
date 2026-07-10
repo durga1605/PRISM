@@ -173,9 +173,13 @@ def tool_fixture_master_list(request):
             query["type"] = type_filter.upper()
         if start_date_str and end_date_str:
             try:
-                start_date = datetime.fromisoformat(start_date_str).date()
-                end_date = datetime.fromisoformat(end_date_str).date()
-                query["next_calibration_date"] = {"$gte": start_date, "$lte": end_date}
+                # parse to datetimes so PyMongo can encode them (avoid date objects)
+                start_dt = datetime.fromisoformat(start_date_str)
+                end_dt = datetime.fromisoformat(end_date_str)
+                # ensure full-day range
+                start_dt = datetime.combine(start_dt.date(), datetime.min.time())
+                end_dt = datetime.combine(end_dt.date(), datetime.max.time())
+                query["next_calibration_date"] = {"$gte": start_dt, "$lte": end_dt}
             except ValueError:
                 log_traceability(
                     request=None,
@@ -248,7 +252,8 @@ def tool_fixture_master_list(request):
 
         # Sort by next calibration date ascending for Overdue and Due Soon
         if status_filter in ["Overdue", "Due Soon"]:
-            data.sort(key=lambda x: x.get("next_calibration_date", ""))
+            # Use or "" to handle cases where next_calibration_date might be None
+            data.sort(key=lambda x: x.get("next_calibration_date") or "")
 
         return JsonResponse({"rows": data})
 

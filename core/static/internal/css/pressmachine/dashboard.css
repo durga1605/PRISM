@@ -1,25 +1,27 @@
-/* Press Machine Dashboard — white industrial MES theme */
+/* Press Machine Dashboard — Modern Professional MES theme */
 
 :root {
-  --pm-bg: #f4f7fb;
+  --pm-bg: #f8fafc;
   --pm-surface: #ffffff;
-  --pm-border: #d8e0ea;
-  --pm-text: #0f2744;
-  --pm-muted: #5b6b7c;
-  --pm-accent: #0b6bcb;
-  --pm-accent-soft: #e8f1fb;
-  --pm-run: #16a34a;
-  --pm-idle: #2563eb;
-  --pm-setup: #ca8a04;
-  --pm-down: #dc2626;
-  --pm-radius: 10px;
-  --pm-shadow: 0 1px 2px rgba(15, 39, 68, 0.06);
+  --pm-border: #e2e8f0;
+  --pm-text: #0f172a;
+  --pm-muted: #64748b;
+  --pm-accent: #2563eb;
+  --pm-accent-soft: #eff6ff;
+  --pm-run: #10b981;
+  --pm-idle: #0ea5e9;
+  --pm-setup: #f59e0b;
+  --pm-down: #ef4444;
+  --pm-radius: 12px;
+  --pm-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
 }
 
 .pm-dash {
-  background: linear-gradient(180deg, #eef3f9 0%, var(--pm-bg) 120px);
+  background-color: var(--pm-bg);
+  background-image: radial-gradient(#e2e8f0 0.5px, transparent 0.5px);
+  background-size: 24px 24px;
   min-height: calc(100vh - 70px);
-  padding: 10px 12px 16px;
+  padding: 16px 20px;
   color: var(--pm-text);
   font-size: 13px;
 }
@@ -29,11 +31,11 @@
   grid-template-columns: minmax(200px, 260px) 1fr auto;
   gap: 10px 14px;
   align-items: start;
-  margin-bottom: 10px;
+  margin-bottom: 20px;
   background: var(--pm-surface);
   border: 1px solid var(--pm-border);
   border-radius: var(--pm-radius);
-  padding: 10px 12px;
+  padding: 16px 20px;
   box-shadow: var(--pm-shadow);
 }
 
@@ -185,8 +187,9 @@
 }
 
 .pm-kpi:hover {
-  transform: translateY(-1px);
-  border-color: #b6c8de;
+  transform: translateY(-3px);
+  border-color: var(--pm-accent);
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
 }
 
 .pm-kpi-label {
@@ -331,13 +334,13 @@
 .pm-table thead th {
   position: sticky;
   top: 0;
-  background: #f1f5f9;
+  background: #f8fafc;
   color: var(--pm-muted);
   font-weight: 700;
   text-transform: uppercase;
   font-size: 0.62rem;
   letter-spacing: 0.03em;
-  border-bottom: 1px solid var(--pm-border);
+  border-bottom: 2px solid var(--pm-border);
   z-index: 1;
 }
 
@@ -365,13 +368,13 @@
 }
 
 .pm-badge--idle {
-  background: #dbeafe;
-  color: #1e40af;
+  background: #e0f2fe;
+  color: #0369a1;
 }
 
 .pm-badge--setup {
-  background: #fef9c3;
-  color: #854d0e;
+  background: #fef3c7;
+  color: #92400e;
 }
 
 .pm-badge--down {
@@ -380,8 +383,8 @@
 }
 
 .pm-badge--done {
-  background: #e2e8f0;
-  color: #334155;
+  background: #f1f5f9;
+  color: #475569;
 }
 
 .pm-badge--progress {

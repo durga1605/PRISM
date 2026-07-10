@@ -532,7 +532,7 @@
   // Highcharts theme light
   if (window.Highcharts) {
     Highcharts.setOptions({
-      colors: ["#0b6bcb", "#16a34a", "#ca8a04", "#dc2626", "#2563eb"],
+      colors: ["#2563eb", "#10b981", "#f59e0b", "#ef4444", "#0ea5e9"],
     });
   }
 
