@@ -33,7 +33,6 @@
     </ul>
 </li>
 {% endif %}
-
 {% if nav_modules_enabled.dashboard %}
 <li class="nav-item">
     <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-dashboard" role="button" aria-expanded="false" aria-controls="menu-dashboard">
@@ -133,11 +132,28 @@
     </ul>
 </li>
 {% endif %}
+{% if nav_modules_enabled.press %}
+<li class="nav-item">
+    <a class="nav-link" data-bs-toggle="collapse" href="#menu-press" role="button" aria-expanded="false" aria-controls="menu-press">
+        <i class="fa fa-industry"></i>
+        <span class="item-name">Press</span>
+        <i class="right-icon fa fa-chevron-down"></i>
+    </a>
+    <ul class="sub-nav collapse" id="menu-press" data-bs-parent="#sidebar-menu">
+        <li class="nav-item">
+            <a class="nav-link" href="{% url 'press_machine_dashboard' %}">
+                <i class="fa fa-industry text-warning"></i>
+                <span class="item-name">Press Dashboard</span>
+            </a>
+        </li>
+    </ul>
+</li>
+{% endif %}
 <!-- Production Planning -->
 {% if nav_modules_enabled.production_planning %}
 <li class="nav-item">
     <a class="nav-link" data-bs-toggle="collapse" href="#menu-plan" role="button" aria-expanded="false" aria-controls="menu-plan">
-        <i class="fas fa-industry"></i>
+        <i class="fas fa-calendar-check"></i>
         <span class="item-name">Production Planning</span>
         <i class="right-icon fas fa-chevron-down"></i>
     </a>

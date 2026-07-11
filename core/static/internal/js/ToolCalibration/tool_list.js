@@ -254,27 +254,287 @@
     btn.addEventListener("click", scheduleTableRedraw);
   });
 
-  $("#generateExcel").click(function (e) {
+  const setExcelLoading = (visible) => {
+    const overlay = document.getElementById("excel-loading-overlay");
+    if (!overlay) return;
+    overlay.classList.toggle("d-none", !visible);
+  };
+
+  $("#generateExcel").click(async function (e) {
     e.preventDefault();
-    table.download("xlsx", "Tool_Fixture_Master.xlsx", {
-      sheetName: "Tool / Fixture Master",
-    });
+    const $btn = $(this);
+    const rows = table.getData();
+    if (!rows || !rows.length) {
+      alert("No data available to export.");
+      return;
+    }
+
+    if (typeof XLSX === "undefined") {
+      alert("Excel export is unavailable. Missing XLSX library.");
+      return;
+    }
+
+    try {
+      setExcelLoading(true);
+      $btn.prop("disabled", true);
+      const workbook = XLSX.utils.book_new();
+
+      const masterHeaders = [
+        "Type",
+        "Process",
+        "Tool No",
+        "Part No",
+        "Issued To",
+        "Last Calibration",
+        "Calib Months",
+        "Next Calibration",
+        "Calib Qty",
+        "Balance Qty",
+        "Status",
+      ];
+      const masterData = [masterHeaders].concat(rows.map(formatToolMasterRow));
+      const masterSheet = XLSX.utils.aoa_to_sheet(masterData);
+      XLSX.utils.book_append_sheet(workbook, masterSheet, "Tool Master");
+
+      const productionHeaders = [
+        "Tool No",
+        "Production Qty",
+        "Production Date",
+        "Saved At",
+      ];
+      const calibrationHeaders = [
+        "Tool No",
+        "Calibration Date",
+        "Service By",
+        "Issued Location",
+        "Status",
+        "Duration (min)",
+        "Approved By",
+        "Saved At",
+      ];
+
+      const productionRows = await Promise.all(
+        rows.map((row) => fetchHistoryRows(row.tool_number, "production")),
+      );
+      const calibrationRows = await Promise.all(
+        rows.map((row) => fetchHistoryRows(row.tool_number, "calibration")),
+      );
+
+      const productionData = [productionHeaders];
+      const calibrationData = [calibrationHeaders];
+
+      productionRows.forEach((toolRows) => {
+        (toolRows || []).forEach((r) => {
+          productionData.push([
+            r.tool_number || "-",
+            r.qty == null ? "-" : r.qty,
+            r.date || "-",
+            r.created_at || "-",
+          ]);
+        });
+      });
+
+      calibrationRows.forEach((toolRows) => {
+        (toolRows || []).forEach((r) => {
+          calibrationData.push([
+            r.tool_number || "-",
+            r.calibration_date || "-",
+            r.service_by || "-",
+            r.issued_location || "-",
+            r.status || "-",
+            r.duration_minutes == null ? "-" : r.duration_minutes,
+            r.approved_by || "-",
+            r.created_at || "-",
+          ]);
+        });
+      });
+
+      const productionSheet = XLSX.utils.aoa_to_sheet(productionData);
+      const calibrationSheet = XLSX.utils.aoa_to_sheet(calibrationData);
+      XLSX.utils.book_append_sheet(
+        workbook,
+        productionSheet,
+        "Production History",
+      );
+      XLSX.utils.book_append_sheet(
+        workbook,
+        calibrationSheet,
+        "Calibration History",
+      );
+
+      XLSX.writeFile(workbook, "Tool_Fixture_Master_With_History.xlsx");
+    } catch (error) {
+      console.error("Excel export failed", error);
+      alert("Failed to generate Excel file. Please try again.");
+    } finally {
+      setExcelLoading(false);
+      $btn.prop("disabled", false);
+    }
   });
 
-  $("#generatePdf").click(function (e) {
-    e.preventDefault();
-    table.download("pdf", "Tool_Fixture_Master.pdf", {
-      orientation: "landscape",
-      title: "Tool / Fixture Master List",
-      autoTable: {
-        margin: { top: 20 },
-        styles: { fontSize: 8 },
-        headStyles: {
-          fillColor: [39, 55, 111],
-          textColor: 255,
+  const buildPdfTable = (doc, startY, headers, rows, options = {}) => {
+    doc.autoTable(
+      Object.assign(
+        {
+          startY,
+          head: [headers],
+          body: rows,
+          theme: "grid",
+          styles: { fontSize: 8, cellPadding: 2 },
+          headStyles: { fillColor: [39, 55, 111], textColor: 255 },
+          alternateRowStyles: { fillColor: [245, 247, 250] },
+          margin: { left: 14, right: 14 },
         },
-      },
+        options,
+      ),
+    );
+    return doc.lastAutoTable.finalY || startY;
+  };
+
+  const getHistoryUrl = (toolNumber, mode) => {
+    return (
+      urlHistoryTpl.replace("__TOOL__", encodeURIComponent(toolNumber)) +
+      "?ajax=1&mode=" +
+      encodeURIComponent(mode)
+    );
+  };
+
+  const fetchHistoryRows = (toolNumber, mode) => {
+    return new Promise((resolve) => {
+      const url = getHistoryUrl(toolNumber, mode);
+      $.ajax({
+        url,
+        method: "GET",
+        cache: false,
+        success: function (resp) {
+          resolve(resp.rows || []);
+        },
+        error: function () {
+          resolve([]);
+        },
+      });
     });
+  };
+
+  const formatToolMasterRow = (row) => [
+    row.type || "-",
+    row.process || "-",
+    row.tool_number || "-",
+    row.part_no || "-",
+    row.issued_to || "-",
+    row.last_calibration_date || "-",
+    row.calibration_months == null ? "-" : row.calibration_months,
+    row.next_calibration_date || "-",
+    row.calibration_qty == null ? "-" : row.calibration_qty,
+    row.balance_qty == null ? "-" : row.balance_qty,
+    row.status || "-",
+  ];
+
+  $("#generatePdf").click(async function (e) {
+    e.preventDefault();
+
+    const rows = table.getData();
+    if (!rows || !rows.length) {
+      alert("No data available to export.");
+      return;
+    }
+
+    const doc = new jsPDF({ orientation: "landscape" });
+    doc.setFontSize(14);
+    doc.text("Tool / Fixture Master List", 14, 16);
+
+    const masterHeaders = [
+      "Type",
+      "Process",
+      "Tool No",
+      "Part No",
+      "Issued To",
+      "Last Calibration",
+      "Calib Months",
+      "Next Calibration",
+      "Calib Qty",
+      "Balance Qty",
+      "Status",
+    ];
+
+    const masterRows = rows.map(formatToolMasterRow);
+    let nextY = buildPdfTable(doc, 20, masterHeaders, masterRows, {
+      styles: { fontSize: 7, cellPadding: 2 },
+    });
+
+    for (let i = 0; i < rows.length; i++) {
+      const toolNumber = rows[i].tool_number;
+      if (!toolNumber) continue;
+
+      const productionRows = await fetchHistoryRows(toolNumber, "production");
+      const calibrationRows = await fetchHistoryRows(toolNumber, "calibration");
+
+      const headerTextY = nextY + 12;
+      if (headerTextY > 270) {
+        doc.addPage();
+        nextY = 20;
+      } else {
+        nextY = headerTextY;
+      }
+
+      doc.setFontSize(11);
+      doc.text(`Production History — ${toolNumber}`, 14, nextY);
+      nextY += 6;
+
+      const productionHeaders = [
+        "S.No",
+        "Tool No",
+        "Production Qty",
+        "Production Date",
+        "Saved At",
+      ];
+      const productionBody = productionRows.map((r, idx) => [
+        idx + 1,
+        r.tool_number || "-",
+        r.qty == null ? "-" : r.qty,
+        r.date || "-",
+        r.created_at || "-",
+      ]);
+
+      nextY =
+        buildPdfTable(doc, nextY, productionHeaders, productionBody, {
+          styles: { fontSize: 7, cellPadding: 2 },
+        }) + 8;
+
+      doc.setFontSize(11);
+      doc.text(`Calibration History — ${toolNumber}`, 14, nextY);
+      nextY += 6;
+
+      const calibrationHeaders = [
+        "S.No",
+        "Tool No",
+        "Calibration Date",
+        "Service By",
+        "Issued Location",
+        "Status",
+        "Duration (min)",
+        "Approved By",
+        "Saved At",
+      ];
+      const calibrationBody = calibrationRows.map((r, idx) => [
+        idx + 1,
+        r.tool_number || "-",
+        r.calibration_date || "-",
+        r.service_by || "-",
+        r.issued_location || "-",
+        r.status || "-",
+        r.duration_minutes == null ? "-" : r.duration_minutes,
+        r.approved_by || "-",
+        r.created_at || "-",
+      ]);
+
+      nextY =
+        buildPdfTable(doc, nextY, calibrationHeaders, calibrationBody, {
+          styles: { fontSize: 7, cellPadding: 2 },
+        }) + 12;
+    }
+
+    doc.save("Tool_Fixture_Master_With_History.pdf");
   });
 
   $("#searchBox").on("keyup", function () {

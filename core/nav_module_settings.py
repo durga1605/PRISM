@@ -3,7 +3,6 @@
 from django.core.cache import cache
 
 from core.mongo_connection import get_db_connection_machine
-from core.utils import normalize_role_id
 from core.nav_modules import (
     COSTING_MODULE,
     LEGACY_COSTING_KEYS,
@@ -13,6 +12,7 @@ from core.nav_modules import (
     SETTINGS_MODULE,
     get_nav_modules,
 )
+from core.utils import normalize_role_id
 
 COLLECTION = "PMS_nav_module_settings"
 CACHE_KEY_PREFIX = "nav_modules_enabled:"

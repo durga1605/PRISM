@@ -87,7 +87,7 @@
       plotOptions: {
         pie: {
           innerSize: "60%",
-          dataLabels: { enabled: false },
+          dataLabels: { enabled: true, format: "{point.name}: {point.y}" },
           showInLegend: true,
         },
       },
@@ -106,6 +106,9 @@
       credits: { enabled: false },
       xAxis: { categories: (st && st.categories) || [] },
       yAxis: { title: { text: null }, min: 0 },
+      plotOptions: {
+        series: { dataLabels: { enabled: true } },
+      },
       series: [
         {
           name: "Strokes",
@@ -125,6 +128,9 @@
       xAxis: { categories: (rr && rr.categories) || [] },
       yAxis: { title: { text: "Min" }, min: 0 },
       legend: { enabled: false },
+      plotOptions: {
+        series: { dataLabels: { enabled: true } },
+      },
       series: [
         { name: "Minutes", data: (rr && rr.data) || [], color: "#dc2626" },
       ],

@@ -24,6 +24,7 @@
     reset: document.getElementById("pm-reset"),
     clock: document.getElementById("pm-clock"),
     status: document.getElementById("pm-status"),
+    themeToggle: document.getElementById("pm-theme-toggle"),
     error: document.getElementById("pm-error"),
     summaryBody: document.getElementById("pm-summary-body"),
     recentBody: document.getElementById("pm-recent-body"),
@@ -149,7 +150,7 @@
         plotOptions: {
           pie: {
             innerSize: "62%",
-            dataLabels: { enabled: false },
+            dataLabels: { enabled: true, format: "{point.name}: {point.y}" },
             showInLegend: true,
           },
         },
@@ -177,6 +178,9 @@
         },
         xAxis: { categories: cats, labels: { style: { fontSize: "10px" } } },
         yAxis: { title: { text: null }, min: 0 },
+        plotOptions: {
+          series: { dataLabels: { enabled: true } },
+        },
         series: [
           {
             name: "Strokes",
@@ -214,7 +218,7 @@
         plotOptions: {
           pie: {
             innerSize: "62%",
-            dataLabels: { enabled: false },
+            dataLabels: { enabled: true, format: "{point.name}: {point.y}" },
             showInLegend: true,
           },
         },
@@ -234,6 +238,9 @@
         },
         yAxis: { title: { text: "Minutes" }, min: 0 },
         legend: { enabled: false },
+        plotOptions: {
+          series: { dataLabels: { enabled: true } },
+        },
         series: [
           {
             name: "Minutes",
@@ -256,6 +263,9 @@
         },
         yAxis: { title: { text: "Minutes" }, min: 0 },
         legend: { enabled: false },
+        plotOptions: {
+          series: { dataLabels: { enabled: true } },
+        },
         series: [
           {
             name: "Minutes",
@@ -289,6 +299,9 @@
         xAxis: { categories: cats, labels: { style: { fontSize: "10px" } } },
         yAxis: { title: { text: "Minutes" }, min: 0 },
         legend: { enabled: false },
+        plotOptions: {
+          series: { dataLabels: { enabled: true } },
+        },
         series: [
           {
             name: "Minutes",
@@ -491,6 +504,47 @@
     }
   }
 
+  function setTheme(theme) {
+    const dark = theme === "dark";
+    document.body.classList.toggle("pm-theme-dark", dark);
+    if (els.themeToggle) {
+      els.themeToggle.textContent = dark ? "Light" : "Dark";
+      els.themeToggle.title = dark
+        ? "Switch to light theme"
+        : "Switch to dark theme";
+    }
+    try {
+      localStorage.setItem("pmTheme", theme);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function initTheme() {
+    let theme = "light";
+    try {
+      theme = localStorage.getItem("pmTheme") || theme;
+    } catch (e) {
+      theme = "light";
+    }
+    if (theme !== "dark" && theme !== "light") {
+      theme =
+        window.matchMedia &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light";
+    }
+    setTheme(theme);
+  }
+
+  if (els.themeToggle) {
+    els.themeToggle.addEventListener("click", function () {
+      setTheme(
+        document.body.classList.contains("pm-theme-dark") ? "light" : "dark",
+      );
+    });
+  }
+
   function openDetail(machineId) {
     if (!machineId) return;
     window.location.href =
@@ -536,6 +590,7 @@
     });
   }
 
+  initTheme();
   loadFilters().then(loadDashboard);
   schedule();
 })();

@@ -4,9 +4,16 @@
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'internal/css/ToolCalibration/tool_list.css' %}?v=2">
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator_bootstrap5.css' %}">
+
 {% endblock %}
 
 {% block body %}
+<div id="excel-loading-overlay" class="d-none" aria-hidden="true">
+    <div class="excel-loading-card">
+        <div class="excel-loading-spinner"></div>
+        <p>Preparing Excel file…</p>
+    </div>
+</div>
 <div class="container-fluid content-inner py-0">
     <div class="card">
         <div class="card-header">

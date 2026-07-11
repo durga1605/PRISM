@@ -34,6 +34,7 @@ NAV_MODULES = [
     {"key": "final_assembly", "label": "Final Assembly", "code": "015", "order": 15},
     {"key": "furnace", "label": "Furnace", "code": "016", "order": 16},
     {"key": "email", "label": "Email", "code": "017", "order": 17},
+    {"key": "press", "label": "press", "code": "018", "order": 18},
 ]
 
 NAV_MODULE_KEYS = {m["key"] for m in NAV_MODULES}
@@ -99,6 +100,7 @@ COLLAPSE_ID_TO_KEY = {
     "menu-packing": "packing",
     "menu-finalass": "final_assembly",
     "menu-furnace": "furnace",
+    "menu-press": "press",
 }
 
 URL_NAME_TO_KEY = {

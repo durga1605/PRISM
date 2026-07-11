@@ -16,6 +16,176 @@
   --pm-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
 }
 
+body.pm-theme-dark {
+  --pm-bg: #0f172a;
+  --pm-surface: #111827;
+  --pm-border: #294050;
+  --pm-text: #f8fafc;
+  --pm-muted: #cbd5e1;
+  --pm-accent: #3b82f6;
+  --pm-accent-soft: rgba(96, 165, 250, 0.16);
+  --pm-run: #34d399;
+  --pm-idle: #38bdf8;
+  --pm-setup: #fbbf24;
+  --pm-down: #fb7185;
+  --pm-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+}
+
+.highcharts-root {
+  color: var(--pm-text);
+}
+
+body.pm-theme-dark .pm-dash {
+  background-image: radial-gradient(rgba(148, 163, 184, 0.24) 0.5px, transparent 0.5px);
+}
+
+body.pm-theme-dark .pm-field .form-control,
+body.pm-theme-dark .pm-field .form-select {
+  background-color: #1f2937;
+  border-color: #374151;
+  color: var(--pm-text);
+}
+
+body.pm-theme-dark .pm-field .form-control::placeholder,
+body.pm-theme-dark .pm-field .form-select option {
+  color: #94a3b8;
+}
+
+body.pm-theme-dark .pm-table thead th {
+  background: #111827;
+  color: #e2e8f0;
+  border-bottom-color: #374151;
+}
+
+body.pm-theme-dark .pm-table tbody tr,
+body.pm-theme-dark .pm-table tbody td {
+  color: #e2e8f0;
+}
+
+body.pm-theme-dark .pm-table tbody tr:hover {
+  background: rgba(148, 163, 184, 0.12);
+}
+
+body.pm-theme-dark .pm-badge {
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+body.pm-theme-dark .pm-badge--running {
+  background: #166534;
+  color: #ecfdf5;
+}
+
+body.pm-theme-dark .pm-badge--idle {
+  background: #0f766e;
+  color: #ecfeff;
+}
+
+body.pm-theme-dark .pm-badge--setup {
+  background: #b45309;
+  color: #ffedd5;
+}
+
+body.pm-theme-dark .pm-badge--down {
+  background: #991b1b;
+  color: #fee2e2;
+}
+
+body.pm-theme-dark .pm-badge--done {
+  background: #1f2937;
+  color: #e2e8f0;
+}
+
+body.pm-theme-dark .pm-badge--progress {
+  background: #0c4a6e;
+  color: #dbeafe;
+}
+
+body.pm-theme-dark .btn-primary,
+body.pm-theme-dark .btn-primary.btn-sm,
+body.pm-theme-dark .btn-outline-primary,
+body.pm-theme-dark .btn-outline-secondary,
+body.pm-theme-dark .pm-btn,
+body.pm-theme-dark #pm-theme-toggle {
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+body.pm-theme-dark .btn-primary,
+body.pm-theme-dark .btn-primary.btn-sm {
+  background-color: #2563eb;
+  border-color: #2563eb;
+}
+
+body.pm-theme-dark .btn-outline-primary {
+  background-color: transparent;
+  color: #93c5fd;
+  border-color: #3b82f6;
+}
+
+body.pm-theme-dark .btn-outline-primary:hover {
+  background-color: rgba(59, 130, 246, 0.16);
+}
+
+body.pm-theme-dark .btn-outline-secondary,
+body.pm-theme-dark .btn-outline-secondary:hover {
+  background-color: rgba(148, 163, 184, 0.08);
+  color: #e2e8f0;
+  border-color: #64748b;
+}
+
+body.pm-theme-dark .pm-btn,
+body.pm-theme-dark #pm-theme-toggle {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+body.pm-theme-dark .pm-kpi,
+body.pm-theme-dark .pm-card,
+body.pm-theme-dark .pm-header,
+body.pm-theme-dark .pm-table thead th {
+  border-color: #374151;
+}
+
+body.pm-theme-dark .highcharts-root {
+  color: var(--pm-text) !important;
+}
+
+body.pm-theme-dark .highcharts-axis-labels text,
+body.pm-theme-dark .highcharts-title tspan,
+body.pm-theme-dark .highcharts-subtitle tspan,
+body.pm-theme-dark .highcharts-legend-item text,
+body.pm-theme-dark .highcharts-tooltip text,
+body.pm-theme-dark .highcharts-data-label text {
+  fill: currentColor !important;
+}
+
+body.pm-theme-dark .highcharts-axis-line,
+body.pm-theme-dark .highcharts-grid-line,
+body.pm-theme-dark .highcharts-tick line {
+  stroke: rgba(148, 163, 184, 0.6) !important;
+}
+
+.highcharts-axis-labels text,
+.highcharts-title tspan,
+.highcharts-subtitle tspan,
+.highcharts-legend-item text,
+.highcharts-tooltip text,
+.highcharts-data-label text {
+  fill: currentColor !important;
+}
+
+.highcharts-axis-line,
+.highcharts-grid-line,
+.highcharts-tick line {
+  stroke: rgba(148, 163, 184, 0.35);
+}
+
+body.pm-theme-dark .highcharts-axis-line,
+body.pm-theme-dark .highcharts-grid-line,
+body.pm-theme-dark .highcharts-tick line {
+  stroke: rgba(148, 163, 184, 0.6);
+}
+
 .pm-dash {
   background-color: var(--pm-bg);
   background-image: radial-gradient(#e2e8f0 0.5px, transparent 0.5px);
@@ -383,7 +553,7 @@
 }
 
 .pm-badge--done {
-  background: #f1f5f9;
+  background: #f1f9f2;
   color: #475569;
 }
 
