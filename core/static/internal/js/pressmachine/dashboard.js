@@ -457,7 +457,12 @@
 
   async function loadFilters() {
     try {
-      const res = await fetch(FILTERS_URL, { credentials: "same-origin" });
+      const p = new URLSearchParams();
+      p.set("date", els.date.value || "");
+      p.set("shift", els.shift.value || "ALL");
+      const res = await fetch(FILTERS_URL + "?" + p.toString(), {
+        credentials: "same-origin",
+      });
       const data = await res.json();
       if (!data.ok) return;
       fillSelect(els.machine, data.machines, "All");
@@ -567,6 +572,13 @@
   });
 
   els.auto.addEventListener("change", schedule);
+
+  els.date.addEventListener("change", function () {
+    loadFilters();
+  });
+  els.shift.addEventListener("change", function () {
+    loadFilters();
+  });
 
   document.getElementById("pm-excel").addEventListener("click", function () {
     window.open(EXPORT_URL + "?format=csv&" + qs(), "_blank");

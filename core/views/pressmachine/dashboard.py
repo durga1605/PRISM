@@ -20,7 +20,6 @@ IST = timezone(timedelta(hours=5, minutes=30))
 WO_COL = "work_order_entry"
 DT_COL = "PMS_unplanneddowntime"
 
-# Canonical downtime reason buckets (minutes aggregated by short_text / code_group)
 REASON_BUCKETS = [
     "Tool Trouble",
     "Tool Setting",
@@ -45,11 +44,6 @@ REASON_ALIASES = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 def _parse_date(value: str | None) -> date | None:
     if not value:
         return None
@@ -59,16 +53,12 @@ def _parse_date(value: str | None) -> date | None:
         return None
 
 
-def _to_minutes(value: Any) -> float:
-    """Normalize duration fields (seconds / minutes / HH:MM:SS / number) → minutes."""
+def _to_seconds(value: Any) -> float:
+    """Normalize duration fields (seconds / HH:MM:SS / number) → seconds."""
     if value is None or value == "":
         return 0.0
     if isinstance(value, (int, float)):
-        # Heuristic: values > 24h in minutes unlikely for single WO → treat large as seconds
-        v = float(value)
-        if v > 1440 * 3:  # > 3 days as minutes → likely seconds
-            return round(v / 60.0, 2)
-        return round(v, 2)
+        return float(value)
     s = str(value).strip()
     if not s:
         return 0.0
@@ -80,18 +70,33 @@ def _to_minutes(value: Any) -> float:
         except ValueError:
             return 0.0
         if len(parts) == 3:
-            return round(parts[0] * 60 + parts[1] + parts[2] / 60.0, 2)
+            return round(parts[0] * 3600 + parts[1] * 60 + parts[2], 2)
         if len(parts) == 2:
-            return round(parts[0] + parts[1] / 60.0, 2)
+            return round(parts[0] * 60 + parts[1], 2)
         return 0.0
     try:
-        return _to_minutes(float(s))
+        return float(s)
     except ValueError:
         return 0.0
 
 
+def _fmt_duration(secs: float) -> str:
+    """Format seconds → 'Xs' / 'Xm Ys' / 'Xh Ym'."""
+    total = int(round(secs or 0))
+    if total < 60:
+        return f"{total}s"
+    if total < 3600:
+        m, s = divmod(total, 60)
+        return f"{m}m {s:02d}s" if s else f"{m}m"
+    h, rem = divmod(total, 3600)
+    m = rem // 60
+    return f"{h}h {m:02d}m"
+
+
 def _fmt_minutes(mins: float) -> str:
     total = int(round(mins or 0))
+    if total < 60:
+        return f"{total}m"
     h, rem = divmod(abs(total), 60)
     return f"{h}h {rem:02d}m"
 
@@ -220,9 +225,9 @@ def _infer_status(doc: dict[str, Any]) -> str:
     if "setup" in work_type or "setting" in work_type:
         return "Setup"
 
-    run_m = _to_minutes(doc.get("running_duration"))
-    idle_m = _to_minutes(doc.get("idle_duration"))
-    down_m = _to_minutes(doc.get("downtime_duration"))
+    run_m = _to_seconds(doc.get("running_duration"))
+    idle_m = _to_seconds(doc.get("idle_duration"))
+    down_m = _to_seconds(doc.get("downtime_duration"))
     end = doc.get("work_end_time")
 
     # Open order → prefer live state by dominant duration
@@ -372,8 +377,16 @@ def _pipeline_unplanned(f: dict[str, Any]) -> list[dict]:
     ]
 
 
-def _pipeline_filter_options() -> list[dict]:
+def _pipeline_filter_options(f: dict[str, Any]) -> list[dict]:
+    # Scope options to the selected date window only. Do NOT also filter by
+    # the other dropdowns themselves, or the machine list would empty out.
+    date_only = dict(f)
+    date_only["machine"] = ""
+    date_only["process"] = ""
+    date_only["work_order"] = ""
+    date_only["search"] = ""
     return [
+        {"$match": _wo_match(date_only)},
         {
             "$group": {
                 "_id": None,
@@ -381,7 +394,7 @@ def _pipeline_filter_options() -> list[dict]:
                 "processes": {"$addToSet": "$process_name"},
                 "work_orders": {"$addToSet": "$work_order"},
             }
-        }
+        },
     ]
 
 
@@ -483,10 +496,9 @@ def _build_dashboard_payload(db, f: dict[str, Any]) -> dict[str, Any]:
         status = _infer_status(latest)
         status_counts[status] = status_counts.get(status, 0) + 1
 
-        run_m = _to_minutes(row.get("running_duration"))
-        idle_m = _to_minutes(row.get("idle_duration"))
-        down_m = _to_minutes(row.get("downtime_duration"))
-        # If stored as raw numbers that look like seconds already handled in _to_minutes
+        run_m = _to_seconds(row.get("running_duration"))
+        idle_m = _to_seconds(row.get("idle_duration"))
+        down_m = _to_seconds(row.get("downtime_duration"))
         strokes = int(row.get("stroke_count") or 0)
         rejects = int(row.get("rejected_count") or 0)
         unp = round(unplanned_by_machine.get(mid, 0), 1)
@@ -506,9 +518,9 @@ def _build_dashboard_payload(db, f: dict[str, Any]) -> dict[str, Any]:
             "work_order": row.get("work_order") or "—",
             "status": status,
             "stroke_count": strokes,
-            "running_time": _fmt_minutes(run_m),
-            "idle_time": _fmt_minutes(idle_m),
-            "downtime": _fmt_minutes(down_m),
+            "running_time": _fmt_duration(run_m),
+            "idle_time": _fmt_duration(idle_m),
+            "downtime": _fmt_duration(down_m),
             "unplanned_downtime": _fmt_minutes(unp),
             "unplanned_minutes": unp,
             "rejected_count": rejects,
@@ -522,8 +534,8 @@ def _build_dashboard_payload(db, f: dict[str, Any]) -> dict[str, Any]:
             {
                 "machine_id": mid,
                 "stroke_count": strokes,
-                "running_time": _fmt_minutes(run_m),
-                "downtime": _fmt_minutes(down_m),
+                "running_time": _fmt_duration(run_m),
+                "downtime": _fmt_duration(down_m),
                 "efficiency": eff,
             }
         )
@@ -539,11 +551,11 @@ def _build_dashboard_payload(db, f: dict[str, Any]) -> dict[str, Any]:
         "idle_machines": status_counts.get("Idle", 0),
         "setup_machines": status_counts.get("Setup", 0),
         "total_stroke_count": total_strokes,
-        "production_time": _fmt_minutes(total_run),
+        "production_time": _fmt_duration(total_run),
         "production_minutes": round(total_run, 1),
-        "total_downtime": _fmt_minutes(total_down),
+        "total_downtime": _fmt_duration(total_down),
         "total_downtime_minutes": round(total_down, 1),
-        "total_idle_time": _fmt_minutes(total_idle),
+        "total_idle_time": _fmt_duration(total_idle),
         "total_idle_minutes": round(total_idle, 1),
         "total_unplanned_downtime": _fmt_minutes(total_unplanned),
         "total_unplanned_minutes": total_unplanned,
@@ -560,7 +572,7 @@ def _build_dashboard_payload(db, f: dict[str, Any]) -> dict[str, Any]:
                 "work_order": r.get("work_order") or "—",
                 "start_time": _fmt_dt(r.get("work_start_time")),
                 "end_time": _fmt_dt(r.get("work_end_time")) or "In Progress",
-                "duration": _fmt_minutes(_to_minutes(r.get("work_duration"))),
+                "duration": _fmt_duration(_to_seconds(r.get("work_duration"))),
                 "stroke_count": int(r.get("stroke_count") or 0),
                 "status": "Completed" if r.get("work_end_time") else "In Progress",
                 "machine_status": st,
@@ -778,7 +790,10 @@ def press_machine_api_filters(request):
         return JsonResponse({"ok": False, "error": "Not authenticated"}, status=401)
     try:
         db = get_db_connection_machine(plant_code)
-        rows = list(db[WO_COL].aggregate(_pipeline_filter_options(), allowDiskUse=True))
+        f = _get_filters(request)
+        rows = list(
+            db[WO_COL].aggregate(_pipeline_filter_options(f), allowDiskUse=True)
+        )
         opts = rows[0] if rows else {}
         machines = sorted([m for m in (opts.get("machines") or []) if m])
         processes = sorted([p for p in (opts.get("processes") or []) if p])

@@ -39,8 +39,6 @@ from core.views import (
     wipdashboard,
     wipreport,
 )
-from core.views.pressmachine import dashboard as pressmachine_dashboard
-
 from core.views.downtime import (
     Planneddowntime,
     Plannedlist,
@@ -69,6 +67,7 @@ from core.views.module_settings import (
     module_settings_page,
     module_settings_toggle,
 )
+from core.views.pressmachine import dashboard as pressmachine_dashboard
 from core.views.role_module_settings import (
     role_module_settings_list,
     role_module_settings_page,
