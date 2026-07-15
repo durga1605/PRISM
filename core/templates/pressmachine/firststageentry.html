@@ -1,0 +1,95 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'assets/js/DataTables/datatables.min.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="container-fluid content-inner py-3">
+    <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+    <h3 class="text-center mb-3">FIRST STAGE ENTRY</h3>
+
+    <form id="filterForm" method="get" class="row g-2 align-items-end mb-3">
+        <div class="col-md-3">
+            <label for="from_date" class="form-label mb-0">From Date</label>
+            <input type="date" name="from_date" id="from_date" class="form-control form-control-sm" value="{{ from_date }}">
+        </div>
+        <div class="col-md-3">
+            <label for="to_date" class="form-label mb-0">To Date</label>
+            <input type="date" name="to_date" id="to_date" class="form-control form-control-sm" value="{{ to_date }}">
+        </div>
+        <div class="col-md-auto d-flex gap-2">
+            <button type="submit" class="btn btn-sm btn-primary">Filter</button>
+            <a href="{% url 'first_stage_entry' %}" class="btn btn-sm btn-outline-secondary">Clear</a>
+        </div>
+        <div class="col-md-auto ms-auto">
+            <span class="badge bg-info fs-6">Total Records: {{ total_count }}</span>
+        </div>
+    </form>
+
+    <div class="table-responsive">
+        <table id="firststage-table" class="table table-bordered table-striped align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Ref ID</th>
+                    <th>Operator ID</th>
+                    <th>Process</th>
+                    <th>Machine ID</th>
+                    <th>Machine Name</th>
+                    <th>Work Order</th>
+                    <th>Planned Qty</th>
+                    <th>WO Count</th>
+                    <th>Rejected</th>
+                    <th>Stroke Count</th>
+                    <th>Work Type</th>
+                    <th>Work Start</th>
+                    <th>Work End</th>
+                    <th>Duration (s)</th>
+                    <th>Flag</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for wo in work_orders %}
+                <tr data-reference-id="{{ wo.reference_id }}">
+                    <td>{{ wo.reference_id }}</td>
+                    <td>{{ wo.operator_id }}</td>
+                    <td>{{ wo.process_name }}</td>
+                    <td>{{ wo.machine_id }}</td>
+                    <td>{{ wo.machine_name }}</td>
+                    <td>{{ wo.work_order }}</td>
+                    <td>{{ wo.planned_qty }}</td>
+                    <td>{{ wo.work_order_count }}</td>
+                    <td>{{ wo.rejected_count }}</td>
+                    <td>{{ wo.stroke_count }}</td>
+                    <td>{{ wo.work_type }}</td>
+                    <td>{{ wo.work_start_time }}</td>
+                    <td>{{ wo.work_end_time }}</td>
+                    <td>{{ wo.work_duration }}</td>
+                    <td class="wo-flag">{{ wo.flag }}</td>
+                    <td>
+                        {% if wo.flag == 1 %}
+                        <span class="badge bg-success">Approved</span>
+                        {% else %}
+                        <button type="button" class="btn btn-sm btn-primary wo-approve-btn" data-reference-id="{{ wo.reference_id }}">Approve</button>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="16" class="text-center">No work order entry data available.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'assets/js/jquerydatatable/jquery.dataTables.min.js' %}"></script>
+<script src="{% static 'assets/js/jquerydatatable/dataTables.bootstrap5.min.js' %}"></script>
+<script src="{% static 'internal/js/pressmachine/firststageentry.js' %}"></script>
+{% endblock %}
