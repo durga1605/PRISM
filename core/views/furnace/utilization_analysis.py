@@ -18,8 +18,6 @@ from .dashboard import (
     _get_sqf_collection,
     _machine_tag_queries,
     _machine_topic_query,
-    _parse_timestamp,
-    _timestamp_from_doc,
     get_plant_code,
 )
 from .utilization_calculator import (
@@ -33,12 +31,9 @@ from .utilization_calculator import (
     parse_month_key,
 )
 
-# Fast full-range minute presence (past days = whole 08:00→08:00).
-# Per-day agg + slice fallback was timing out → empty timestamps → all 0%.
-_MONTH_AGG_MAX_TIME_MS = 45000
-_MAX_MINUTES = 31 * 24 * 60
-_HOUR_PROBE_LIMIT = 200
-_HOUR_PROBE_MAX_TIME_MS = 4000
+# Hour-bucket agg is much faster than per-minute and still covers full past days.
+_MONTH_AGG_MAX_TIME_MS = 25000
+_MAX_HOURS = 31 * 24
 
 
 def _rolling_month_keys(count: int = 12, anchor: datetime | None = None) -> list[str]:
@@ -79,31 +74,30 @@ def _primary_machine_query(machine_id: str) -> dict:
     return _machine_topic_query(machine_id) or {}
 
 
-def _add_minute_timestamp(
-    ts: datetime | None,
+def _expand_hour_to_minutes(
+    hour_ts: datetime,
     range_start: datetime,
     range_end: datetime,
     seen_minutes: set[str],
     timestamps: list[datetime],
-) -> bool:
-    """Append one minute-bucketed timestamp. True if a new minute was added."""
-    if not ts:
-        return False
-    if ts.tzinfo is None:
-        ts = ts.replace(tzinfo=IST)
-    else:
-        ts = ts.astimezone(IST)
-    if ts < range_start or ts >= range_end:
-        return False
-    minute_key = ts.strftime("%Y-%m-%dT%H:%M")
-    if minute_key in seen_minutes:
-        return False
-    seen_minutes.add(minute_key)
-    timestamps.append(ts.replace(second=0, microsecond=0))
-    return True
+) -> int:
+    """Treat an occupied hour as fully active within the window."""
+    added = 0
+    hour_ts = hour_ts.replace(minute=0, second=0, microsecond=0)
+    for minute in range(60):
+        ts = hour_ts + timedelta(minutes=minute)
+        if ts < range_start or ts >= range_end:
+            continue
+        minute_key = ts.strftime("%Y-%m-%dT%H:%M")
+        if minute_key in seen_minutes:
+            continue
+        seen_minutes.add(minute_key)
+        timestamps.append(ts)
+        added += 1
+    return added
 
 
-def _agg_minutes_for_range(
+def _agg_hours_for_range(
     collection,
     match_query: dict,
     range_start: datetime,
@@ -112,7 +106,7 @@ def _agg_minutes_for_range(
     timestamps: list[datetime],
     max_time_ms: int,
 ) -> int:
-    """One $group-by-minute pass over the full window (covers whole past days)."""
+    """One $group-by-hour pass — fast full-range coverage for past days."""
     if not match_query:
         return 0
     oid_start, oid_end = _oid_bounds(range_start, range_end)
@@ -129,91 +123,36 @@ def _agg_minutes_for_range(
             "$group": {
                 "_id": {
                     "$dateToString": {
-                        "format": "%Y-%m-%dT%H:%M",
+                        "format": "%Y-%m-%dT%H",
                         "date": {"$toDate": "$_id"},
                         "timezone": "Asia/Kolkata",
                     }
                 }
             }
         },
-        {"$limit": _MAX_MINUTES},
+        {"$limit": _MAX_HOURS},
     ]
-    added = 0
+    hours_added = 0
     try:
         for row in collection.aggregate(
             pipeline, maxTimeMS=max_time_ms, allowDiskUse=True
         ):
-            minute_key = row.get("_id")
-            if not minute_key:
+            hour_key = row.get("_id")
+            if not hour_key:
                 continue
             try:
-                ts = datetime.strptime(minute_key, "%Y-%m-%dT%H:%M").replace(tzinfo=IST)
+                hour_ts = datetime.strptime(hour_key, "%Y-%m-%dT%H").replace(
+                    tzinfo=IST
+                )
             except ValueError:
                 continue
-            if _add_minute_timestamp(
-                ts, range_start, range_end, seen_minutes, timestamps
+            if _expand_hour_to_minutes(
+                hour_ts, range_start, range_end, seen_minutes, timestamps
             ):
-                added += 1
+                hours_added += 1
     except Exception:
-        return added
-    return added
-
-
-def _probe_hour_minutes(
-    collection,
-    match_query: dict,
-    hour_start: datetime,
-    hour_end: datetime,
-    seen_minutes: set[str],
-    timestamps: list[datetime],
-) -> int:
-    """
-    Light ASC+DESC probe for one hour when month aggregation is empty/sparse.
-    Still samples both ends of the hour so full-day coverage is possible.
-    """
-    if not match_query:
-        return 0
-    oid_start, oid_end = _oid_bounds(hour_start, hour_end)
-    query = {
-        "$and": [
-            match_query,
-            {"_id": {"$gte": oid_start, "$lt": oid_end}},
-        ]
-    }
-    projection = {"_id": 1, "timestamp_ist": 1, "timestamp": 1, "message": 1}
-    added = 0
-
-    def _ingest(docs):
-        nonlocal added
-        for doc in docs:
-            ts = _timestamp_from_doc(doc)
-            if ts is None and doc.get("_id") is not None:
-                ts = doc["_id"].generation_time.replace(tzinfo=timezone.utc)
-            if _add_minute_timestamp(
-                ts, hour_start, hour_end, seen_minutes, timestamps
-            ):
-                added += 1
-
-    try:
-        _ingest(
-            list(
-                collection.find(query, projection)
-                .sort("_id", 1)
-                .limit(_HOUR_PROBE_LIMIT)
-                .max_time_ms(_HOUR_PROBE_MAX_TIME_MS)
-            )
-        )
-        _ingest(
-            list(
-                collection.find(query, projection)
-                .sort("_id", -1)
-                .limit(_HOUR_PROBE_LIMIT)
-                .max_time_ms(_HOUR_PROBE_MAX_TIME_MS)
-            )
-        )
-    except Exception:
-        return added
-    return added
+        return hours_added
+    return hours_added
 
 
 def fetch_machine_timestamps(
@@ -224,10 +163,10 @@ def fetch_machine_timestamps(
     max_time_ms: int = _MONTH_AGG_MAX_TIME_MS,
 ) -> list[datetime]:
     """
-    Fetch minute-deduped timestamps across [range_start, range_end).
+    Fetch presence timestamps across [range_start, range_end).
 
-    Uses one month-wide aggregation so each past production day keeps its
-    full 08:00→08:00 coverage without DESC-tail bias or request timeouts.
+    Hour-bucket aggregation keeps past days as full 08:00→08:00 coverage
+    without the slow per-minute grouping that timed out the page.
     """
     timestamps: list[datetime] = []
     seen_minutes: set[str] = set()
@@ -236,7 +175,7 @@ def fetch_machine_timestamps(
         return timestamps
 
     match_query = _primary_machine_query(machine_id)
-    added = _agg_minutes_for_range(
+    hours = _agg_hours_for_range(
         collection,
         match_query,
         range_start,
@@ -246,11 +185,10 @@ def fetch_machine_timestamps(
         max_time_ms,
     )
 
-    # Sparse / no topic hits: try first tag query once (still one pass).
-    if added == 0:
+    if hours == 0:
         tag_queries = _machine_tag_queries(machine_id)
         if tag_queries:
-            added = _agg_minutes_for_range(
+            _agg_hours_for_range(
                 collection,
                 tag_queries[0],
                 range_start,
@@ -260,81 +198,13 @@ def fetch_machine_timestamps(
                 max_time_ms,
             )
 
-    # Last resort only when aggregation found nothing.
-    if added == 0:
-        hour_start = range_start
-        while hour_start < range_end:
-            hour_end = min(hour_start + timedelta(hours=1), range_end)
-            _probe_hour_minutes(
-                collection,
-                match_query,
-                hour_start,
-                hour_end,
-                seen_minutes,
-                timestamps,
-            )
-            hour_start = hour_end
-
     timestamps.sort()
     return timestamps
 
 
-def _normalize_pipeline_timestamp(value) -> datetime | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        if value.tzinfo is None:
-            return value.replace(tzinfo=IST)
-        return value.astimezone(IST)
-    return _parse_timestamp(value, source_is_ist=True) or _parse_timestamp(value)
-
-
-def _discover_available_months(collection, max_time_ms: int = 5000) -> list[str]:
-    """Rolling 12 calendar months ending at current IST month."""
-    now = datetime.now(IST)
-    months = set(_rolling_month_keys(12, now))
-
-    # Use _id sort first as it is always indexed and fast to find the latest doc
-    try:
-        newest = collection.find_one(
-            {},
-            {"timestamp_ist": 1, "timestamp": 1, "message": 1},
-            sort=[("_id", -1)],
-            maxTimeMS=max_time_ms,
-        )
-        if newest:
-            ts = _timestamp_from_doc(newest)
-            if ts:
-                months.add(month_key(ts.year, ts.month))
-    except Exception:
-        pass
-
-    # Fallback to other fields if _id didn't yield a valid timestamp
-    if len(months) <= 12:  # If we only have the rolling months, try to find more
-        for sort_field in ("timestamp_ist", "message.timestamp_ist", "timestamp"):
-            try:
-                filter_doc = {sort_field: {"$exists": True, "$ne": None}}
-                newest = collection.find_one(
-                    filter_doc,
-                    {sort_field: 1, "timestamp_ist": 1, "message": 1},
-                    sort=[(sort_field, -1)],
-                    maxTimeMS=max_time_ms,
-                )
-                if not newest:
-                    continue
-                raw = newest.get(sort_field)
-                if sort_field == "message.timestamp_ist" and isinstance(
-                    newest.get("message"), dict
-                ):
-                    raw = newest["message"].get("timestamp_ist")
-                ts = _normalize_pipeline_timestamp(raw) or _timestamp_from_doc(newest)
-                if ts:
-                    months.add(month_key(ts.year, ts.month))
-                    break
-            except Exception:
-                continue
-
-    return sorted(months, reverse=True)
+def _discover_available_months(_collection=None) -> list[str]:
+    """Rolling 12 months only — skip DB newest scans to keep page fast."""
+    return _rolling_month_keys(12)
 
 
 def _month_label(month_key_str: str) -> str:
@@ -454,7 +324,7 @@ def furnace_utilization_data(request):
         collection = _get_sqf_collection(db)
         now_ist = datetime.now(IST)
         current_month = month_key(now_ist.year, now_ist.month)
-        available_months = _discover_available_months(collection)
+        available_months = _discover_available_months()
 
         if not month_keys:
             month_keys = [current_month]

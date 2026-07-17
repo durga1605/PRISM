@@ -1,6 +1,6 @@
 const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const machines = ["SQF-01", "SQF-02", "SQF-03", "SQF-04", "SQF-05"];
-const FETCH_TIMEOUT_MS = 120000;
+const FETCH_TIMEOUT_MS = 60000;
 
 let activeMachine = "SQF-01";
 let monthLabelMap = {};
@@ -8,6 +8,7 @@ let utilizationCache = {};
 let apiUrl = "";
 let plantCode = "";
 let defaultMonth = "";
+let loadSeq = 0;
 
 function currentMonthKey() {
   const now = new Date();
@@ -21,6 +22,34 @@ function readMeta() {
   apiUrl = meta.dataset.apiUrl || "";
   plantCode = meta.dataset.plantCode || "";
   defaultMonth = meta.dataset.defaultMonth || currentMonthKey();
+}
+
+function showLoading(furnace, hint) {
+  const overlay = document.getElementById("utilLoadingOverlay");
+  const nameEl = document.getElementById("utilLoadingFurnace");
+  const hintEl = document.getElementById("utilLoadingHint");
+  if (nameEl) nameEl.textContent = furnace || activeMachine;
+  if (hintEl) hintEl.textContent = hint || "Fetching utilization…";
+  if (overlay) overlay.classList.remove("d-none");
+
+  document.querySelectorAll(".machine-pill").forEach((btn) => {
+    btn.classList.toggle(
+      "is-loading",
+      btn.textContent === (furnace || activeMachine),
+    );
+  });
+  document.getElementById("activeMachineLabel").textContent =
+    furnace || activeMachine;
+  document.getElementById("machineMonthMeta").textContent =
+    `Loading ${furnace || activeMachine}…`;
+}
+
+function hideLoading() {
+  const overlay = document.getElementById("utilLoadingOverlay");
+  if (overlay) overlay.classList.add("d-none");
+  document.querySelectorAll(".machine-pill.is-loading").forEach((btn) => {
+    btn.classList.remove("is-loading");
+  });
 }
 
 function buildClientMonthList() {
@@ -115,6 +144,8 @@ function applyMonthOptions(availableMonths, selectedMonth, compareSecondMonth) {
   const monthSelect = document.getElementById("monthSelect");
   const firstMonth = document.getElementById("firstMonth");
   const secondMonth = document.getElementById("secondMonth");
+  const keepFirst = firstMonth.value;
+  const keepSecond = secondMonth.value;
   monthLabelMap = {};
 
   availableMonths.forEach((entry) => {
@@ -138,12 +169,14 @@ function applyMonthOptions(availableMonths, selectedMonth, compareSecondMonth) {
   });
 
   const primary = monthSelect.value || defaultMonth;
-  firstMonth.value = primary;
-  // Default both sides to same month so init does not fetch 2 months (timeout).
+  firstMonth.value =
+    keepFirst && monthLabelMap[keepFirst] ? keepFirst : primary;
   secondMonth.value =
     compareSecondMonth && monthLabelMap[compareSecondMonth]
       ? compareSecondMonth
-      : primary;
+      : keepSecond && monthLabelMap[keepSecond]
+        ? keepSecond
+        : primary;
 }
 
 function seedMonthOptions() {
@@ -169,9 +202,11 @@ function buildMachineTabs() {
     btn.type = "button";
     btn.textContent = name;
     btn.addEventListener("click", () => {
+      if (name === activeMachine) return;
       activeMachine = name;
       buildMachineTabs();
-      loadDashboard();
+      seedMachineSelects();
+      loadDashboard({ force: false });
     });
     tabs.appendChild(btn);
   });
@@ -235,11 +270,21 @@ async function renderCalendar(force = false) {
     monthSelect.value = defaultMonth || currentMonthKey();
   }
   const monthKey = monthSelect.value || defaultMonth || currentMonthKey();
-  document.getElementById("machineMonthMeta").textContent =
-    "Loading utilization data...";
+  const seq = ++loadSeq;
+  const furnace = activeMachine;
+
+  showLoading(
+    furnace,
+    `Loading ${furnace} for ${monthLabelMap[monthKey] || monthKey}…`,
+  );
 
   try {
-    const payload = await fetchUtilizationData(monthKey, { force });
+    const payload = await fetchUtilizationData(monthKey, {
+      force,
+      machines: furnace,
+    });
+    if (seq !== loadSeq) return null;
+
     const resolvedMonth =
       payload.current_month ||
       monthSelect.value ||
@@ -247,17 +292,23 @@ async function renderCalendar(force = false) {
       currentMonthKey();
 
     if (payload.available_months?.length) {
-      applyMonthOptions(payload.available_months, resolvedMonth);
+      applyMonthOptions(
+        payload.available_months,
+        monthSelect.value || resolvedMonth,
+      );
     }
 
     const activeMonthKey = monthSelect.value || resolvedMonth;
     renderCalendarFromPayload(payload, activeMonthKey);
     return payload;
   } catch (error) {
+    if (seq !== loadSeq) return null;
     document.getElementById("machineMonthMeta").textContent =
-      `Failed to load data: ${error.message}`;
+      `Failed to load ${furnace}: ${error.message}`;
     document.getElementById("subTitleMonth").textContent = "Unavailable";
     return null;
+  } finally {
+    if (seq === loadSeq) hideLoading();
   }
 }
 
@@ -298,16 +349,22 @@ async function renderComparison(calendarPayload = null) {
 
     if (!sameScope) {
       const months = [...new Set([firstMonth, secondMonth])].join(",");
+      const furnaceList = [...new Set([firstMachine, secondMachine])].join(",");
+      showLoading(
+        furnaceList.includes(",") ? furnaceList : firstMachine,
+        "Loading comparison…",
+      );
       payload = await fetchUtilizationData(firstMonth, {
         months,
-        machines: [...new Set([firstMachine, secondMachine])].join(","),
+        machines: furnaceList,
         compare: "1",
         firstMonth,
         secondMonth,
         firstMachine,
         secondMachine,
-        force: true,
+        force: false,
       });
+      hideLoading();
     } else {
       payload = {
         ...calendarPayload,
@@ -324,12 +381,6 @@ async function renderComparison(calendarPayload = null) {
           },
         },
       };
-    }
-
-    if (payload.available_months?.length) {
-      applyMonthOptions(payload.available_months, firstMonth, secondMonth);
-      firstMonthEl.value = firstMonth;
-      secondMonthEl.value = secondMonth;
     }
 
     const left = calcMetricsFromSummary(
@@ -388,6 +439,7 @@ async function renderComparison(calendarPayload = null) {
       )
       .join("");
   } catch (error) {
+    hideLoading();
     document.getElementById("comparisonBody").innerHTML =
       `<tr><td colspan="4">Failed to load comparison: ${error.message}</td></tr>`;
   }
@@ -409,20 +461,22 @@ function seedMachineSelects() {
 function wireEvents() {
   document
     .getElementById("monthSelect")
-    .addEventListener("change", () => loadDashboard());
+    .addEventListener("change", () => loadDashboard({ force: false }));
   ["firstMonth", "secondMonth", "firstMachine", "secondMachine"].forEach(
     (id) => {
-      document.getElementById(id).addEventListener("change", renderComparison);
+      document.getElementById(id).addEventListener("change", () => {
+        renderComparison(null);
+      });
     },
   );
 }
 
-async function loadDashboard() {
-  utilizationCache = {};
-  const payload = await renderCalendar(true);
-  // Reuse calendar payload when months/machines match — avoid second heavy fetch.
+async function loadDashboard(options = {}) {
+  const force = Boolean(options.force);
+  const payload = await renderCalendar(force);
+  // Compare reuses calendar data when same furnace/month — no extra wait.
   if (payload) {
-    await renderComparison(payload);
+    renderComparison(payload);
   }
 }
 
@@ -432,5 +486,5 @@ document.addEventListener("DOMContentLoaded", () => {
   buildMachineTabs();
   seedMachineSelects();
   wireEvents();
-  loadDashboard();
+  loadDashboard({ force: false });
 });

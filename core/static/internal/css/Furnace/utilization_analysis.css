@@ -295,3 +295,85 @@
 .legend-dot--nodata {
     background: #f1f5f9;
 }
+
+/* Furnace loading overlay */
+.util-loading-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 23, 42, 0.35);
+    backdrop-filter: blur(2px);
+}
+
+.util-loading-overlay.d-none {
+    display: none !important;
+}
+
+.util-loading-card {
+    background: #fff;
+    border-radius: 14px;
+    padding: 28px 36px;
+    min-width: 260px;
+    text-align: center;
+    box-shadow: 0 12px 40px rgba(15, 23, 42, 0.18);
+    border: 1px solid #e4ebf3;
+}
+
+.util-spinner {
+    width: 42px;
+    height: 42px;
+    margin: 0 auto 14px;
+    border: 3px solid #dbe7ef;
+    border-top-color: #379dc0;
+    border-radius: 50%;
+    animation: util-spin 0.75s linear infinite;
+}
+
+@keyframes util-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.util-loading-title {
+    margin: 0;
+    font-size: 13px;
+    color: #6b7280;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.util-loading-furnace {
+    margin: 8px 0 4px;
+    font-size: 26px;
+    font-weight: 700;
+    color: #1e4f84;
+}
+
+.util-loading-hint {
+    margin: 0;
+    font-size: 12px;
+    color: #9ca3af;
+}
+
+.machine-pill.is-loading {
+    position: relative;
+    opacity: 0.85;
+}
+
+.machine-pill.is-loading::after {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-left: 6px;
+    border: 2px solid #dbe7ef;
+    border-top-color: #379dc0;
+    border-radius: 50%;
+    animation: util-spin 0.7s linear infinite;
+    vertical-align: middle;
+}

@@ -7,6 +7,16 @@
 
 {% block body %}
 <div id="utilization-meta" data-api-url="{% url 'furnace_utilization_data' %}" data-plant-code="{{ plant_code }}" data-default-month="{{ default_month }}"></div>
+
+<div id="utilLoadingOverlay" class="util-loading-overlay d-none" aria-live="polite" aria-busy="true">
+    <div class="util-loading-card">
+        <div class="util-spinner" aria-hidden="true"></div>
+        <p class="util-loading-title">Loading furnace data</p>
+        <p class="util-loading-furnace" id="utilLoadingFurnace">SQF-01</p>
+        <p class="util-loading-hint" id="utilLoadingHint">Fetching utilization…</p>
+    </div>
+</div>
+
 <div class="container-fluid furnace-page">
     <div class="furnace-title-row">
         <div>
@@ -30,7 +40,7 @@
         <div class="machine-month-row">
             <div>
                 <h2 class="machine-label" id="activeMachineLabel">SQF-01</h2>
-                <p class="machine-meta" id="machineMonthMeta">Loading utilization data...</p>
+                <p class="machine-meta" id="machineMonthMeta">Ready</p>
             </div>
             <div>
                 <select class="month-picker" id="monthSelect"></select>
