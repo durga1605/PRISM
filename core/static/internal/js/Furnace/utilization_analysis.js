@@ -1,6 +1,6 @@
 const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const machines = ["SQF-01", "SQF-02", "SQF-03", "SQF-04", "SQF-05"];
-const FETCH_TIMEOUT_MS = 90000;
+const FETCH_TIMEOUT_MS = 120000;
 
 let activeMachine = "SQF-01";
 let monthLabelMap = {};
@@ -139,10 +139,11 @@ function applyMonthOptions(availableMonths, selectedMonth, compareSecondMonth) {
 
   const primary = monthSelect.value || defaultMonth;
   firstMonth.value = primary;
+  // Default both sides to same month so init does not fetch 2 months (timeout).
   secondMonth.value =
     compareSecondMonth && monthLabelMap[compareSecondMonth]
       ? compareSecondMonth
-      : availableMonths[1]?.key || primary;
+      : primary;
 }
 
 function seedMonthOptions() {
@@ -218,7 +219,7 @@ function renderCalendarFromPayload(payload, monthKey) {
     const util = document.createElement("div");
     util.className = "day-util";
     util.style.backgroundColor = getColor(value);
-    util.textContent = `${value.toFixed(0)}%`;
+    util.textContent = `${value.toFixed(1)}%`;
     util.style.color = value >= 61 ? "#ffffff" : "#1f2937";
 
     cell.appendChild(title);
@@ -419,7 +420,10 @@ function wireEvents() {
 async function loadDashboard() {
   utilizationCache = {};
   const payload = await renderCalendar(true);
-  await renderComparison(payload);
+  // Reuse calendar payload when months/machines match — avoid second heavy fetch.
+  if (payload) {
+    await renderComparison(payload);
+  }
 }
 
 document.addEventListener("DOMContentLoaded", () => {

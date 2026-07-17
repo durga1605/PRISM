@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import calendar
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
+from bson import ObjectId
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
@@ -15,8 +16,9 @@ from core.mongo_connection import get_db_connection_machine
 from .dashboard import (
     IST,
     _get_sqf_collection,
+    _machine_tag_queries,
+    _machine_topic_query,
     _parse_timestamp,
-    _scan_machine_docs_in_range,
     _timestamp_from_doc,
     get_plant_code,
 )
@@ -31,10 +33,12 @@ from .utilization_calculator import (
     parse_month_key,
 )
 
-# Per production-day scan budget. Month-wide DESC scan + hard limit was
-# starving older days (only newest ~today survived the cap).
-_PER_DAY_DOC_LIMIT = 8000
-_PER_DAY_MAX_TIME_MS = 20000
+# Fast full-range minute presence (past days = whole 08:00→08:00).
+# Per-day agg + slice fallback was timing out → empty timestamps → all 0%.
+_MONTH_AGG_MAX_TIME_MS = 45000
+_MAX_MINUTES = 31 * 24 * 60
+_HOUR_PROBE_LIMIT = 200
+_HOUR_PROBE_MAX_TIME_MS = 4000
 
 
 def _rolling_month_keys(count: int = 12, anchor: datetime | None = None) -> list[str]:
@@ -63,23 +67,153 @@ def utilization_analysis_view(request):
     )
 
 
-def _collect_minute_timestamps(
-    docs,
+def _oid_bounds(range_start: datetime, range_end: datetime):
+    """ObjectId time bounds for [range_start, range_end)."""
+    start_utc = range_start.astimezone(timezone.utc).replace(tzinfo=None)
+    end_utc = range_end.astimezone(timezone.utc).replace(tzinfo=None)
+    return ObjectId.from_datetime(start_utc), ObjectId.from_datetime(end_utc)
+
+
+def _primary_machine_query(machine_id: str) -> dict:
+    """Prefer topic filter only (indexed / selective)."""
+    return _machine_topic_query(machine_id) or {}
+
+
+def _add_minute_timestamp(
+    ts: datetime | None,
     range_start: datetime,
     range_end: datetime,
     seen_minutes: set[str],
     timestamps: list[datetime],
-) -> None:
-    for doc in docs:
-        ts = _timestamp_from_doc(doc)
-        if not ts or not (range_start <= ts < range_end):
-            continue
+) -> bool:
+    """Append one minute-bucketed timestamp. True if a new minute was added."""
+    if not ts:
+        return False
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=IST)
+    else:
         ts = ts.astimezone(IST)
-        minute_key = ts.strftime("%Y-%m-%dT%H:%M")
-        if minute_key in seen_minutes:
-            continue
-        seen_minutes.add(minute_key)
-        timestamps.append(ts)
+    if ts < range_start or ts >= range_end:
+        return False
+    minute_key = ts.strftime("%Y-%m-%dT%H:%M")
+    if minute_key in seen_minutes:
+        return False
+    seen_minutes.add(minute_key)
+    timestamps.append(ts.replace(second=0, microsecond=0))
+    return True
+
+
+def _agg_minutes_for_range(
+    collection,
+    match_query: dict,
+    range_start: datetime,
+    range_end: datetime,
+    seen_minutes: set[str],
+    timestamps: list[datetime],
+    max_time_ms: int,
+) -> int:
+    """One $group-by-minute pass over the full window (covers whole past days)."""
+    if not match_query:
+        return 0
+    oid_start, oid_end = _oid_bounds(range_start, range_end)
+    pipeline = [
+        {
+            "$match": {
+                "$and": [
+                    match_query,
+                    {"_id": {"$gte": oid_start, "$lt": oid_end}},
+                ]
+            }
+        },
+        {
+            "$group": {
+                "_id": {
+                    "$dateToString": {
+                        "format": "%Y-%m-%dT%H:%M",
+                        "date": {"$toDate": "$_id"},
+                        "timezone": "Asia/Kolkata",
+                    }
+                }
+            }
+        },
+        {"$limit": _MAX_MINUTES},
+    ]
+    added = 0
+    try:
+        for row in collection.aggregate(
+            pipeline, maxTimeMS=max_time_ms, allowDiskUse=True
+        ):
+            minute_key = row.get("_id")
+            if not minute_key:
+                continue
+            try:
+                ts = datetime.strptime(minute_key, "%Y-%m-%dT%H:%M").replace(tzinfo=IST)
+            except ValueError:
+                continue
+            if _add_minute_timestamp(
+                ts, range_start, range_end, seen_minutes, timestamps
+            ):
+                added += 1
+    except Exception:
+        return added
+    return added
+
+
+def _probe_hour_minutes(
+    collection,
+    match_query: dict,
+    hour_start: datetime,
+    hour_end: datetime,
+    seen_minutes: set[str],
+    timestamps: list[datetime],
+) -> int:
+    """
+    Light ASC+DESC probe for one hour when month aggregation is empty/sparse.
+    Still samples both ends of the hour so full-day coverage is possible.
+    """
+    if not match_query:
+        return 0
+    oid_start, oid_end = _oid_bounds(hour_start, hour_end)
+    query = {
+        "$and": [
+            match_query,
+            {"_id": {"$gte": oid_start, "$lt": oid_end}},
+        ]
+    }
+    projection = {"_id": 1, "timestamp_ist": 1, "timestamp": 1, "message": 1}
+    added = 0
+
+    def _ingest(docs):
+        nonlocal added
+        for doc in docs:
+            ts = _timestamp_from_doc(doc)
+            if ts is None and doc.get("_id") is not None:
+                ts = doc["_id"].generation_time.replace(tzinfo=timezone.utc)
+            if _add_minute_timestamp(
+                ts, hour_start, hour_end, seen_minutes, timestamps
+            ):
+                added += 1
+
+    try:
+        _ingest(
+            list(
+                collection.find(query, projection)
+                .sort("_id", 1)
+                .limit(_HOUR_PROBE_LIMIT)
+                .max_time_ms(_HOUR_PROBE_MAX_TIME_MS)
+            )
+        )
+        _ingest(
+            list(
+                collection.find(query, projection)
+                .sort("_id", -1)
+                .limit(_HOUR_PROBE_LIMIT)
+                .max_time_ms(_HOUR_PROBE_MAX_TIME_MS)
+            )
+        )
+    except Exception:
+        return added
+    return added
 
 
 def fetch_machine_timestamps(
@@ -87,14 +221,13 @@ def fetch_machine_timestamps(
     machine_id: str,
     range_start: datetime,
     range_end: datetime,
-    max_time_ms: int = 45000,
+    max_time_ms: int = _MONTH_AGG_MAX_TIME_MS,
 ) -> list[datetime]:
     """
     Fetch minute-deduped timestamps across [range_start, range_end).
 
-    Scans one production day at a time. A single month-wide scan sorts by
-    ``_id`` DESC and applies a hard limit, so only the newest docs (often
-    today) were returned and earlier days showed 0% despite DB data.
+    Uses one month-wide aggregation so each past production day keeps its
+    full 08:00→08:00 coverage without DESC-tail bias or request timeouts.
     """
     timestamps: list[datetime] = []
     seen_minutes: set[str] = set()
@@ -102,25 +235,45 @@ def fetch_machine_timestamps(
     if range_end <= range_start:
         return timestamps
 
-    day_start = range_start
-    while day_start < range_end:
-        day_end = min(day_start + timedelta(days=1), range_end)
-        try:
-            docs = _scan_machine_docs_in_range(
+    match_query = _primary_machine_query(machine_id)
+    added = _agg_minutes_for_range(
+        collection,
+        match_query,
+        range_start,
+        range_end,
+        seen_minutes,
+        timestamps,
+        max_time_ms,
+    )
+
+    # Sparse / no topic hits: try first tag query once (still one pass).
+    if added == 0:
+        tag_queries = _machine_tag_queries(machine_id)
+        if tag_queries:
+            added = _agg_minutes_for_range(
                 collection,
-                machine_id,
-                day_start,
-                day_end,
-                limit=_PER_DAY_DOC_LIMIT,
-                max_time_ms=min(max_time_ms, _PER_DAY_MAX_TIME_MS),
+                tag_queries[0],
+                range_start,
+                range_end,
+                seen_minutes,
+                timestamps,
+                max_time_ms,
             )
-            _collect_minute_timestamps(
-                docs, day_start, day_end, seen_minutes, timestamps
+
+    # Last resort only when aggregation found nothing.
+    if added == 0:
+        hour_start = range_start
+        while hour_start < range_end:
+            hour_end = min(hour_start + timedelta(hours=1), range_end)
+            _probe_hour_minutes(
+                collection,
+                match_query,
+                hour_start,
+                hour_end,
+                seen_minutes,
+                timestamps,
             )
-        except Exception:
-            # Keep other days even if one day scan fails / times out.
-            pass
-        day_start = day_end
+            hour_start = hour_end
 
     timestamps.sort()
     return timestamps

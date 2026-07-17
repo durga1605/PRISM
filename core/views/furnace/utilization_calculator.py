@@ -103,34 +103,43 @@ def calc_utilization_from_timestamps(
     window_start: datetime,
     window_end: datetime,
     gap_seconds: float = DEFAULT_GAP_MINUTES * 60,
+    *,
+    force_full_day: bool = False,
 ) -> dict:
     """
-    Estimate utilization from timestamp continuity.
+    Estimate utilization from timestamp continuity over the production window.
 
-    Rules:
-    - Production window is [window_start, window_end) (typically 24h).
-    - Consecutive timestamps with gap <= gap_seconds -> active for full gap.
-    - Gap > gap_seconds -> only first gap_seconds after prior ts counts active.
-    - Before first timestamp -> downtime.
-    - After last timestamp -> active for min(trailing, gap_seconds), rest downtime.
+    For completed past days (force_full_day=True) the denominator is always
+    the full 24h production day, even if the last signal is earlier.
     """
+    if force_full_day:
+        window_end = window_start + timedelta(days=1)
     window_seconds = max((window_end - window_start).total_seconds(), 0.0)
+    if force_full_day:
+        window_seconds = float(PRODUCTION_DAY_SECONDS)
+
     if window_seconds <= 0:
         return _empty_day_result(has_data=False)
 
+    def _norm(ts: datetime) -> datetime:
+        if ts.tzinfo is None:
+            return ts.replace(tzinfo=IST)
+        return ts.astimezone(IST)
+
     ts_list = sorted(
-        {
-            ts.astimezone(IST) if ts.tzinfo else ts.replace(tzinfo=IST)
-            for ts in timestamps
-            if window_start
-            <= (ts.astimezone(IST) if ts.tzinfo else ts.replace(tzinfo=IST))
-            < window_end
-        }
+        {_norm(ts) for ts in timestamps if window_start <= _norm(ts) < window_end}
     )
 
     if not ts_list:
         return _empty_day_result(has_data=False)
 
+    # Minute occupancy across the whole window (primary signal).
+    minute_keys = {ts.replace(second=0, microsecond=0) for ts in ts_list}
+    total_minutes = max(int(window_seconds // 60), 1)
+    occupied = len(minute_keys)
+
+    # Gap continuity: fill short gaps (<= gap_seconds) between signals so
+    # sparse-but-running telemetry still counts as active.
     active = 0.0
     for idx in range(len(ts_list) - 1):
         gap = (ts_list[idx + 1] - ts_list[idx]).total_seconds()
@@ -143,7 +152,10 @@ def calc_utilization_from_timestamps(
     if trailing > 0:
         active += min(trailing, gap_seconds)
 
-    active = min(active, window_seconds)
+    # Leading grace after first signal is not counted as pre-start activity.
+    # Take the better of minute-occupancy vs gap continuity, then cap at window.
+    occupied_seconds = occupied * 60.0
+    active = min(max(active, occupied_seconds), window_seconds)
     downtime = max(window_seconds - active, 0.0)
     utilization_pct = round((active / window_seconds) * 100.0, 2)
 
@@ -154,6 +166,8 @@ def calc_utilization_from_timestamps(
         "active_hours": round(active / 3600.0, 2),
         "downtime_hours": round(downtime / 3600.0, 2),
         "has_data": True,
+        "occupied_minutes": occupied,
+        "window_minutes": total_minutes,
     }
 
 
@@ -186,16 +200,23 @@ def calc_month_utilization(
     total_downtime_seconds = 0.0
     active_days = 0
     downtime_days = 0
+    total_util_pct = 0.0
+    elapsed_days = 0
 
     for day_num in range(1, last_day + 1):
         cal_day = date(year, month, day_num)
         window_start = production_day_start(cal_day)
-        window_end = window_start + timedelta(days=1)
-        if window_end > now_ist:
-            window_end = now_ist
+        full_day_end = window_start + timedelta(days=1)
+        # Past completed production days always use the whole 24h day.
+        is_complete = full_day_end <= now_ist
+        if is_complete:
+            window_end = full_day_end
+        else:
+            window_end = min(full_day_end, now_ist)
+
         if window_start >= window_end:
+            # Future production day — show 0%, exclude from average.
             daily.append(0.0)
-            downtime_days += 1
             continue
 
         day_result = calc_utilization_from_timestamps(
@@ -203,10 +224,13 @@ def calc_month_utilization(
             window_start,
             window_end,
             gap_seconds=gap_seconds,
+            force_full_day=is_complete,
         )
         pct = day_result["utilization_pct"]
         daily.append(pct)
 
+        elapsed_days += 1
+        total_util_pct += pct
         total_active_seconds += day_result["active_seconds"]
         total_downtime_seconds += day_result["downtime_seconds"]
         if pct > 0:
@@ -214,8 +238,7 @@ def calc_month_utilization(
         else:
             downtime_days += 1
 
-    total_util_pct = sum(daily)
-    avg_utilization = round(total_util_pct / last_day, 2) if last_day else 0.0
+    avg_utilization = round(total_util_pct / elapsed_days, 2) if elapsed_days else 0.0
 
     return {
         "daily": daily,
