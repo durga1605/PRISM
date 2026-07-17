@@ -33,10 +33,34 @@
     buttons.forEach(function (btn) {
       btn.addEventListener("click", function () {
         const referenceId = btn.getAttribute("data-reference-id");
-        approveEntry(btn, referenceId);
+        confirmApprove(btn, referenceId);
       });
     });
   });
+
+  function confirmApprove(btn, referenceId) {
+    if (typeof Swal === "undefined") {
+      if (window.confirm("Are you sure you want to approve this entry?")) {
+        approveEntry(btn, referenceId);
+      }
+      return;
+    }
+
+    Swal.fire({
+      title: "Approve Entry?",
+      text: "Reference ID: " + referenceId,
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonText: "Yes, approve",
+      cancelButtonText: "Cancel",
+      confirmButtonColor: "#0d6efd",
+      cancelButtonColor: "#6c757d",
+    }).then(function (result) {
+      if (result.isConfirmed) {
+        approveEntry(btn, referenceId);
+      }
+    });
+  }
 
   function approveEntry(btn, referenceId) {
     const row = btn.closest("tr");
@@ -73,6 +97,15 @@
         const cell = btn.closest("td");
         if (cell) {
           cell.innerHTML = '<span class="badge bg-success">Approved</span>';
+        }
+        if (typeof Swal !== "undefined") {
+          Swal.fire({
+            icon: "success",
+            title: "Approved",
+            text: "Reference ID: " + referenceId,
+            timer: 1500,
+            showConfirmButton: false,
+          });
         }
       })
       .catch(function () {

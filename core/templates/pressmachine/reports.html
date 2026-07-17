@@ -1,0 +1,147 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'assets/js/DataTables/datatables.min.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/reports.css' %}">
+{% endblock %}
+
+{% block body %}
+<div id="pr-meta" data-api-url="{% url 'press_reports_api_data' %}" data-filters-url="{% url 'press_reports_api_filters' %}" data-export-url="{% url 'press_reports_api_export' %}" data-default-from="{{ default_from_date }}" data-default-to="{{ default_to_date }}" hidden></div>
+
+<div class="container-fluid content-inner pr-page mt-5">
+  <div class="pr-header">
+    <div>
+      <h3 class="pr-title">Production Reports</h3>
+      <p class="pr-subtitle">Press · work_order_entry</p>
+    </div>
+    <span id="pr-status" class="pr-status">Ready</span>
+  </div>
+
+  <ul class="nav nav-tabs pr-main-tabs" id="prMainTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+      <button class="nav-link active" type="button" data-main="production" data-report="production_single_day">Production Report</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" type="button" data-main="cycle" data-report="cycle">Cycle Report</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" type="button" data-main="work" data-report="work">Work Report</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" type="button" data-main="workorder_plan" data-report="workorder_plan">Workorder Plan Report</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" type="button" data-main="workflow" data-report="workflow">Work Flow Report</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" type="button" data-main="performance" data-report="performance">Work Performance Report</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" type="button" data-main="consumption" data-report="consumption">Work Consumption Report</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" type="button" data-main="insights" data-report="insights">Production Insights Report</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" type="button" data-main="comparative" data-report="comparative">Comparative Analysis</button>
+    </li>
+  </ul>
+
+  <ul class="nav nav-pills pr-sub-tabs mb-3" id="prSubTabs" role="tablist">
+    <li class="nav-item">
+      <button class="nav-link active" type="button" data-report="production_single_day">Single Day Production Quantity Report</button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" type="button" data-report="production_part_stroke">Part Wise Stroke Report</button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" type="button" data-report="production_part_date">Part Qty Date Wise Report</button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" type="button" data-report="production_machine_part">Machine Part Wise Report</button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" type="button" data-report="production_part_spm">Part SPM Report</button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" type="button" data-report="production_hour_stroke">Part Qty Hour Wise Stroke</button>
+    </li>
+  </ul>
+
+  <div class="card pr-filter-card shadow-sm mb-3">
+    <div class="card-body">
+      <form id="pr-filters" class="row g-2 align-items-end" autocomplete="off">
+        <div class="col-lg-2 col-md-4 col-sm-6">
+          <label class="form-label" for="pr-from">From Date</label>
+          <input type="date" id="pr-from" name="from_date" class="form-control form-control-sm" value="{{ default_from_date }}">
+        </div>
+        <div class="col-lg-2 col-md-4 col-sm-6">
+          <label class="form-label" for="pr-to">To Date</label>
+          <input type="date" id="pr-to" name="to_date" class="form-control form-control-sm" value="{{ default_to_date }}">
+        </div>
+        <div class="col-lg-2 col-md-4 col-sm-6">
+          <label class="form-label" for="pr-shift">Select a Shift</label>
+          <select id="pr-shift" name="shift" class="form-select form-select-sm">
+            <option value="ALL">All Shifts</option>
+            <option value="1">Shift 1 · 08:00–16:30</option>
+            <option value="2">Shift 2 · 16:30–01:00</option>
+            <option value="3">Shift 3 · 01:00–08:00</option>
+          </select>
+        </div>
+        <div class="col-lg-2 col-md-4 col-sm-6">
+          <label class="form-label" for="pr-machine">Select a Machine</label>
+          <select id="pr-machine" name="machine" class="form-select form-select-sm">
+            <option value="">All</option>
+          </select>
+        </div>
+        <div class="col-lg-2 col-md-4 col-sm-6">
+          <label class="form-label" for="pr-wo">Select Work Order</label>
+          <select id="pr-wo" name="work_order" class="form-select form-select-sm">
+            <option value="">All</option>
+          </select>
+        </div>
+        <div class="col-lg-2 col-md-4 col-sm-6">
+          <label class="form-label" for="pr-emp">Select an Employee</label>
+          <select id="pr-emp" name="employee" class="form-select form-select-sm">
+            <option value="">All</option>
+          </select>
+        </div>
+        <div class="col-12 d-flex flex-wrap gap-2 mt-2">
+          <button type="button" id="pr-reset" class="btn btn-outline-secondary btn-sm">Reset</button>
+          <button type="button" id="pr-download" class="btn btn-primary btn-sm">Download</button>
+          <button type="submit" id="pr-view" class="btn btn-success btn-sm">Reportview</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="pr-error" class="alert alert-danger d-none" role="alert"></div>
+
+  <div class="card shadow-sm">
+    <div class="card-header d-flex justify-content-between align-items-center">
+      <strong id="pr-table-title">Single Day Production Quantity</strong>
+      <span id="pr-count" class="text-muted small">0 rows</span>
+    </div>
+    <div class="card-body pr-dt-body">
+      <div class="table-responsive pr-table-wrap">
+        <table class="table table-sm table-striped table-bordered w-100" id="pr-table">
+          <thead>
+            <tr>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div id="pr-empty" class="pr-empty d-none">No data for selected filters.</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/js/DataTables/datatables.min.js' %}"></script>
+<script src="{% static 'internal/js/pressmachine/reports.js' %}"></script>
+{% endblock %}

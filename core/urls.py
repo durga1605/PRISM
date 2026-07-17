@@ -69,6 +69,7 @@ from core.views.module_settings import (
 )
 from core.views.pressmachine import dashboard as pressmachine_dashboard
 from core.views.pressmachine import firststage as pressmachine_firststage
+from core.views.pressmachine import reports as pressmachine_reports
 from core.views.role_module_settings import (
     role_module_settings_list,
     role_module_settings_page,
@@ -799,6 +800,26 @@ Dashboard_OEEproject = [
         "pressmachine/firststage/approve/",
         pressmachine_firststage.first_stage_approve,
         name="first_stage_approve",
+    ),
+    path(
+        "pressmachine/reports/",
+        pressmachine_reports.press_reports_page,
+        name="press_reports_page",
+    ),
+    path(
+        "pressmachine/api/reports/filters/",
+        pressmachine_reports.press_reports_api_filters,
+        name="press_reports_api_filters",
+    ),
+    path(
+        "pressmachine/api/reports/data/",
+        pressmachine_reports.press_reports_api_data,
+        name="press_reports_api_data",
+    ),
+    path(
+        "pressmachine/api/reports/export/",
+        pressmachine_reports.press_reports_api_export,
+        name="press_reports_api_export",
     ),
 ]
 
