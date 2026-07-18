@@ -179,3 +179,42 @@
   text-align: center;
   color: #6c757d;
 }
+
+/* Chart panel (row-2 production charts) */
+.pr-chart {
+  min-height: 420px;
+  width: 100%;
+}
+
+.pr-chart-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  font-size: 0.85rem;
+  color: #495057;
+}
+
+.pr-tot b {
+  color: #212529;
+}
+
+.pr-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+}
+
+.pr-dot--planned {
+  background: #ed7d31;
+}
+
+.pr-dot--prod {
+  background: #5b9bd5;
+}
+
+.pr-dot--stroke {
+  background: #70ad47;
+}

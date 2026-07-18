@@ -1,3 +1,5 @@
+"""Inspect MongoDB collections for a plant."""
+
 import os
 import sys
 
@@ -9,6 +11,7 @@ from core.mongo_connection import get_db_connection_machine
 
 
 def inspect():
+    """Print collections and sample docs for plant 034."""
     plant_code = "034"
     print(f"--- Inspecting Plant: {plant_code} ---")
 

@@ -1,3 +1,5 @@
+"""MongoDB capacity and growth statistics report."""
+
 from datetime import datetime
 from statistics import mean
 
@@ -6,11 +8,14 @@ from pymongo import MongoClient
 
 
 class Command(BaseCommand):
+    """Print MongoDB capacity planning stats for collections."""
+
     help = "MongoDB Capacity Planning Report"
 
     MIN_DOCUMENT_COUNT = 10000
 
     def find_datetime_fields(self, document, prefix=""):
+        """Recursively find datetime field paths in a document."""
         fields = []
 
         if not isinstance(document, dict):
@@ -45,14 +50,15 @@ class Command(BaseCommand):
         return fields
 
     def format_interval(self, seconds):
+        """Format a seconds interval as human-readable text."""
 
         if seconds < 60:
             return f"{seconds:.2f} sec"
 
-        elif seconds < 3600:
+        if seconds < 3600:
             return f"{seconds / 60:.2f} min"
 
-        elif seconds < 86400:
+        if seconds < 86400:
             return f"{seconds / 3600:.2f} hr"
 
         return f"{seconds / 86400:.2f} day"
@@ -63,6 +69,7 @@ class Command(BaseCommand):
         date_field,
         sample_size=1000,
     ):
+        """Estimate mean receive interval from recent dated docs."""
         try:
 
             records = list(
@@ -111,6 +118,7 @@ class Command(BaseCommand):
         date_field,
         document_count,
     ):
+        """Estimate docs-per-day growth from oldest/newest timestamps."""
         try:
 
             oldest = collection.find_one(

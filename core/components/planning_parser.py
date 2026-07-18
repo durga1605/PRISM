@@ -4,7 +4,9 @@ Extracts: Machine Number, Planned Part No, Schedule Qty, Output/day, Dates, Tota
 """
 
 import re
-from typing import Any, Dict, List, Optional, Tuple
+import traceback
+from datetime import datetime
+from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 
@@ -58,7 +60,7 @@ def find_planning_sheet(excel_file) -> Tuple[Optional[str], Optional[int]]:
     return None, None
 
 
-def parse_machine_planning_file(
+def parse_machine_planning_file(  # pylint: disable=too-many-branches,too-many-statements
     file_path: str, planning_month: str = None, planning_year: int = None
 ) -> Tuple[Optional[List[Dict]], Dict]:
     """
@@ -85,7 +87,6 @@ def parse_machine_planning_file(
         ...
     ]
     """
-    from datetime import datetime
 
     metadata = {
         "file_path": file_path,
@@ -269,7 +270,10 @@ def parse_machine_planning_file(
                 log_traceability(
                     request=None,
                     level=2,
-                    message=f"Error parsing total qty in row {idx + header_row + 1}: {traceback.print_exc()}",
+                    message=(
+                        f"Error parsing total qty in row {idx + header_row + 1}: "
+                        f"{traceback.format_exc()}"
+                    ),
                 )
                 total_qty_check = 0
 
@@ -329,7 +333,10 @@ def parse_machine_planning_file(
                 log_traceability(
                     request=None,
                     level=2,
-                    message=f"Error parsing schedule qty in row {idx + header_row + 1}: {traceback.print_exc()}",
+                    message=(
+                        f"Error parsing schedule qty in row {idx + header_row + 1}: "
+                        f"{traceback.format_exc()}"
+                    ),
                 )
                 schedule_qty = 0
 
@@ -348,7 +355,10 @@ def parse_machine_planning_file(
                 log_traceability(
                     request=None,
                     level=2,
-                    message=f"Error parsing output day in row {idx + header_row + 1}: {traceback.print_exc()}",
+                    message=(
+                        f"Error parsing output day in row {idx + header_row + 1}: "
+                        f"{traceback.format_exc()}"
+                    ),
                 )
                 output_day = 0
 
@@ -367,7 +377,10 @@ def parse_machine_planning_file(
                 log_traceability(
                     request=None,
                     level=2,
-                    message=f"Error parsing total qty in row {idx + header_row + 1}: {traceback.print_exc()}",
+                    message=(
+                        f"Error parsing total qty in row {idx + header_row + 1}: "
+                        f"{traceback.format_exc()}"
+                    ),
                 )
                 total_qty = 0
 
@@ -388,7 +401,10 @@ def parse_machine_planning_file(
                     log_traceability(
                         request=None,
                         level=2,
-                        message=f"Error parsing date value in row {idx} for column {date_col}: {traceback.print_exc()}",
+                        message=(
+                            f"Error parsing date value in row {idx} for column "
+                            f"{date_col}: {traceback.format_exc()}"
+                        ),
                     )
 
             # Calculate correct Output_Per_Day from Date_Values if available
@@ -445,7 +461,5 @@ def parse_machine_planning_file(
     except Exception as e:
         metadata["error"] = str(e)
         metadata["status"] = "error"
-        import traceback
-
         traceback.print_exc()
         return None, metadata

@@ -55,7 +55,6 @@ def month_production_range(year: int, month: int) -> tuple[datetime, datetime]:
     Query window for a calendar month of production days.
     Feb 2026 -> 2026-02-01 08:00 IST through 2026-03-01 08:00 IST.
     """
-    _, last_day = calendar.monthrange(year, month)
     start = production_day_start(date(year, month, 1))
     if month == 12:
         end = production_day_start(date(year + 1, 1, 1))
@@ -65,14 +64,16 @@ def month_production_range(year: int, month: int) -> tuple[datetime, datetime]:
 
 
 def month_key(year: int, month: int) -> str:
+    """Format year/month as YYYY-MM."""
     return f"{year:04d}-{month:02d}"
 
 
-def parse_month_key(month_key: str) -> tuple[int, int] | None:
-    if not month_key:
+def parse_month_key(key: str) -> tuple[int, int] | None:
+    """Parse YYYY-MM into (year, month), or None if invalid."""
+    if not key:
         return None
     try:
-        year_str, month_str = month_key.split("-", 1)
+        year_str, month_str = key.split("-", 1)
         return int(year_str), int(month_str)
     except (ValueError, AttributeError):
         return None

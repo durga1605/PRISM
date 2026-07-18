@@ -1,14 +1,12 @@
 """Package/module `core.views.wipreport`."""
 
-import json
+from datetime import datetime, time
+
 from django.contrib import messages
-import traceback
-from django.shortcuts import redirect, render
 from django.http import JsonResponse
-from datetime import datetime, time, timedelta
+from django.shortcuts import redirect, render
+
 from core.mongo_connection import get_db_connection_machine
-from django.shortcuts import render
-from collections import defaultdict
 
 
 def wipreport(request):
@@ -76,91 +74,91 @@ def wipreport(request):
 
 def wipreport_filter(request):
     """Wipreport Filter."""
-    if request.method == "POST":
-        plant_code = ""
-        if not plant_code:
-            plant_code = request.session.get("plant_code")
-
-        if not plant_code:
-
-            messages.error(request, "Your session has expired. Please log in again.")
-            return redirect("signin")
-        db = get_db_connection_machine(plant_code)
-        collection = db["PCB_Trace"]
-
-        filters = {}
-        start_date = request.POST.get("start_date")
-        end_date = request.POST.get("end_date")
-        process_name = request.POST.get("process_name")
-        machine_id = request.POST.get("machine_id")
-        work_order = request.POST.get("work_order")
-        shift = (request.POST.get("shift") or "").strip()
-
-        # If user provided any non-date filter and did not provide dates, do not
-        # restrict by date so the user can see all related data for that criteria.
-        has_non_date_filter = any([process_name, machine_id, work_order, shift])
-
-        date_filter = {}
-        # Parse provided dates and set time to start/end of day
-        if start_date:
-            sd = datetime.strptime(start_date, "%Y-%m-%d")
-            date_filter["$gte"] = sd.replace(hour=0, minute=0, second=0, microsecond=0)
-        if end_date:
-            ed = datetime.strptime(end_date, "%Y-%m-%d")
-            date_filter["$lte"] = ed.replace(
-                hour=23, minute=59, second=59, microsecond=999999
-            )
-
-        # If no dates provided and no non-date filters, default to today's data
-        if not start_date and not end_date and not has_non_date_filter:
-            today = datetime.now().date()
-            date_filter["$gte"] = datetime.combine(today, time(0, 0, 0))
-            date_filter["$lte"] = datetime.combine(today, time(23, 59, 59))
-
-        # Only add timestamp filter if we have at least one bound
-        if date_filter:
-            filters["timestamp"] = date_filter
-
-        if process_name:
-            filters["process_name"] = process_name
-        if machine_id:
-            filters["machine_id"] = machine_id
-        if work_order:
-            filters["work_order"] = work_order
-        if shift:
-            filters["shift"] = shift
-
-        data = list(collection.find(filters, {"_id": 0}))
-        for item in data:
-            if isinstance(item.get("timestamp"), datetime):
-                item["timestamp"] = item["timestamp"].strftime("%Y-%m-%d %H:%M:%S")
-
-            start = _coerce_trace_datetime(item.get("start_time"))
-            completed = _coerce_trace_datetime(item.get("completed_time"))
-
-            item["start_time"] = start.strftime("%Y-%m-%d %H:%M:%S") if start else "-"
-
-            item["completed_time"] = (
-                completed.strftime("%Y-%m-%d %H:%M:%S") if completed else "-"
-            )
-
-            if start and completed:
-                diff = completed - start
-
-                total_seconds = int(diff.total_seconds())
-                hours = total_seconds // 3600
-                minutes = (total_seconds % 3600) // 60
-                seconds = total_seconds % 60
-
-                item["time_difference"] = f"{hours:02}:{minutes:02}:{seconds:02}"
-            else:
-                item["time_difference"] = "-"
-
-        # Calculate total OK qty count (ensure integer conversion)
-        total_count = sum(int(item.get("ok_qty") or 0) for item in data)
-        return JsonResponse({"wipreport": data, "total_count": total_count})
-    else:
+    if request.method != "POST":
         return JsonResponse({"error": "Invalid request"}, status=400)
+
+    plant_code = ""
+    if not plant_code:
+        plant_code = request.session.get("plant_code")
+
+    if not plant_code:
+
+        messages.error(request, "Your session has expired. Please log in again.")
+        return redirect("signin")
+    db = get_db_connection_machine(plant_code)
+    collection = db["PCB_Trace"]
+
+    filters = {}
+    start_date = request.POST.get("start_date")
+    end_date = request.POST.get("end_date")
+    process_name = request.POST.get("process_name")
+    machine_id = request.POST.get("machine_id")
+    work_order = request.POST.get("work_order")
+    shift = (request.POST.get("shift") or "").strip()
+
+    # If user provided any non-date filter and did not provide dates, do not
+    # restrict by date so the user can see all related data for that criteria.
+    has_non_date_filter = any([process_name, machine_id, work_order, shift])
+
+    date_filter = {}
+    # Parse provided dates and set time to start/end of day
+    if start_date:
+        sd = datetime.strptime(start_date, "%Y-%m-%d")
+        date_filter["$gte"] = sd.replace(hour=0, minute=0, second=0, microsecond=0)
+    if end_date:
+        ed = datetime.strptime(end_date, "%Y-%m-%d")
+        date_filter["$lte"] = ed.replace(
+            hour=23, minute=59, second=59, microsecond=999999
+        )
+
+    # If no dates provided and no non-date filters, default to today's data
+    if not start_date and not end_date and not has_non_date_filter:
+        today = datetime.now().date()
+        date_filter["$gte"] = datetime.combine(today, time(0, 0, 0))
+        date_filter["$lte"] = datetime.combine(today, time(23, 59, 59))
+
+    # Only add timestamp filter if we have at least one bound
+    if date_filter:
+        filters["timestamp"] = date_filter
+
+    if process_name:
+        filters["process_name"] = process_name
+    if machine_id:
+        filters["machine_id"] = machine_id
+    if work_order:
+        filters["work_order"] = work_order
+    if shift:
+        filters["shift"] = shift
+
+    data = list(collection.find(filters, {"_id": 0}))
+    for item in data:
+        if isinstance(item.get("timestamp"), datetime):
+            item["timestamp"] = item["timestamp"].strftime("%Y-%m-%d %H:%M:%S")
+
+        start = _coerce_trace_datetime(item.get("start_time"))
+        completed = _coerce_trace_datetime(item.get("completed_time"))
+
+        item["start_time"] = start.strftime("%Y-%m-%d %H:%M:%S") if start else "-"
+
+        item["completed_time"] = (
+            completed.strftime("%Y-%m-%d %H:%M:%S") if completed else "-"
+        )
+
+        if start and completed:
+            diff = completed - start
+
+            total_seconds = int(diff.total_seconds())
+            hours = total_seconds // 3600
+            minutes = (total_seconds % 3600) // 60
+            seconds = total_seconds % 60
+
+            item["time_difference"] = f"{hours:02}:{minutes:02}:{seconds:02}"
+        else:
+            item["time_difference"] = "-"
+
+    # Calculate total OK qty count (ensure integer conversion)
+    total_count = sum(int(item.get("ok_qty") or 0) for item in data)
+    return JsonResponse({"wipreport": data, "total_count": total_count})
 
 
 def _coerce_trace_datetime(value):

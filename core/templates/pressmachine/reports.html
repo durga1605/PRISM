@@ -13,6 +13,7 @@
   <div class="pr-header">
     <div>
       <h3 class="pr-title">Production Reports</h3>
+      <p class="pr-subtitle">Row 1 = reports · Row 2 = charts</p>
     </div>
     <span id="pr-status" class="pr-status">Ready</span>
   </div>
@@ -49,22 +50,22 @@
 
   <ul class="nav nav-pills pr-sub-tabs mb-3" id="prSubTabs" role="tablist">
     <li class="nav-item">
-      <button class="nav-link active" type="button" data-report="production_single_day">Single Day Production Quantity Report</button>
+      <button class="nav-link active" type="button" data-report="production_single_day">Single Day Production Quantity Chart</button>
     </li>
     <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_part_stroke">Part Wise Stroke Report</button>
+      <button class="nav-link" type="button" data-report="production_part_stroke">Part Wise Stroke Chart</button>
     </li>
     <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_part_date">Part Qty Date Wise Report</button>
+      <button class="nav-link" type="button" data-report="production_part_date">Part Qty Date Wise Chart</button>
     </li>
     <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_machine_part">Machine Part Wise Report</button>
+      <button class="nav-link" type="button" data-report="production_machine_part">Machine Part Wise Chart</button>
     </li>
     <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_part_spm">Part SPM Report</button>
+      <button class="nav-link" type="button" data-report="production_part_spm">Part SPM Chart</button>
     </li>
     <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_hour_stroke">Part Qty Hour Wise Stroke</button>
+      <button class="nav-link" type="button" data-report="production_hour_stroke">Part Qty Hour Wise Stroke Chart</button>
     </li>
   </ul>
 
@@ -117,9 +118,22 @@
 
   <div id="pr-error" class="alert alert-danger d-none" role="alert"></div>
 
-  <div class="card shadow-sm">
+  <!-- Chart view (Production sub-tabs / row 2) -->
+  <div class="card shadow-sm" id="pr-chart-card">
+    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <strong id="pr-chart-title">Single Day Production Quantity Chart</strong>
+      <div class="pr-chart-totals" id="pr-chart-totals"></div>
+    </div>
+    <div class="card-body">
+      <div id="pr-chart" class="pr-chart"></div>
+      <div id="pr-chart-empty" class="pr-empty d-none">No data for selected filters.</div>
+    </div>
+  </div>
+
+  <!-- Table view (main row reports) -->
+  <div class="card shadow-sm d-none" id="pr-table-card">
     <div class="card-header d-flex justify-content-between align-items-center">
-      <strong id="pr-table-title">Single Day Production Quantity</strong>
+      <strong id="pr-table-title">Report</strong>
       <span id="pr-count" class="text-muted small">0 rows</span>
     </div>
     <div class="card-body pr-dt-body">
@@ -142,5 +156,7 @@
 {% block page_scripts %}
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/js/DataTables/datatables.min.js' %}"></script>
+<script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
+<script src="{% static 'assets/plugin/js/highcharts/exporting.js' %}"></script>
 <script src="{% static 'internal/js/pressmachine/reports.js' %}"></script>
 {% endblock %}

@@ -1,5 +1,7 @@
 """Package/module `core.views.revtracereport`."""
+
 from django.shortcuts import render
+
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
 
@@ -81,7 +83,7 @@ def reverse_traceability_view(request):
     return render(request, "Reversetraceability/revtracereport.html", context)
 
 
-def process_traceability_recursive(
+def process_traceability_recursive(  # pylint: disable=too-many-arguments
     code, pre_packing_col, assembly_col, pcb_trace_col, packing_col, visited_codes=None
 ):
     """Process Traceability Recursive."""

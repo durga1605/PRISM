@@ -1,3 +1,6 @@
+"""Furnace dashboard views and telemetry helpers."""
+# pylint: disable=too-many-lines
+
 import calendar
 import json
 import re
@@ -244,14 +247,14 @@ def _doc_chart_ms(doc):
         if ts is not None:
             return ts
     for key in ("timestamp_ist", "timestamp"):
-        ts = _to_chart_timestamp(doc.get(key), source_is_ist=(key == "timestamp_ist"))
+        ts = _to_chart_timestamp(doc.get(key), source_is_ist=key == "timestamp_ist")
         if ts is not None:
             return ts
     msg = doc.get("message")
     if isinstance(msg, dict):
         for key in ("timestamp_ist", "timestamp"):
             ts = _to_chart_timestamp(
-                msg.get(key), source_is_ist=(key == "timestamp_ist")
+                msg.get(key), source_is_ist=key == "timestamp_ist"
             )
             if ts is not None:
                 return ts
@@ -292,8 +295,7 @@ def _shift_range_from_dates(start_date, end_date):
         range_end = datetime.combine(end_date, time(SHIFT_START_HOUR, 0, 0), tzinfo=IST)
 
     now_ist = datetime.now(IST)
-    if range_end > now_ist:
-        range_end = now_ist
+    range_end = min(range_end, now_ist)
     if range_start >= range_end:
         return None, None
     return range_start, range_end
@@ -337,13 +339,13 @@ def _doc_in_time_range(doc, range_start, range_end):
         if ts and range_start <= ts < range_end:
             return True
     for key in ("timestamp", "timestamp_ist"):
-        ts = _parse_timestamp(doc.get(key), source_is_ist=(key == "timestamp_ist"))
+        ts = _parse_timestamp(doc.get(key), source_is_ist=key == "timestamp_ist")
         if ts and range_start <= ts < range_end:
             return True
     msg = doc.get("message")
     if isinstance(msg, dict):
         for key in ("timestamp", "timestamp_ist"):
-            ts = _parse_timestamp(msg.get(key), source_is_ist=(key == "timestamp_ist"))
+            ts = _parse_timestamp(msg.get(key), source_is_ist=key == "timestamp_ist")
             if ts and range_start <= ts < range_end:
                 return True
     return False
@@ -386,13 +388,13 @@ def _timestamp_from_doc(doc):
         if ts:
             return ts
     for key in ("timestamp_ist", "timestamp"):
-        ts = _parse_timestamp(doc.get(key), source_is_ist=(key == "timestamp_ist"))
+        ts = _parse_timestamp(doc.get(key), source_is_ist=key == "timestamp_ist")
         if ts:
             return ts
     msg = doc.get("message")
     if isinstance(msg, dict):
         for key in ("timestamp_ist", "timestamp"):
-            ts = _parse_timestamp(msg.get(key), source_is_ist=(key == "timestamp_ist"))
+            ts = _parse_timestamp(msg.get(key), source_is_ist=key == "timestamp_ist")
             if ts:
                 return ts
     return None
@@ -748,7 +750,6 @@ def _scan_recent_docs(collection, limit=12000, max_time_ms=25000):
 def _scan_machine_docs(collection, machine_id, limit=2500, max_time_ms=15000):
     """Fetch recent docs for one SQF — topic-filtered when possible (faster)."""
     machine_id = _normalize_machine_id(machine_id)
-    topics = list(_machine_topics(machine_id))
     projection = _doc_projection()
     seen_ids = set()
     docs = []
@@ -802,7 +803,7 @@ def _scan_machine_docs(collection, machine_id, limit=2500, max_time_ms=15000):
     return _scan_recent_docs(collection, limit=limit, max_time_ms=max_time_ms)
 
 
-def _scan_machine_docs_in_range(
+def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
     collection,
     machine_id,
     range_start,
@@ -812,9 +813,7 @@ def _scan_machine_docs_in_range(
 ):
     """Fetch SQF docs whose timestamps fall in [range_start, range_end)."""
     machine_id = _normalize_machine_id(machine_id)
-    topics = list(_machine_topics(machine_id))
     projection = _doc_projection()
-    time_clause = _time_range_or_clause(range_start, range_end)
     seen_ids = set()
     docs = []
 
@@ -982,7 +981,7 @@ def _extract_latest_from_scan(docs, tag_names, machine_id=None, topics=None):
     return results
 
 
-def _build_trends_from_scan(
+def _build_trends_from_scan(  # pylint: disable=too-many-arguments
     docs,
     tag_variants,
     limit=50,
@@ -1092,7 +1091,7 @@ def _find_latest_records(collection, tag_names, machine_id=None, max_time_ms=250
         return _extract_latest_from_scan(
             docs, tag_names, machine_id=machine_id, topics=topics
         )
-    except Exception as exc:
+    except Exception:
         return {}
 
 
@@ -1183,7 +1182,7 @@ def furnace_dashboard(request):
 
 
 @csrf_exempt
-def furnace_dashboard_data(request):
+def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
     """
     AJAX endpoint to fetch latest furnace data and historical trends.
     Returns JSON data for updating the dashboard.
@@ -1530,11 +1529,13 @@ def furnace_dashboard_data(request):
 
 
 def energy_monitoring(request):
+    """Render furnace energy monitoring page."""
     plant_code = get_plant_code(request)
     return render(request, "Furnace/energy_monitoring.html", {"plant_code": plant_code})
 
 
 def charge_analysis(request):
+    """Render furnace charge analysis page."""
     plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
     default_month = _current_month_key_ist()
     return render(
@@ -1548,6 +1549,7 @@ def charge_analysis(request):
 
 
 def loading_time_analysis(request):
+    """Render furnace loading time analysis page."""
     plant_code = get_plant_code(request)
     return render(
         request, "Furnace/loading_time_analysis.html", {"plant_code": plant_code}
@@ -1555,6 +1557,7 @@ def loading_time_analysis(request):
 
 
 def cycle_time_analysis(request):
+    """Render furnace cycle time analysis page."""
     plant_code = get_plant_code(request)
     return render(
         request, "Furnace/cycle_time_analysis.html", {"plant_code": plant_code}
@@ -1781,6 +1784,7 @@ def _classify_charge_doc(doc, opc_collection, config):
 
 @csrf_exempt
 def furnace_energy_data(request):
+    """Return furnace energy monitoring JSON data."""
     plant_code = get_plant_code(request)
     try:
         db = get_db_connection_machine(plant_code)
@@ -1793,6 +1797,7 @@ def furnace_energy_data(request):
 
 @csrf_exempt
 def furnace_charge_data(request):
+    """Return furnace charge analysis JSON data."""
     plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
     if not plant_code:
         return JsonResponse({"error": "Invalid plant code"}, status=400)
@@ -1916,6 +1921,7 @@ def furnace_charge_data(request):
 
 @csrf_exempt
 def furnace_loading_data(request):
+    """Return furnace loading time JSON data."""
     plant_code = get_plant_code(request)
     try:
         db = get_db_connection_machine(plant_code)
@@ -1928,6 +1934,7 @@ def furnace_loading_data(request):
 
 @csrf_exempt
 def furnace_cycle_data(request):
+    """Return furnace cycle time JSON data."""
     plant_code = get_plant_code(request)
     try:
         db = get_db_connection_machine(plant_code)

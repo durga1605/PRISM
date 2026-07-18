@@ -1,4 +1,5 @@
 """Package/module `core.views.tool_calibration`."""
+# pylint: disable=too-many-lines
 
 import json
 import os
@@ -184,7 +185,10 @@ def tool_fixture_master_list(request):
                 log_traceability(
                     request=None,
                     level=2,
-                    message=f"Invalid date format for start_date or end_date: {start_date_str}, {end_date_str}",
+                    message=(
+                        "Invalid date format for start_date or end_date: "
+                        f"{start_date_str}, {end_date_str}"
+                    ),
                 )
         if part_filter:
             query["part_no"] = {"$regex": part_filter, "$options": "i"}
@@ -274,7 +278,7 @@ def tool_entry_page(request, tool_number):
     if request.method == "POST":
 
         qty = int(request.POST.get("production_qty"))
-        date = request.POST.get("production_date")
+        production_date = request.POST.get("production_date")
 
         tool = col.find_one({"tool_number": tool_number})
 
@@ -289,7 +293,7 @@ def tool_entry_page(request, tool_number):
 
         entry = {
             "qty": qty,
-            "date": datetime.strptime(date, "%Y-%m-%d"),
+            "date": datetime.strptime(production_date, "%Y-%m-%d"),
             "created_at": datetime.utcnow(),
         }
 
@@ -549,6 +553,8 @@ def update_service(request):
 
         return JsonResponse({"status": "success"})
 
+    return JsonResponse({"status": "error", "msg": "Method not allowed"}, status=405)
+
 
 @block_if_readonly_view
 def delete_service(request):
@@ -563,6 +569,8 @@ def delete_service(request):
         col.delete_one({"_id": ObjectId(service_id)})
 
         return JsonResponse({"status": "deleted"})
+
+    return JsonResponse({"status": "error", "msg": "Method not allowed"}, status=405)
 
 
 @block_if_readonly_view
@@ -580,6 +588,8 @@ def update_comment(request):
 
         return JsonResponse({"status": "updated"})
 
+    return JsonResponse({"status": "error", "msg": "Method not allowed"}, status=405)
+
 
 @block_if_readonly_view
 def delete_comment(request):
@@ -594,6 +604,7 @@ def delete_comment(request):
 
         return JsonResponse({"status": "deleted"})
 
+    return JsonResponse({"status": "error", "msg": "Method not allowed"}, status=405)
 
 def calibration_list_by_status(request, status):
     """Calibration List By Status."""
@@ -914,7 +925,7 @@ def approve_calibration(request):
 
 
 @block_if_readonly_view
-def tool_fixture_master_edit(request, id):
+def tool_fixture_master_edit(request, record_id):
     """Tool Fixture Master Edit."""
     plant_code = request.session.get("plant_code")
 
@@ -926,7 +937,7 @@ def tool_fixture_master_edit(request, id):
     col = db["tool_fixture_master"]
     vendor_col = db["vendors_master"]
 
-    tool = col.find_one({"_id": ObjectId(id)})
+    tool = col.find_one({"_id": ObjectId(record_id)})
     if not tool:
         messages.error(request, "Tool not found")
         return redirect("tool_fixture_master_list")
@@ -967,15 +978,17 @@ def tool_fixture_master_edit(request, id):
 
         except Exception:
             messages.error(request, "Invalid date format")
-            return redirect("tool_fixture_master_edit", id=id)
+            return redirect("tool_fixture_master_edit", record_id=record_id)
 
         next_date = (
             last_date_obj + relativedelta(months=int(months)) if months else None
         )
 
-        if col.find_one({"tool_number": tool_number, "_id": {"$ne": ObjectId(id)}}):
+        if col.find_one(
+            {"tool_number": tool_number, "_id": {"$ne": ObjectId(record_id)}}
+        ):
             messages.error(request, "Tool number already exists.")
-            return redirect("tool_fixture_master_edit", id=id)
+            return redirect("tool_fixture_master_edit", record_id=record_id)
 
         # =======================
         # FILE UPLOAD (optional)
@@ -1016,7 +1029,7 @@ def tool_fixture_master_edit(request, id):
         # UPDATE MONGO
         # =======================
         col.update_one(
-            {"_id": ObjectId(id)},
+            {"_id": ObjectId(record_id)},
             {"$set": update_data},
         )
 
@@ -1050,7 +1063,6 @@ def tool_dashboard(request):
     IST = ZoneInfo("Asia/Kolkata")
 
     tools = list(tool_col.find())
-    calibrations = list(calib_col.find())
 
     # ================= TOOL AND FIXTURE COUNTS =================
     tool_count = sum(1 for t in tools if t.get("type", "").upper() == "TOOL")

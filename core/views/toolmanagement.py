@@ -1,7 +1,6 @@
 """Module for tool management, tool reporting, and tool assembly."""
 
 from datetime import datetime
-from urllib import request
 
 from bson import ObjectId
 from django.contrib import messages
@@ -98,9 +97,11 @@ def add_parent_tool(request):
 
         return redirect("parent_table")
 
+    return redirect("parent_table")
 
+    
 @mongo_login_required
-def update_parent_tool(request, id):
+def update_parent_tool(request, record_id):
     """Update Parent Tool."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -116,7 +117,7 @@ def update_parent_tool(request, id):
         ]
 
         parent_collection.update_one(
-            {"_id": ObjectId(id)},
+            {"_id": ObjectId(record_id)},
             {
                 "$set": {
                     "name": request.POST.get("name"),
@@ -129,13 +130,13 @@ def update_parent_tool(request, id):
 
         # Reset all children parent reference
         child_collection.update_many(
-            {"parent_id": ObjectId(id)}, {"$set": {"parent_id": None}}
+            {"parent_id": ObjectId(record_id)}, {"$set": {"parent_id": None}}
         )
 
         # Set new children
         if child_ids:
             child_collection.update_many(
-                {"_id": {"$in": child_ids}}, {"$set": {"parent_id": ObjectId(id)}}
+                {"_id": {"$in": child_ids}}, {"$set": {"parent_id": ObjectId(record_id)}}
             )
 
         messages.success(request, "Parent Tool Updated Successfully!")
@@ -189,7 +190,7 @@ def assemble_parent(request, parent_id):
 
 
 @mongo_login_required
-def assemble_parent_tool(request, id):
+def assemble_parent_tool(request, record_id):
     """Assemble Parent Tool."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -203,14 +204,14 @@ def assemble_parent_tool(request, id):
 
         history_col.insert_one(
             {
-                "parent_id": ObjectId(id),
+                "parent_id": ObjectId(record_id),
                 "barcode": barcode,
                 "assembled_at": datetime.now(),
             }
         )
 
         parent_col.update_one(
-            {"_id": ObjectId(id)},
+            {"_id": ObjectId(record_id)},
             {
                 "$inc": {"tool_count": 1},
                 "$set": {"status": "assembled", "updated_at": datetime.now()},
@@ -284,9 +285,11 @@ def add_child_tool(request):
 
         return redirect("child_table")
 
+    return redirect("child_table")
+
 
 @mongo_login_required
-def update_child_tool(request, id):
+def update_child_tool(request, record_id):
     """Update Child Tool."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -295,7 +298,7 @@ def update_child_tool(request, id):
 
     if request.method == "POST":
         collection.update_one(
-            {"_id": ObjectId(id)},
+            {"_id": ObjectId(record_id)},
             {
                 "$set": {
                     "name": request.POST.get("name"),
@@ -330,7 +333,7 @@ def delete_child_tool(request, child_id):
 
 
 @mongo_login_required
-def add_child_item(request, id):
+def add_child_item(request, record_id):
     """Add Child Item."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -340,7 +343,7 @@ def add_child_item(request, id):
         collection.insert_one(
             {
                 "type": "item",
-                "parent_id": id,
+                "parent_id": record_id,
                 "name": request.POST.get("name"),
                 "description": request.POST.get("description"),
                 "barcode": request.POST.get("barcode"),
@@ -353,17 +356,17 @@ def add_child_item(request, id):
         )
         messages.success(request, "Item Added Successfully!")
 
-    return redirect("child_items", id=id)
+    return redirect("child_items", record_id=record_id)
 
 
 @mongo_login_required
-def update_child_item(request, id):
+def update_child_item(request, record_id):
     """Update Child Item."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_child_items"]
 
-    item = collection.find_one({"_id": ObjectId(id)})
+    item = collection.find_one({"_id": ObjectId(record_id)})
     parent_id = item.get("parent_id")
 
     if request.method == "POST":
@@ -371,7 +374,7 @@ def update_child_item(request, id):
         used = item.get("used_life_time", 0)
 
         collection.update_one(
-            {"_id": ObjectId(id)},
+            {"_id": ObjectId(record_id)},
             {
                 "$set": {
                     "name": request.POST.get("name"),
@@ -386,11 +389,11 @@ def update_child_item(request, id):
 
         messages.success(request, "Item Updated Successfully!")
 
-    return redirect("child_items", id=parent_id)
+    return redirect("child_items", record_id=parent_id)
 
 
 @mongo_login_required
-def child_items_view(request, id):
+def child_items_view(request, record_id):
     """Child Items View."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -399,7 +402,7 @@ def child_items_view(request, id):
     item_collection = db["tool_management_child_items"]
 
     # ✅ Get child tool from master collection
-    child_tool = master_collection.find_one({"_id": ObjectId(id)})
+    child_tool = master_collection.find_one({"_id": ObjectId(record_id)})
 
     if not child_tool:
         return redirect("child_table")  # Safety check
@@ -407,7 +410,7 @@ def child_items_view(request, id):
     child_tool["id"] = str(child_tool["_id"])
 
     # ✅ Get items from item collection
-    items = list(item_collection.find({"parent_id": id}))
+    items = list(item_collection.find({"parent_id": record_id}))
 
     for i in items:
         i["id"] = str(i["_id"])
@@ -439,20 +442,20 @@ def child_items_view(request, id):
 
 
 @mongo_login_required
-def delete_child_item(request, id):
+def delete_child_item(request, record_id):
     """Delete Child Item."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_child_items"]
 
-    item = collection.find_one({"_id": ObjectId(id)})
+    item = collection.find_one({"_id": ObjectId(record_id)})
     parent_id = item.get("parent_id")
 
-    collection.delete_one({"_id": ObjectId(id)})
+    collection.delete_one({"_id": ObjectId(record_id)})
 
     messages.success(request, "Item Deleted Successfully!")
 
-    return redirect("child_items", id=parent_id)
+    return redirect("child_items", record_id=parent_id)
 
 
 @mongo_login_required
@@ -518,9 +521,11 @@ def add_coil(request):
 
         return redirect("coil_table")
 
+    return redirect("coil_table")
+
 
 @mongo_login_required
-def update_coil(request, id):
+def update_coil(request, record_id):
     """Update Coil."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -528,7 +533,7 @@ def update_coil(request, id):
 
     if request.method == "POST":
         collection.update_one(
-            {"_id": ObjectId(id)},
+            {"_id": ObjectId(record_id)},
             {
                 "$set": {
                     "name": request.POST.get("name"),
@@ -556,7 +561,7 @@ def delete_coil(request, coil_id):
 
 
 @mongo_login_required
-def coil_items_view(request, id):
+def coil_items_view(request, record_id):
     """Coil Items View."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -565,7 +570,7 @@ def coil_items_view(request, id):
     item_collection = db["tool_management_coil_items"]
 
     # ✅ Get coil from master
-    coil = master_collection.find_one({"_id": ObjectId(id)})
+    coil = master_collection.find_one({"_id": ObjectId(record_id)})
 
     if not coil:
         return redirect("coil_table")
@@ -573,7 +578,7 @@ def coil_items_view(request, id):
     coil["id"] = str(coil["_id"])
 
     # ✅ Get items under this coil
-    items = list(item_collection.find({"parent_id": id}))
+    items = list(item_collection.find({"parent_id": record_id}))
 
     for i in items:
         i["id"] = str(i["_id"])
@@ -596,7 +601,7 @@ def coil_items_view(request, id):
 
 
 @mongo_login_required
-def add_coil_item(request, id):
+def add_coil_item(request, record_id):
     """Add Coil Item."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -608,7 +613,7 @@ def add_coil_item(request, id):
         collection.insert_one(
             {
                 "type": "coil_item",
-                "parent_id": id,
+                "parent_id": record_id,
                 "name": request.POST.get("name"),
                 "description": request.POST.get("description"),
                 "barcode": request.POST.get("barcode"),
@@ -622,17 +627,17 @@ def add_coil_item(request, id):
 
         messages.success(request, "Coil Item Added Successfully!")
 
-    return redirect("coil_items", id=id)
+    return redirect("coil_items", record_id=record_id)
 
 
 @mongo_login_required
-def update_coil_item(request, id):
+def update_coil_item(request, record_id):
     """Update Coil Item."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_coil_items"]
 
-    item = collection.find_one({"_id": ObjectId(id)})
+    item = collection.find_one({"_id": ObjectId(record_id)})
     parent_id = item.get("parent_id")
 
     if request.method == "POST":
@@ -640,7 +645,7 @@ def update_coil_item(request, id):
         used = item.get("used_life_time", 0)
 
         collection.update_one(
-            {"_id": ObjectId(id)},
+            {"_id": ObjectId(record_id)},
             {
                 "$set": {
                     "name": request.POST.get("name"),
@@ -655,28 +660,28 @@ def update_coil_item(request, id):
 
         messages.success(request, "Coil Item Updated Successfully!")
 
-    return redirect("coil_items", id=parent_id)
+    return redirect("coil_items", record_id=parent_id)
 
 
 @mongo_login_required
-def delete_coil_item(request, id):
+def delete_coil_item(request, record_id):
     """Delete Coil Item."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
     collection = db["tool_management_coil_items"]
 
-    item = collection.find_one({"_id": ObjectId(id)})
+    item = collection.find_one({"_id": ObjectId(record_id)})
     parent_id = item.get("parent_id")
 
-    collection.delete_one({"_id": ObjectId(id)})
+    collection.delete_one({"_id": ObjectId(record_id)})
 
     messages.success(request, "Coil Item Deleted Successfully!")
 
-    return redirect("coil_items", id=parent_id)
+    return redirect("coil_items", record_id=parent_id)
 
 
 @mongo_login_required
-def parent_assemble_view(request, id):
+def parent_assemble_view(request, record_id):
     """Parent Assemble View."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
@@ -685,7 +690,7 @@ def parent_assemble_view(request, id):
     child_col = db["tool_management_child_master"]
     item_col = db["tool_management_child_items"]
 
-    parent = parent_col.find_one({"_id": ObjectId(id)})
+    parent = parent_col.find_one({"_id": ObjectId(record_id)})
     parent["id"] = str(parent["_id"])
 
     children = list(child_col.find({"_id": {"$in": parent.get("child_ids", [])}}))

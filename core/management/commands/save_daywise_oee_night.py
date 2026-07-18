@@ -1,9 +1,13 @@
+"""Management command to save night-segment daywise OEE."""
+
 from django.core.management.base import BaseCommand
 
 from core.tasks import run_daywise_oee
 
 
 class Command(BaseCommand):
+    """Save night (00:00–07:55 IST) OEE segment and full summary."""
+
     help = (
         "Save night segment (00:00-07:55 IST) and full 08:00-08:00 summary for the report. "
         "Schedule at 07:55 IST."

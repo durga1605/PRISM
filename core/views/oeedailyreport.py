@@ -40,7 +40,7 @@ def _default_yesterday_str():
 
 def _normalize_filter_dates(start_date, end_date):
     """Default Yesterday Str."""
-    """If user picks today for both ends, show yesterday's business day."""
+    # If user picks today for both ends, show yesterday's business day.
     today_str = datetime.now(ist).strftime("%Y-%m-%d")
     if start_date == today_str and end_date == today_str:
         yesterday_str = _default_yesterday_str()

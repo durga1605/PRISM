@@ -13,23 +13,13 @@ from django.views.decorators.csrf import csrf_exempt
 
 from core.mongo_connection import get_db_connection_machine
 
-from .dashboard import (
-    IST,
-    _get_sqf_collection,
-    _machine_tag_queries,
-    _machine_topic_query,
-    get_plant_code,
-)
-from .utilization_calculator import (
-    DEFAULT_GAP_MINUTES,
-    FURNACE_LABELS,
-    calc_month_utilization,
-    label_to_machine_id,
-    machine_id_to_label,
-    month_key,
-    month_production_range,
-    parse_month_key,
-)
+from .dashboard import (IST, _get_sqf_collection, _machine_tag_queries,
+                        _machine_topic_query, get_plant_code)
+from .utilization_calculator import (DEFAULT_GAP_MINUTES, FURNACE_LABELS,
+                                     calc_month_utilization,
+                                     label_to_machine_id, machine_id_to_label,
+                                     month_key, month_production_range,
+                                     parse_month_key)
 
 # Hour-bucket agg is much faster than per-minute and still covers full past days.
 _MONTH_AGG_MAX_TIME_MS = 25000
@@ -50,6 +40,7 @@ def _rolling_month_keys(count: int = 12, anchor: datetime | None = None) -> list
 
 
 def utilization_analysis_view(request):
+    """Render furnace utilization analysis page."""
     plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
     now_ist = datetime.now(IST)
     return render(
@@ -97,7 +88,7 @@ def _expand_hour_to_minutes(
     return added
 
 
-def _agg_hours_for_range(
+def _agg_hours_for_range(  # pylint: disable=too-many-arguments
     collection,
     match_query: dict,
     range_start: datetime,
@@ -215,7 +206,7 @@ def _month_label(month_key_str: str) -> str:
     return f"{calendar.month_name[month]} {year}"
 
 
-def _build_machine_payload(
+def _build_machine_payload(  # pylint: disable=too-many-arguments
     collection,
     machine_label: str,
     year: int,
@@ -225,8 +216,7 @@ def _build_machine_payload(
 ) -> dict:
     machine_id = label_to_machine_id(machine_label)
     range_start, range_end = month_production_range(year, month)
-    if range_end > now_ist:
-        range_end = now_ist
+    range_end = min(range_end, now_ist)
 
     timestamps = fetch_machine_timestamps(
         collection, machine_id, range_start, range_end

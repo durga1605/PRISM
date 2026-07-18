@@ -113,7 +113,10 @@ def prepackingreport_filter(request):
         log_traceability(
             request=None,
             level=2,
-            message=f"Invalid date/time format in filter: {startdate} {starttime}, {enddate} {endtime}",
+            message=(
+                "Invalid date/time format in filter: "
+                f"{startdate} {starttime}, {enddate} {endtime}"
+            ),
         )
 
     #  Default → today

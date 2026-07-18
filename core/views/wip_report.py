@@ -1,10 +1,12 @@
 """Package/module `core.views.wip_report`."""
 
-from django.shortcuts import redirect, render
+from datetime import datetime, timedelta
+
 from django.contrib import messages
 from django.http import JsonResponse
+from django.shortcuts import redirect, render
+
 from core.mongo_connection import get_db_connection_machine
-from datetime import datetime, timedelta
 
 
 def wip_report(request):
@@ -90,8 +92,8 @@ def wip_report(request):
 def wip_report_detail(request):
     """
     Renders the WIP Detailed Report with part-level data aggregated from machine data.
-    Columns: date, part name, process name, planned qty FG, production qty FG, production qty wip in,
-    planned qty (machines), rework qty, rejection qty
+    Columns: date, part name, process name, planned qty FG, production qty FG,
+    production qty wip in, planned qty (machines), rework qty, rejection qty
     """
     plant_code = request.session.get("plant_code")
     if not plant_code:

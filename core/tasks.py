@@ -1,3 +1,5 @@
+"""Celery tasks for OEE, WIP daily saves, and mail jobs."""
+
 import traceback
 from datetime import date, datetime
 from datetime import time as dtime
@@ -587,17 +589,8 @@ def run_wip_daily(business_date_override=None):
             # Collections
             trace_collection = db["PCB_Trace"]
             cost_collection = db["PMS_partcosting"]
-            planning_collection = db["PMS_timing_sprocket_planning"]
             pre_packing_collection = db["pre_packing"]
             packing_trace_collection = db["Packing_Trace"]
-
-            # Get month/year for planning query
-            month_abbrev = business_day.strftime("%b").upper()
-            month_full = business_day.strftime("%B")
-            year = business_day.year
-
-            # Get all machines
-            all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
 
             # ===== Calculate metrics =====
 
@@ -640,7 +633,6 @@ def run_wip_daily(business_date_override=None):
             production_data = list(trace_collection.aggregate(production_pipeline))
 
             # Calculate totals
-            total_work_order = sum(item["work_order_count"] for item in production_data)
             total_rejected = sum(item["rejected_count"] for item in production_data)
             total_production = sum(item["production_count"] for item in production_data)
             total_part_count = len(production_data)
@@ -926,6 +918,7 @@ def run_wip_daily(business_date_override=None):
 
 @shared_task()
 def save_wip_daily(self):
+    """Celery wrapper: run WIP daily save."""
     return run_wip_daily()
 
 
@@ -1537,6 +1530,7 @@ def _send_mail_api(payload):
 
 @shared_task
 def save_data_task():
+    """Insert a test document into MongoDB via Celery."""
     db = get_db_connection_machine("041")
     collection = db["test_data"]
 
@@ -1547,6 +1541,7 @@ def save_data_task():
 
 @shared_task()
 def run_tool_calibration_overdue_mail():
+    """Send overdue tool-calibration reminder mails per plant."""
     ist = ZoneInfo("Asia/Kolkata")
     today = datetime.now(ist).date()
     sent, failed = [], []

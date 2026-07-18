@@ -1,5 +1,7 @@
 """Package/module `core.views.planning`."""
 
+# pylint: disable=too-many-lines
+
 import calendar
 import json
 import os
@@ -13,7 +15,7 @@ from bson import ObjectId
 from django.conf import settings
 from django.contrib import messages
 from django.core.files.storage import FileSystemStorage
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
@@ -79,7 +81,7 @@ def _is_admin_user(request):
 
 def _validate_machine_plan_required_columns(
     file_path, planning_month=None, planning_year=None
-):
+):  # pylint: disable=too-many-statements
     """Validate Machine Plan Required Columns."""
     required_text_fields = {
         "SLNo": ["slno", "sl.no", "sl no"],
@@ -249,7 +251,7 @@ def _is_row_planned_for_target(row, target_day, target_month_title):
 
     for date_item in dates_list:
         date_str = str(date_item).strip()
-        if str(target_day) == date_str.split("-")[0]:
+        if str(target_day) == date_str.split("-", maxsplit=1)[0]:
             return True
     return False
 
@@ -366,7 +368,7 @@ def planning_view(request):
 
 
 @require_POST
-def upload_planning_file(request):
+def upload_planning_file(request):  # pylint: disable=too-many-statements
     """
     Handle Excel file upload and processing for timing sprocket capacity planning.
     """
@@ -437,7 +439,10 @@ def upload_planning_file(request):
             return JsonResponse(
                 {
                     "status": False,
-                    "message": f"Plan already uploaded for {planning_month}-{planning_year}. Uploaded file: {existing_doc.get('filename', '-')}",
+                    "message": (
+                        f"Plan already uploaded for {planning_month}-{planning_year}. "
+                        f"Uploaded file: {existing_doc.get('filename', '-')}"
+                    ),
                 }
             )
 
@@ -497,7 +502,10 @@ def upload_planning_file(request):
                 return JsonResponse(
                     {
                         "status": False,
-                        "message": "No valid data found in the Excel file. Please check the file format.",
+                        "message": (
+                            "No valid data found in the Excel file. "
+                            "Please check the file format."
+                        ),
                         "debug": {
                             "sheets": sheet_names,
                             "detected_sheet": metadata.get("detected_sheet"),
@@ -835,8 +843,6 @@ def get_planning_data(request, planning_id):
         planning_collection = db["PMS_timing_sprocket_planning"]
 
         # Convert string ID to ObjectId
-        from bson import ObjectId
-
         obj_id = ObjectId(planning_id)
 
         planning_doc = planning_collection.find_one({"_id": obj_id})
@@ -914,8 +920,6 @@ def delete_planning_data(request):
         planning_collection = db["PMS_timing_sprocket_planning"]
 
         # Convert string ID to ObjectId
-        from bson import ObjectId
-
         obj_id = ObjectId(planning_id)
 
         result = planning_collection.delete_one({"_id": obj_id})
@@ -924,8 +928,7 @@ def delete_planning_data(request):
             return JsonResponse(
                 {"status": True, "message": "Planning data deleted successfully"}
             )
-        else:
-            return JsonResponse({"status": False, "message": "Planning data not found"})
+        return JsonResponse({"status": False, "message": "Planning data not found"})
 
     except Exception as e:
         return JsonResponse({"status": False, "message": str(e)})
@@ -958,8 +961,6 @@ def update_planning_row(request):
 
         planning_collection = db["PMS_timing_sprocket_planning"]
 
-        from bson import ObjectId
-
         obj_id = ObjectId(planning_id)
 
         # Update the specific field in the data array
@@ -971,14 +972,13 @@ def update_planning_row(request):
 
         if result.modified_count > 0:
             return JsonResponse({"status": True, "message": "Updated successfully"})
-        else:
-            return JsonResponse({"status": False, "message": "Update failed"})
+        return JsonResponse({"status": False, "message": "Update failed"})
 
     except Exception as e:
         return JsonResponse({"status": False, "message": str(e)})
 
 
-def get_planning_filter(request):
+def get_planning_filter(request):  # pylint: disable=too-many-statements
     """
     Get filtered planning data based on date range, machine, or part.
     """
@@ -1155,7 +1155,8 @@ def get_filter_options(request):
         # Find matching documents
         plans = list(planning_collection.find(query).sort("uploaded_at", -1))
         print(f"Found {len(plans)} plans matching month/year filters")
-        # If no data found and no explicit filter was provided (i.e., user didn't select month/year),
+        # If no data found and no explicit filter was provided
+        # (i.e., user didn't select month/year),
         # try to find the most recent data available
         # Only apply fallback if user didn't explicitly provide month/year filter
         if not plans and not request.GET.get("month") and not request.GET.get("year"):
@@ -1341,8 +1342,6 @@ def get_planned_part_nos(request):
         )
 
     except Exception as e:
-        import traceback
-
         traceback.print_exc()
         return JsonResponse({"status": False, "message": str(e)})
 
@@ -1489,7 +1488,7 @@ def get_machines_for_part(request):
         return JsonResponse({"status": False, "message": str(e)})
 
 
-def get_today_planned_parts(request):
+def get_today_planned_parts(request):  # pylint: disable=too-many-statements
     """
     Get planned part numbers for a specific date.
     ✅ FIXED: Only show parts NOT saved for that specific day
@@ -1621,7 +1620,9 @@ def get_today_planned_parts(request):
             # Debug: print what we're getting from row
             if part_no:
                 print(
-                    f"   Raw row: Machine_Number={row.get('Machine_Number')}, Machine_ID={row.get('Machine_ID')}, Customer={row.get('Customer')}, Final machine={machine}"
+                    f"   Raw row: Machine_Number={row.get('Machine_Number')}, "
+                    f"Machine_ID={row.get('Machine_ID')}, "
+                    f"Customer={row.get('Customer')}, Final machine={machine}"
                 )
 
             # Track all machines for this part
@@ -1683,7 +1684,7 @@ def get_today_planned_parts(request):
             dates_list = row.get("Dates", [])
             for date_item in dates_list:
                 date_str = str(date_item).strip()
-                if str(target_day) in date_str.split("-")[0]:
+                if str(target_day) in date_str.split("-", maxsplit=1)[0]:
                     is_planned_today = True
                     break
 
@@ -1693,7 +1694,8 @@ def get_today_planned_parts(request):
             remaining_machines = total_machine_count - saved_machine_count
 
             print(
-                f"🔍 {part_no}: Planned {total_machine_count} machines, Saved {saved_machine_count} machines, Remaining: {remaining_machines}"
+                f"🔍 {part_no}: Planned {total_machine_count} machines, "
+                f"Saved {saved_machine_count} machines, Remaining: {remaining_machines}"
             )
 
             if is_planned_today and remaining_machines > 0:
@@ -1742,8 +1744,6 @@ def get_today_planned_parts(request):
         )
 
     except Exception as e:
-        import traceback
-
         traceback.print_exc()
         return JsonResponse({"status": False, "message": str(e)})
 
@@ -1811,8 +1811,6 @@ def get_machines_from_pms(request):
         )
 
     except Exception as e:
-        import traceback
-
         traceback.print_exc()
         return JsonResponse({"status": False, "message": str(e)})
 
@@ -1827,8 +1825,6 @@ def save_daily_plan(request):
     db = get_db_connection_machine(plant_code)
 
     try:
-        import json
-
         data = json.loads(request.body.decode("utf-8"))
 
         part_no = data.get("part_no", "")
@@ -1867,27 +1863,24 @@ def save_daily_plan(request):
                 {"status": True, "message": "Daily plan updated successfully"}
             )
 
-        else:
-            daily_plan_doc = {
-                "plan_date": today_str,  # 🔥 MAIN FIX
-                "part_no": part_no,
-                "machine": machine,
-                "schedule_qty": int(schedule_qty),
-                "output_per_day": int(output_per_day),
-                "total_qty": int(total_qty),
-                "created_at": datetime.now(),
-                "plant_code": plant_code,
-            }
+        daily_plan_doc = {
+            "plan_date": today_str,  # 🔥 MAIN FIX
+            "part_no": part_no,
+            "machine": machine,
+            "schedule_qty": int(schedule_qty),
+            "output_per_day": int(output_per_day),
+            "total_qty": int(total_qty),
+            "created_at": datetime.now(),
+            "plant_code": plant_code,
+        }
 
-            daily_plan_collection.insert_one(daily_plan_doc)
+        daily_plan_collection.insert_one(daily_plan_doc)
 
-            return JsonResponse(
-                {"status": True, "message": "Daily plan saved successfully"}
-            )
+        return JsonResponse(
+            {"status": True, "message": "Daily plan saved successfully"}
+        )
 
     except Exception as e:
-        import traceback
-
         traceback.print_exc()
         return JsonResponse({"status": False, "message": str(e)})
 
@@ -1911,8 +1904,6 @@ def get_daily_plan_entries(request):
             target_date = datetime.now()
             date_param = target_date.strftime("%Y-%m-%d")
 
-        target_day = target_date.day
-        target_month_title = target_date.strftime("%b").title()  # e.g. "May"
         target_year = target_date.year
 
         planning_collection = db["PMS_timing_sprocket_planning"]
@@ -1951,14 +1942,12 @@ def get_daily_plan_entries(request):
         return JsonResponse({"status": True, "entries": entries, "total": len(entries)})
 
     except Exception as e:
-        import traceback
-
         traceback.print_exc()
         return JsonResponse({"status": False, "message": str(e)})
 
 
 @require_POST
-def update_daily_plan_machine(request):
+def update_daily_plan_machine(request):  # pylint: disable=too-many-statements
     """
     Update machine in an existing daily plan row.
     Used by Edit Machine popup in Daily Plan tab.
@@ -2091,7 +2080,7 @@ def update_daily_plan_machine(request):
             else:
                 for date_item in dates_list:
                     date_str = str(date_item).strip()
-                    if str(target_day) == date_str.split("-")[0]:
+                    if str(target_day) == date_str.split("-", maxsplit=1)[0]:
                         is_planned_for_target = True
                         break
 

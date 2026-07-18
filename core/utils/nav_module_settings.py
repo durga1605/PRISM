@@ -16,6 +16,7 @@ def _cache_key(plant_code):
 
 
 def ensure_nav_modules_seeded(db):
+    """Insert default nav module settings rows if missing."""
     col = db[COLLECTION]
     for mod in NAV_MODULES:
         if mod.get("admin_only"):
@@ -84,6 +85,7 @@ def list_modules_for_admin(plant_code):
 
 
 def set_module_enabled(plant_code, module_key, enabled, employee_code=""):
+    """Enable or disable a navbar module for a plant."""
     if module_key not in NAV_MODULE_KEYS or module_key == "settings":
         return False
     db = get_db_connection_machine(plant_code)
@@ -112,10 +114,12 @@ def set_module_enabled(plant_code, module_key, enabled, employee_code=""):
 
 
 def is_nav_admin(role_id):
+    """Return True if role_id is the nav admin role."""
     return str(role_id or "") == ADMIN_ROLE_ID
 
 
 def module_visible(enabled_map, role_id, module_key):
+    """Return whether a module should show for this role."""
     if module_key == "settings":
         return is_nav_admin(role_id)
     if is_nav_admin(role_id):

@@ -3,9 +3,9 @@
 # views.py
 from django.http import JsonResponse
 from django.shortcuts import render
-from django.views.decorators.csrf import csrf_exempt
 
 from core.mongo_connection import get_db_connection_machine
+from core.nav_module_settings import invalidate_plant_cache
 
 
 def plant_data_screen(request):
@@ -31,25 +31,23 @@ def get_plant_data(request):
 def set_plant_code(request):
     """Set Plant Code."""
     if request.method == "POST":
-        from core.nav_module_settings import invalidate_plant_cache
-
         plant_code = (request.POST.get("plant_code") or "").strip()
         plant_name = (request.POST.get("plant_name") or "").strip()
-        if plant_code:
-            previous = (request.session.get("plant_code") or "").strip()
-            request.session["plant_code"] = plant_code
-            if plant_name:
-                request.session["plant_name"] = plant_name
-            if previous and previous != plant_code:
-                invalidate_plant_cache(previous)
-            invalidate_plant_cache(plant_code)
-            return JsonResponse(
-                {
-                    "success": True,
-                    "plant_code": plant_code,
-                    "plant_name": plant_name,
-                }
-            )
-        else:
+        if not plant_code:
             return JsonResponse({"error": "No plant code provided"}, status=400)
+
+        previous = (request.session.get("plant_code") or "").strip()
+        request.session["plant_code"] = plant_code
+        if plant_name:
+            request.session["plant_name"] = plant_name
+        if previous and previous != plant_code:
+            invalidate_plant_cache(previous)
+        invalidate_plant_cache(plant_code)
+        return JsonResponse(
+            {
+                "success": True,
+                "plant_code": plant_code,
+                "plant_name": plant_name,
+            }
+        )
     return JsonResponse({"error": "Invalid request method"}, status=405)

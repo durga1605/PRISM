@@ -13,10 +13,10 @@ Features:
 """
 
 import re
-import pandas as pd
-import numpy as np
-from typing import Dict, List, Optional, Tuple, Any
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
 
+import pandas as pd
 
 # Column name variations mapping
 # Maps canonical names to possible variations in Excel files
@@ -180,11 +180,8 @@ def detect_header_row(
     Returns:
         Tuple of (header_row_index, DataFrame with header set)
     """
-    # Get all column names as strings for matching
-    all_cols = df.columns.tolist()
-
-    best_match_row = 0
     best_match_count = 0
+    best_row_idx = 0
 
     for row_idx in range(min(search_rows, len(df))):
         row_values = [str(v).lower().strip() for v in df.iloc[row_idx].values]
@@ -264,7 +261,7 @@ def detect_planning_sheet(
             df = pd.read_excel(excel_file, sheet_name=sheet_name, header=None, nrows=10)
             if not df.empty:
                 return sheet_name, None
-        except:
+        except Exception:
             continue
 
     return None, None
@@ -474,8 +471,6 @@ def parse_planning_file(
     Returns:
         Tuple of (parsed_data_list, metadata_dict)
     """
-    import re
-
     metadata = {
         "file_path": file_path,
         "status": "pending",
@@ -498,12 +493,8 @@ def parse_planning_file(
 
     # Set defaults
     if not planning_month:
-        from datetime import datetime
-
         planning_month = datetime.now().strftime("%b").upper()
     if not planning_year:
-        from datetime import datetime
-
         planning_year = datetime.now().year
 
     # Read and parse the file
@@ -551,5 +542,8 @@ def quick_parse(file_path: str) -> Tuple[Optional[List[Dict]], str]:
 
     return (
         data,
-        f"Success: {metadata.get('valid_rows', 0)} rows parsed from sheet '{metadata.get('detected_sheet')}'",
+        (
+            f"Success: {metadata.get('valid_rows', 0)} rows parsed from sheet "
+            f"'{metadata.get('detected_sheet')}'"
+        ),
     )

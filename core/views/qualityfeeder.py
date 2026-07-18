@@ -1,15 +1,12 @@
 """Package/module `core.views.qualityfeeder`."""
 
 import calendar
-import json
-import traceback
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
-from core.Callbapi import call_bapi
 from core.mongo_connection import get_db_connection_machine
 
 
@@ -55,126 +52,124 @@ def quality_feeder(request):
 
 def qualityfeeder_filter(request):
     """Qualityfeeder Filter."""
-    if request.method == "POST":
-        plant_code = request.session.get("plant_code")
-        if not plant_code:
-            messages.error(request, "Your session has expired. Please log in again.")
-            return redirect("signin")
-
-        db = get_db_connection_machine(plant_code)
-        collection = db["Quality_Feeder"]
-
-        filters = {}
-        start_date = request.POST.get("start_date")
-        end_date = request.POST.get("end_date")
-        work_order = request.POST.get("work_order")
-
-        # Handle date filtering
-        if start_date or end_date:
-            date_filter = {}
-            if start_date:
-                start_dt = datetime.strptime(start_date, "%Y-%m-%d")
-                # Set to beginning of the day
-                start_dt = start_dt.replace(hour=0, minute=0, second=0, microsecond=0)
-                date_filter["$gte"] = start_dt
-            if end_date:
-                end_dt = datetime.strptime(end_date, "%Y-%m-%d")
-                # Set to end of the day
-                end_dt = end_dt.replace(
-                    hour=23, minute=59, second=59, microsecond=999999
-                )
-                date_filter["$lte"] = end_dt
-            filters["timestamp"] = date_filter
-
-        if work_order:
-            filters["work_order"] = work_order
-
-        data = list(collection.find(filters, {"_id": 0}))
-        for item in data:
-            if isinstance(item.get("timestamp"), datetime):
-                item["timestamp"] = item["timestamp"].strftime("%Y-%m-%d %H:%M:%S")
-        return JsonResponse({"wipreport": data})
-    else:
+    if request.method != "POST":
         return JsonResponse({"error": "Invalid request"}, status=400)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        messages.error(request, "Your session has expired. Please log in again.")
+        return redirect("signin")
+
+    db = get_db_connection_machine(plant_code)
+    collection = db["Quality_Feeder"]
+
+    filters = {}
+    start_date = request.POST.get("start_date")
+    end_date = request.POST.get("end_date")
+    work_order = request.POST.get("work_order")
+
+    # Handle date filtering
+    if start_date or end_date:
+        date_filter = {}
+        if start_date:
+            start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+            # Set to beginning of the day
+            start_dt = start_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+            date_filter["$gte"] = start_dt
+        if end_date:
+            end_dt = datetime.strptime(end_date, "%Y-%m-%d")
+            # Set to end of the day
+            end_dt = end_dt.replace(hour=23, minute=59, second=59, microsecond=999999)
+            date_filter["$lte"] = end_dt
+        filters["timestamp"] = date_filter
+
+    if work_order:
+        filters["work_order"] = work_order
+
+    data = list(collection.find(filters, {"_id": 0}))
+    for item in data:
+        if isinstance(item.get("timestamp"), datetime):
+            item["timestamp"] = item["timestamp"].strftime("%Y-%m-%d %H:%M:%S")
+    return JsonResponse({"wipreport": data})
 
 
 def approve_workorder(request):
     """Approve Workorder."""
     try:
-        if request.method == "POST":
-            print(request.POST, "qqqqqqqqqqqqqqqqqqqq")
-            plant_code = request.session.get("plant_code")
-            if not plant_code:
-                return JsonResponse(
-                    {"error": "Your session has expired. Please log in again."},
-                    status=400,
-                )
-
-            # Get data from the request
-            work_order = request.POST.get("work_order")
-            wo_qty = request.POST.get("wo_qty")
-            machine_id = request.POST.get("machine_id")
-            plant = request.POST.get("plant")
-            material = request.POST.get("material")
-            date = request.POST.get("date")
-            rejected_count = request.POST.get("rejected_count", 0)
-            partial_qty = request.POST.get("partial_qty", 0)
-            rework_count = request.POST.get("rework_count", 0)
-            rejection_qty = request.POST.get("rejection_qty", 0)
-
-            # Validate required fields
-            if not all([work_order, plant, material, date]):
-                return JsonResponse({"error": "Missing required fields"}, status=400)
-
-            employee_code = request.session.get("employee_name", "Unknown")
-
-            # Connect to the database
-            db = get_db_connection_machine(plant_code)
-            collection = db["PCB_Trace"]  # Change to your PCB Trace collection name
-
-            # Update existing PCB Trace document
-            pcb_trace_filter = {
-                "work_order": work_order,
-                "machine_id": machine_id,
-                "sap_plant_code": plant,
-            }
-            pcb_trace_update = {
-                "$set": {
-                    "wo_qty": int(wo_qty),
-                    "partial_qty": int(partial_qty),
-                    "rework_count": int(rework_count),
-                    "rejected_count": int(rejection_qty),
-                    "approval_timestamp": datetime.now(),
-                    "approved_by": employee_code,
-                }
-            }
-            print(pcb_trace_filter, pcb_trace_update, "ppppppppppppppppppppp")
-            result = collection.update_one(pcb_trace_filter, pcb_trace_update)
-
-            # Optionally update the Quality_Feeder collection to mark as approved
-            quality_collection = db["Quality_Feeder"]
-            quality_collection.update_one(
-                {"work_order": work_order},
-                {
-                    "$set": {
-                        "status": "Approved",
-                        "approved_at": datetime.now(),
-                        "rework_count": int(rework_count),
-                        "rejected_count": int(rejected_count),
-                        "rejection_by_qa": int(rejection_qty),
-                    }
-                },
-            )
-            print(quality_collection, "lllllllllllllllllllllllll")
-
-            return JsonResponse(
-                {
-                    "message": "Work order approved successfully and saved to PCB Trace",
-                    "modified_count": result.modified_count,
-                }
-            )
-        else:
+        if request.method != "POST":
             return JsonResponse({"error": "Invalid request method"}, status=400)
+
+        print(request.POST, "qqqqqqqqqqqqqqqqqqqq")
+        plant_code = request.session.get("plant_code")
+        if not plant_code:
+            return JsonResponse(
+                {"error": "Your session has expired. Please log in again."},
+                status=400,
+            )
+
+        # Get data from the request
+        work_order = request.POST.get("work_order")
+        wo_qty = request.POST.get("wo_qty")
+        machine_id = request.POST.get("machine_id")
+        plant = request.POST.get("plant")
+        material = request.POST.get("material")
+        order_date = request.POST.get("date")
+        rejected_count = request.POST.get("rejected_count", 0)
+        partial_qty = request.POST.get("partial_qty", 0)
+        rework_count = request.POST.get("rework_count", 0)
+        rejection_qty = request.POST.get("rejection_qty", 0)
+
+        # Validate required fields
+        if not all([work_order, plant, material, order_date]):
+            return JsonResponse({"error": "Missing required fields"}, status=400)
+
+        employee_code = request.session.get("employee_name", "Unknown")
+
+        # Connect to the database
+        db = get_db_connection_machine(plant_code)
+        collection = db["PCB_Trace"]  # Change to your PCB Trace collection name
+
+        # Update existing PCB Trace document
+        pcb_trace_filter = {
+            "work_order": work_order,
+            "machine_id": machine_id,
+            "sap_plant_code": plant,
+        }
+        pcb_trace_update = {
+            "$set": {
+                "wo_qty": int(wo_qty),
+                "partial_qty": int(partial_qty),
+                "rework_count": int(rework_count),
+                "rejected_count": int(rejection_qty),
+                "approval_timestamp": datetime.now(),
+                "approved_by": employee_code,
+            }
+        }
+        print(pcb_trace_filter, pcb_trace_update, "ppppppppppppppppppppp")
+        result = collection.update_one(pcb_trace_filter, pcb_trace_update)
+
+        # Optionally update the Quality_Feeder collection to mark as approved
+        quality_collection = db["Quality_Feeder"]
+        quality_collection.update_one(
+            {"work_order": work_order},
+            {
+                "$set": {
+                    "status": "Approved",
+                    "approved_at": datetime.now(),
+                    "rework_count": int(rework_count),
+                    "rejected_count": int(rejected_count),
+                    "rejection_by_qa": int(rejection_qty),
+                }
+            },
+        )
+        print(quality_collection, "lllllllllllllllllllllllll")
+
+        return JsonResponse(
+            {
+                "message": "Work order approved successfully and saved to PCB Trace",
+                "modified_count": result.modified_count,
+            }
+        )
     except Exception as e:
         return JsonResponse({"error": f"Server error: {str(e)}"}, status=500)
 

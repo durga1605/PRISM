@@ -8,10 +8,8 @@ from bson import ObjectId
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from django.views.decorators.csrf import csrf_exempt
 
 from core.mongo_connection import get_db_connection_machine
-from core.utils import log_event
 from core.views.mainviews import mongo_login_required
 
 from ..Callbapi import call_bapi
@@ -79,8 +77,8 @@ def save_demand_master_data(request):
         plant_code = request.session.get("plant_code")
         db = get_db_connection_machine(plant_code)
 
-        ppcdemand = db["ppc_demandmaster"]
-        rmdemand = db["rm_demandmaster"]
+        ppcdemand_col = db["ppc_demandmaster"]
+        rmdemand_col = db["rm_demandmaster"]
 
         already_saved = []
 
@@ -91,9 +89,9 @@ def save_demand_master_data(request):
             three_months_before = demand_date - timedelta(days=90)
 
             if sap_created < three_months_before:
-                target_col = ppcdemand
+                target_col = ppcdemand_col
             else:
-                target_col = rmdemand
+                target_col = rmdemand_col
 
             # 🔒 Duplicate check
             existing = target_col.find_one(
@@ -158,26 +156,26 @@ def ppcdemand(request):
     db = get_db_connection_machine(plant_code)
     ppcdemand_master = db["ppc_demandmaster"]
 
-    ppcdemand = list(ppcdemand_master.find({}))
+    ppcdemand_rows = list(ppcdemand_master.find({}))
 
     # ✅ Convert Mongo _id to string id
-    for row in ppcdemand:
+    for row in ppcdemand_rows:
         row["id"] = str(row["_id"])
 
     return render(
         request,
         "Productionplanning/ppcdemand.html",
-        {"ppcdemand": ppcdemand},
+        {"ppcdemand": ppcdemand_rows},
     )
 
 
 @mongo_login_required
-def ppc_blankreq(request, id):
+def ppc_blankreq(request, record_id):
     """Ppc Blankreq."""
     plant_code = request.session.get("plant_code")
     db = get_db_connection_machine(plant_code)
 
-    data = db["ppc_demandmaster"].find_one({"_id": ObjectId(id)})
+    data = db["ppc_demandmaster"].find_one({"_id": ObjectId(record_id)})
 
     return render(request, "Productionplanning/ppc_blankreq.html", {"data": data})
 
@@ -185,9 +183,7 @@ def ppc_blankreq(request, id):
 @mongo_login_required
 def rmdemand(request):
     """Ppc Blankreq."""
-    """
-    Retrieves all machines from the database and renders the machine list page.
-    """
+    # Retrieves all machines from the database and renders the machine list page.
     plant_code = request.session.get("plant_code")
 
     if not plant_code:
@@ -196,6 +192,8 @@ def rmdemand(request):
 
     db = get_db_connection_machine(plant_code)
     rmdemand_master = db["rm_demandmaster"]
-    rmdemand = list(rmdemand_master.find({}))
+    rmdemand_rows = list(rmdemand_master.find({}))
 
-    return render(request, "Productionplanning/rmdemand.html", {"rmdemand": rmdemand})
+    return render(
+        request, "Productionplanning/rmdemand.html", {"rmdemand": rmdemand_rows}
+    )

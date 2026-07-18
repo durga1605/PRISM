@@ -1,9 +1,13 @@
+"""Management command to save shiftwise OEE."""
+
 from django.core.management.base import BaseCommand
 
 from core.oeetask import save_shiftwise_oee
 
 
 class Command(BaseCommand):
+    """Run save_shiftwise_oee for a given shift."""
+
     help = "Save Shiftwise OEE"
 
     def add_arguments(self, parser):

@@ -1,12 +1,15 @@
 """Package/module `core.views.reportdashboard`."""
-from datetime import datetime, date, timedelta
-from django.shortcuts import render, redirect
-from django.http import JsonResponse
-from core.mongo_connection import get_db_connection_machine
+
 import json
+from datetime import date, datetime, timedelta
+
+from django.http import JsonResponse
+from django.shortcuts import redirect, render
+
+from core.mongo_connection import get_db_connection_machine
 
 
-def reportdashboard(request):
+def reportdashboard(request):  # pylint: disable=too-many-statements
     """Reportdashboard."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
@@ -69,22 +72,22 @@ def reportdashboard(request):
                 datetime.strptime(f"{date_str} 08:00", "%Y-%m-%d %H:%M"),
                 datetime.strptime(f"{date_str} 16:29", "%Y-%m-%d %H:%M"),
             )
-        elif shift == "2":  # 4:30 PM - 12:59 AM (crosses to next day)
+        if shift == "2":  # 4:30 PM - 12:59 AM (crosses to next day)
             return (
                 datetime.strptime(f"{date_str} 16:30", "%Y-%m-%d %H:%M"),
                 datetime.strptime(f"{date_str} 23:59", "%Y-%m-%d %H:%M")
                 + timedelta(days=1),
             )
-        elif shift == "3":  # 1:00 AM - 7:59 AM
+        if shift == "3":  # 1:00 AM - 7:59 AM
             return (
                 datetime.strptime(f"{date_str} 01:00", "%Y-%m-%d %H:%M"),
                 datetime.strptime(f"{date_str} 07:59", "%Y-%m-%d %H:%M"),
             )
-        else:  # No shift - use manual time inputs
-            return (
-                datetime.strptime(f"{date_str} {start_time}", "%Y-%m-%d %H:%M"),
-                datetime.strptime(f"{date_str} {end_time}", "%Y-%m-%d %H:%M"),
-            )
+        # No shift - use manual time inputs
+        return (
+            datetime.strptime(f"{date_str} {start_time}", "%Y-%m-%d %H:%M"),
+            datetime.strptime(f"{date_str} {end_time}", "%Y-%m-%d %H:%M"),
+        )
 
     # ---------- GET OVERALL RANGE FOR MACHINE FILTER ----------
     if selected_shift:

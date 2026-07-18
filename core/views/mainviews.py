@@ -175,7 +175,10 @@ def SignIn(request):
                             request,
                             "Authpage/dbnotconnected.html",
                             {
-                                "error_message": "Database not connected. Please contact your administrator."
+                                "error_message": (
+                                    "Database not connected. "
+                                    "Please contact your administrator."
+                                )
                             },
                         )
                 except ValueError:
@@ -183,7 +186,10 @@ def SignIn(request):
                         request,
                         "Authpage/authenticationpage.html",
                         {
-                            "error_message": f"Your plant code ({plant_code}) is not supported in the system. Please contact administrator."
+                            "error_message": (
+                                f"Your plant code ({plant_code}) is not supported "
+                                "in the system. Please contact administrator."
+                            )
                         },
                     )
 
@@ -282,16 +288,18 @@ def SignIn(request):
                     pymongo_errors.ServerSelectionTimeoutError,
                     pymongo_errors.ConnectionFailure,
                     pymongo_errors.ConfigurationError,
-                ) as db_error:
+                ):
                     messages.error(
                         request, f"MongoDB Connection Failed in plant - {plant_code}"
                     )
                     log_event(
-                        f"MongoDB Connection Error for plant {plant_code}", error=True
+                        request,
+                        3,
+                        f"MongoDB Connection Error for plant {plant_code}",
                     )
                     return render(request, "Authpage/dbnotconnected.html")
 
-                except Exception as db_ex:
+                except Exception:
                     return render(request, "Authpage/authenticationpage.html")
 
                 # Role-based redirection
@@ -299,7 +307,7 @@ def SignIn(request):
 
                 if role_id in {"2", "11"}:
                     return redirect("plant_data_screen")
-                elif role_id == "1":  # Regular user
+                if role_id == "1":  # Regular user
                     response = redirect("auth")
                 else:  # Any other role
                     response = redirect("machine_dashboard")

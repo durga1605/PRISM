@@ -1,3 +1,5 @@
+"""Backfill WIP planned qty from pre_packing counts."""
+
 from datetime import datetime, timedelta, time
 
 from django.conf import settings
@@ -7,6 +9,8 @@ from core.mongo_connection import get_db_connection_machine
 
 
 class Command(BaseCommand):
+    """Management command to fix WIP planned_qty fields."""
+
     help = (
         "Backfill PMS_wip_daily.planned_qty using pre_packing count "
         "(8AM-8AM IST naive window), aligned with WIP dashboard."

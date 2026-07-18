@@ -1,18 +1,21 @@
-from datetime import datetime
+"""Management command to test daywise OEE split into test collection."""
 
+from datetime import datetime
+from datetime import time as dtime
+from zoneinfo import ZoneInfo
+
+from django.conf import settings
 from django.core.management.base import BaseCommand
 
-from core.oee_daywise_test import (
-    TEST_COLLECTION,
-    get_daywise_business_day,
-    merge_daywise_oee_records,
-    run_daywise_oee_test,
-)
 from core.mongo_connection import get_db_connection_machine
-from django.conf import settings
+from core.oee_daywise_test import (TEST_COLLECTION, get_daywise_business_day,
+                                   merge_daywise_oee_records,
+                                   run_daywise_oee_test)
 
 
 class Command(BaseCommand):
+    """Run day/night OEE split tests without touching production."""
+
     help = (
         "Test daywise OEE split (day 08:00-23:56 + night 00:00-08:00) into "
         f"{TEST_COLLECTION} only — never touches daily_oee_report."
@@ -67,16 +70,14 @@ class Command(BaseCommand):
             dummy=use_dummy,
             business_day=business_day,
             plant_code=plant if use_dummy else None,
+            plant_codes=None if use_dummy else [plant],
         )
         self.stdout.write(self.style.SUCCESS(str(result)))
 
         if options["preview"]:
             db = get_db_connection_machine(plant)
-            from datetime import time as dtime
-            from zoneinfo import ZoneInfo
-
-            IST = ZoneInfo("Asia/Kolkata")
-            business_date = datetime.combine(business_day, dtime(0, 0), tzinfo=IST)
+            ist = ZoneInfo("Asia/Kolkata")
+            business_date = datetime.combine(business_day, dtime(0, 0), tzinfo=ist)
             raw = list(db[TEST_COLLECTION].find({"date": business_date}))
             merged = merge_daywise_oee_records(raw)
             self.stdout.write(f"Raw segment rows: {len(raw)} → merged: {len(merged)}")

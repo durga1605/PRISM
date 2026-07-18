@@ -1,14 +1,15 @@
 """Module for adding, listing machines and fetching SAP Workcenters."""
 
 from datetime import datetime
-import json
-from django.shortcuts import redirect, render
+
 from django.contrib import messages
 from django.http import JsonResponse
+from django.shortcuts import redirect, render
+
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
+
 from ..Callbapi import call_bapi
-import traceback
 
 
 @mongo_login_required
@@ -150,7 +151,7 @@ def get_sap_workcenters(request):
                             if isinstance(value, list):
                                 process_data.extend(value)
             else:
-                for key, value in bapi_response.items():
+                for _key, value in bapi_response.items():
                     if isinstance(value, list):
                         process_data = value
                         break

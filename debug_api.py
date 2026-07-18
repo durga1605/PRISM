@@ -1,6 +1,6 @@
-import json
+"""Debug MTLink machine API part/cycle-time calls."""
+
 import os
-import sys
 from datetime import datetime, timedelta, timezone
 
 # Set up Django environment
@@ -9,14 +9,15 @@ import django
 
 django.setup()
 
-import requests
-from django.conf import settings
-from requests.auth import HTTPBasicAuth
+import requests  # noqa: E402
+from django.conf import settings  # noqa: E402
+from requests.auth import HTTPBasicAuth  # noqa: E402
 
-from core.views.machinedashboard import get_api_part_and_cycle_time
+from core.views.machinedashboard import get_api_part_and_cycle_time  # noqa: E402
 
 
 def debug_machine_api(machine):
+    """Call and print MTLink API results for one machine."""
     print(f"--- Debugging API for machine: {machine} ---")
 
     # Setup dates similar to the view

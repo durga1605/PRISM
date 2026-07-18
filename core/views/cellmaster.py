@@ -8,7 +8,6 @@ from django.contrib import messages
 
 
 from core.mongo_connection import get_db_connection_machine
-from core.views.mainviews import mongo_login_required
 from core.utils import log_event
 
 

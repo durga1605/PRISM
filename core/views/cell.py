@@ -233,7 +233,7 @@ def machine_dropdown(request):
         elif serial_number:
             machine_names.append(serial_number)
 
-    machine_names = sorted(list(set([m for m in machine_names if m])))
+    machine_names = sorted({m for m in machine_names if m})
     return JsonResponse({"machines": machine_names})
 
 
@@ -397,11 +397,15 @@ def update_process(request, partno_id):
                 status=200,
             )
 
-        except Exception as e:
+        except Exception:
             log_event(
                 request,
                 3,
-                f"Error updating process for partno_id={partno_id}, part_name={locals().get('part_name', 'Unknown')}:\n{traceback.format_exc()}",
+                (
+                    f"Error updating process for partno_id={partno_id}, "
+                    f"part_name={locals().get('part_name', 'Unknown')}:\n"
+                    f"{traceback.format_exc()}"
+                ),
             )
             return JsonResponse(
                 {"success": False, "message": traceback.format_exc()},

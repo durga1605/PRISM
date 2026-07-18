@@ -160,7 +160,10 @@ def ProjectCreation(request):
                         log_event(
                             request,
                             2,
-                            f"Duplicate project: project_name={project_name}, sap_plant_code={sap_plant_code}",
+                            (
+                                f"Duplicate project: project_name={project_name}, "
+                                f"sap_plant_code={sap_plant_code}"
+                            ),
                         )
                         messages.error(
                             request,

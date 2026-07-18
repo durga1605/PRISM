@@ -1,7 +1,6 @@
 """First stage work order entry views."""
 
 from datetime import datetime
-from datetime import time as dtime
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 

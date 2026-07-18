@@ -12,6 +12,22 @@ from django.views.decorators.http import require_GET, require_POST
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
+try:
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import landscape, letter
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import (
+        Paragraph,
+        SimpleDocTemplate,
+        Spacer,
+        Table,
+        TableStyle,
+    )
+except ImportError:
+    colors = None
+    landscape = letter = getSampleStyleSheet = None
+    Paragraph = SimpleDocTemplate = Spacer = Table = TableStyle = None
+
 from core.mongo_connection import get_db_connection_machine
 from core.plants import PLANT_NAMES, get_plant_display
 from core.views.mainviews import mongo_login_required, resolve_plant_code
@@ -567,7 +583,7 @@ def _fetch_limit_for_filters(filters, *, paginate=True, export=False):
     return MAX_FETCH_DOCS
 
 
-def _row_from_doc(
+def _row_from_doc(  # pylint: disable=too-many-arguments
     doc,
     plant_name,
     plant_code,
@@ -580,7 +596,7 @@ def _row_from_doc(
 ):
     """Map one sqf_data document to a table row, or None if filtered out."""
     ts = _doc_timestamp_ist(doc)
-    if not ts or not (range_start <= ts < range_end):
+    if not ts or ts < range_start or ts >= range_end:
         return None
 
     topic = doc.get("topic") or ""
@@ -873,18 +889,7 @@ def data_logger_report_export_pdf(request):
     if request.GET.get("format") == "json":
         return JsonResponse({"rows": rows})
 
-    try:
-        from reportlab.lib import colors
-        from reportlab.lib.pagesizes import landscape, letter
-        from reportlab.lib.styles import getSampleStyleSheet
-        from reportlab.platypus import (
-            Paragraph,
-            SimpleDocTemplate,
-            Spacer,
-            Table,
-            TableStyle,
-        )
-    except ImportError:
+    if colors is None:
         return JsonResponse(
             {
                 "rows": rows,

@@ -1,7 +1,7 @@
 """Package/module `core.views.asspack`."""
 
-import json
-import socket
+# pylint: disable=too-many-lines
+
 from datetime import datetime, time
 
 from bson import ObjectId
@@ -16,7 +16,6 @@ from openpyxl import Workbook
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
-from PMS import settings
 
 
 def _json_safe_value(value):
@@ -833,7 +832,7 @@ def packing_report_filter(request):
     return JsonResponse({"nested_docs": _json_safe_docs(formatted)})
 
 
-def packing_report_excel(request):
+def packing_report_excel(request):  # pylint: disable=too-many-statements
     """Excel download for packing report."""
     plant_code = request.session.get("plant_code")
     if not plant_code:

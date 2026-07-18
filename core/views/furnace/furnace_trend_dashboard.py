@@ -93,8 +93,7 @@ def _shift_range_from_date_shift(selected_date, shift_code):
         range_end = datetime.combine(selected_date, time(16, 0, 0), tzinfo=IST)
 
     now_ist = datetime.now(IST)
-    if range_end > now_ist:
-        range_end = now_ist
+    range_end = min(range_end, now_ist)
     if range_start >= range_end:
         return None, None
     return range_start, range_end
@@ -123,7 +122,7 @@ def _resolve_trend_window(request):
     return _live_hour_range()
 
 
-def _build_trend_point_cache(
+def _build_trend_point_cache(  # pylint: disable=too-many-arguments
     trend_docs,
     tag_variant_lists,
     machine_id,
@@ -260,7 +259,9 @@ def _build_chart_grid(
             add(tag_lookup.get(f"{machine_id}_{canonical_suffix}", []))
         return ordered
 
-    def pv_sp_chart(key, title, unit, pv_key, sp_key, pv_suffix, sp_suffix, pv_color):
+    def pv_sp_chart(  # pylint: disable=too-many-arguments
+        key, title, unit, pv_key, sp_key, pv_suffix, sp_suffix, pv_color
+    ):
         pv_data = _trend_series(cache, tags_for(pv_key, pv_suffix))
         sp_data = _trend_series(cache, tags_for(sp_key, sp_suffix))
         return _chart_entry(

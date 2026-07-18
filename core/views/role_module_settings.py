@@ -7,7 +7,6 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET, require_POST
 
-from core.nav_module_settings import is_nav_admin
 from core.plants import get_plant_display
 from core.role_module_settings import (
     list_modules_for_role_admin,
@@ -38,7 +37,7 @@ def _role_payload(request, payload):
     if not role_id:
         return None, JsonResponse({"error": "role_id required"}, status=400)
 
-    plant_code, plant_name = _session_plant(request)
+    plant_code, _ = _session_plant(request)
     if not plant_code:
         return None, JsonResponse({"error": "No plant selected"}, status=400)
 

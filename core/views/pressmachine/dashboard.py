@@ -1,4 +1,4 @@
-"""Press Machine Dashboard — MES/SCADA style analytics from work_order_entry + unplanned downtime."""
+"""Press Machine Dashboard — MES/SCADA analytics from work_order_entry + downtime."""
 
 from __future__ import annotations
 
@@ -754,6 +754,7 @@ def _build_detail_payload(db, machine_id: str, f: dict[str, Any]) -> dict[str, A
 
 @mongo_login_required
 def press_machine_dashboard(request):
+    """Render press machine dashboard page."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
@@ -767,6 +768,7 @@ def press_machine_dashboard(request):
 
 @mongo_login_required
 def press_machine_detail(request, machine_id: str):
+    """Render press machine detail page."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
@@ -785,6 +787,7 @@ def press_machine_detail(request, machine_id: str):
 @mongo_login_required
 @require_GET
 def press_machine_api_filters(request):
+    """Return filter options for press machine dashboard."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"ok": False, "error": "Not authenticated"}, status=401)
@@ -813,6 +816,7 @@ def press_machine_api_filters(request):
 @mongo_login_required
 @require_GET
 def press_machine_api_dashboard(request):
+    """Return press machine dashboard JSON payload."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"ok": False, "error": "Not authenticated"}, status=401)
@@ -828,6 +832,7 @@ def press_machine_api_dashboard(request):
 @mongo_login_required
 @require_GET
 def press_machine_api_detail(request, machine_id: str):
+    """Return press machine detail JSON payload."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"ok": False, "error": "Not authenticated"}, status=401)

@@ -1,10 +1,8 @@
 """Django settings for PMS project."""
 
-import os
 import sys
 from pathlib import Path
 
-from celery.schedules import crontab
 from cryptography.fernet import Fernet
 from decouple import config
 from dotenv import load_dotenv

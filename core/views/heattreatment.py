@@ -1,13 +1,11 @@
 """Package/module `core.views.heattreatment`."""
 
-import datetime
 import json
-from datetime import datetime  # added so datetime.strptime works
+from datetime import datetime
 
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from core.utils import get_db_connection_machine
@@ -50,6 +48,8 @@ def add_heattreatment(request):
         except Exception as e:
             print("Error:", e)
             return JsonResponse({"error": "Failed to save data"}, status=500)
+
+    return JsonResponse({"error": "Method not allowed"}, status=405)
 
 
 def heattreatment(request):

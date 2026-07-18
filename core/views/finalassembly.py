@@ -5,7 +5,6 @@ This module provides views for listing, adding, and managing machines, processes
 sub-processes, and related SAP data, including AJAX endpoints for dynamic data retrieval.
 """
 
-import datetime
 import json
 import logging
 import sys
@@ -16,7 +15,6 @@ import pymongo
 from bson import ObjectId
 from bson.errors import InvalidId
 from django.contrib import messages
-from django.core.exceptions import SuspiciousOperation
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -95,9 +93,7 @@ def index(request):
 def sub_process_list(request):
     """Sub Process List."""
     print("In subprocess list view")
-    """
-    Display the list of sub-processes (alternative implementation).
-    """
+    # Display the list of sub-processes (alternative implementation).
     plant_code = ""
     if not plant_code:
         plant_code = request.session.get("plant_code")
@@ -123,10 +119,8 @@ def sub_process_list(request):
 def processseq(request, project_id):
     """Processseq."""
     print("In process sequence view")
-    """
-    Display the process sequence page for a given project ID.
-    Handles invalid ObjectId format.
-    """
+    # Display the process sequence page for a given project ID.
+    # Handles invalid ObjectId format.
     plant_code = ""
     if not plant_code:
         plant_code = request.session.get("plant_code")
@@ -257,10 +251,8 @@ def _build_bapi_response(sub_process_name, process_result, bapi_status):
 def add_process(request):
     """Add Process."""
     print("In add process view")
-    """
-    Add a new process to the sub_process collection for a selected plant.
-    Handles duplicate and invalid entries, and logs traceability events.
-    """
+    # Add a new process to the sub_process collection for a selected plant.
+    # Handles duplicate and invalid entries, and logs traceability events.
     plant_code = request.session.get("plant_code")
 
     if not plant_code:
@@ -314,7 +306,10 @@ def add_process(request):
                 log_traceability(
                     request,
                     2,
-                    "Project with this name already exists for the selected plant.: {existing_project}",
+                    (
+                        "Project with this name already exists for the "
+                        "selected plant.: {existing_project}"
+                    ),
                 )
                 messages.error(
                     request,
@@ -376,9 +371,7 @@ def add_process(request):
 def add_process_list(request):
     """Add Process List."""
     print("In add process list view")
-    """
-    Display the list of all processes.
-    """
+    # Display the list of all processes.
     plant_code = ""
     if not plant_code:
         plant_code = request.session.get("plant_code")
@@ -396,11 +389,9 @@ def add_process_list(request):
 def add_process_sequence(request):
     """Add Process Sequence."""
     print("In add process sequence view")
-    """
-    Add or retrieve process sequence for a given sub-process.
-    Handles both GET (retrieve) and POST (add/update) requests.
-    Returns JSON response.
-    """
+    # Add or retrieve process sequence for a given sub-process.
+    # Handles both GET (retrieve) and POST (add/update) requests.
+    # Returns JSON response.
     plant_code = ""
     if not plant_code:
         plant_code = request.session.get("plant_code")
@@ -487,9 +478,7 @@ def add_process_sequence(request):
 def view_process(request, project_id):
     """View Process."""
     print("In view process view")
-    """
-    View details of a specific sub-process and its sequence by project ID.
-    """
+    # View details of a specific sub-process and its sequence by project ID.
     plant_code = ""
     if not plant_code:
         plant_code = request.session.get("plant_code")
@@ -602,7 +591,10 @@ def view_logs(request):
                 log_traceability(
                     request,
                     2,
-                    f"Invalid date format for logs filter: start_date={start_date}, end_date={end_date}",
+                    (
+                        "Invalid date format for logs filter: "
+                        f"start_date={start_date}, end_date={end_date}"
+                    ),
                 )
 
     logs = list(logs_collection.find(filter_query).sort("timestamp", -1))

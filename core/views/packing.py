@@ -8,7 +8,6 @@ import json
 import logging
 import socket
 import traceback
-from datetime import datetime
 
 from bson import ObjectId
 from django.http import JsonResponse
@@ -230,6 +229,7 @@ def _get_printer_ip_from_packing(packing_doc, pack_type=None):
 
 
 def reprint_for_packing(request):
+    """Reprint packing labels for a selected packing record."""
 
     plant_code = ""
     if not plant_code:

@@ -1,17 +1,23 @@
+"""Management command to save daywise OEE into the test collection."""
+
 from datetime import datetime
+from datetime import time as dtime
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
+from core.mongo_connection import get_db_connection_machine
 from core.oee_daywise_test import (
     TEST_COLLECTION,
     get_daywise_business_day,
     run_daywise_oee_test,
 )
-from core.mongo_connection import get_db_connection_machine
 
 
 class Command(BaseCommand):
+    """Save live daywise OEE into the test collection only."""
+
     help = (
         "Save daywise OEE from LIVE trace into "
         f"{TEST_COLLECTION} only (08:00–08:00 IST, same as prod window). "
@@ -55,17 +61,12 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(str(result)))
 
         if options["preview"]:
-            from datetime import time as dtime
-            from zoneinfo import ZoneInfo
-
-            IST = ZoneInfo("Asia/Kolkata")
+            ist = ZoneInfo("Asia/Kolkata")
             plant = plants[0]
             db = get_db_connection_machine(plant)
-            business_date = datetime.combine(business_day, dtime(0, 0), tzinfo=IST)
+            business_date = datetime.combine(business_day, dtime(0, 0), tzinfo=ist)
             rows = list(
-                db[TEST_COLLECTION].find(
-                    {"date": business_date, "plant_code": plant}
-                )
+                db[TEST_COLLECTION].find({"date": business_date, "plant_code": plant})
             )
             self.stdout.write(f"\n{plant}: {len(rows)} machines in {TEST_COLLECTION}")
             for row in rows[:20]:

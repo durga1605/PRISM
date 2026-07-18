@@ -68,11 +68,9 @@ def _is_admin(request):
 
 def _can_access_all_plants(request):
     """Is Admin."""
-    """
-    Business rule:
-    - If selected plant is COE (002), allow all rows.
-    - Otherwise restrict to selected plant row.
-    """
+    # Business rule:
+    # - If selected plant is COE (002), allow all rows.
+    # - Otherwise restrict to selected plant row.
     selected_code, _ = _get_selected_plant(request)
     return selected_code == _CROSS_PLANT_CODE
 
@@ -257,7 +255,10 @@ def email_config_save(request):
             log_traceability(
                 request=None,
                 level=2,
-                message=f"Error occurred while logging email config save failure: {traceback.print_exc()}",
+                message=(
+                    "Error occurred while logging email config save failure: "
+                    f"{traceback.print_exc()}"
+                ),
             )
         return JsonResponse({"error": str(e)}, status=500)
 
@@ -272,7 +273,10 @@ def email_config_save(request):
         log_traceability(
             request=None,
             level=2,
-            message=f"Error occurred while logging email config save success: {traceback.print_exc()}",
+            message=(
+                "Error occurred while logging email config save success: "
+                f"{traceback.print_exc()}"
+            ),
         )
 
     return JsonResponse({"ok": True})

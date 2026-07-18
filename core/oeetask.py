@@ -1,4 +1,5 @@
-import time
+"""OEE calculation helpers and Celery tasks for shift/day metrics."""
+
 import traceback
 from datetime import datetime
 from datetime import time as dtime
@@ -18,7 +19,6 @@ from core.mbd_cycle_utils import (
     mbd_value_to_seconds,
 )
 from core.mongo_connection import get_db_connection_machine
-from core.packing_trace_utils import count_packing_trace_fg
 from core.utility.log import log_traceability
 from core.views.machinedashboard import (
     calculate_bulk_oee_metrics_day,
@@ -48,6 +48,7 @@ def get_8am_shift_window_wip(selected_date):
 
 
 def get_shift_from_ist_time(current_dt: datetime):
+    """Return shift name and business date for an IST datetime."""
     current_time = current_dt.time()
 
     # Define shift timings
@@ -87,12 +88,10 @@ def calculate_bulk_oee_metrics(
     total_time_minutes,
     plant_code,
 ):
+    """Compute OEE metrics for many machines in one time window."""
 
     plant_production_hour = 22.5
     IST = timezone(timedelta(hours=5, minutes=30))
-    kolkata_time = datetime.now(ZoneInfo("Asia/Kolkata"))
-    start_all = kolkata_time
-    today = datetime.now(timezone.utc).date()
 
     shift_start = start_date_obj.replace(
         hour=8, minute=0, second=0, microsecond=0, tzinfo=timezone.utc
@@ -246,7 +245,6 @@ def calculate_bulk_oee_metrics(
 
     # Determine local "today" in IST for live-data decision
     local_now = datetime.now(IST)
-    local_today = local_now.date()
 
     for machine in machines:
         unplanned_minutes = sum(unplanned_data_by_date.get(machine, {}).values())
@@ -565,10 +563,6 @@ def save_shiftwise_oee(self, shift=None):
     print(
         f"DEBUG: Saving shiftwise OEE for {current_shift} on business date: {business_date.date()}"
     )
-    # UTC anchor used for shift window hour math (existing behaviour)
-    today_datetime = datetime.combine(today_date, datetime.min.time()).replace(
-        tzinfo=timezone.utc
-    )
 
     # Loop through plant codes from settings
     for plant_code in settings.PLANT_CODES:
@@ -643,7 +637,6 @@ def save_shiftwise_oee(self, shift=None):
 
             for result in oee_results:
                 machine = result["machine"]
-                current_part_count = result["total_count"]
 
                 shift_doc = {
                     "machine": machine,
@@ -830,17 +823,8 @@ def save_wip_daily(self):
             # Collections
             trace_collection = db["PCB_Trace"]
             cost_collection = db["PMS_partcosting"]
-            planning_collection = db["PMS_timing_sprocket_planning"]
             pre_packing_collection = db["pre_packing"]
             packing_trace_collection = db["Packing_Trace"]
-
-            # Get month/year for planning query
-            month_abbrev = business_day.strftime("%b").upper()
-            month_full = business_day.strftime("%B")
-            year = business_day.year
-
-            # Get all machines
-            all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
 
             # ===== Calculate metrics =====
 

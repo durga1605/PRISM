@@ -44,9 +44,7 @@ from core.views.downtime import (
     Plannedlist,
     Unplanneddowtime,
     Unplannedlist,
-    add_planned_downtime,
     add_unplanned_downtime,
-    get_short_text,
     get_unplanned_downtime_data,
 )
 from core.views.Email import (
@@ -60,7 +58,6 @@ from core.views.furnace import (
     furnace_report,
     furnace_trend_dashboard,
     utilization_analysis,
-    utilization_calculator,
 )
 from core.views.module_settings import (
     module_settings_list,
@@ -410,7 +407,9 @@ Dashboard_OEEproject = [
     path("revtrace/", revtracereport.reverse_traceability_view, name="revtrace"),
     path("ppcdemand/", demandmaster.ppcdemand, name="ppcdemand"),
     path("rmdemand/", demandmaster.rmdemand, name="rmdemand"),
-    path("ppc-blankreq/<str:id>/", demandmaster.ppc_blankreq, name="ppc_blankreq"),
+    path(
+        "ppc-blankreq/<str:record_id>/", demandmaster.ppc_blankreq, name="ppc_blankreq"
+    ),
     path("packing", packing.packing, name="packing"),
     path("add_packing/", packing.add_packing, name="add_packing"),
     path("prepacking_list/", prepacking.prepacking_list, name="prepackinglist"),
@@ -569,7 +568,7 @@ Dashboard_OEEproject = [
         name="approve_calibration",
     ),
     path(
-        "master/tool-fixture/edit/<str:id>/",
+        "master/tool-fixture/edit/<str:record_id>/",
         tool_calibration.tool_fixture_master_edit,
         name="tool_fixture_master_edit",
     ),
@@ -577,17 +576,17 @@ Dashboard_OEEproject = [
     path("parent/table/", toolmanagement.parent_table_view, name="parent_table"),
     path("parent/add/", toolmanagement.add_parent_tool, name="add_parent"),
     path(
-        "parent/update/<str:id>/",
+        "parent/update/<str:record_id>/",
         toolmanagement.update_parent_tool,
         name="update_parent_tool",
     ),
     path(
-        "parent/assemble/<str:id>/",
+        "parent/assemble/<str:record_id>/",
         toolmanagement.parent_assemble_view,
         name="parent_assemble_view",
     ),
     path(
-        "parent/assemble/save/<str:id>/",
+        "parent/assemble/save/<str:record_id>/",
         toolmanagement.assemble_parent_tool,
         name="assemble_parent_tool",
     ),
@@ -599,7 +598,7 @@ Dashboard_OEEproject = [
     path("child/table/", toolmanagement.child_table_view, name="child_table"),
     path("child/add/", toolmanagement.add_child_tool, name="add_child"),
     path(
-        "child/update/<str:id>/",
+        "child/update/<str:record_id>/",
         toolmanagement.update_child_tool,
         name="update_child_tool",
     ),
@@ -610,18 +609,18 @@ Dashboard_OEEproject = [
     ),
     path("coil/table/", toolmanagement.coil_table_view, name="coil_table"),
     path("coil/add/", toolmanagement.add_coil, name="add_coil"),
-    path("coil/update/<str:id>/", toolmanagement.update_coil, name="update_coil"),
-    path("coil/items/<str:id>/", toolmanagement.coil_items_view, name="coil_items"),
+    path("coil/update/<str:record_id>/", toolmanagement.update_coil, name="update_coil"),
+    path("coil/items/<str:record_id>/", toolmanagement.coil_items_view, name="coil_items"),
     path(
-        "coil/items/add/<str:id>/", toolmanagement.add_coil_item, name="add_coil_item"
+        "coil/items/add/<str:record_id>/", toolmanagement.add_coil_item, name="add_coil_item"
     ),
     path(
-        "coil/items/update/<str:id>/",
+        "coil/items/update/<str:record_id>/",
         toolmanagement.update_coil_item,
         name="update_coil_item",
     ),
     path(
-        "coil/items/delete/<str:id>/",
+        "coil/items/delete/<str:record_id>/",
         toolmanagement.delete_coil_item,
         name="delete_coil_item",
     ),
@@ -631,19 +630,19 @@ Dashboard_OEEproject = [
         toolmanagement.tool_management_home,
         name="tool_management_home",
     ),
-    path("child/items/<str:id>/", toolmanagement.child_items_view, name="child_items"),
+    path("child/items/<str:record_id>/", toolmanagement.child_items_view, name="child_items"),
     path(
-        "child/items/add/<str:id>/",
+        "child/items/add/<str:record_id>/",
         toolmanagement.add_child_item,
         name="add_child_item",
     ),
     path(
-        "child/item/update/<str:id>/",
+        "child/item/update/<str:record_id>/",
         toolmanagement.update_child_item,
         name="update_child_item",
     ),
     path(
-        "child/item/delete/<str:id>/",
+        "child/item/delete/<str:record_id>/",
         toolmanagement.delete_child_item,
         name="delete_child_item",
     ),

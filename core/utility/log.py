@@ -3,13 +3,14 @@ Logging utilities for the Core application of the Traceability project.
 """
 
 from datetime import datetime
+
 from core.mongo_connection import get_db_connection_machine
-from django.shortcuts import render
 
 
-def log_traceability(
+def log_traceability(  # pylint: disable=too-many-arguments
     request=None, level=0, message="", username=None, name=None, plant_code=None
 ):
+    """Write a traceability log entry to the plant MongoDB."""
 
     if request is not None:
         plant_code = plant_code or request.session.get("plant_code")

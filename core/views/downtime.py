@@ -8,7 +8,6 @@ from datetime import datetime
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from django.views.decorators.csrf import csrf_exempt
 
 from core.mongo_connection import get_db_connection_machine
 from core.utils import log_event
@@ -224,7 +223,6 @@ def Unplanneddowtime(request):
     )
 
 
-
 def get_short_text(request):
     """
     Handles POST requests to fetch short text descriptions for a given code group.
@@ -414,7 +412,7 @@ def Unplannedlist(request):
         except ValueError:
             continue
 
-        if not (start_date_obj <= entry_date <= end_date_obj):
+        if entry_date < start_date_obj or entry_date > end_date_obj:
             continue
 
         if selected_machine and selected_machine != process_name:
@@ -462,7 +460,6 @@ def Unplannedlist(request):
     )
 
 
-
 def get_unplanned_downtime_data(request):
     """
     AJAX endpoint to fetch filtered unplanned downtime data.
@@ -508,7 +505,7 @@ def get_unplanned_downtime_data(request):
         except ValueError:
             continue
 
-        if not (start_date_obj <= entry_date <= end_date_obj):
+        if entry_date < start_date_obj or entry_date > end_date_obj:
             continue
 
         if selected_machine and selected_machine != process_name:

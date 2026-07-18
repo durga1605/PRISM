@@ -8,7 +8,6 @@ from bson import ObjectId
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from core.mongo_connection import get_db_connection_machine
@@ -16,7 +15,7 @@ from core.utility.log import log_traceability
 from core.utils import log_event
 
 
-def Dailyplanproduction(request):
+def Dailyplanproduction(request):  # pylint: disable=too-many-nested-blocks
     """
     Handle creation of daily production plans, including validation, insertion,
     and updating of related machine/process information.
@@ -35,7 +34,6 @@ def Dailyplanproduction(request):
     # Load parts
     partno_collection = db["PMS_partno"]
     dailydata_collection = db["PMS_dailydata"]
-    status_collection = db["statusdailyplan"]
     parts_cursor = partno_collection.find()
     parts = [
         {"id": str(part["_id"]), "part_name": part.get("part_name", "")}
@@ -247,7 +245,7 @@ def get_machines_by_process(request):
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
     db = get_db_connection_machine(plant_code)
-    """Get machines associated with a specific process of a part."""
+    # Get machines associated with a specific process of a part.
     part_name = request.POST.get("part_name")
     process_name = request.POST.get("process_name")
     cell_collection = db["PMS_oee_cell"]
@@ -296,7 +294,10 @@ def daily_planlist(request):
             log_traceability(
                 request=None,
                 level=2,
-                message=f"Invalid date format for start_date or end_date: {start_date_str}, {end_date_str}",
+                message=(
+                    "Invalid date format for start_date or end_date: "
+                    f"{start_date_str}, {end_date_str}"
+                ),
             )
 
     plan_id_str = request.GET.get("plan_id", "")
@@ -428,7 +429,7 @@ def policy(request):
     )
 
 
-def update_plan_status(request):
+def update_plan_status(request):  # pylint: disable=too-many-nested-blocks
     """
     Adds a new plan status record (accept/reject) into the status_collection,
     and removes the plan from dailydata_collection if needed.
@@ -510,7 +511,7 @@ def update_plan_status(request):
                 {"message": "Status added and plan removed successfully"}
             )
 
-        except Exception:  
+        except Exception:
             log_event(
                 request,
                 level=3,

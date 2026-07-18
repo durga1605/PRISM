@@ -268,6 +268,7 @@ def get_stroke_count_8am_to_8am(db, machines, trace_collection="PCB_Trace"):
 
 
 def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
+    """Build MBD part and cycle-time map for machines in a shift window."""
     pipeline = [
         {
             "$match": {
@@ -330,6 +331,7 @@ def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
 def get_trace_count_map(
     db, machines, start_date_obj, end_date_obj, collection_name="PCB_Trace"
 ):
+    """Return per-machine production counts from trace collection."""
     trace_data = {machine: 0 for machine in machines}
     alias_map = build_machine_alias_map(db, machines)
 
@@ -374,6 +376,7 @@ def get_trace_count_map(
 def get_rejected_count_map(
     db, machines, start_date_obj, end_date_obj, collection_name="PCB_Trace"
 ):
+    """Return per-machine rejected counts from trace collection."""
     rejected_data = {machine: 0 for machine in machines}
 
     pipeline = [
@@ -413,6 +416,7 @@ def get_rejected_count_map(
 
 
 def get_unplanned_downtime_map(db, machines, shift_start, shift_end):
+    """Return per-machine unplanned downtime minutes for a window."""
     # Initialize with zero for all machines
     unplanned_total = {machine: 0 for machine in machines}
 
@@ -639,6 +643,7 @@ def calculate_bulk_oee_metrics_day(
     allow_api_fallback=True,
     use_window_runtime=False,
 ):
+    """Compute daywise OEE metrics for many machines."""
 
     IST = timezone(timedelta(hours=5, minutes=30))
     now_ist = datetime.now(IST)
@@ -1346,16 +1351,6 @@ def machine_dashboard(request):
                 max(0, m.get("runtime_minutes", 0)) for m in machines_with_data
             )
 
-            # **FIX: Include ALL machines in planned time calculation**
-            total_planned_machine_time = total_time_minutes * len(
-                oee_results
-            )  # Use len(oee_results) instead of len(machines_with_data)
-
-            # **FIX: Calculate runtime for ALL machines (OFF machines have 0 runtime)**
-            total_runtime_all_machines = sum(
-                max(0, m.get("runtime_minutes", 0)) for m in oee_results
-            )
-
             # **FIX: Calculate availability using ALL machines**
             valid_availability_values = [
                 m["availability"] for m in machines_with_data if m["availability"] > 0
@@ -1371,18 +1366,6 @@ def machine_dashboard(request):
             overall_quality = (
                 round((total_good / total_parts) * 100, 2) if total_parts else 0
             )
-
-            plant_production_hour = 22.5
-            one_hour = 60 * 60
-            output_qty_perhr = sum(
-                (
-                    (one_hour / m.get("cycle_time_seconds"))
-                    if m.get("cycle_time_seconds")
-                    else 0
-                )
-                for m in machines_with_data
-            )
-            perday_plannedqty = plant_production_hour * output_qty_perhr
 
             # Consider only machines that have valid performance values (> 0)
             valid_performance_values = [
