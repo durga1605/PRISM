@@ -35,7 +35,7 @@ def get_db_connection_machine(plant_code):
 
     elif plant_code == "123":
         print("im into ppalayam (123) database")
-        uri = "mongodb://adminuser:securepassword123@172.21.1.108:27017/trace?authSource=admin"
+        uri = "mongodb://OTAdmin:vGF44j%23%265K%266@10.100.6.100:27017/admin"
         db_name = "trace"
 
     elif plant_code == "041":

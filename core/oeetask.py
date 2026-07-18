@@ -23,6 +23,7 @@ from core.utility.log import log_traceability
 from core.views.machinedashboard import (
     calculate_bulk_oee_metrics_day,
     get_daily_planned_qty_map,
+    get_machine_data_map,
     get_planned_actual_qty_map,
 )
 
@@ -231,6 +232,8 @@ def calculate_bulk_oee_metrics(
     for source, data in mbd_part_count_map.items():
         finalize_mbd_cycle_time(source, data)
 
+    machine_data_map = get_machine_data_map(db, machines, shift_start, shift_end)
+
     cell_docs = cache.get_or_set(
         "cell_docs",
         lambda: list(
@@ -256,13 +259,23 @@ def calculate_bulk_oee_metrics(
         api_data_used = False
         logs = []
 
+        machine_doc = machine_data_map.get(machine) or {}
         mbd_machine_data = mbd_part_count_map.get(machine, {})
 
-        if "part_count" in mbd_machine_data:
+        if "part_count" in machine_doc:
+            total_part_count = machine_doc["part_count"]
+            if "rejected_count" in machine_doc:
+                rejected_count = machine_doc["rejected_count"]
+            print(f"📊 Using machine_data part count for {machine}: {total_part_count}")
+        elif "part_count" in mbd_machine_data:
             total_part_count = mbd_machine_data["part_count"]
             print(f"📊 Using MBD part count for {machine}: {total_part_count}")
 
-        if "cycle_time" in mbd_machine_data:
+        if machine_doc.get("cycle_time", 0) > 0:
+            ct_seconds = machine_doc["cycle_time"]
+            ct_minutes = round(ct_seconds / 60, 2)
+            print(f"⏱ Using machine_data cycle time for {machine}: {ct_seconds}s")
+        elif "cycle_time" in mbd_machine_data:
             ct_seconds = mbd_machine_data["cycle_time"]
             ct_minutes = round(ct_seconds / 60, 2)
             print(f"⏱ Using MBD cycle time for {machine}: {ct_seconds} seconds")

@@ -328,6 +328,109 @@ def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
     return mbd_map
 
 
+def _hhmmss_to_seconds(value):
+    """Parse 'HH:MM:SS' (or H:MM:SS) duration string to integer seconds."""
+    if value is None:
+        return 0
+    if isinstance(value, (int, float)):
+        return int(value) if value > 0 else 0
+    text = str(value).strip()
+    if not text:
+        return 0
+    parts = text.split(":")
+    try:
+        if len(parts) == 3:
+            hours, minutes, seconds = (int(float(p)) for p in parts)
+            return max(0, hours * 3600 + minutes * 60 + seconds)
+        if len(parts) == 2:
+            minutes, seconds = (int(float(p)) for p in parts)
+            return max(0, minutes * 60 + seconds)
+        return max(0, int(float(text)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def get_machine_data_map(db, machines, shift_start, shift_end):
+    """
+    Latest machine_data doc per machine in [shift_start, shift_end).
+
+    Fields mirror MBD tags: total_part_count, machine_cycle_time (HH:MM:SS),
+    not_ok_part_count, overall_run_time, machine_down_time.
+    """
+    if not machines:
+        return {}
+
+    pipeline = [
+        {
+            "$match": {
+                "timestamp": {"$gte": shift_start, "$lt": shift_end},
+                "machine_name": {"$in": list(machines)},
+            }
+        },
+        {"$sort": {"timestamp": -1}},
+        {
+            "$group": {
+                "_id": "$machine_name",
+                "doc": {"$first": "$$ROOT"},
+            }
+        },
+    ]
+
+    result = {}
+    try:
+        rows = list(db["machine_data"].aggregate(pipeline))
+    except Exception:
+        return result
+
+    for row in rows:
+        machine = row.get("_id")
+        doc = row.get("doc") or {}
+        if not machine:
+            continue
+
+        try:
+            part_count = int(doc.get("total_part_count") or 0)
+        except (TypeError, ValueError):
+            part_count = 0
+
+        try:
+            rejected = int(doc.get("not_ok_part_count") or 0)
+        except (TypeError, ValueError):
+            rejected = 0
+
+        try:
+            ok_count = int(doc.get("ok_part_count") or 0)
+        except (TypeError, ValueError):
+            ok_count = max(0, part_count - rejected)
+
+        cycle_seconds = _hhmmss_to_seconds(doc.get("machine_cycle_time"))
+        # Prefer explicit cycle_start/stop when present and sane
+        cycle_start = doc.get("cycle_start")
+        cycle_stop = doc.get("cycle_stop")
+        if (
+            isinstance(cycle_start, datetime)
+            and isinstance(cycle_stop, datetime)
+            and cycle_stop > cycle_start
+        ):
+            delta = int((cycle_stop - cycle_start).total_seconds())
+            if 1 <= delta <= 3600:
+                cycle_seconds = delta
+
+        result[machine] = {
+            "part_count": part_count,
+            "rejected_count": rejected,
+            "ok_count": ok_count,
+            "cycle_time": cycle_seconds,
+            "run_time_seconds": _hhmmss_to_seconds(doc.get("overall_run_time")),
+            "down_time_seconds": _hhmmss_to_seconds(doc.get("machine_down_time")),
+            "target_count": doc.get("target_count") or 0,
+            "alarm": doc.get("alarm") or 0,
+            "timestamp": doc.get("timestamp"),
+        }
+
+    return result
+
+
 def get_trace_count_map(
     db, machines, start_date_obj, end_date_obj, collection_name="PCB_Trace"
 ):
@@ -711,6 +814,7 @@ def calculate_bulk_oee_metrics_day(
     mbd_part_count_map = get_mbd_part_and_cycle_map(
         db, machines, shift_start, shift_end
     )
+    machine_data_map = get_machine_data_map(db, machines, shift_start, shift_end)
 
     # =====================
     # Cell docs
@@ -738,9 +842,9 @@ def calculate_bulk_oee_metrics_day(
     if allow_api_fallback and is_today and machines:
         machines_needing_api = []
         for m in machines:
-            mbd_data = mbd_part_count_map.get(m, {})
-            tp = mbd_data["part_count"] if "part_count" in mbd_data else 0
-            ct_ok = mbd_data.get("cycle_time", 0) > 0
+            md = machine_data_map.get(m) or mbd_part_count_map.get(m, {})
+            tp = md["part_count"] if "part_count" in md else 0
+            ct_ok = md.get("cycle_time", 0) > 0
             if (not tp) or (not ct_ok):
                 machines_needing_api.append(m)
         if machines_needing_api:
@@ -777,13 +881,26 @@ def calculate_bulk_oee_metrics_day(
         ct_minutes = 0.0
         cycle_time_available = False
         api_data_used = False
+        used_machine_data = False
 
+        # Prefer machine_data (structured MBD-equivalent) over tag-based Mbd
+        machine_doc = machine_data_map.get(machine) or {}
         mbd_data = mbd_part_count_map.get(machine, {})
 
-        if "part_count" in mbd_data:
+        if "part_count" in machine_doc:
+            total_part_count = machine_doc["part_count"]
+            used_machine_data = True
+            if "rejected_count" in machine_doc:
+                rejected_count = machine_doc["rejected_count"]
+        elif "part_count" in mbd_data:
             total_part_count = mbd_data["part_count"]
 
-        if mbd_data.get("cycle_time", 0) > 0:
+        if machine_doc.get("cycle_time", 0) > 0:
+            ct_seconds = machine_doc["cycle_time"]
+            ct_minutes = round(ct_seconds / 60, 2)
+            cycle_time_available = True
+            used_machine_data = True
+        elif mbd_data.get("cycle_time", 0) > 0:
             ct_seconds = mbd_data["cycle_time"]
             ct_minutes = round(ct_seconds / 60, 2)
             cycle_time_available = True
@@ -828,6 +945,7 @@ def calculate_bulk_oee_metrics_day(
             or trace_data.get(machine, 0) > 0
             or today_stroke_count > 0
             or cycle_time_available
+            or used_machine_data
         )
 
         if not has_data:
@@ -874,6 +992,10 @@ def calculate_bulk_oee_metrics_day(
                 unplanned_minutes * 60
             )
 
+        # Prefer overall_run_time from machine_data when available
+        if machine_doc.get("run_time_seconds", 0) > 0:
+            actual_runtime_seconds = machine_doc["run_time_seconds"]
+
         actual_runtime_seconds = max(0, actual_runtime_seconds)
         actual_runtime_minutes = actual_runtime_seconds / 60
         total_runtime = max(0, actual_runtime_minutes - unplanned_minutes)
@@ -902,7 +1024,9 @@ def calculate_bulk_oee_metrics_day(
         downtime_cost = round((unplanned_minutes / 60) * cost_data.get(machine, 0), 2)
         rejection_loss = round(rejected_count * part_cost_data.get(machine, 0), 2)
 
-        if machine in mbd_part_count_map:
+        if used_machine_data:
+            data_source_label = "Machine Data"
+        elif machine in mbd_part_count_map:
             data_source_label = "MBD"
         elif api_data_used:
             data_source_label = "API"
