@@ -1,23 +1,21 @@
 """Debug MTLink machine API part/cycle-time calls."""
 
-import os
+import traceback
 from datetime import datetime, timedelta, timezone
 
-# Set up Django environment
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "PMS.settings")
-import django
+import requests
+from django.conf import settings
+from requests.auth import HTTPBasicAuth
 
-django.setup()
-
-import requests  # noqa: E402
-from django.conf import settings  # noqa: E402
-from requests.auth import HTTPBasicAuth  # noqa: E402
-
-from core.views.machinedashboard import get_api_part_and_cycle_time  # noqa: E402
+from core.script_django_setup import READY
+from core.views.machinedashboard import get_api_part_and_cycle_time
 
 
 def debug_machine_api(machine):
     """Call and print MTLink API results for one machine."""
+    if not READY:
+        raise RuntimeError("Django is not configured")
+
     print(f"--- Debugging API for machine: {machine} ---")
 
     # Setup dates similar to the view
@@ -31,8 +29,14 @@ def debug_machine_api(machine):
     print(f"Start Date (UTC): {start_date_obj}")
 
     # We'll also manually construct the URL to see it clearly
-    api_url = f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartsNum_path1_{machine}/logs"
-    api_url2 = f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartCounter_{machine}/logs"
+    api_url = (
+        f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/"
+        f"PartsNum_path1_{machine}/logs"
+    )
+    api_url2 = (
+        f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/"
+        f"PartCounter_{machine}/logs"
+    )
 
     print(f"Target URL 1: {api_url}")
     print(f"Target URL 2: {api_url2}")
@@ -51,8 +55,6 @@ def debug_machine_api(machine):
         print(f"Function Result: {result}")
     except Exception as e:
         print(f"Function raised exception: {e}")
-        import traceback
-
         traceback.print_exc()
 
     print("\n--- Manual Request Test ---")

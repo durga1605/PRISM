@@ -99,7 +99,7 @@ def add_parent_tool(request):
 
     return redirect("parent_table")
 
-    
+
 @mongo_login_required
 def update_parent_tool(request, record_id):
     """Update Parent Tool."""
@@ -136,7 +136,8 @@ def update_parent_tool(request, record_id):
         # Set new children
         if child_ids:
             child_collection.update_many(
-                {"_id": {"$in": child_ids}}, {"$set": {"parent_id": ObjectId(record_id)}}
+                {"_id": {"$in": child_ids}},
+                {"$set": {"parent_id": ObjectId(record_id)}},
             )
 
         messages.success(request, "Parent Tool Updated Successfully!")

@@ -1,4 +1,5 @@
 """Furnace dashboard views and telemetry helpers."""
+
 # pylint: disable=too-many-lines
 
 import calendar
@@ -253,9 +254,7 @@ def _doc_chart_ms(doc):
     msg = doc.get("message")
     if isinstance(msg, dict):
         for key in ("timestamp_ist", "timestamp"):
-            ts = _to_chart_timestamp(
-                msg.get(key), source_is_ist=key == "timestamp_ist"
-            )
+            ts = _to_chart_timestamp(msg.get(key), source_is_ist=key == "timestamp_ist")
             if ts is not None:
                 return ts
     return None

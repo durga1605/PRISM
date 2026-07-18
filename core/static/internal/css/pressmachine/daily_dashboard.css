@@ -1,0 +1,279 @@
+/* Daily Dashboard */
+
+:root {
+  --dd-bg: #f1f5f9;
+  --dd-surface: #ffffff;
+  --dd-border: #e2e8f0;
+  --dd-text: #0f172a;
+  --dd-muted: #64748b;
+  --dd-accent: #2563eb;
+  --dd-radius: 10px;
+  --dd-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.04);
+}
+
+.dd-page {
+  padding: 1rem 1.25rem 2rem;
+  background: var(--dd-bg);
+  min-height: calc(100vh - 4rem);
+}
+
+.dd-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.dd-title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--dd-text);
+}
+
+.dd-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.dd-date-field {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--dd-muted);
+}
+
+.dd-date-field input {
+  min-width: 9.5rem;
+}
+
+.dd-settings i {
+  margin-right: 0.25rem;
+}
+
+.dd-error {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  padding: 0.65rem 0.9rem;
+  margin-bottom: 0.85rem;
+}
+
+.dd-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.dd-card {
+  background: var(--dd-surface);
+  border: 1px solid var(--dd-border);
+  border-radius: var(--dd-radius);
+  box-shadow: var(--dd-shadow);
+  padding: 0.85rem 1rem 1rem;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+}
+
+.dd-card-h {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.dd-card-h h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--dd-text);
+  line-height: 1.35;
+}
+
+.dd-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.dd-filter {
+  border: none;
+  background: transparent;
+  color: var(--dd-muted);
+  padding: 0.2rem 0.35rem;
+  cursor: pointer;
+}
+
+.dd-filter:hover {
+  color: var(--dd-accent);
+}
+
+.dd-sub {
+  margin: 0 0 0.35rem;
+  font-size: 0.8rem;
+  color: var(--dd-muted);
+}
+
+.dd-chart {
+  flex: 1;
+  min-height: 220px;
+}
+
+.dd-chart--bar {
+  min-height: 260px;
+}
+
+.dd-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  flex: 1;
+}
+
+.dd-kpi {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  border-radius: 8px;
+  padding: 0.75rem 0.85rem;
+  min-height: 72px;
+}
+
+.dd-kpi-icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: rgb(255 255 255 / 0.55);
+  color: inherit;
+  flex-shrink: 0;
+}
+
+.dd-kpi-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.dd-kpi-text strong {
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.dd-kpi-text span {
+  font-size: 0.72rem;
+  line-height: 1.2;
+  opacity: 0.9;
+}
+
+.dd-kpi--green {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.dd-kpi--orange {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.dd-kpi--purple {
+  background: #f3e8ff;
+  color: #6b21a8;
+}
+
+.dd-kpi--indigo {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.dd-kpi--mint {
+  background: #ccfbf1;
+  color: #115e59;
+}
+
+.dd-kpi--pink {
+  background: #fce7f3;
+  color: #9d174d;
+}
+
+.dd-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  justify-content: center;
+  font-size: 0.78rem;
+  color: var(--dd-muted);
+  margin-top: 0.35rem;
+}
+
+.dd-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.dd-legend-swatch {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+}
+
+.dd-pager {
+  display: none;
+}
+
+.dd-empty-chart {
+  display: grid;
+  place-items: center;
+  min-height: 200px;
+  color: var(--dd-muted);
+  font-size: 0.85rem;
+}
+
+.dd-page-btn {
+  border: 1px solid var(--dd-border);
+  background: var(--dd-surface);
+  border-radius: 6px;
+  width: 2rem;
+  height: 2rem;
+  cursor: pointer;
+  color: var(--dd-text);
+}
+
+.dd-page-btn:hover {
+  border-color: var(--dd-accent);
+  color: var(--dd-accent);
+}
+
+#dd-page-num {
+  font-weight: 600;
+  min-width: 1.25rem;
+  text-align: center;
+}
+
+@media (max-width: 1100px) {
+  .dd-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dd-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .dd-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}

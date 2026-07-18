@@ -350,42 +350,90 @@ def _hhmmss_to_seconds(value):
         return 0
 
 
+def _as_comparable_utc(dt):
+    """Normalize datetime to timezone-aware UTC for safe comparisons."""
+    if dt is None or not isinstance(dt, datetime):
+        return None
+    if dt.tzinfo is None:
+        # Plant feeds often store naive UTC or naive IST; try UTC first.
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def get_machine_data_map(db, machines, shift_start, shift_end):
     """
-    Latest machine_data doc per machine in [shift_start, shift_end).
+    Latest in-shift machine_data doc per machine.
 
-    Fields mirror MBD tags: total_part_count, machine_cycle_time (HH:MM:SS),
-    not_ok_part_count, overall_run_time, machine_down_time.
+    Walks recent docs (newest first) so an out-of-window "latest" does not hide
+    an older in-window snapshot. Time compare is tz-tolerant (aware UTC + naive
+    UTC/IST walls) because Mongo feeds mix types.
     """
     if not machines:
         return {}
 
-    pipeline = [
-        {
-            "$match": {
-                "timestamp": {"$gte": shift_start, "$lt": shift_end},
-                "machine_name": {"$in": list(machines)},
-            }
-        },
-        {"$sort": {"timestamp": -1}},
-        {
-            "$group": {
-                "_id": "$machine_name",
-                "doc": {"$first": "$$ROOT"},
-            }
-        },
-    ]
+    machine_list = list(machines)
+    machines_set = set(machine_list)
+    # Map alternate spellings back to the PMS machine_name key
+    alias_to_canon = {}
+    for m in machine_list:
+        alias_to_canon[m] = m
+        alias_to_canon[str(m).strip().upper()] = m
+        alias_to_canon[_normalize_machine_code(m)] = m
+
+    shift_start_utc = _as_comparable_utc(shift_start)
+    shift_end_utc = _as_comparable_utc(shift_end)
+    start_naive_utc = shift_start_utc.replace(tzinfo=None) if shift_start_utc else None
+    end_naive_utc = shift_end_utc.replace(tzinfo=None) if shift_end_utc else None
+    start_naive_ist = (
+        shift_start_utc.astimezone(IST).replace(tzinfo=None)
+        if shift_start_utc
+        else None
+    )
+    end_naive_ist = (
+        shift_end_utc.astimezone(IST).replace(tzinfo=None) if shift_end_utc else None
+    )
+
+    def _in_shift_window(ts):
+        if ts is None or shift_start_utc is None or shift_end_utc is None:
+            return False
+        aware = _as_comparable_utc(ts)
+        if aware and shift_start_utc <= aware < shift_end_utc:
+            return True
+        if getattr(ts, "tzinfo", None) is None:
+            if start_naive_utc is not None and start_naive_utc <= ts < end_naive_utc:
+                return True
+            if start_naive_ist is not None and start_naive_ist <= ts < end_naive_ist:
+                return True
+        return False
+
+    def _canon_name(raw):
+        if raw in machines_set:
+            return raw
+        key = str(raw or "").strip()
+        return (
+            alias_to_canon.get(key)
+            or alias_to_canon.get(key.upper())
+            or alias_to_canon.get(_normalize_machine_code(key))
+        )
+
+    # No Mongo $gte on timestamp — avoids aware/naive compare failures.
+    try:
+        docs = list(
+            db["machine_data"]
+            .find({"machine_name": {"$in": machine_list}})
+            .sort("timestamp", -1)
+            .limit(max(300, len(machine_list) * 100))
+        )
+    except Exception:
+        return {}
 
     result = {}
-    try:
-        rows = list(db["machine_data"].aggregate(pipeline))
-    except Exception:
-        return result
-
-    for row in rows:
-        machine = row.get("_id")
-        doc = row.get("doc") or {}
-        if not machine:
+    for doc in docs:
+        machine = _canon_name(doc.get("machine_name"))
+        if not machine or machine in result:
+            continue
+        if not _in_shift_window(doc.get("timestamp")):
+            # Keep scanning older docs for this machine (do not mark resolved yet)
             continue
 
         try:
@@ -404,7 +452,6 @@ def get_machine_data_map(db, machines, shift_start, shift_end):
             ok_count = max(0, part_count - rejected)
 
         cycle_seconds = _hhmmss_to_seconds(doc.get("machine_cycle_time"))
-        # Prefer explicit cycle_start/stop when present and sane
         cycle_start = doc.get("cycle_start")
         cycle_stop = doc.get("cycle_stop")
         if (
@@ -415,6 +462,9 @@ def get_machine_data_map(db, machines, shift_start, shift_end):
             delta = int((cycle_stop - cycle_start).total_seconds())
             if 1 <= delta <= 3600:
                 cycle_seconds = delta
+
+        if part_count <= 0 and cycle_seconds <= 0:
+            continue
 
         result[machine] = {
             "part_count": part_count,
@@ -887,7 +937,7 @@ def calculate_bulk_oee_metrics_day(
         machine_doc = machine_data_map.get(machine) or {}
         mbd_data = mbd_part_count_map.get(machine, {})
 
-        if "part_count" in machine_doc:
+        if machine_doc.get("part_count", 0) > 0:
             total_part_count = machine_doc["part_count"]
             used_machine_data = True
             if "rejected_count" in machine_doc:
@@ -1293,7 +1343,9 @@ def machine_dashboard(request):
     cache_hash = hashlib.md5(cache_seed.encode("utf-8")).hexdigest()
     dashboard_cache_key = f"machine_dashboard_payload:{cache_hash}"
     cached_payload = cache.get(dashboard_cache_key)
-    if cached_payload:
+    # Skip empty cached payloads — project overview was sticking on "No data"
+    # while machine-filtered requests (different cache key) showed live values.
+    if cached_payload and cached_payload.get("overall_summary"):
         ctx = dict(cached_payload)
         ctx.setdefault("plant_code", plant_code)
         return render(
@@ -1668,8 +1720,10 @@ def machine_dashboard(request):
         "stroke_data": json.dumps(stroke_data),
         "unplanned_reasons_data_json": json.dumps(unplanned_reasons_data),
     }
-    cache_ttl = 180 if is_today_filter else 420
-    cache.set(dashboard_cache_key, context, cache_ttl)
+    # Only cache when we actually have summary data (avoid locking empty project view)
+    if overall_summary:
+        cache_ttl = 180 if is_today_filter else 420
+        cache.set(dashboard_cache_key, context, cache_ttl)
 
     return render(request, "Machinedashboard/machinedashboard.html", context)
 

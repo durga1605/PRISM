@@ -33,7 +33,6 @@ from core.views import (
     revtracereport,
     role,
     setup_inspection,
-    tool_calibration,
     toolmanagement,
     wip_report,
     wipdashboard,
@@ -64,14 +63,20 @@ from core.views.module_settings import (
     module_settings_page,
     module_settings_toggle,
 )
+from core.views.pressmachine import daily_dashboard as pressmachine_daily_dashboard
 from core.views.pressmachine import dashboard as pressmachine_dashboard
 from core.views.pressmachine import firststage as pressmachine_firststage
+from core.views.pressmachine import machine_board as pressmachine_machine_board
+from core.views.pressmachine import report_dashboard as pressmachine_report_dashboard
 from core.views.pressmachine import reports as pressmachine_reports
 from core.views.role_module_settings import (
     role_module_settings_list,
     role_module_settings_page,
     role_module_settings_toggle,
 )
+from core.views.tool_calibration import calibration_views
+from core.views.tool_calibration import dashboard as tool_calib_dashboard
+from core.views.tool_calibration import fixture_master, masters, tool_pages
 
 extraUrls = [
     # path("fileimport", mainviews.fileimport, name="fileimport"),
@@ -470,109 +475,105 @@ Dashboard_OEEproject = [
     ),
     path(
         "master/tool-fixture/add/",
-        tool_calibration.tool_fixture_master_add,
+        fixture_master.tool_fixture_master_add,
         name="tool_fixture_master_add",
     ),
     path(
         "master/tool-fixture/list/",
-        tool_calibration.tool_fixture_master_list,
+        fixture_master.tool_fixture_master_list,
         name="tool_fixture_master_list",
     ),
     path(
         "master/tool-entry/<tool_number>/",
-        tool_calibration.tool_entry_page,
+        tool_pages.tool_entry_page,
         name="tool_entry_page",
     ),
     path(
         "master/tool-history/<tool_number>/",
-        tool_calibration.tool_history_page,
+        tool_pages.tool_history_page,
         name="tool_history_page",
     ),
     path(
         "master/tool-calibrate/<str:tool_number>/",
-        tool_calibration.tool_calibration_page,
+        tool_pages.tool_calibration_page,
         name="tool_calibration_page",
     ),
-    path("master/service/", tool_calibration.service_master, name="service_master"),
-    path("master/comments/", tool_calibration.comments_master, name="comments_master"),
-    path(
-        "master/service/update/", tool_calibration.update_service, name="update_service"
-    ),
-    path(
-        "master/service/delete/", tool_calibration.delete_service, name="delete_service"
-    ),
+    path("master/service/", masters.service_master, name="service_master"),
+    path("master/comments/", masters.comments_master, name="comments_master"),
+    path("master/service/update/", masters.update_service, name="update_service"),
+    path("master/service/delete/", masters.delete_service, name="delete_service"),
     path(
         "master/comments/update/",
-        tool_calibration.update_comment,
+        masters.update_comment,
         name="update_comment",
     ),
     path(
         "master/comments/delete/",
-        tool_calibration.delete_comment,
+        masters.delete_comment,
         name="delete_comment",
     ),
     # calibration list pages (GLOBAL)
     path(
         "master/tool-calibration/pass/",
-        tool_calibration.calibration_list_by_status,
+        calibration_views.calibration_list_by_status,
         {"status": "Pass"},
         name="pass_calibrations",
     ),
     path(
         "master/tool-calibration/service/",
-        tool_calibration.calibration_list_by_status,
+        calibration_views.calibration_list_by_status,
         {"status": "Service"},
         name="service_calibrations",
     ),
     path(
         "master/tool-calibration/rejection/",
-        tool_calibration.calibration_list_by_status,
+        calibration_views.calibration_list_by_status,
         {"status": "Rejection"},
         name="reject_calibrations",
     ),
     path(
         "master/vendors/",
-        tool_calibration.vendor_master,
+        masters.vendor_master,
         name="vendor_master",
     ),
     path(
         "master/vendors/update/",
-        tool_calibration.update_vendor,
+        masters.update_vendor,
         name="update_vendor",
     ),
     path(
         "master/vendors/delete/",
-        tool_calibration.delete_vendor,
+        masters.delete_vendor,
         name="delete_vendor",
     ),
-    path("master/process/", tool_calibration.process_master, name="process_master"),
-    path(
-        "master/process/update/", tool_calibration.update_process, name="update_process"
-    ),
-    path(
-        "master/process/delete/", tool_calibration.delete_process, name="delete_process"
-    ),
+    path("master/process/", masters.process_master, name="process_master"),
+    path("master/process/update/", masters.update_process, name="update_process"),
+    path("master/process/delete/", masters.delete_process, name="delete_process"),
     path(
         "master/calibrations/completed/",
-        tool_calibration.completed_calibration_list,
+        calibration_views.completed_calibration_list,
         name="completed_calibration_list",
     ),
     path(
         "master/calibration-history/<str:tool_number>/",
-        tool_calibration.calibration_history_by_tool,
+        calibration_views.calibration_history_by_tool,
         name="calibration_history_by_tool",
     ),
     path(
         "master/calibration/approve/",
-        tool_calibration.approve_calibration,
+        calibration_views.approve_calibration,
         name="approve_calibration",
     ),
     path(
         "master/tool-fixture/edit/<str:record_id>/",
-        tool_calibration.tool_fixture_master_edit,
+        fixture_master.tool_fixture_master_edit,
         name="tool_fixture_master_edit",
     ),
-    path("tool-dashboard/", tool_calibration.tool_dashboard, name="tool_dashboard"),
+    path(
+        "tool-dashboard/",
+        tool_calib_dashboard.tool_dashboard,
+        name="tool_dashboard",
+    ),
     path("parent/table/", toolmanagement.parent_table_view, name="parent_table"),
     path("parent/add/", toolmanagement.add_parent_tool, name="add_parent"),
     path(
@@ -609,10 +610,16 @@ Dashboard_OEEproject = [
     ),
     path("coil/table/", toolmanagement.coil_table_view, name="coil_table"),
     path("coil/add/", toolmanagement.add_coil, name="add_coil"),
-    path("coil/update/<str:record_id>/", toolmanagement.update_coil, name="update_coil"),
-    path("coil/items/<str:record_id>/", toolmanagement.coil_items_view, name="coil_items"),
     path(
-        "coil/items/add/<str:record_id>/", toolmanagement.add_coil_item, name="add_coil_item"
+        "coil/update/<str:record_id>/", toolmanagement.update_coil, name="update_coil"
+    ),
+    path(
+        "coil/items/<str:record_id>/", toolmanagement.coil_items_view, name="coil_items"
+    ),
+    path(
+        "coil/items/add/<str:record_id>/",
+        toolmanagement.add_coil_item,
+        name="add_coil_item",
     ),
     path(
         "coil/items/update/<str:record_id>/",
@@ -630,7 +637,11 @@ Dashboard_OEEproject = [
         toolmanagement.tool_management_home,
         name="tool_management_home",
     ),
-    path("child/items/<str:record_id>/", toolmanagement.child_items_view, name="child_items"),
+    path(
+        "child/items/<str:record_id>/",
+        toolmanagement.child_items_view,
+        name="child_items",
+    ),
     path(
         "child/items/add/<str:record_id>/",
         toolmanagement.add_child_item,
@@ -764,6 +775,36 @@ Dashboard_OEEproject = [
         "pressmachine/",
         pressmachine_dashboard.press_machine_dashboard,
         name="press_machine_dashboard",
+    ),
+    path(
+        "pressmachine/daily-dashboard/",
+        pressmachine_daily_dashboard.daily_dashboard_page,
+        name="daily_dashboard",
+    ),
+    path(
+        "pressmachine/daily-dashboard/api/",
+        pressmachine_daily_dashboard.daily_dashboard_api,
+        name="daily_dashboard_api",
+    ),
+    path(
+        "pressmachine/report-dashboard/",
+        pressmachine_report_dashboard.report_dashboard_page,
+        name="report_dashboard",
+    ),
+    path(
+        "pressmachine/report-dashboard/api/",
+        pressmachine_report_dashboard.report_dashboard_api,
+        name="report_dashboard_api",
+    ),
+    path(
+        "pressmachine/machine-dashboard/",
+        pressmachine_machine_board.machine_board_page,
+        name="press_machine_board",
+    ),
+    path(
+        "pressmachine/machine-dashboard/api/",
+        pressmachine_machine_board.machine_board_api,
+        name="press_machine_board_api",
     ),
     path(
         "pressmachine/machine/<str:machine_id>/",

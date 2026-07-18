@@ -1,5 +1,9 @@
 """Press Machine Dashboard views package."""
 
+from core.views.pressmachine.daily_dashboard import (
+    daily_dashboard_api,
+    daily_dashboard_page,
+)
 from core.views.pressmachine.dashboard import (
     press_machine_api_dashboard,
     press_machine_api_detail,
@@ -7,6 +11,11 @@ from core.views.pressmachine.dashboard import (
     press_machine_api_filters,
     press_machine_dashboard,
     press_machine_detail,
+)
+from core.views.pressmachine.machine_board import machine_board_api, machine_board_page
+from core.views.pressmachine.report_dashboard import (
+    report_dashboard_api,
+    report_dashboard_page,
 )
 from core.views.pressmachine.reports import (
     press_reports_api_data,
@@ -16,12 +25,18 @@ from core.views.pressmachine.reports import (
 )
 
 __all__ = [
+    "daily_dashboard_api",
+    "daily_dashboard_page",
+    "machine_board_api",
+    "machine_board_page",
     "press_machine_dashboard",
     "press_machine_detail",
     "press_machine_api_dashboard",
     "press_machine_api_detail",
     "press_machine_api_filters",
     "press_machine_api_export",
+    "report_dashboard_api",
+    "report_dashboard_page",
     "press_reports_page",
     "press_reports_api_filters",
     "press_reports_api_data",
