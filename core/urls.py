@@ -53,9 +53,11 @@ from core.views.Email import (
     email_page,
 )
 from core.views.furnace import (
+    cycle_time_analysis,
     dashboard,
     furnace_report,
     furnace_trend_dashboard,
+    loading_time_analysis,
     utilization_analysis,
 )
 from core.views.module_settings import (
@@ -236,12 +238,12 @@ Dashboard_OEEproject = [
     ),
     path(
         "furnace/loading-time/",
-        dashboard.loading_time_analysis,
+        loading_time_analysis.loading_time_analysis,
         name="furnace_loading",
     ),
     path(
         "furnace/cycle-time/",
-        dashboard.cycle_time_analysis,
+        cycle_time_analysis.cycle_time_analysis,
         name="furnace_cycle",
     ),
     path(
@@ -261,12 +263,12 @@ Dashboard_OEEproject = [
     ),
     path(
         "furnace/ajax/loading/",
-        dashboard.furnace_loading_data,
+        loading_time_analysis.furnace_loading_data,
         name="furnace_loading_data",
     ),
     path(
         "furnace/ajax/cycle/",
-        dashboard.furnace_cycle_data,
+        cycle_time_analysis.furnace_cycle_data,
         name="furnace_cycle_data",
     ),
     path(

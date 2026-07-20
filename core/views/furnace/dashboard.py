@@ -1547,14 +1547,6 @@ def charge_analysis(request):
     )
 
 
-def loading_time_analysis(request):
-    """Render furnace loading time analysis page."""
-    plant_code = get_plant_code(request)
-    return render(
-        request, "Furnace/loading_time_analysis.html", {"plant_code": plant_code}
-    )
-
-
 def cycle_time_analysis(request):
     """Render furnace cycle time analysis page."""
     plant_code = get_plant_code(request)
@@ -1914,19 +1906,6 @@ def furnace_charge_data(request):
                 "rows": rows,
             }
         )
-    except Exception as e:
-        return JsonResponse({"error": str(e)}, status=500)
-
-
-@csrf_exempt
-def furnace_loading_data(request):
-    """Return furnace loading time JSON data."""
-    plant_code = get_plant_code(request)
-    try:
-        db = get_db_connection_machine(plant_code)
-        collection = db["furnace_loading"]
-        data = list(collection.find({}, {"_id": 0}))
-        return JsonResponse({"data": data})
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=500)
 

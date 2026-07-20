@@ -9,37 +9,32 @@
 <div class="container-fluid loading-page">
     <div class="loading-shell">
         <h1 class="lt-title">Loading Time Analysis</h1>
-        <p class="lt-subtitle">Loading time between consecutive cycles per machine per date.</p>
+        <p class="lt-subtitle">Loading time between consecutive cycles per machine per day.</p>
 
         <div class="panel">
             <div class="filter-grid">
                 <div class="field">
                     <label for="monthFilter">Month</label>
-                    <select id="monthFilter">
-                        <option selected>February 2026</option>
-                        <option>January 2026</option>
-                        <option>March 2026</option>
-                    </select>
+                    <input type="month" id="monthFilter" class="form-control" value="{{ default_month }}">
                 </div>
                 <div class="field">
                     <label for="machineFilter">Scanned Machine</label>
                     <select id="machineFilter">
-                        <option selected>All</option>
-                        <option>SQF-01</option>
-                        <option>SQF-02</option>
+                        <option value="ALL" selected>All</option>
                     </select>
                 </div>
             </div>
             <div class="kpi-grid">
                 <div class="kpi-card">
                     <div class="kpi-label">Total Cycles</div>
-                    <div class="kpi-value">16</div>
+                    <div class="kpi-value" id="totalCycles">0</div>
                 </div>
                 <div class="kpi-card">
-                    <div class="kpi-label">Total Loading Time (min)</div>
-                    <div class="kpi-value">869.94 min</div>
+                    <div class="kpi-label">Total Loading Time</div>
+                    <div class="kpi-value" id="totalLoading">0 sec</div>
                 </div>
             </div>
+            <div class="rule-note" id="statusNote">(init) loading…</div>
         </div>
 
         <div class="panel">
@@ -48,60 +43,9 @@
                     <h2 class="section-title">Daily Loading Time Trend</h2>
                     <p class="section-note">Average daily loading time across selected machine.</p>
                 </div>
-                <div class="section-right">Scale max 434 min</div>
+                <div class="section-right" id="scaleMaxLabel">Scale max: 0</div>
             </div>
-
-            <div class="trend-list">
-                <div class="trend-row">
-                    <span class="trend-date">Feb 10</span>
-                    <div class="trend-track">
-                        <div class="trend-fill fill-gray trend-w-2"></div>
-                    </div>
-                    <span class="trend-value">0 min</span>
-                </div>
-                <div class="trend-row">
-                    <span class="trend-date">Feb 11</span>
-                    <div class="trend-track">
-                        <div class="trend-fill fill-gray trend-w-2"></div>
-                    </div>
-                    <span class="trend-value">0 min</span>
-                </div>
-                <div class="trend-row">
-                    <span class="trend-date">Feb 12</span>
-                    <div class="trend-track">
-                        <div class="trend-fill fill-green trend-w-5"></div>
-                    </div>
-                    <span class="trend-value">0.48 min</span>
-                </div>
-                <div class="trend-row">
-                    <span class="trend-date">Feb 13</span>
-                    <div class="trend-track">
-                        <div class="trend-fill fill-red trend-w-99"></div>
-                    </div>
-                    <span class="trend-value">434.1 min</span>
-                </div>
-                <div class="trend-row">
-                    <span class="trend-date">Feb 14</span>
-                    <div class="trend-track">
-                        <div class="trend-fill fill-green trend-w-4"></div>
-                    </div>
-                    <span class="trend-value">0.39 min</span>
-                </div>
-                <div class="trend-row">
-                    <span class="trend-date">Feb 15</span>
-                    <div class="trend-track">
-                        <div class="trend-fill fill-gray trend-w-2"></div>
-                    </div>
-                    <span class="trend-value">0 min</span>
-                </div>
-                <div class="trend-row">
-                    <span class="trend-date">Feb 16</span>
-                    <div class="trend-track">
-                        <div class="trend-fill fill-gray trend-w-2"></div>
-                    </div>
-                    <span class="trend-value">0 min</span>
-                </div>
-            </div>
+            <div class="trend-list" id="trendList"></div>
         </div>
 
         <div class="panel">
@@ -111,41 +55,9 @@
             </div>
 
             <div class="heatmap-wrap">
-                <table class="heatmap-table">
-                    <thead>
-                        <tr>
-                            <th>Machine</th>
-                            <th>Feb 10</th>
-                            <th>Feb 11</th>
-                            <th>Feb 12</th>
-                            <th>Feb 13</th>
-                            <th>Feb 14</th>
-                            <th>Feb 15</th>
-                            <th>Feb 16</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td class="machine-col">SQF-01</td>
-                            <td class="heat-cell heat-gray">-</td>
-                            <td class="heat-cell heat-gray">-</td>
-                            <td class="heat-cell heat-gray">0%</td>
-                            <td class="heat-cell heat-green">0.14%</td>
-                            <td class="heat-cell heat-gray">0%</td>
-                            <td class="heat-cell heat-gray">-</td>
-                            <td class="heat-cell heat-gray">-</td>
-                        </tr>
-                        <tr>
-                            <td class="machine-col">SQF-02</td>
-                            <td class="heat-cell heat-gray">0%</td>
-                            <td class="heat-cell heat-gray">0%</td>
-                            <td class="heat-cell heat-green">0.07%</td>
-                            <td class="heat-cell heat-red">60.55%</td>
-                            <td class="heat-cell heat-green">0.05%</td>
-                            <td class="heat-cell heat-gray">0%</td>
-                            <td class="heat-cell heat-gray">0%</td>
-                        </tr>
-                    </tbody>
+                <table class="heatmap-table" id="heatmapTable">
+                    <thead id="heatmapHead"></thead>
+                    <tbody id="heatmapBody"></tbody>
                 </table>
             </div>
 
@@ -160,68 +72,36 @@
                             <th>Loading Time %</th>
                         </tr>
                     </thead>
-                    <tbody>
-                        <tr>
-                            <td>10/02/2026</td>
-                            <td>SQF-02</td>
-                            <td><button class="btn-mini" type="button">1 Details</button></td>
-                            <td>0 min</td>
-                            <td>0%</td>
-                        </tr>
-                        <tr>
-                            <td>11/02/2026</td>
-                            <td>SQF-02</td>
-                            <td><button class="btn-mini" type="button">1 Details</button></td>
-                            <td>0 min</td>
-                            <td>0%</td>
-                        </tr>
-                        <tr>
-                            <td>12/02/2026</td>
-                            <td>SQF-01</td>
-                            <td><button class="btn-mini" type="button">1 Details</button></td>
-                            <td>0 min</td>
-                            <td>0%</td>
-                        </tr>
-                        <tr>
-                            <td>12/02/2026</td>
-                            <td>SQF-02</td>
-                            <td><button class="btn-mini" type="button">2 Details</button></td>
-                            <td>0.96 min</td>
-                            <td>0.07%</td>
-                        </tr>
-                        <tr>
-                            <td>13/02/2026</td>
-                            <td>SQF-01</td>
-                            <td><button class="btn-mini" type="button">1 Details</button></td>
-                            <td>2.06 min</td>
-                            <td>0.14%</td>
-                        </tr>
-                        <tr>
-                            <td>13/02/2026</td>
-                            <td>SQF-02</td>
-                            <td><button class="btn-mini" type="button">6 Details</button></td>
-                            <td>866.1 min</td>
-                            <td>60.55%</td>
-                        </tr>
-                        <tr>
-                            <td>14/02/2026</td>
-                            <td>SQF-01</td>
-                            <td><button class="btn-mini" type="button">1 Details</button></td>
-                            <td>0 min</td>
-                            <td>0%</td>
-                        </tr>
-                        <tr>
-                            <td>14/02/2026</td>
-                            <td>SQF-02</td>
-                            <td><button class="btn-mini" type="button">2 Details</button></td>
-                            <td>0.78 min</td>
-                            <td>0.05%</td>
-                        </tr>
-                    </tbody>
+                    <tbody id="detailRows"></tbody>
                 </table>
             </div>
         </div>
     </div>
 </div>
 
-{% endblock body%}
+<div id="loadingDetailModal" class="lt-modal" hidden>
+    <div class="lt-modal-card">
+        <div class="lt-modal-head">
+            <h3 id="detailModalTitle">Cycle Details</h3>
+            <button type="button" id="detailModalClose" class="lt-modal-close">×</button>
+        </div>
+        <div class="lt-modal-body">
+            <table class="detail-table">
+                <thead>
+                    <tr>
+                        <th>Charge</th>
+                        <th>Prev Charge</th>
+                        <th>Start</th>
+                        <th>End</th>
+                        <th>Gap</th>
+                    </tr>
+                </thead>
+                <tbody id="detailModalRows"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div id="loading-time-meta" hidden data-url-api="{% url 'furnace_loading_data' %}" data-plant-code="{{ plant_code }}" data-default-month="{{ default_month }}"></div>
+<script src="{% static 'internal/js/Furnace/loading_time_analysis.js' %}"></script>
+{% endblock body %}
