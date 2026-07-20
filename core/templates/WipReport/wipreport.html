@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=5">
+<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=6">
 {% endblock %}
 
 {% block body %}
@@ -27,6 +27,7 @@
 
     <!-- Filter Form -->
     <form id="filterForm" class="row g-2 mb-1">
+        {% csrf_token %}
         <div class="col-md-2">
             <input type="date" name="start_date" class="form-control" placeholder="Start Date">
         </div>
@@ -54,8 +55,11 @@
     </form>
 
     <!-- Loading Indicator -->
-    <div id="loading" class="text-center fw-bold mb-3 d-none">
-        WO Report Loading...
+    <div id="loading" class="wipreport-loading d-none" aria-live="polite" aria-busy="true">
+        <div class="wipreport-loading-spinner" role="status" aria-label="Loading"></div>
+        <div class="wipreport-loading-text">
+            WO Report Loading... <span id="loading-seconds">0</span>s
+        </div>
     </div>
 
     <!-- Report Section -->

@@ -19,9 +19,31 @@ $(document).ready(function () {
 
   setTodayDates();
 
+  var loadTimer = null;
+  var loadStartedAt = 0;
+
+  function startLoadTimer() {
+    stopLoadTimer();
+    loadStartedAt = Date.now();
+    $("#loading-seconds").text("0");
+    $("#loading").removeClass("d-none");
+    loadTimer = setInterval(function () {
+      var secs = Math.floor((Date.now() - loadStartedAt) / 1000);
+      $("#loading-seconds").text(secs);
+    }, 250);
+  }
+
+  function stopLoadTimer() {
+    if (loadTimer) {
+      clearInterval(loadTimer);
+      loadTimer = null;
+    }
+    $("#loading").addClass("d-none");
+  }
+
   $("#filterBtn").click(function () {
     var formData = $("#filterForm").serialize();
-    $("#loading").removeClass("d-none");
+    startLoadTimer();
     $.ajax({
       url: WIPREPORT_FILTER_URL,
       type: "POST",
@@ -38,8 +60,7 @@ $(document).ready(function () {
             '<tr><td colspan="8" class="text-center">No data found</td></tr>',
           );
         } else {
-          $.each(data.wipreport, function (index, trace) {
-            var date = trace.timestamp ? trace.timestamp.substring(0, 10) : "";
+          $.each(data.wipreport, function (index, item) {
             var row = `
                                 <tr>
                                     <td>${item.timestamp?.substring(0, 10) || "-"}</td>
@@ -60,10 +81,9 @@ $(document).ready(function () {
         $("#total-count").text("Total Count: " + (data.total_count || 0));
       },
       complete: function () {
-        $("#loading").addClass("d-none");
+        stopLoadTimer();
       },
       error: function () {
-        $("#loading").addClass("d-none");
         alert("Error occurred while loading data.");
       },
     });
