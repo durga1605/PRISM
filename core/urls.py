@@ -55,7 +55,9 @@ from core.views.Email import (
 from core.views.furnace import (
     cycle_time_analysis,
     dashboard,
+    furnace_part_spec,
     furnace_report,
+    furnace_scada_params,
     furnace_trend_dashboard,
     loading_time_analysis,
     utilization_analysis,
@@ -300,6 +302,51 @@ Dashboard_OEEproject = [
         "furnace/data-logger/export/pdf/",
         furnace_report.data_logger_report_export_pdf,
         name="furnace_data_logger_export_pdf",
+    ),
+    path(
+        "furnace/part-master/",
+        furnace_part_spec.furnace_part_spec_page,
+        name="furnace_part_spec",
+    ),
+    path(
+        "furnace/ajax/part-master/list/",
+        furnace_part_spec.furnace_part_spec_list,
+        name="furnace_part_spec_list",
+    ),
+    path(
+        "furnace/ajax/part-master/save/",
+        furnace_part_spec.furnace_part_spec_save,
+        name="furnace_part_spec_save",
+    ),
+    path(
+        "furnace/ajax/part-master/delete/",
+        furnace_part_spec.furnace_part_spec_delete,
+        name="furnace_part_spec_delete",
+    ),
+    path(
+        "furnace/scada-params/",
+        furnace_scada_params.furnace_scada_params_page,
+        name="furnace_scada_params",
+    ),
+    path(
+        "furnace/ajax/scada-params/list/",
+        furnace_scada_params.furnace_scada_params_list,
+        name="furnace_scada_params_list",
+    ),
+    path(
+        "furnace/ajax/scada-params/save/",
+        furnace_scada_params.furnace_scada_params_save,
+        name="furnace_scada_params_save",
+    ),
+    path(
+        "furnace/ajax/scada-params/validate/",
+        furnace_scada_params.furnace_scada_params_validate,
+        name="furnace_scada_params_validate",
+    ),
+    path(
+        "furnace/ajax/scada-params/alert-history/",
+        furnace_scada_params.furnace_scada_alert_history,
+        name="furnace_scada_alert_history",
     ),
     path("heat_treatment/", heattreatment.heattreatment, name="heat_treatment"),
     path(

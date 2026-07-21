@@ -1,0 +1,91 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/furnace_part_spec.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="container-fluid mt-5 content-inner fps-page">
+    <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+    <div class="fps-header mt-5">
+        <div>
+            <h3 class="fps-title">Furnace Part Master</h3>
+            <p class="fps-subtitle">Add and manage part numbers in furnace_part_details</p>
+        </div>
+        <div class="fps-status-pill">
+            <span class="fps-status-dot"></span>
+            <span id="resultSummary">Ready</span>
+        </div>
+    </div>
+
+    <div class="card fps-card shadow-sm">
+        <div class="card-body">
+            <form id="partForm" class="row g-3 align-items-end">
+                <input type="hidden" id="partId" name="id" value="">
+
+                <div class="col-lg-3 col-md-4 col-sm-6">
+                    <label class="form-label" for="partNo">Part No <span class="text-danger">*</span></label>
+                    <input type="text" id="partNo" name="part_no" class="form-control" placeholder="e.g. PN-1001" required>
+                </div>
+
+                <div class="col-lg-3 col-md-4 col-sm-6">
+                    <label class="form-label" for="partName">Part Name</label>
+                    <input type="text" id="partName" name="part_name" class="form-control" placeholder="Optional name">
+                </div>
+
+                <div class="col-lg-3 col-md-12 d-flex flex-wrap gap-2">
+                    <button type="submit" id="saveBtn" class="btn btn-primary">
+                        <i class="fa fa-save"></i> Save
+                    </button>
+                    <button type="button" id="clearBtn" class="btn btn-outline-secondary">Clear</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card fps-card shadow-sm">
+        <div class="card-body pb-2">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label" for="searchInput">Search</label>
+                    <input type="text" id="searchInput" class="form-control" placeholder="Part no / name">
+                </div>
+                <div class="col-md-4">
+                    <button type="button" id="searchBtn" class="btn btn-outline-primary">
+                        <i class="fa fa-search"></i> Search
+                    </button>
+                    <button type="button" id="refreshBtn" class="btn btn-outline-secondary">Refresh</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="table-responsive fps-table-wrap">
+            <table class="table table-sm table-hover fps-table mb-0">
+                <thead>
+                    <tr>
+                        <th>S.No</th>
+                        <th>Part No</th>
+                        <th>Part Name</th>
+                        <th>Created</th>
+                        <th>Updated</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="partTableBody">
+                    <tr>
+                        <td colspan="7" class="text-center text-muted py-4">Loading parts...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div id="fps-meta" hidden data-url-list="{% url 'furnace_part_spec_list' %}" data-url-save="{% url 'furnace_part_spec_save' %}" data-url-delete="{% url 'furnace_part_spec_delete' %}" data-plant-code="{{ plant_code }}"></div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'internal/js/Furnace/furnace_part_spec.js' %}"></script>
+{% endblock %}

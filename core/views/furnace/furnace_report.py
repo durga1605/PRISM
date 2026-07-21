@@ -35,8 +35,8 @@ from core.views.mainviews import mongo_login_required, resolve_plant_code
 IST = timezone(timedelta(hours=5, minutes=30))
 DEFAULT_PAGE_SIZE = 50
 MAX_EXPORT_ROWS = 5000
-MAX_FETCH_DOCS = 2500
-QUERY_MAX_TIME_MS = 20000
+MAX_RAW_FETCH = 150000
+QUERY_MAX_TIME_MS = 30000
 
 FURNACE_FALLBACK_NUMBERS = (1, 2, 3)
 
@@ -412,11 +412,10 @@ def _furnace_number_from_doc(doc):
     return None
 
 
-def _load_charge_windows(db, range_start, range_end, furnace_number=None):
-    """Load heat_treatment charge windows overlapping the query range."""
-    if "heat_treatment" not in db.list_collection_names():
-        return []
-
+def _build_heat_treatment_query(
+    range_start, range_end, furnace_number=None, charge_number=None
+):
+    """Mongo filter for heat_treatment cycles overlapping the report window."""
     query = {
         "start_time": {"$lt": range_end},
         "$or": [
@@ -429,6 +428,130 @@ def _load_charge_windows(db, range_start, range_end, furnace_number=None):
     if furnace_number:
         scanned = f"SQF-{int(furnace_number):02d}"
         query["scanned_machine"] = scanned
+    if charge_number:
+        query["chargeno"] = {"$regex": re.escape(charge_number), "$options": "i"}
+    return query
+
+
+def _format_nested_list(items, key):
+    """Join nested list field values for display."""
+    if not items or not isinstance(items, list):
+        return "-"
+    values = []
+    for item in items:
+        if isinstance(item, dict):
+            val = item.get(key)
+            if val:
+                values.append(str(val))
+        elif item:
+            values.append(str(item))
+    return ", ".join(values) if values else "-"
+
+
+def _cycle_duration_display(start, end):
+    """Human-readable cycle duration."""
+    if not start or not end:
+        return "-"
+    minutes = (end - start).total_seconds() / 60.0
+    if minutes <= 0:
+        return "-"
+    if minutes >= 60:
+        hours = int(minutes // 60)
+        remainder = int(minutes % 60)
+        return f"{hours}h {remainder}m"
+    return f"{int(round(minutes))} min"
+
+
+def _normalize_ist_datetime(value):
+    """Parse and normalize a timestamp to IST."""
+    ts = _parse_timestamp(value)
+    if not ts:
+        return None
+    if ts.tzinfo is None:
+        return ts.replace(tzinfo=IST)
+    return ts.astimezone(IST)
+
+
+def _row_from_heat_treatment_doc(doc):
+    """Map one heat_treatment document to a table row."""
+    start = _normalize_ist_datetime(doc.get("start_time"))
+    end = _normalize_ist_datetime(doc.get("end_time")) or _normalize_ist_datetime(
+        doc.get("updatedat")
+    )
+    furnace_number = _sqf_number_from_scanned(doc.get("scanned_machine"))
+    return {
+        "charge_number": (doc.get("chargeno") or "").strip() or "-",
+        "batch_numbers": _format_nested_list(doc.get("batch_no"), "batch_no"),
+        "operator_id": doc.get("operator_id") or "-",
+        "machine": doc.get("scanned_machine") or "-",
+        "furnace": (
+            _furnace_label(furnace_number)
+            if furnace_number
+            else (doc.get("scanned_machine") or "-")
+        ),
+        "process_name": doc.get("process_name") or "-",
+        "start_time": _format_timestamp_display(start),
+        "end_time": _format_timestamp_display(end) if end else "-",
+        "duration": _cycle_duration_display(start, end),
+        "work_orders": _format_nested_list(doc.get("work_orders"), "workorder_no"),
+        "start_sort": start.isoformat() if start else "",
+    }
+
+
+def _fetch_heat_treatment_rows(filters):
+    """Load heat_treatment charge details for the same report filters."""
+    plant_code = filters["plant_code"]
+    if not plant_code:
+        return []
+
+    db = get_db_connection_machine(plant_code)
+    if "heat_treatment" not in db.list_collection_names():
+        return []
+
+    query = _build_heat_treatment_query(
+        filters["range_start"],
+        filters["range_end"],
+        filters["furnace_number"],
+        filters["charge_number"] or None,
+    )
+    projection = {
+        "_id": 0,
+        "chargeno": 1,
+        "batch_no": 1,
+        "operator_id": 1,
+        "scanned_machine": 1,
+        "process_name": 1,
+        "start_time": 1,
+        "end_time": 1,
+        "updatedat": 1,
+        "work_orders": 1,
+    }
+
+    try:
+        cursor = (
+            db["heat_treatment"]
+            .find(query, projection)
+            .sort("start_time", -1)
+            .limit(200)
+            .max_time_ms(10000)
+        )
+        docs = list(cursor)
+    except Exception:
+        return []
+
+    rows = [_row_from_heat_treatment_doc(doc) for doc in docs]
+    rows.sort(key=lambda item: item.get("start_sort") or "", reverse=True)
+    for idx, row in enumerate(rows, start=1):
+        row["row_num"] = idx
+    return rows
+
+
+def _load_charge_windows(db, range_start, range_end, furnace_number=None):
+    """Load heat_treatment charge windows overlapping the query range."""
+    if "heat_treatment" not in db.list_collection_names():
+        return []
+
+    query = _build_heat_treatment_query(range_start, range_end, furnace_number)
 
     rows = []
     cursor = (
@@ -449,22 +572,14 @@ def _load_charge_windows(db, range_start, range_end, furnace_number=None):
     )
 
     for doc in cursor:
-        start = _parse_timestamp(doc.get("start_time"))
-        end = _parse_timestamp(doc.get("end_time")) or _parse_timestamp(
+        start = _normalize_ist_datetime(doc.get("start_time"))
+        end = _normalize_ist_datetime(doc.get("end_time")) or _normalize_ist_datetime(
             doc.get("updatedat")
         )
         if not start:
             continue
         if not end:
             end = start + timedelta(hours=12)
-        if start.tzinfo is None:
-            start = start.replace(tzinfo=IST)
-        else:
-            start = start.astimezone(IST)
-        if end.tzinfo is None:
-            end = end.replace(tzinfo=IST)
-        else:
-            end = end.astimezone(IST)
         number = _sqf_number_from_scanned(doc.get("scanned_machine"))
         rows.append(
             {
@@ -573,14 +688,58 @@ def _build_fast_query(filters):
     return {"$and": clauses}
 
 
-def _fetch_limit_for_filters(filters, *, paginate=True, export=False):
-    """Cap Mongo fetch size for the requested page/export."""
-    page_size = filters["page_size"]
-    if export:
-        return min(MAX_EXPORT_ROWS, MAX_FETCH_DOCS)
-    if paginate:
-        return min(MAX_FETCH_DOCS, max(page_size * 4, filters["page"] * page_size * 3))
-    return MAX_FETCH_DOCS
+def _values_equal(left, right):
+    """True when two logger values represent the same reading."""
+    if left == right:
+        return True
+    if left is None or right is None:
+        return False
+    try:
+        return float(left) == float(right)
+    except (TypeError, ValueError):
+        return str(left) == str(right)
+
+
+def _variation_key(row):
+    """Group key for change-only collapse."""
+    return (
+        row.get("furnace_number"),
+        row.get("parameter"),
+        row.get("charge_number"),
+    )
+
+
+def _collapse_to_variations(rows):
+    """
+    Keep first reading and each value change per furnace/parameter/charge.
+    Drops repeated readings (e.g. 115 at 8:00 and 8:10 → one row).
+    """
+    if not rows:
+        return []
+
+    rows.sort(key=lambda item: item.get("timestamp_sort") or "")
+    collapsed = []
+    last_values = {}
+
+    for row in rows:
+        key = _variation_key(row)
+        value = row.get("value")
+        previous = last_values.get(key)
+
+        if previous is None:
+            row = dict(row)
+            row["remarks"] = "Initial"
+            collapsed.append(row)
+            last_values[key] = value
+            continue
+
+        if not _values_equal(previous, value):
+            row = dict(row)
+            row["remarks"] = f"Changed from {previous}"
+            collapsed.append(row)
+            last_values[key] = value
+
+    return collapsed
 
 
 def _row_from_doc(  # pylint: disable=too-many-arguments
@@ -632,7 +791,10 @@ def _row_from_doc(  # pylint: disable=too-many-arguments
 
 
 def _fetch_logger_rows(filters, *, paginate=True, export=False):
-    """Query sqf_data via fast _id+topic window; map charge_no from heat_treatment."""
+    """
+    Query sqf_data via fast _id+topic window; map charge_no from heat_treatment.
+    Collapses second-level readings to value-change rows only.
+    """
     plant_code = filters["plant_code"]
     if not plant_code:
         raise ValueError("Plant is required.")
@@ -653,15 +815,16 @@ def _fetch_logger_rows(filters, *, paginate=True, export=False):
             return [], 0, False
 
     query = _build_fast_query(filters)
-    fetch_limit = _fetch_limit_for_filters(filters, paginate=paginate, export=export)
+    raw_limit = MAX_RAW_FETCH
 
     try:
-        docs = list(
+        cursor = (
             collection.find(query, _doc_projection())
-            .sort("_id", -1)
-            .limit(fetch_limit)
+            .sort("_id", 1)
+            .limit(raw_limit)
             .max_time_ms(QUERY_MAX_TIME_MS)
         )
+        docs = list(cursor)
     except Exception as exc:
         raise RuntimeError(f"MongoDB query failed: {exc}") from exc
 
@@ -685,14 +848,15 @@ def _fetch_logger_rows(filters, *, paginate=True, export=False):
         if row:
             matched.append(row)
 
-    truncated = len(docs) >= fetch_limit
-    total = len(matched)
+    collapsed = _collapse_to_variations(matched)
+    truncated = len(docs) >= raw_limit
+    total = len(collapsed)
 
     if paginate and not export:
         start_idx = (filters["page"] - 1) * filters["page_size"]
-        page_rows = matched[start_idx : start_idx + filters["page_size"]]
+        page_rows = collapsed[start_idx : start_idx + filters["page_size"]]
     else:
-        page_rows = matched[:MAX_EXPORT_ROWS]
+        page_rows = collapsed[:MAX_EXPORT_ROWS]
 
     for idx, row in enumerate(page_rows, start=1):
         row["row_num"] = (filters["page"] - 1) * filters["page_size"] + idx
@@ -780,6 +944,7 @@ def data_logger_report_query(request):
 
     try:
         rows, total, truncated = _fetch_logger_rows(filters, paginate=True)
+        heat_treatment_rows = _fetch_heat_treatment_rows(filters)
     except Exception as exc:
         return JsonResponse({"error": str(exc)}, status=500)
 
@@ -787,11 +952,14 @@ def data_logger_report_query(request):
     return JsonResponse(
         {
             "rows": rows,
+            "heat_treatment_rows": heat_treatment_rows,
+            "heat_treatment_total": len(heat_treatment_rows),
             "page": filters["page"],
             "page_size": filters["page_size"],
             "total": total,
             "total_pages": total_pages,
             "truncated": truncated,
+            "variation_mode": True,
             "range_start": filters["range_start"].isoformat(),
             "range_end": filters["range_end"].isoformat(),
         }
@@ -803,6 +971,25 @@ def _export_rows(filters):
     filters["page"] = 1
     filters["page_size"] = MAX_EXPORT_ROWS
     return _fetch_logger_rows(filters, paginate=False, export=True)[0]
+
+
+def _write_excel_sheet(ws, headers, rows, row_mapper):
+    """Write headers + rows to an openpyxl worksheet."""
+    header_fill = PatternFill("solid", fgColor="1F4E79")
+    header_font = Font(color="FFFFFF", bold=True)
+    for col, title in enumerate(headers, start=1):
+        cell = ws.cell(row=1, column=col, value=title)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center")
+
+    for row_idx, row in enumerate(rows, start=2):
+        for col_idx, value in enumerate(row_mapper(row, row_idx), start=1):
+            ws.cell(row=row_idx, column=col_idx, value=value)
+
+    for col in ws.columns:
+        max_len = max(len(str(cell.value or "")) for cell in col)
+        ws.column_dimensions[col[0].column_letter].width = min(max_len + 2, 40)
 
 
 @mongo_login_required
@@ -819,13 +1006,14 @@ def data_logger_report_export_excel(request):
 
     try:
         rows = _export_rows(filters)
+        heat_treatment_rows = _fetch_heat_treatment_rows(filters)
     except Exception as exc:
         return JsonResponse({"error": str(exc)}, status=500)
 
     wb = Workbook()
     ws = wb.active
     ws.title = "Data Logger"
-    headers = [
+    logger_headers = [
         "#",
         "Plant",
         "SQF",
@@ -835,27 +1023,53 @@ def data_logger_report_export_excel(request):
         "Timestamp",
         "Remarks",
     ]
-    header_fill = PatternFill("solid", fgColor="1F4E79")
-    header_font = Font(color="FFFFFF", bold=True)
-    for col, title in enumerate(headers, start=1):
-        cell = ws.cell(row=1, column=col, value=title)
-        cell.fill = header_fill
-        cell.font = header_font
-        cell.alignment = Alignment(horizontal="center")
+    _write_excel_sheet(
+        ws,
+        logger_headers,
+        rows,
+        lambda row, row_idx: [
+            row_idx - 1,
+            row.get("plant"),
+            row.get("furnace"),
+            row.get("charge_number"),
+            row.get("parameter"),
+            row.get("value"),
+            row.get("timestamp"),
+            row.get("remarks"),
+        ],
+    )
 
-    for row_idx, row in enumerate(rows, start=2):
-        ws.cell(row=row_idx, column=1, value=row_idx - 1)
-        ws.cell(row=row_idx, column=2, value=row.get("plant"))
-        ws.cell(row=row_idx, column=3, value=row.get("furnace"))
-        ws.cell(row=row_idx, column=4, value=row.get("charge_number"))
-        ws.cell(row=row_idx, column=5, value=row.get("parameter"))
-        ws.cell(row=row_idx, column=6, value=row.get("value"))
-        ws.cell(row=row_idx, column=7, value=row.get("timestamp"))
-        ws.cell(row=row_idx, column=8, value=row.get("remarks"))
-
-    for col in ws.columns:
-        max_len = max(len(str(cell.value or "")) for cell in col)
-        ws.column_dimensions[col[0].column_letter].width = min(max_len + 2, 40)
+    if heat_treatment_rows:
+        ht_ws = wb.create_sheet("Heat Treatment")
+        ht_headers = [
+            "#",
+            "Charge No",
+            "Batch No",
+            "Operator ID",
+            "Machine",
+            "Process",
+            "Start Time",
+            "End Time",
+            "Duration",
+            "Work Orders",
+        ]
+        _write_excel_sheet(
+            ht_ws,
+            ht_headers,
+            heat_treatment_rows,
+            lambda row, row_idx: [
+                row_idx - 1,
+                row.get("charge_number"),
+                row.get("batch_numbers"),
+                row.get("operator_id"),
+                row.get("machine"),
+                row.get("process_name"),
+                row.get("start_time"),
+                row.get("end_time"),
+                row.get("duration"),
+                row.get("work_orders"),
+            ],
+        )
 
     stream = io.BytesIO()
     wb.save(stream)
@@ -883,16 +1097,18 @@ def data_logger_report_export_pdf(request):
 
     try:
         rows = _export_rows(filters)
+        heat_treatment_rows = _fetch_heat_treatment_rows(filters)
     except Exception as exc:
         return JsonResponse({"error": str(exc)}, status=500)
 
     if request.GET.get("format") == "json":
-        return JsonResponse({"rows": rows})
+        return JsonResponse({"rows": rows, "heat_treatment_rows": heat_treatment_rows})
 
     if colors is None:
         return JsonResponse(
             {
                 "rows": rows,
+                "heat_treatment_rows": heat_treatment_rows,
                 "fallback": "client",
                 "message": "Server PDF library unavailable; use client export.",
             }
@@ -907,6 +1123,55 @@ def data_logger_report_export_pdf(request):
         Paragraph("Furnace Data Logger Report", styles["Title"]),
         Spacer(1, 12),
     ]
+
+    if heat_treatment_rows:
+        story.append(Paragraph("Heat Treatment Charges", styles["Heading2"]))
+        story.append(Spacer(1, 6))
+        ht_table_data = [
+            [
+                "#",
+                "Charge",
+                "Batch",
+                "Operator",
+                "Machine",
+                "Process",
+                "Start",
+                "End",
+                "Duration",
+                "Work Orders",
+            ]
+        ]
+        for idx, row in enumerate(heat_treatment_rows, start=1):
+            ht_table_data.append(
+                [
+                    str(idx),
+                    row.get("charge_number", ""),
+                    row.get("batch_numbers", ""),
+                    row.get("operator_id", ""),
+                    row.get("machine", ""),
+                    row.get("process_name", ""),
+                    row.get("start_time", ""),
+                    row.get("end_time", ""),
+                    row.get("duration", ""),
+                    row.get("work_orders", ""),
+                ]
+            )
+        ht_table = Table(ht_table_data, repeatRows=1)
+        ht_table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2F80C9")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 6),
+                    ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+                ]
+            )
+        )
+        story.append(ht_table)
+        story.append(Spacer(1, 16))
+        story.append(Paragraph("Telemetry Variations", styles["Heading2"]))
+        story.append(Spacer(1, 6))
 
     table_data = [
         [

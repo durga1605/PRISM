@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import re
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from django.http import HttpResponse, JsonResponse
@@ -14,6 +14,8 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
+from core.views.pressmachine.wo_utils import production_day
+from core.views.pressmachine.wo_utils import shift_window as _shared_shift_window
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -102,22 +104,8 @@ def _fmt_minutes(mins: float) -> str:
 
 
 def _shift_window(selected: date, shift: str) -> tuple[datetime, datetime]:
-    """IST shift windows matching plant convention."""
-    shift = (shift or "ALL").upper()
-    day = selected
-    if shift in ("1", "A"):
-        start = datetime.combine(day, time(8, 0), tzinfo=IST)
-        end = datetime.combine(day, time(16, 30), tzinfo=IST)
-    elif shift in ("2", "B"):
-        start = datetime.combine(day, time(16, 30), tzinfo=IST)
-        end = datetime.combine(day + timedelta(days=1), time(1, 0), tzinfo=IST)
-    elif shift in ("3", "C"):
-        start = datetime.combine(day, time(1, 0), tzinfo=IST)
-        end = datetime.combine(day, time(8, 0), tzinfo=IST)
-    else:  # ALL / FULL — production day 08:00 → next 08:00
-        start = datetime.combine(day, time(8, 0), tzinfo=IST)
-        end = start + timedelta(days=1)
-    return start, end
+    """IST shift windows — ALL = production day 08:00 → next 08:00."""
+    return _shared_shift_window(selected, shift)
 
 
 def _naive_bounds(start: datetime, end: datetime) -> tuple[datetime, datetime]:
@@ -126,7 +114,7 @@ def _naive_bounds(start: datetime, end: datetime) -> tuple[datetime, datetime]:
 
 
 def _get_filters(request) -> dict[str, Any]:
-    selected = _parse_date(request.GET.get("date")) or datetime.now(IST).date()
+    selected = _parse_date(request.GET.get("date")) or production_day()
     shift = (request.GET.get("shift") or "ALL").strip()
     machine = (request.GET.get("machine") or "").strip()
     process = (request.GET.get("process") or "").strip()
@@ -432,10 +420,8 @@ def _build_dashboard_payload(db, f: dict[str, Any]) -> dict[str, Any]:
         trend_by_date[dkey] = trend_by_date.get(dkey, 0) + mins
 
     # Also pull multi-day trend when date filter is single day — last 7 days
-    trend_start = (_parse_date(f["date"]) or datetime.now(IST).date()) - timedelta(
-        days=6
-    )
-    trend_end = _parse_date(f["date"]) or datetime.now(IST).date()
+    trend_start = (_parse_date(f["date"]) or production_day()) - timedelta(days=6)
+    trend_end = _parse_date(f["date"]) or production_day()
     multi_match: dict[str, Any] = {
         "date": {
             "$gte": trend_start.strftime("%Y-%m-%d"),
@@ -669,7 +655,7 @@ def _build_detail_payload(db, machine_id: str, f: dict[str, Any]) -> dict[str, A
     stroke_rows = list(db[WO_COL].aggregate(stroke_pipe, allowDiskUse=True))
 
     # Unplanned history for machine (last 14 days)
-    d0 = (_parse_date(f["date"]) or datetime.now(IST).date()) - timedelta(days=13)
+    d0 = (_parse_date(f["date"]) or production_day()) - timedelta(days=13)
     hist_pipe = [
         {
             "$match": {
@@ -758,7 +744,7 @@ def press_machine_dashboard(request):
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    today = datetime.now(IST).strftime("%Y-%m-%d")
+    today = production_day().strftime("%Y-%m-%d")
     return render(
         request,
         "pressmachine/dashboard.html",
@@ -772,7 +758,7 @@ def press_machine_detail(request, machine_id: str):
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    today = datetime.now(IST).strftime("%Y-%m-%d")
+    today = production_day().strftime("%Y-%m-%d")
     return render(
         request,
         "pressmachine/machine_detail.html",

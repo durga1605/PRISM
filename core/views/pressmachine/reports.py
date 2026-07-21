@@ -53,17 +53,28 @@ REPORT_LABELS = {
 
 
 def _get_filters(request) -> dict[str, Any]:
-    today = datetime.now(wu.IST).date()
-    from_date = wu.parse_date(request.GET.get("from_date")) or today
-    to_date = wu.parse_date(request.GET.get("to_date")) or from_date
+    today = wu.production_day()
+    report = (request.GET.get("report") or "production_single_day").strip()
+    if report not in REPORT_KEYS:
+        report = "production_single_day"
+
+    # Cycle report uses single date → same production-day window
+    if report == "cycle":
+        day = wu.parse_date(request.GET.get("date")) or today
+        from_date = to_date = day
+    else:
+        from_date = wu.parse_date(request.GET.get("from_date")) or today
+        to_date = wu.parse_date(request.GET.get("to_date")) or from_date
+
     shift = (request.GET.get("shift") or "ALL").strip()
     machine = (request.GET.get("machine") or "").strip()
     work_order = (request.GET.get("work_order") or "").strip()
     employee = (request.GET.get("employee") or "").strip()
     process = (request.GET.get("process") or "").strip()
-    report = (request.GET.get("report") or "production_single_day").strip()
-    if report not in REPORT_KEYS:
-        report = "production_single_day"
+    work_status = (request.GET.get("work_status") or "").strip()
+    handling = (request.GET.get("handling") or "with").strip().lower()
+    comparison1 = (request.GET.get("comparison1") or "Operator").strip()
+    comparison2 = (request.GET.get("comparison2") or "Loss").strip()
     start, end = wu.date_range_bounds(from_date, to_date, shift)
     start_n, end_n = wu.naive_bounds(start, end)
     return {
@@ -74,6 +85,10 @@ def _get_filters(request) -> dict[str, Any]:
         "work_order": work_order,
         "employee": employee,
         "process": process,
+        "work_status": work_status,
+        "handling": handling,
+        "comparison1": comparison1,
+        "comparison2": comparison2,
         "report": report,
         "start": start,
         "end": end,
@@ -117,6 +132,63 @@ def _planned_expr() -> dict:
     }
 
 
+def _emp_name_expr() -> dict:
+    return {
+        "$ifNull": [
+            "$employee_name",
+            {"$ifNull": ["$operator_name", "$operator_id"]},
+        ]
+    }
+
+
+def _fmt_hms(secs: float) -> str:
+    total = max(0, int(round(secs or 0)))
+    hours, rem = divmod(total, 3600)
+    mins, sec = divmod(rem, 60)
+    return f"{hours:02d}:{mins:02d}:{sec:02d}"
+
+
+def _fmt_hhmm(secs: float) -> str:
+    total = max(0, int(round(secs or 0)))
+    hours, rem = divmod(total, 3600)
+    mins = rem // 60
+    return f"{hours:02d}:{mins:02d}"
+
+
+def _fmt_dt(value: Any) -> str:
+    if value is None or value == "":
+        return "-"
+    if isinstance(value, datetime):
+        dt = value
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=wu.IST)
+        else:
+            dt = dt.astimezone(wu.IST)
+        return dt.strftime("%d-%m-%Y %H:%M:%S")
+    text = str(value).strip()
+    return text or "-"
+
+
+def _work_display(work: Any, code: Any = None) -> str:
+    wo = str(work or "").strip()
+    c = str(code or "").strip()
+    if not wo:
+        return "-"
+    if c and c not in ("-", "None", "null"):
+        return f"{wo} ({c})"
+    return wo
+
+
+def _status_of(doc: dict) -> str:
+    raw = (
+        doc.get("work_status")
+        or doc.get("status")
+        or doc.get("work_type")
+        or "PRODUCTION"
+    )
+    return str(raw).strip().upper() or "PRODUCTION"
+
+
 def _rows_production_single_day(col, f: dict) -> tuple[list[str], list[list]]:
     pipeline = [
         {"$match": wu.build_wo_match(f)},
@@ -131,7 +203,7 @@ def _rows_production_single_day(col, f: dict) -> tuple[list[str], list[list]]:
                     },
                     "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
                     "work": "$work_order",
-                    "employee": "$operator_id",
+                    "employee": _emp_name_expr(),
                 },
                 "planned": {"$sum": _planned_expr()},
                 "production": {"$sum": _prod_expr()},
@@ -418,8 +490,64 @@ def _rows_production_hour_stroke(col, f: dict) -> tuple[list[str], list[list]]:
 
 
 def _rows_cycle(col, f: dict) -> tuple[list[str], list[list]]:
+    match = wu.build_wo_match(f)
     pipeline = [
-        {"$match": wu.build_wo_match(f)},
+        {"$match": match},
+        {
+            "$project": {
+                "work_start_time": 1,
+                "work_end_time": 1,
+                "timestamp": 1,
+                "strokes": {"$ifNull": ["$stroke_count", 0]},
+                "running_duration": 1,
+                "idle_duration": 1,
+                "downtime_duration": 1,
+                "work_duration": 1,
+                "employee": _emp_name_expr(),
+            }
+        },
+        {"$sort": {"work_start_time": 1, "timestamp": 1}},
+        {"$limit": wu.MAX_ROWS},
+    ]
+    headers = [
+        "S.No",
+        "Cycle Start",
+        "Cycle End",
+        "Stroke No",
+        "Cycle Time(HH:MM:SS)",
+        "Non-Valued Cycle Time(HH:MM:SS)",
+        "Employee Name",
+    ]
+    rows = []
+    with_handling = (f.get("handling") or "with") != "without"
+    for idx, doc in enumerate(_agg(col, pipeline), start=1):
+        run_s = wu.to_seconds(doc.get("running_duration"))
+        idle_s = wu.to_seconds(doc.get("idle_duration"))
+        down_s = wu.to_seconds(doc.get("downtime_duration"))
+        work_s = wu.to_seconds(doc.get("work_duration"))
+        cycle_s = run_s if run_s > 0 else work_s
+        non_val = idle_s + down_s
+        if not with_handling:
+            cycle_s = max(0.0, cycle_s - non_val)
+        rows.append(
+            [
+                idx,
+                _fmt_dt(doc.get("work_start_time") or doc.get("timestamp")),
+                _fmt_dt(doc.get("work_end_time")),
+                int(wu.num(doc.get("strokes"))),
+                _fmt_hms(cycle_s),
+                _fmt_hms(non_val),
+                doc.get("employee") or "-",
+            ]
+        )
+    return headers, rows
+
+
+def _rows_work(col, f: dict) -> tuple[list[str], list[list]]:
+    match = wu.build_wo_match(f)
+    status = (f.get("work_status") or "").strip().upper()
+    pipeline = [
+        {"$match": match},
         {
             "$project": {
                 "date": {
@@ -428,116 +556,66 @@ def _rows_cycle(col, f: dict) -> tuple[list[str], list[list]]:
                         "date": {"$ifNull": ["$timestamp", "$work_start_time"]},
                     }
                 },
-                "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
                 "work": "$work_order",
-                "employee": "$operator_id",
-                "work_type": "$work_type",
-                "strokes": {"$ifNull": ["$stroke_count", 0]},
-                "work_duration": 1,
+                "work_code": {"$ifNull": ["$work_order_code", "$reference_id"]},
+                "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
+                "employee": _emp_name_expr(),
+                "employee_code": {"$ifNull": ["$employee_code", "$operator_id"]},
+                "work_status": 1,
+                "status": 1,
+                "work_type": 1,
+                "work_start_time": 1,
+                "work_end_time": 1,
                 "running_duration": 1,
                 "idle_duration": 1,
-                "downtime_duration": 1,
+                "break_duration": 1,
             }
         },
-        {"$sort": {"date": 1, "machine": 1}},
+        {"$sort": {"work_start_time": -1}},
         {"$limit": wu.MAX_ROWS},
     ]
     headers = [
         "S.No",
         "Date",
+        "Workorder Name",
         "Machine Name",
-        "Work Name",
-        "Employee",
-        "Work Type",
-        "Strokes",
-        "Work Duration",
-        "Running",
-        "Idle",
-        "Downtime",
-        "Cycle Time (s)",
+        "Employee Name",
+        "Employee Code",
+        "Work Status",
+        "Start Time",
+        "End Time",
+        "Production Duration",
+        "Break Duration",
+        "Action",
     ]
     rows = []
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
-        work_sec = wu.to_seconds(doc.get("work_duration"))
-        strokes = wu.num(doc.get("strokes"))
-        cycle = round(work_sec / strokes, 2) if strokes > 0 else 0.0
+        st = _status_of(doc)
+        if status and st != status:
+            continue
+        break_s = wu.to_seconds(doc.get("break_duration"))
+        if break_s <= 0:
+            break_s = wu.to_seconds(doc.get("idle_duration"))
+        prod_s = wu.to_seconds(doc.get("running_duration"))
         rows.append(
             [
                 idx,
                 doc.get("date") or "-",
+                _work_display(doc.get("work"), doc.get("work_code")),
                 doc.get("machine") or "-",
-                doc.get("work") or "-",
                 doc.get("employee") or "-",
-                doc.get("work_type") or "-",
-                int(strokes),
-                wu.fmt_duration(work_sec),
-                wu.fmt_duration(wu.to_seconds(doc.get("running_duration"))),
-                wu.fmt_duration(wu.to_seconds(doc.get("idle_duration"))),
-                wu.fmt_duration(wu.to_seconds(doc.get("downtime_duration"))),
-                cycle,
+                doc.get("employee_code") or "-",
+                st,
+                _fmt_dt(doc.get("work_start_time")),
+                _fmt_dt(doc.get("work_end_time")),
+                _fmt_hms(prod_s) if prod_s > 0 else "-",
+                _fmt_hms(break_s) if break_s > 0 else "-",
+                "+ / -",
             ]
         )
-    return headers, rows
-
-
-def _rows_work(col, f: dict) -> tuple[list[str], list[list]]:
-    pipeline = [
-        {"$match": wu.build_wo_match(f)},
-        {
-            "$project": {
-                "date": {
-                    "$dateToString": {
-                        "format": "%d-%m-%Y %H:%M",
-                        "date": {"$ifNull": ["$timestamp", "$work_start_time"]},
-                    }
-                },
-                "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
-                "work": "$work_order",
-                "process": "$process_name",
-                "employee": "$operator_id",
-                "planned": _planned_expr(),
-                "production": _prod_expr(),
-                "rejected": {"$ifNull": ["$rejected_count", 0]},
-                "strokes": {"$ifNull": ["$stroke_count", 0]},
-                "work_type": "$work_type",
-                "ref": "$reference_id",
-            }
-        },
-        {"$sort": {"date": -1}},
-        {"$limit": wu.MAX_ROWS},
-    ]
-    headers = [
-        "S.No",
-        "Date Time",
-        "Machine Name",
-        "Work Name",
-        "Process",
-        "Employee",
-        "Planned",
-        "Production",
-        "Rejected",
-        "Strokes",
-        "Work Type",
-        "Reference",
-    ]
-    rows = []
-    for idx, doc in enumerate(_agg(col, pipeline), start=1):
-        rows.append(
-            [
-                idx,
-                doc.get("date") or "-",
-                doc.get("machine") or "-",
-                doc.get("work") or "-",
-                doc.get("process") or "-",
-                doc.get("employee") or "-",
-                int(wu.num(doc.get("planned"))),
-                int(wu.num(doc.get("production"))),
-                wu.dash_or_num(doc.get("rejected")),
-                int(wu.num(doc.get("strokes"))),
-                doc.get("work_type") or "-",
-                doc.get("ref") if doc.get("ref") is not None else "-",
-            ]
-        )
+    # re-number after status filter
+    for i, row in enumerate(rows, start=1):
+        row[0] = i
     return headers, rows
 
 
@@ -593,48 +671,194 @@ def _rows_workorder_plan(col, f: dict) -> tuple[list[str], list[list]]:
     return headers, rows
 
 
+def _looks_like_hms(value: Any) -> bool:
+    text = str(value or "").strip()
+    if not text or ":" not in text:
+        return False
+    parts = text.split(":")
+    if len(parts) not in (2, 3):
+        return False
+    try:
+        return all(p.strip() != "" and float(p) >= 0 for p in parts)
+    except ValueError:
+        return False
+
+
+def _looks_like_status(value: Any) -> bool:
+    text = str(value or "").strip().upper()
+    if not text:
+        return False
+    markers = (
+        "PRODUCTION",
+        "SETUP",
+        "SETTING",
+        "TOOL",
+        "IDLE",
+        "COMPLETE",
+        "RUNNING",
+        "STOP",
+    )
+    return any(m in text for m in markers)
+
+
+def _safe_date_display(value: Any) -> str:
+    """Only format real dates — never status / duration strings."""
+    if value is None or value == "":
+        return "-"
+    if _looks_like_hms(value) or _looks_like_status(value):
+        return "-"
+    if isinstance(value, datetime):
+        return wu.fmt_date_display(value)
+    text = str(value).strip()
+    if len(text) >= 10 and text[4] == "-" and text[7] == "-":
+        return wu.fmt_date_display(value)
+    # DD-MM-YYYY
+    if len(text) >= 10 and text[2] == "-" and text[5] == "-":
+        return text[:10]
+    return "-"
+
+
 def _rows_workflow(col, f: dict) -> tuple[list[str], list[list]]:
-    pipeline = [
-        {"$match": wu.build_wo_match(f)},
-        {
-            "$group": {
-                "_id": {
-                    "process": "$process_name",
-                    "work": "$work_order",
-                    "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
-                },
-                "production": {"$sum": _prod_expr()},
-                "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
-                "orders": {"$sum": 1},
-                "run_sec": {"$sum": {"$ifNull": ["$running_duration", 0]}},
-            }
-        },
-        {"$sort": {"_id.process": 1, "_id.work": 1}},
-        {"$limit": wu.MAX_ROWS},
-    ]
+    """Work Flow columns from work_order_entry real fields.
+
+    Mapping:
+    - Setting* ← setup fields, else work_start/end when work_type is setup
+    - QC* ← qc_* only when name is not a duration string
+    - Cycle Duration ← running_duration / work_duration
+    - Expected Complete Date ← date fields only (never work_type)
+    - Work Status ← work_type / status
+    """
+    match = wu.build_wo_match(f)
+    docs = list(
+        col.find(
+            match,
+            {
+                "timestamp": 1,
+                "work_start_time": 1,
+                "work_end_time": 1,
+                "work_order": 1,
+                "work_order_code": 1,
+                "reference_id": 1,
+                "machine_name": 1,
+                "machine_id": 1,
+                "work_type": 1,
+                "work_status": 1,
+                "status": 1,
+                "operator_id": 1,
+                "employee_name": 1,
+                "operator_name": 1,
+                "running_duration": 1,
+                "work_duration": 1,
+                "idle_duration": 1,
+                "setting_start": 1,
+                "setting_end": 1,
+                "setting_duration": 1,
+                "setup_start_time": 1,
+                "setup_end_time": 1,
+                "setter_name": 1,
+                "setup_operator": 1,
+                "qc_duration": 1,
+                "qc_name": 1,
+                "qc_operator": 1,
+                "expected_complete_date": 1,
+                "planned_end_time": 1,
+                "expected_end_time": 1,
+            },
+        )
+        .sort([("work_start_time", 1), ("timestamp", 1)])
+        .limit(wu.MAX_ROWS)
+        .max_time_ms(wu.QUERY_MAX_TIME_MS)
+    )
     headers = [
         "S.No",
-        "Process",
-        "Work Name",
+        "Date",
+        "WorkOrder Name",
         "Machine Name",
-        "Entries",
-        "Production",
-        "Strokes",
-        "Running Duration",
+        "Setting Start",
+        "Setting End",
+        "Setting Duration",
+        "Setter Name",
+        "QC Duration",
+        "QC Name",
+        "Cycle Duration",
+        "Expected Complete Date",
+        "Work Status",
     ]
-    rows = []
-    for idx, doc in enumerate(_agg(col, pipeline), start=1):
-        key = doc.get("_id") or {}
+    rows: list[list] = []
+    for idx, doc in enumerate(docs, start=1):
+        status = _status_of(doc)
+        is_setup = _looks_like_status(status) and (
+            "SETUP" in status or "SETTING" in status or "TOOL" in status
+        )
+
+        day = wu.fmt_date_display(doc.get("work_start_time") or doc.get("timestamp"))
+        machine = doc.get("machine_name") or doc.get("machine_id") or "-"
+        work = _work_display(
+            doc.get("work_order"),
+            doc.get("work_order_code") or doc.get("reference_id"),
+        )
+        emp = (
+            doc.get("employee_name")
+            or doc.get("operator_name")
+            or doc.get("operator_id")
+            or "-"
+        )
+
+        # Setting columns
+        set_start = doc.get("setting_start") or doc.get("setup_start_time")
+        set_end = doc.get("setting_end") or doc.get("setup_end_time")
+        set_dur_raw = doc.get("setting_duration")
+        setter = doc.get("setter_name") or doc.get("setup_operator")
+        if is_setup:
+            set_start = set_start or doc.get("work_start_time")
+            set_end = set_end or doc.get("work_end_time")
+            set_dur_raw = (
+                set_dur_raw or doc.get("work_duration") or doc.get("running_duration")
+            )
+            setter = setter or emp
+        set_s = wu.to_seconds(set_dur_raw)
+
+        # Cycle duration (production run time)
+        cycle_s = wu.to_seconds(doc.get("running_duration"))
+        if cycle_s <= 0:
+            cycle_s = wu.to_seconds(doc.get("work_duration"))
+        if cycle_s <= 0 and not is_setup:
+            cycle_s = wu.to_seconds(doc.get("idle_duration"))
+
+        # QC columns — reject duration-looking "names"
+        qc_name = doc.get("qc_name") or doc.get("qc_operator")
+        qc_s = wu.to_seconds(doc.get("qc_duration"))
+        if _looks_like_hms(qc_name):
+            # Duration wrongly stored under qc_name → treat as cycle time
+            if cycle_s <= 0:
+                cycle_s = wu.to_seconds(qc_name)
+            qc_name = None
+        if _looks_like_status(qc_name):
+            qc_name = None
+
+        # Expected complete — date fields only
+        exp = (
+            doc.get("expected_complete_date")
+            or doc.get("planned_end_time")
+            or doc.get("expected_end_time")
+        )
+        exp_txt = _safe_date_display(exp)
+
         rows.append(
             [
                 idx,
-                key.get("process") or "-",
-                key.get("work") or "-",
-                key.get("machine") or "-",
-                int(wu.num(doc.get("orders"))),
-                int(wu.num(doc.get("production"))),
-                int(wu.num(doc.get("strokes"))),
-                wu.fmt_duration(wu.to_seconds(doc.get("run_sec"))),
+                day if day != "-" else "-",
+                work,
+                machine,
+                _fmt_dt(set_start) if set_start else "-",
+                _fmt_dt(set_end) if set_end else "-",
+                _fmt_hms(set_s) if set_s > 0 else "-",
+                setter or "-",
+                _fmt_hms(qc_s) if qc_s > 0 else "-",
+                str(qc_name).strip() if qc_name else "-",
+                _fmt_hms(cycle_s) if cycle_s > 0 else "-",
+                exp_txt,
+                status,
             ]
         )
     return headers, rows
@@ -645,54 +869,33 @@ def _rows_performance(col, f: dict) -> tuple[list[str], list[list]]:
         {"$match": wu.build_wo_match(f)},
         {
             "$group": {
-                "_id": {
-                    "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
-                    "employee": "$operator_id",
-                },
-                "planned": {"$sum": _planned_expr()},
-                "production": {"$sum": _prod_expr()},
-                "rejected": {"$sum": {"$ifNull": ["$rejected_count", 0]}},
-                "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
+                "_id": "$work_order",
                 "run_sec": {"$sum": {"$ifNull": ["$running_duration", 0]}},
                 "idle_sec": {"$sum": {"$ifNull": ["$idle_duration", 0]}},
                 "down_sec": {"$sum": {"$ifNull": ["$downtime_duration", 0]}},
             }
         },
-        {"$sort": {"production": -1}},
+        {"$sort": {"_id": 1}},
         {"$limit": wu.MAX_ROWS},
     ]
     headers = [
         "S.No",
-        "Machine Name",
-        "Employee",
-        "Planned",
-        "Production",
-        "Rejected",
-        "Strokes",
-        "Efficiency %",
-        "Running",
-        "Idle",
-        "Downtime",
+        "Work Name",
+        "Run Time",
+        "Idle Time",
+        "Stop Time",
+        "View",
     ]
     rows = []
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
-        key = doc.get("_id") or {}
-        planned = wu.num(doc.get("planned"))
-        prod = wu.num(doc.get("production"))
-        eff = round((prod / planned) * 100, 1) if planned > 0 else 0.0
         rows.append(
             [
                 idx,
-                key.get("machine") or "-",
-                key.get("employee") or "-",
-                int(planned),
-                int(prod),
-                wu.dash_or_num(doc.get("rejected")),
-                int(wu.num(doc.get("strokes"))),
-                eff,
-                wu.fmt_duration(wu.to_seconds(doc.get("run_sec"))),
-                wu.fmt_duration(wu.to_seconds(doc.get("idle_sec"))),
-                wu.fmt_duration(wu.to_seconds(doc.get("down_sec"))),
+                doc.get("_id") or "-",
+                _fmt_hms(wu.to_seconds(doc.get("run_sec"))),
+                _fmt_hms(wu.to_seconds(doc.get("idle_sec"))),
+                _fmt_hms(wu.to_seconds(doc.get("down_sec"))),
+                "View",
             ]
         )
     return headers, rows
@@ -704,48 +907,56 @@ def _rows_consumption(col, f: dict) -> tuple[list[str], list[list]]:
         {
             "$group": {
                 "_id": {
+                    "date": {
+                        "$dateToString": {
+                            "format": "%d-%m-%Y",
+                            "date": {"$ifNull": ["$timestamp", "$work_start_time"]},
+                        }
+                    },
                     "work": "$work_order",
-                    "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
                 },
-                "production": {"$sum": _prod_expr()},
-                "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
-                "rejected": {"$sum": {"$ifNull": ["$rejected_count", 0]}},
-                "work_sec": {"$sum": {"$ifNull": ["$work_duration", 0]}},
-                "run_sec": {"$sum": {"$ifNull": ["$running_duration", 0]}},
+                "energy": {
+                    "$sum": {
+                        "$ifNull": [
+                            "$energy_kwh",
+                            {"$ifNull": ["$power_consumed_kwh", 0]},
+                        ]
+                    }
+                },
+                "amount": {
+                    "$sum": {
+                        "$ifNull": [
+                            "$power_amount",
+                            {"$ifNull": ["$energy_amount", 0]},
+                        ]
+                    }
+                },
             }
         },
-        {"$sort": {"production": -1}},
+        {"$sort": {"_id.date": 1, "_id.work": 1}},
         {"$limit": wu.MAX_ROWS},
     ]
     headers = [
         "S.No",
+        "Date",
         "Work Name",
-        "Machine Name",
-        "Production",
-        "Strokes",
-        "Rejected",
-        "Work Duration",
-        "Running Duration",
-        "Stroke / Hour",
+        "Energy Consumed(kWh)",
+        "Amount(₹)",
+        "View",
     ]
     rows = []
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
         key = doc.get("_id") or {}
-        strokes = wu.num(doc.get("strokes"))
-        run_sec = wu.to_seconds(doc.get("run_sec"))
-        run_hr = run_sec / 3600.0 if run_sec > 0 else 0.0
-        sph = round(strokes / run_hr, 1) if run_hr > 0 else 0.0
+        energy = wu.num(doc.get("energy"))
+        amount = wu.num(doc.get("amount"))
         rows.append(
             [
                 idx,
+                key.get("date") or "-",
                 key.get("work") or "-",
-                key.get("machine") or "-",
-                int(wu.num(doc.get("production"))),
-                int(strokes),
-                wu.dash_or_num(doc.get("rejected")),
-                wu.fmt_duration(wu.to_seconds(doc.get("work_sec"))),
-                wu.fmt_duration(run_sec),
-                sph,
+                round(energy, 2) if energy else "-",
+                round(amount, 2) if amount else "-",
+                "View",
             ]
         )
     return headers, rows
@@ -755,108 +966,184 @@ def _rows_insights(col, f: dict) -> tuple[list[str], list[list]]:
     pipeline = [
         {"$match": wu.build_wo_match(f)},
         {
-            "$group": {
-                "_id": {"$ifNull": ["$machine_name", "$machine_id"]},
-                "planned": {"$sum": _planned_expr()},
-                "production": {"$sum": _prod_expr()},
-                "rejected": {"$sum": {"$ifNull": ["$rejected_count", 0]}},
-                "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
-                "orders": {"$sum": 1},
-                "run_sec": {"$sum": {"$ifNull": ["$running_duration", 0]}},
-                "idle_sec": {"$sum": {"$ifNull": ["$idle_duration", 0]}},
-                "down_sec": {"$sum": {"$ifNull": ["$downtime_duration", 0]}},
+            "$project": {
+                "work": "$work_order",
+                "work_code": {"$ifNull": ["$work_order_code", "$reference_id"]},
+                "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
+                "machine_number": {"$ifNull": ["$machine_number", "$machine_id"]},
+                "employee": _emp_name_expr(),
+                "employee_code": {"$ifNull": ["$employee_code", "$operator_id"]},
+                "planned": _planned_expr(),
+                "production": _prod_expr(),
+                "reworked": {"$ifNull": ["$reworked_count", 0]},
+                "rejected": {"$ifNull": ["$rejected_count", 0]},
+                "added": {"$ifNull": ["$added_count", 0]},
+                "work_start_time": 1,
+                "work_end_time": 1,
+                "running_duration": 1,
+                "idle_duration": 1,
+                "downtime_duration": 1,
+                "work_duration": 1,
+                "energy": {
+                    "$ifNull": [
+                        "$energy_kwh",
+                        {"$ifNull": ["$power_consumed_kwh", 0]},
+                    ]
+                },
+                "amount": {
+                    "$ifNull": [
+                        "$power_amount",
+                        {"$ifNull": ["$energy_amount", 0]},
+                    ]
+                },
             }
         },
-        {"$sort": {"_id": 1}},
+        {"$sort": {"work_start_time": -1}},
         {"$limit": wu.MAX_ROWS},
     ]
     headers = [
         "S.No",
+        "Work Order Name",
         "Machine Name",
-        "Entries",
-        "Planned",
-        "Production",
-        "Rejected",
-        "Strokes",
-        "Achievement %",
-        "Running",
-        "Idle",
-        "Downtime",
+        "Employee Name",
+        "Planned Quantity",
+        "Start DateTime",
+        "Production Quantity",
+        "End DateTime",
+        "Reworked Quantity",
+        "Running Duration (HH:MM)",
+        "Idle Duration (HH:MM)",
+        "Stop Duration (HH:MM)",
+        "Power Consumed Amount",
+        "Downtime Duration (HH:MM)",
+        "Rejected Quantity",
+        "Added Quantity",
+        "Work Order Code",
+        "Employee Code",
+        "Machine Number",
+        "Power Consumed (kWh)",
+        "Total Duration (HH:MM)",
     ]
     rows = []
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
-        planned = wu.num(doc.get("planned"))
-        prod = wu.num(doc.get("production"))
-        pct = round((prod / planned) * 100, 1) if planned > 0 else 0.0
+        run_s = wu.to_seconds(doc.get("running_duration"))
+        idle_s = wu.to_seconds(doc.get("idle_duration"))
+        down_s = wu.to_seconds(doc.get("downtime_duration"))
+        total_s = wu.to_seconds(doc.get("work_duration")) or (run_s + idle_s + down_s)
+        energy = wu.num(doc.get("energy"))
+        amount = wu.num(doc.get("amount"))
         rows.append(
             [
                 idx,
-                doc.get("_id") or "-",
-                int(wu.num(doc.get("orders"))),
-                int(planned),
-                int(prod),
+                doc.get("work") or "-",
+                doc.get("machine") or "-",
+                doc.get("employee") or "-",
+                int(wu.num(doc.get("planned"))),
+                _fmt_dt(doc.get("work_start_time")),
+                int(wu.num(doc.get("production"))),
+                _fmt_dt(doc.get("work_end_time")),
+                wu.dash_or_num(doc.get("reworked")),
+                _fmt_hhmm(run_s),
+                _fmt_hhmm(idle_s),
+                _fmt_hhmm(down_s),
+                round(amount, 2) if amount else "-",
+                _fmt_hhmm(down_s),
                 wu.dash_or_num(doc.get("rejected")),
-                int(wu.num(doc.get("strokes"))),
-                pct,
-                wu.fmt_duration(wu.to_seconds(doc.get("run_sec"))),
-                wu.fmt_duration(wu.to_seconds(doc.get("idle_sec"))),
-                wu.fmt_duration(wu.to_seconds(doc.get("down_sec"))),
+                wu.dash_or_num(doc.get("added")),
+                doc.get("work_code") or "-",
+                doc.get("employee_code") or "-",
+                doc.get("machine_number") or "-",
+                round(energy, 2) if energy else "-",
+                _fmt_hhmm(total_s),
             ]
         )
     return headers, rows
 
 
 def _rows_comparative(col, f: dict) -> tuple[list[str], list[list]]:
+    cmp1 = (f.get("comparison1") or "Operator").strip().lower()
+    if "machine" in cmp1:
+        group_id: dict[str, Any] = {
+            "employee": _emp_name_expr(),
+            "employee_code": {"$ifNull": ["$employee_code", "$operator_id"]},
+            "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
+            "machine_number": {"$ifNull": ["$machine_number", "$machine_id"]},
+            "work": "$work_order",
+            "work_code": {"$ifNull": ["$work_order_code", "$reference_id"]},
+        }
+    elif "work" in cmp1:
+        group_id = {
+            "employee": _emp_name_expr(),
+            "employee_code": {"$ifNull": ["$employee_code", "$operator_id"]},
+            "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
+            "machine_number": {"$ifNull": ["$machine_number", "$machine_id"]},
+            "work": "$work_order",
+            "work_code": {"$ifNull": ["$work_order_code", "$reference_id"]},
+        }
+    else:
+        group_id = {
+            "employee": _emp_name_expr(),
+            "employee_code": {"$ifNull": ["$employee_code", "$operator_id"]},
+            "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
+            "machine_number": {"$ifNull": ["$machine_number", "$machine_id"]},
+            "work": "$work_order",
+            "work_code": {"$ifNull": ["$work_order_code", "$reference_id"]},
+        }
+
+    cmp2 = (f.get("comparison2") or "Loss").strip().lower()
+    if "prod" in cmp2:
+        metric_field = "$stroke_count"
+        metric_as_time = False
+    elif "idle" in cmp2:
+        metric_field = "$idle_duration"
+        metric_as_time = True
+    else:
+        metric_field = "$downtime_duration"
+        metric_as_time = True
+
     pipeline = [
         {"$match": wu.build_wo_match(f)},
         {
             "$group": {
-                "_id": {
-                    "date": {
-                        "$dateToString": {
-                            "format": "%d-%m-%Y",
-                            "date": {"$ifNull": ["$timestamp", "$work_start_time"]},
-                        }
-                    },
-                    "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
-                },
-                "planned": {"$sum": _planned_expr()},
-                "production": {"$sum": _prod_expr()},
-                "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
-                "rejected": {"$sum": {"$ifNull": ["$rejected_count", 0]}},
+                "_id": group_id,
+                "metric": {"$sum": {"$ifNull": [metric_field, 0]}},
+                "method": {"$first": {"$ifNull": ["$downtime_method", "-"]}},
             }
         },
-        {"$sort": {"_id.date": 1, "_id.machine": 1}},
+        {"$sort": {"_id.employee": 1}},
         {"$limit": wu.MAX_ROWS},
     ]
     headers = [
         "S.No",
-        "Date",
+        "Employee Name",
+        "Employee Code",
+        "Total Loss Duration (HH:MM)",
         "Machine Name",
-        "Planned",
-        "Production",
-        "Variance",
-        "Strokes",
-        "Rejected",
-        "Achievement %",
+        "Machine Number",
+        "Work Order Name",
+        "Work Order Code",
+        "Downtime Method",
     ]
     rows = []
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
         key = doc.get("_id") or {}
-        planned = wu.num(doc.get("planned"))
-        prod = wu.num(doc.get("production"))
-        pct = round((prod / planned) * 100, 1) if planned > 0 else 0.0
+        metric = wu.num(doc.get("metric"))
+        if metric_as_time:
+            loss_secs = wu.to_seconds(metric)
+            loss = _fmt_hhmm(loss_secs) if loss_secs > 0 else "-"
+        else:
+            loss = str(int(metric)) if metric else "-"
         rows.append(
             [
                 idx,
-                key.get("date") or "-",
+                key.get("employee") or "-",
+                key.get("employee_code") or "-",
+                loss,
                 key.get("machine") or "-",
-                int(planned),
-                int(prod),
-                int(prod - planned),
-                int(wu.num(doc.get("strokes"))),
-                wu.dash_or_num(doc.get("rejected")),
-                pct,
+                key.get("machine_number") or "-",
+                key.get("work") or "-",
+                key.get("work_code") or "-",
+                doc.get("method") or "-",
             ]
         )
     return headers, rows
@@ -894,7 +1181,7 @@ def press_reports_page(request):
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    today = datetime.now(wu.IST).date().strftime("%Y-%m-%d")
+    today = wu.production_day().strftime("%Y-%m-%d")
     return render(
         request,
         "pressmachine/reports.html",

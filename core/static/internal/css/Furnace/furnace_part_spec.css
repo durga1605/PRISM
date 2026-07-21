@@ -1,0 +1,84 @@
+.fps-page {
+  --fps-primary: #1f4e79;
+  --fps-accent: #2f80c9;
+  --fps-border: #d7e3f0;
+  --fps-bg: #f4f8fc;
+}
+
+.fps-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.fps-title {
+  margin: 0;
+  color: var(--fps-primary);
+  font-weight: 700;
+}
+
+.fps-subtitle {
+  margin: 0.25rem 0 0;
+  color: #6c757d;
+  font-size: 0.9rem;
+}
+
+.fps-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--fps-border);
+  font-size: 0.85rem;
+  color: #334;
+}
+
+.fps-status-dot {
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  background: #28a745;
+}
+
+.fps-card {
+  border: 1px solid var(--fps-border);
+  border-radius: 0.65rem;
+  margin-bottom: 1rem;
+}
+
+.fps-table-wrap {
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.fps-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--fps-primary);
+  color: #fff;
+  white-space: nowrap;
+  font-size: 0.82rem;
+}
+
+.fps-table tbody td {
+  font-size: 0.82rem;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.fps-table tbody tr:nth-child(even) {
+  background: var(--fps-bg);
+}
+
+@media (max-width: 768px) {
+  .fps-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

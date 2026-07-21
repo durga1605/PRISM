@@ -176,10 +176,34 @@ document.addEventListener("DOMContentLoaded", function () {
       "#f45b5b",
       "#91e8e1",
     ];
-    const coloredChartData = chartData.map((d, i) => ({
-      ...d,
-      color: colors[i % colors.length],
-    }));
+    const NO_DATA_COLOR = "#c5c8ce";
+
+    function machineHasData(d) {
+      if (!d) return false;
+      if (d.has_data === false) return false;
+      if (d.data_source === "No Data") return false;
+      return true;
+    }
+
+    function oeeBarColor(d, i) {
+      if (!machineHasData(d)) return NO_DATA_COLOR;
+      const y = Number(d.y) || 0;
+      if (y >= 100) return "#28a745";
+      if (y >= 65) return "#ffc107";
+      if (y >= 30) return "#fd7e14";
+      return colors[i % colors.length];
+    }
+
+    // Keep zero / no-data machines visible (grey stub bar + label).
+    const coloredChartData = chartData.map((d, i) => {
+      const hasData = machineHasData(d);
+      return {
+        ...d,
+        y: Number(d.y) || 0,
+        color: oeeBarColor(d, i),
+        has_data: hasData,
+      };
+    });
 
     // Helper to format minutes as "Xhr Ymin" when >= 60, else "Xmin"
     function formatMinutesAsHours(mins) {
@@ -260,6 +284,20 @@ document.addEventListener("DOMContentLoaded", function () {
         useHTML: true,
         formatter: function () {
           const d = this.point.options;
+          const hasData = machineHasData(d);
+          if (!hasData) {
+            return `
+                        <div style="padding: 10px; min-width: 180px;">
+                            <div style="font-size: 14px; font-weight: bold; margin-bottom: 8px; color: #6c757d;">
+                                ${d.name}
+                            </div>
+                            <div style="background: #e9ecef; padding: 8px; border-radius: 4px;">
+                                <strong>No data today</strong><br/>
+                                <small>OEE / counts = 0 until production starts</small>
+                            </div>
+                        </div>
+                    `;
+          }
           const getStatus = (value) => {
             if (value >= 100) return "🏆 Good-Class";
             if (value >= 65) return "✅ Good";
@@ -299,9 +337,13 @@ document.addEventListener("DOMContentLoaded", function () {
         column: {
           borderRadius: 4,
           cursor: "pointer",
+          minPointLength: 4,
           dataLabels: {
             enabled: true,
-            format: "{y}%",
+            formatter: function () {
+              if (!machineHasData(this.point.options)) return "No Data";
+              return `${this.y}%`;
+            },
             style: {
               fontSize: "11px",
               fontWeight: "bold",
@@ -345,12 +387,7 @@ document.addEventListener("DOMContentLoaded", function () {
         {
           name: "Overall OEE",
           data: coloredChartData,
-          colors: coloredChartData.map((d) => {
-            if (d.y >= 100) return "#28a745"; // Green for excellent
-            if (d.y >= 65) return "#ffc107"; // Yellow for good
-            if (d.y >= 30) return "#fd7e14"; // Orange for average
-            return "#dc3545"; // Red for poor
-          }),
+          colorByPoint: true,
         },
       ],
     });
@@ -478,7 +515,11 @@ document.addEventListener("DOMContentLoaded", function () {
       tooltip: {
         useHTML: true,
         formatter: function () {
+          const d = downtimeHoursData[this.point.index] || {};
           const m = this.point ? this.point.y : this.y;
+          if (!machineHasData(d) && !(Number(m) > 0)) {
+            return `<b>${this.x}</b><br/>No data today`;
+          }
           return `<b>${
             this.x
           }</b><br/>Unplanned: <b>${formatMinutesAsHours(m)}</b>`;
@@ -487,9 +528,12 @@ document.addEventListener("DOMContentLoaded", function () {
       plotOptions: {
         column: {
           borderRadius: 4,
+          minPointLength: 4,
           dataLabels: {
             enabled: true,
             formatter: function () {
+              const d = downtimeHoursData[this.point.index] || {};
+              if (!machineHasData(d) && !(Number(this.y) > 0)) return "No Data";
               return formatMinutesAsHours(this.y);
             },
           },
@@ -498,12 +542,13 @@ document.addEventListener("DOMContentLoaded", function () {
       series: [
         {
           name: "Unplanned Minutes",
+          colorByPoint: true,
           data: downtimeHoursData.map((d) => ({
             name: d.name,
             y: d.unplanned || 0,
             status: d.status,
+            color: machineHasData(d) ? "#ff7f0e" : NO_DATA_COLOR,
           })),
-          color: "#ff7f0e",
         },
       ],
       credits: { enabled: false },
@@ -783,8 +828,22 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     const categories = Object.keys(planMap);
-    const plannedData = categories.map((m) => planMap[m].planned);
-    const actualData = categories.map((m) => planMap[m].actual);
+    const plannedData = categories.map((m) => {
+      const hasAny =
+        (planMap[m].planned || 0) > 0 || (planMap[m].actual || 0) > 0;
+      return {
+        y: planMap[m].planned,
+        color: hasAny ? "#c9157e" : NO_DATA_COLOR,
+      };
+    });
+    const actualData = categories.map((m) => {
+      const hasAny =
+        (planMap[m].planned || 0) > 0 || (planMap[m].actual || 0) > 0;
+      return {
+        y: planMap[m].actual,
+        color: hasAny ? "#3fb328" : NO_DATA_COLOR,
+      };
+    });
 
     const plannedVsActualEl = document.getElementById(
       "planned-vs-actual-chart",
@@ -814,6 +873,7 @@ document.addEventListener("DOMContentLoaded", function () {
           column: {
             pointPadding: 0.2,
             borderWidth: 0,
+            minPointLength: 4,
             dataLabels: {
               enabled: true,
               formatter: function () {
@@ -863,6 +923,7 @@ document.addEventListener("DOMContentLoaded", function () {
           column: {
             pointPadding: 0.2,
             borderWidth: 0,
+            minPointLength: 4,
             dataLabels: {
               enabled: true,
               formatter: function () {

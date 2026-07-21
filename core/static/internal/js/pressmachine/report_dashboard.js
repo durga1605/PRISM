@@ -180,6 +180,7 @@
       data.values_minutes,
       {
         seriesName: "Duration",
+        xTitle: "Operator ID",
         yTitle: "Duration (Hours:Min)",
         height: 360,
         emptyMsg: "No employee downtime",

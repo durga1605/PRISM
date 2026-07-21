@@ -350,9 +350,29 @@ def _hhmmss_to_seconds(value):
         return 0
 
 
+def _coerce_datetime(value):
+    """Accept datetime, ISO string, or epoch → datetime (or None)."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        return _parse_api_datetime(value)
+    if isinstance(value, (int, float)):
+        try:
+            raw = float(value)
+            if raw > 1e12:
+                raw /= 1000.0
+            return datetime.fromtimestamp(raw, tz=timezone.utc)
+        except (TypeError, ValueError, OSError):
+            return None
+    return None
+
+
 def _as_comparable_utc(dt):
     """Normalize datetime to timezone-aware UTC for safe comparisons."""
-    if dt is None or not isinstance(dt, datetime):
+    dt = _coerce_datetime(dt)
+    if dt is None:
         return None
     if dt.tzinfo is None:
         # Plant feeds often store naive UTC or naive IST; try UTC first.
@@ -396,10 +416,14 @@ def get_machine_data_map(db, machines, shift_start, shift_end):
     def _in_shift_window(ts):
         if ts is None or shift_start_utc is None or shift_end_utc is None:
             return False
+        # Mongo timestamps may be datetime OR ISO string — coerce first.
+        ts = _coerce_datetime(ts)
+        if ts is None:
+            return False
         aware = _as_comparable_utc(ts)
         if aware and shift_start_utc <= aware < shift_end_utc:
             return True
-        if getattr(ts, "tzinfo", None) is None:
+        if ts.tzinfo is None:
             if start_naive_utc is not None and start_naive_utc <= ts < end_naive_utc:
                 return True
             if start_naive_ist is not None and start_naive_ist <= ts < end_naive_ist:
@@ -1338,7 +1362,7 @@ def machine_dashboard(request):
 
     cache_seed = (
         f"{plant_code}|{trace_collection}|{project_filter}|{cell_filter}|"
-        f"{machine_filter}|{start_date}|{end_date}"
+        f"{machine_filter}|{start_date}|{end_date}|show_zero_v3"
     )
     cache_hash = hashlib.md5(cache_seed.encode("utf-8")).hexdigest()
     dashboard_cache_key = f"machine_dashboard_payload:{cache_hash}"
@@ -1364,15 +1388,39 @@ def machine_dashboard(request):
         allow_api_fallback=is_today_filter,
     )
 
-    # Filter results if a specific machine is selected
+    # Keep every machine from PMS_machine_info — even 0 / no data today (OFF).
     if machine_filter:
         oee_results = [
             result for result in oee_results if result["machine"] == machine_filter
         ]
-    else:
-        # If no specific machine is selected, only show machines that have data
-        # This applies even if a cell is selected, to avoid showing machines with no data.
-        oee_results = [m for m in oee_results if m.get("has_data")]
+
+    # Guarantee every filtered machine is in results (empty stub if calc skipped).
+    oee_by_name = {m["machine"]: m for m in oee_results}
+    for machine in filtered_machines:
+        if machine not in oee_by_name:
+            oee_by_name[machine] = {
+                "machine": machine,
+                "unplanned_downtime": 0,
+                "availability": 0,
+                "performance": 0,
+                "quality": 0,
+                "overall_oee": 0,
+                "total_count": 0,
+                "rejected_count": 0,
+                "ideal_runtime": 0,
+                "runtime_minutes": 0,
+                "downtime_cost": 0,
+                "revenue_loss_rejection": 0,
+                "cycle_time_minutes": 0,
+                "cycle_time_seconds": 0,
+                "cycle_time_available": False,
+                "data_source": "No Data",
+                "has_data": False,
+                "has_downtime": False,
+                "status": "OFF",
+                "stroke_count": 0,
+            }
+    oee_results = [oee_by_name[m] for m in filtered_machines if m in oee_by_name]
     machine_cell_query = {}
     if project_filter and cells_for_project:
         machine_cell_query["cell_id"] = {"$in": cells_for_project}
@@ -1515,7 +1563,7 @@ def machine_dashboard(request):
 
     overall_summary = None
     if oee_results:
-        # Filter out machines with no data for overall summary calculation
+        # KPI avg only from machines that produced data; still list all machines.
         machines_with_data = [m for m in oee_results if m["has_data"]]
 
         if machines_with_data:
@@ -1563,26 +1611,32 @@ def machine_dashboard(request):
                 (overall_availability * overall_performance * overall_quality) / 10000,
                 2,
             )
+        else:
+            total_good = 0
+            total_parts = 0
+            total_runtime = 0
+            overall_availability = 0
+            overall_performance = 0
+            overall_quality = 0
+            overall_oee = 0
 
-            overall_summary = {
-                "availability": overall_availability,
-                "performance": overall_performance,
-                "quality": overall_quality,
-                "overall_oee": overall_oee,
-                "machines_online": len(machines_with_data),
-                "machines_total": len(oee_results),
-                "online_percentage": (
-                    round((len(machines_with_data) / len(oee_results)) * 100, 2)
-                    if oee_results
-                    else 0
-                ),
-                "total_parts": total_parts,
-                "good_parts": total_good,
-                "rejected_parts": total_parts - total_good,
-                "total_runtime_hours": round(total_runtime / 60, 2),
-            }
-
-            # print("Overall Summary:", overall_summary)
+        overall_summary = {
+            "availability": overall_availability,
+            "performance": overall_performance,
+            "quality": overall_quality,
+            "overall_oee": overall_oee,
+            "machines_online": len(machines_with_data),
+            "machines_total": len(oee_results),
+            "online_percentage": (
+                round((len(machines_with_data) / len(oee_results)) * 100, 2)
+                if oee_results
+                else 0
+            ),
+            "total_parts": total_parts,
+            "good_parts": total_good,
+            "rejected_parts": total_parts - total_good,
+            "total_runtime_hours": round(total_runtime / 60, 2),
+        }
 
     # =====================
     # Planned vs Actual (8AM to 8AM)

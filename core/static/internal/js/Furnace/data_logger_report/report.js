@@ -9,6 +9,11 @@
 
   const form = document.getElementById("filterForm");
   const tableBody = document.getElementById("loggerTableBody");
+  const heatTreatmentTableBody = document.getElementById(
+    "heatTreatmentTableBody",
+  );
+  const heatTreatmentSummary = document.getElementById("heatTreatmentSummary");
+  const telemetrySummary = document.getElementById("telemetrySummary");
   const paginationControls = document.getElementById("paginationControls");
   const loadingSpinner = document.getElementById("loadingSpinner");
   const resultSummary = document.getElementById("resultSummary");
@@ -76,19 +81,66 @@
     return false;
   }
 
+  function renderHeatTreatmentRows(rows) {
+    if (!heatTreatmentTableBody) {
+      return;
+    }
+
+    if (!rows || !rows.length) {
+      heatTreatmentTableBody.innerHTML =
+        '<tr><td colspan="10" class="text-center text-muted py-4">No heat treatment charges found for selected filters.</td></tr>';
+      if (heatTreatmentSummary) {
+        heatTreatmentSummary.textContent = "0 charges";
+      }
+      return;
+    }
+
+    heatTreatmentTableBody.innerHTML = rows
+      .map(
+        (row) => `
+          <tr>
+            <td>${row.row_num ?? "-"}</td>
+            <td>${row.charge_number ?? "-"}</td>
+            <td>${row.batch_numbers ?? "-"}</td>
+            <td>${row.operator_id ?? "-"}</td>
+            <td>${row.machine ?? "-"}</td>
+            <td>${row.process_name ?? "-"}</td>
+            <td>${row.start_time ?? "-"}</td>
+            <td>${row.end_time ?? "-"}</td>
+            <td>${row.duration ?? "-"}</td>
+            <td>${row.work_orders ?? "-"}</td>
+          </tr>
+        `,
+      )
+      .join("");
+
+    if (heatTreatmentSummary) {
+      heatTreatmentSummary.textContent = `${rows.length.toLocaleString()} charge${rows.length === 1 ? "" : "s"}`;
+    }
+  }
+
   function renderRows(rows) {
     if (!rows || !rows.length) {
       tableBody.innerHTML =
-        '<tr><td colspan="8" class="text-center text-muted py-4">No Records Found</td></tr>';
+        '<tr><td colspan="8" class="text-center text-muted py-4">No telemetry variations found for selected filters.</td></tr>';
       emptyState?.classList.remove("d-none");
+      if (telemetrySummary) {
+        telemetrySummary.textContent = "0 changes";
+      }
       return;
     }
 
     emptyState?.classList.add("d-none");
+    if (telemetrySummary) {
+      telemetrySummary.textContent = "Value changes only";
+    }
     tableBody.innerHTML = rows
       .map((row) => {
         const alertClass = isAlertValue(row.parameter, row.value)
           ? " is-alert"
+          : "";
+        const remarks = row.remarks
+          ? `<span class="fdl-remark-badge">${row.remarks}</span>`
           : "";
         return `
           <tr>
@@ -99,7 +151,7 @@
             <td><span class="fdl-param-link">${row.parameter ?? "-"}</span></td>
             <td><span class="fdl-value-badge${alertClass}">${row.value ?? "-"}</span></td>
             <td>${row.timestamp ?? "-"}</td>
-            <td>${row.remarks ?? ""}</td>
+            <td>${remarks}</td>
           </tr>
         `;
       })
@@ -144,7 +196,7 @@
     }
     createItem("Next", page + 1, page >= pages);
 
-    resultSummary.textContent = `${total.toLocaleString()} results`;
+    resultSummary.textContent = `${total.toLocaleString()} changes`;
   }
 
   function setLoading(isLoading) {
@@ -190,20 +242,26 @@
         throw new Error(data.error || `Request failed (${response.status})`);
       }
 
+      renderHeatTreatmentRows(data.heat_treatment_rows || []);
       renderRows(data.rows || []);
       renderPagination(data.page || 1, data.total_pages || 1, data.total || 0);
+      const label = data.variation_mode ? "changes" : "results";
+      const htTotal = data.heat_treatment_total || 0;
       if (data.truncated) {
-        resultSummary.textContent = `${(data.total || 0).toLocaleString()}+ results (narrow filters)`;
-      } else if ((data.total || 0) === 0) {
-        resultSummary.textContent = "0 results";
+        resultSummary.textContent = `${(data.total || 0).toLocaleString()}+ ${label} | ${htTotal} charges`;
+      } else if ((data.total || 0) === 0 && htTotal === 0) {
+        resultSummary.textContent = "No data";
       } else if (data.total_pages <= 1) {
-        resultSummary.textContent = `${data.total.toLocaleString()} results`;
+        resultSummary.textContent = `${(data.total || 0).toLocaleString()} ${label} | ${htTotal} charges`;
       }
     } catch (error) {
       const msg =
         error.message === "Failed to fetch"
           ? "Cannot reach server — check Django is running, then retry."
           : error.message;
+      if (heatTreatmentTableBody) {
+        heatTreatmentTableBody.innerHTML = `<tr><td colspan="10" class="text-center text-danger py-4">${msg}</td></tr>`;
+      }
       tableBody.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-4">${msg}</td></tr>`;
       resultSummary.textContent = "Error";
       paginationControls.innerHTML = "";
@@ -227,6 +285,16 @@
     }
     toggleHourField();
     currentPage = 1;
+    if (heatTreatmentTableBody) {
+      heatTreatmentTableBody.innerHTML =
+        '<tr><td colspan="10" class="text-center text-muted py-4">Use Search to load heat treatment charge details.</td></tr>';
+    }
+    if (heatTreatmentSummary) {
+      heatTreatmentSummary.textContent = "Use Search to load charge details";
+    }
+    if (telemetrySummary) {
+      telemetrySummary.textContent = "Value changes only";
+    }
     tableBody.innerHTML =
       '<tr><td colspan="8" class="text-center text-muted py-4">Use Search to load data logger records.</td></tr>';
     paginationControls.innerHTML = "";
@@ -243,7 +311,7 @@
     window.location.href = `${EXPORT_EXCEL_URL}?${qs}`;
   }
 
-  async function exportPdfClient(rows) {
+  async function exportPdfClient(rows, heatTreatmentRows) {
     if (typeof window.jspdf === "undefined") {
       alert("PDF library not loaded.");
       return;
@@ -252,6 +320,47 @@
     const doc = new jsPDF({ orientation: "landscape" });
     doc.setFontSize(12);
     doc.text("Furnace Data Logger Report", 14, 14);
+    let startY = 20;
+
+    if (heatTreatmentRows && heatTreatmentRows.length) {
+      doc.setFontSize(10);
+      doc.text("Heat Treatment Charges", 14, startY);
+      startY += 4;
+      doc.autoTable({
+        head: [
+          [
+            "#",
+            "Charge",
+            "Batch",
+            "Operator",
+            "Machine",
+            "Process",
+            "Start",
+            "End",
+            "Duration",
+            "Work Orders",
+          ],
+        ],
+        body: heatTreatmentRows.map((row, idx) => [
+          String(row.row_num || idx + 1),
+          row.charge_number || "",
+          row.batch_numbers || "",
+          row.operator_id || "",
+          row.machine || "",
+          row.process_name || "",
+          row.start_time || "",
+          row.end_time || "",
+          row.duration || "",
+          row.work_orders || "",
+        ]),
+        startY,
+        styles: { fontSize: 6 },
+        headStyles: { fillColor: [47, 128, 201] },
+      });
+      startY = doc.lastAutoTable.finalY + 10;
+      doc.text("Telemetry Variations", 14, startY);
+      startY += 4;
+    }
 
     const head = [
       [
@@ -279,7 +388,7 @@
     doc.autoTable({
       head,
       body,
-      startY: 20,
+      startY,
       styles: { fontSize: 7 },
       headStyles: { fillColor: [31, 78, 121] },
     });
@@ -311,7 +420,7 @@
       if (data.error) {
         throw new Error(data.error);
       }
-      await exportPdfClient(data.rows || []);
+      await exportPdfClient(data.rows || [], data.heat_treatment_rows || []);
     } catch (error) {
       alert(error.message || "PDF export failed.");
     }

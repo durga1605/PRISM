@@ -12,9 +12,16 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (WO_COL, date_range_bounds,
-                                              naive_bounds, num, to_seconds,
-                                              wo_time_match)
+from core.views.pressmachine.wo_utils import (
+    WO_COL,
+    date_range_bounds,
+    naive_bounds,
+    num,
+    production_day,
+    production_day_key,
+    to_seconds,
+    wo_time_match,
+)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DT_COL = "PMS_unplanneddowntime"
@@ -53,7 +60,7 @@ def _parse_date(value: str | None) -> date | None:
 
 
 def _default_range() -> tuple[date, date]:
-    today = datetime.now(IST).date()
+    today = production_day()
     return today.replace(day=1), today
 
 
@@ -70,25 +77,8 @@ def _fmt_hhmm_hrs_from_mins(mins: float) -> str:
 
 
 def _day_key(value: Any) -> str | None:
-    if value is None or value == "":
-        return None
-    if isinstance(value, datetime):
-        dt = value
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=IST)
-        else:
-            dt = dt.astimezone(IST)
-        return dt.strftime("%Y-%m-%d")
-    if isinstance(value, date):
-        return value.strftime("%Y-%m-%d")
-    text = str(value).strip()
-    if len(text) >= 10 and text[4] == "-" and text[7] == "-":
-        return text[:10]
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-        return _day_key(parsed)
-    except ValueError:
-        return None
+    """Bucket timestamps into production day (08:00 → next 08:00)."""
+    return production_day_key(value)
 
 
 def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
@@ -137,7 +127,7 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
         .max_time_ms(QUERY_MAX_TIME_MS)
     )
 
-    emp_by_day: dict[str, float] = defaultdict(float)
+    emp_by_op: dict[str, float] = defaultdict(float)
     reason_by_day: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     unplanned_by_day: dict[str, float] = defaultdict(float)
     all_reasons: set[str] = set()
@@ -146,6 +136,10 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
         day = str(doc.get("date") or "").strip()
         if not day:
             continue
+        op = (
+            str(doc.get("operator_id") or doc.get("employee_name") or "Unknown").strip()
+            or "Unknown"
+        )
         for item in doc.get("unplanned_downtime") or []:
             mins = num(item.get("minutes"))
             reason = (
@@ -156,7 +150,7 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
             )
             reason = str(reason).strip() or "Others"
             unplanned_by_day[day] += mins
-            emp_by_day[day] += mins
+            emp_by_op[op] += mins
             reason_by_day[day][reason] += mins
             all_reasons.add(reason)
 
@@ -164,6 +158,12 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
     for day, mins in unplanned_by_day.items():
         if mins > 0:
             down_by_day[day] = mins
+
+    # Fallback: WO downtime by operator_id when unplanned empty
+    if not emp_by_op:
+        for row in wo_rows:
+            op = str(row.get("operator_id") or "").strip() or "Unknown"
+            emp_by_op[op] += to_seconds(row.get("downtime_duration")) / 60.0
 
     prod_days = sorted(prod_by_day.keys(), reverse=True)
     prod_vals = [int(round(prod_by_day[d])) for d in prod_days]
@@ -174,8 +174,9 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
     down_labels = [_fmt_hm_from_mins(v) for v in down_vals]
     down_total = _fmt_hhmm_hrs_from_mins(sum(down_vals))
 
-    emp_days = sorted(emp_by_day.keys(), reverse=True)
-    emp_vals = [int(round(emp_by_day[d])) for d in emp_days]
+    emp_sorted = sorted(emp_by_op.items(), key=lambda x: (-x[1], x[0].lower()))
+    emp_cats = [k for k, _ in emp_sorted]
+    emp_vals = [int(round(v)) for _, v in emp_sorted]
     emp_labels = [_fmt_hm_from_mins(v) for v in emp_vals]
     emp_total = _fmt_hhmm_hrs_from_mins(sum(emp_vals))
 
@@ -211,7 +212,7 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
         },
         "downtime_employee": {
             "total_label": emp_total,
-            "categories": emp_days,
+            "categories": emp_cats,
             "values_minutes": emp_vals,
             "labels": emp_labels,
         },

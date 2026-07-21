@@ -11,10 +11,7 @@
 
 <div class="container-fluid content-inner pr-page mt-5">
   <div class="pr-header">
-    <div>
-      <h3 class="pr-title">Production Reports</h3>
-      <p class="pr-subtitle">Row 1 = reports · Row 2 = charts</p>
-    </div>
+    <h3 class="pr-title">Production Reports</h3>
     <span id="pr-status" class="pr-status">Ready</span>
   </div>
 
@@ -50,37 +47,56 @@
 
   <ul class="nav nav-pills pr-sub-tabs mb-3" id="prSubTabs" role="tablist">
     <li class="nav-item">
-      <button class="nav-link active" type="button" data-report="production_single_day">Single Day Production Quantity Chart</button>
+      <button class="nav-link active" type="button" data-report="production_single_day">Single Day Production Quantity Report</button>
     </li>
     <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_part_stroke">Part Wise Stroke Chart</button>
+      <button class="nav-link" type="button" data-report="production_part_stroke">Part Wise Stroke Report</button>
     </li>
     <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_part_date">Part Qty Date Wise Chart</button>
+      <button class="nav-link" type="button" data-report="production_part_date">Part Qty Date Wise Report</button>
     </li>
     <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_machine_part">Machine Part Wise Chart</button>
+      <button class="nav-link" type="button" data-report="production_machine_part">Machine Part Wise Report</button>
     </li>
     <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_part_spm">Part SPM Chart</button>
+      <button class="nav-link" type="button" data-report="production_part_spm">Part SPM Report</button>
     </li>
     <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_hour_stroke">Part Qty Hour Wise Stroke Chart</button>
+      <button class="nav-link" type="button" data-report="production_hour_stroke">Part Qty Hour Wise Stroke</button>
     </li>
   </ul>
 
   <div class="card pr-filter-card shadow-sm mb-3">
     <div class="card-body">
       <form id="pr-filters" class="row g-2 align-items-end" autocomplete="off">
-        <div class="col-lg-2 col-md-4 col-sm-6">
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f" data-show="cycle">
+          <label class="form-label" for="pr-handling">Handling</label>
+          <select id="pr-handling" name="handling" class="form-select form-select-sm">
+            <option value="with">with handling time</option>
+            <option value="without">without handling time</option>
+          </select>
+        </div>
+
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f" data-show="range">
           <label class="form-label" for="pr-from">From Date</label>
           <input type="date" id="pr-from" name="from_date" class="form-control form-control-sm" value="{{ default_from_date }}">
         </div>
-        <div class="col-lg-2 col-md-4 col-sm-6">
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f" data-show="range">
           <label class="form-label" for="pr-to">To Date</label>
           <input type="date" id="pr-to" name="to_date" class="form-control form-control-sm" value="{{ default_to_date }}">
         </div>
-        <div class="col-lg-2 col-md-4 col-sm-6">
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f d-none" data-show="cycle">
+          <label class="form-label" for="pr-date">Date</label>
+          <input type="date" id="pr-date" name="date" class="form-control form-control-sm" value="{{ default_to_date }}">
+        </div>
+
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f" data-show="shift_group">
+          <label class="form-label" for="pr-shift-group">Select a Shift Group</label>
+          <select id="pr-shift-group" name="shift_group" class="form-select form-select-sm">
+            <option value="Default">Default</option>
+          </select>
+        </div>
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f" data-show="shift">
           <label class="form-label" for="pr-shift">Select a Shift</label>
           <select id="pr-shift" name="shift" class="form-select form-select-sm">
             <option value="ALL">All Shifts</option>
@@ -89,28 +105,81 @@
             <option value="3">Shift 3 · 01:00–08:00</option>
           </select>
         </div>
-        <div class="col-lg-2 col-md-4 col-sm-6">
+
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f" data-show="machine">
           <label class="form-label" for="pr-machine">Select a Machine</label>
           <select id="pr-machine" name="machine" class="form-select form-select-sm">
-            <option value="">All</option>
+            <option value="">Select machine</option>
           </select>
         </div>
-        <div class="col-lg-2 col-md-4 col-sm-6">
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f" data-show="work_order">
           <label class="form-label" for="pr-wo">Select Work Order</label>
           <select id="pr-wo" name="work_order" class="form-select form-select-sm">
-            <option value="">All</option>
+            <option value="">Select work order</option>
           </select>
         </div>
-        <div class="col-lg-2 col-md-4 col-sm-6">
-          <label class="form-label" for="pr-emp">Select an Employee</label>
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f" data-show="employee">
+          <label class="form-label" for="pr-emp">Select a Employee</label>
           <select id="pr-emp" name="employee" class="form-select form-select-sm">
-            <option value="">All</option>
+            <option value="">Select employee</option>
           </select>
         </div>
-        <div class="col-12 d-flex flex-wrap gap-2 mt-2">
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f" data-show="work_status">
+          <label class="form-label" for="pr-work-status">Select Work Status</label>
+          <select id="pr-work-status" name="work_status" class="form-select form-select-sm">
+            <option value="">Select work status</option>
+            <option value="PRODUCTION">PRODUCTION</option>
+            <option value="SETUP">SETUP</option>
+            <option value="IDLE">IDLE</option>
+            <option value="COMPLETED">COMPLETED</option>
+          </select>
+        </div>
+
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f d-none" data-show="insights">
+          <label class="form-label" for="pr-table-type">Select Table Type</label>
+          <select id="pr-table-type" name="table_type" class="form-select form-select-sm">
+            <option value="MACHINE">MACHINE</option>
+            <option value="EMPLOYEE">EMPLOYEE</option>
+            <option value="WORKORDER">WORKORDER</option>
+          </select>
+        </div>
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f d-none" data-show="insights">
+          <label class="form-label" for="pr-mode">Select Mode</label>
+          <select id="pr-mode" name="mode" class="form-select form-select-sm">
+            <option value="INDIVIDUAL">INDIVIDUAL</option>
+            <option value="SUMMARY">SUMMARY</option>
+          </select>
+        </div>
+
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f d-none" data-show="comparative">
+          <label class="form-label" for="pr-cmp1">Comparison 1</label>
+          <select id="pr-cmp1" name="comparison1" class="form-select form-select-sm">
+            <option value="Operator">Operator</option>
+            <option value="Machine">Machine</option>
+            <option value="Work Order">Work Order</option>
+          </select>
+        </div>
+        <div class="col-lg-2 col-md-4 col-sm-6 pr-f d-none" data-show="comparative">
+          <label class="form-label" for="pr-cmp2">Comparison 2</label>
+          <select id="pr-cmp2" name="comparison2" class="form-select form-select-sm">
+            <option value="Loss">Loss</option>
+            <option value="Production">Production</option>
+            <option value="Idle">Idle</option>
+          </select>
+        </div>
+
+        <div class="col-12 pr-f d-none" data-show="insights">
+          <label class="form-label" for="pr-columns">Select Columns</label>
+          <select id="pr-columns" class="form-select form-select-sm" multiple size="4"></select>
+          <div class="form-text">Hold Ctrl/Cmd to toggle columns. Table updates on Reportview.</div>
+        </div>
+
+        <div class="col-12 d-flex flex-wrap gap-2 mt-2 justify-content-between">
           <button type="button" id="pr-reset" class="btn btn-outline-secondary btn-sm">Reset</button>
-          <button type="button" id="pr-download" class="btn btn-primary btn-sm">Download</button>
-          <button type="submit" id="pr-view" class="btn btn-success btn-sm">Reportview</button>
+          <div class="d-flex gap-2">
+            <button type="button" id="pr-download" class="btn btn-primary btn-sm">Download</button>
+            <button type="submit" id="pr-view" class="btn btn-success btn-sm">Reportview</button>
+          </div>
         </div>
       </form>
     </div>
@@ -118,21 +187,8 @@
 
   <div id="pr-error" class="alert alert-danger d-none" role="alert"></div>
 
-  <!-- Chart view (Production sub-tabs / row 2) -->
-  <div class="card shadow-sm" id="pr-chart-card">
+  <div class="card shadow-sm" id="pr-table-card">
     <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-      <strong id="pr-chart-title">Single Day Production Quantity Chart</strong>
-      <div class="pr-chart-totals" id="pr-chart-totals"></div>
-    </div>
-    <div class="card-body">
-      <div id="pr-chart" class="pr-chart"></div>
-      <div id="pr-chart-empty" class="pr-empty d-none">No data for selected filters.</div>
-    </div>
-  </div>
-
-  <!-- Table view (main row reports) -->
-  <div class="card shadow-sm d-none" id="pr-table-card">
-    <div class="card-header d-flex justify-content-between align-items-center">
       <strong id="pr-table-title">Report</strong>
       <span id="pr-count" class="text-muted small">0 rows</span>
     </div>
@@ -145,9 +201,10 @@
             </tr>
           </thead>
           <tbody></tbody>
+          <tfoot></tfoot>
         </table>
       </div>
-      <div id="pr-empty" class="pr-empty d-none">No data for selected filters.</div>
+      <div id="pr-empty" class="pr-empty d-none">No data found.</div>
     </div>
   </div>
 </div>
@@ -156,7 +213,5 @@
 {% block page_scripts %}
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/js/DataTables/datatables.min.js' %}"></script>
-<script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
-<script src="{% static 'assets/plugin/js/highcharts/exporting.js' %}"></script>
 <script src="{% static 'internal/js/pressmachine/reports.js' %}"></script>
 {% endblock %}

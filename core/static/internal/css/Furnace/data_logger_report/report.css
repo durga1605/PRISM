@@ -68,9 +68,37 @@
   border-radius: 0.5rem;
 }
 
+.fdl-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.85rem 1rem 0.35rem;
+  flex-wrap: wrap;
+}
+
+.fdl-section-title {
+  margin: 0;
+  color: var(--fdl-primary);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.fdl-section-meta {
+  font-size: 0.82rem;
+}
+
 .fdl-table-wrap {
   max-height: 62vh;
   overflow: auto;
+}
+
+.fdl-table-wrap--compact {
+  max-height: 28vh;
+}
+
+.fdl-table--heat thead th {
+  background: #2f80c9;
 }
 
 .fdl-table thead th {
@@ -111,6 +139,16 @@
   text-align: center;
 }
 
+.fdl-remark-badge {
+  display: inline-block;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #1f4e79;
+  background: #e8f1fb;
+}
+
 .fdl-value-badge.is-alert {
   background: var(--fdl-danger);
   color: #fff;
@@ -132,7 +170,9 @@
 }
 
 @media (max-width: 768px) {
-  .fdl-table-wrap {
+
+  .fdl-table-wrap,
+  .fdl-table-wrap--compact {
     max-height: 50vh;
   }
 

@@ -16,6 +16,7 @@ from core.views.pressmachine.wo_utils import (
     WO_COL,
     naive_bounds,
     num,
+    production_day,
     shift_window,
     to_seconds,
     wo_time_match,
@@ -50,7 +51,7 @@ def _parse_date(value: str | None) -> date:
             return datetime.strptime(str(value).strip()[:10], "%Y-%m-%d").date()
         except ValueError:
             pass
-    return datetime.now(IST).date()
+    return production_day()
 
 
 def _fmt_hhmm_hrs(secs: float) -> str:

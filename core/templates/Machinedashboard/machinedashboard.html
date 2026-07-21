@@ -137,9 +137,9 @@
             <div class="card machine-card shadow-sm border-0 h-100 position-relative" data-machine="{{ result.machine }}" role="button" tabindex="0">
                 <div class="card-header bg-white border-0 pb-1 px-2 pt-2 d-flex justify-content-between align-items-center">
                     <h6 class="card-title mb-0 text-primary small">{{ result.machine|truncatechars:10 }}</h6>
-                    <span class="badge {% if result.data_source != 'No Data' %}bg-success{% else %}bg-danger{% endif %} small-badge">
+                    <span class="badge {% if result.has_data %}bg-success{% else %}bg-secondary{% endif %} small-badge">
                         <i class="fas fa-power-off me-1"></i>
-                        {% if result.data_source != 'No Data' %}ON{% else %}OFF{% endif %}
+                        {% if result.has_data %}ON{% else %}No Data{% endif %}
                     </span>
                 </div>
 
@@ -171,7 +171,7 @@
             <div class="card text-center py-5">
                 <div class="card-body">
                     <i class="fas fa-industry fa-3x text-muted mb-3"></i>
-                    <h5 class="text-muted">No machine data available</h5>
+                    <h5 class="text-muted">No machines found for this filter</h5>
                 </div>
             </div>
         </div>

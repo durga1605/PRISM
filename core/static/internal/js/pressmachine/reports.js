@@ -1,5 +1,5 @@
 /**
- * Press Production Reports — row 1 = DataTable reports, row 2 = Highcharts.
+ * Press Production Reports — table UI matching uploaded format.
  * CSP-safe (no inline handlers).
  */
 (function () {
@@ -17,32 +17,52 @@
   var currentReport = "production_single_day";
   var currentMain = "production";
   var dataTable = null;
-  var chartObj = null;
+  var lastHeaders = [];
   var form = document.getElementById("pr-filters");
   var statusEl = document.getElementById("pr-status");
   var errorEl = document.getElementById("pr-error");
   var emptyEl = document.getElementById("pr-empty");
-  var chartEmptyEl = document.getElementById("pr-chart-empty");
   var titleEl = document.getElementById("pr-table-title");
-  var chartTitleEl = document.getElementById("pr-chart-title");
   var countEl = document.getElementById("pr-count");
-  var totalsEl = document.getElementById("pr-chart-totals");
   var subTabs = document.getElementById("prSubTabs");
-  var chartCard = document.getElementById("pr-chart-card");
-  var tableCard = document.getElementById("pr-table-card");
+  var columnsSel = document.getElementById("pr-columns");
 
-  var CHART_REPORTS = {
-    production_single_day: true,
-    production_part_stroke: true,
-    production_part_date: true,
-    production_machine_part: true,
-    production_part_spm: true,
-    production_hour_stroke: true,
+  /** Which filter groups show for each main tab */
+  var FILTER_MAP = {
+    production: [
+      "range",
+      "shift_group",
+      "shift",
+      "machine",
+      "work_order",
+      "employee",
+    ],
+    cycle: ["cycle", "shift_group", "shift", "machine", "work_order"],
+    work: [
+      "range",
+      "shift_group",
+      "shift",
+      "machine",
+      "employee",
+      "work_order",
+      "work_status",
+    ],
+    workorder_plan: ["range", "shift_group", "shift", "work_order"],
+    workflow: ["range", "shift_group", "shift", "work_order"],
+    performance: ["range", "shift_group", "shift", "work_order"],
+    consumption: ["range", "shift_group", "shift", "work_order"],
+    insights: ["range", "insights", "machine", "employee", "work_order"],
+    comparative: ["range", "comparative"],
   };
 
-  function isChartMode() {
-    return currentMain === "production" && CHART_REPORTS[currentReport];
-  }
+  var TOTAL_COLS = {
+    production_single_day: {
+      planned: 5,
+      production: 6,
+      verified: 9,
+      difference: 10,
+    },
+  };
 
   function qs(params) {
     var parts = [];
@@ -61,13 +81,27 @@
   }
 
   function filterParams() {
+    var fromEl = document.getElementById("pr-from");
+    var toEl = document.getElementById("pr-to");
+    var dateEl = document.getElementById("pr-date");
+    var from = fromEl.value;
+    var to = toEl.value;
+    if (currentReport === "cycle" && dateEl && dateEl.value) {
+      from = dateEl.value;
+      to = dateEl.value;
+    }
     return {
-      from_date: document.getElementById("pr-from").value,
-      to_date: document.getElementById("pr-to").value,
+      from_date: from,
+      to_date: to,
+      date: dateEl ? dateEl.value : "",
       shift: document.getElementById("pr-shift").value,
       machine: document.getElementById("pr-machine").value,
       work_order: document.getElementById("pr-wo").value,
       employee: document.getElementById("pr-emp").value,
+      work_status: document.getElementById("pr-work-status").value,
+      handling: document.getElementById("pr-handling").value,
+      comparison1: document.getElementById("pr-cmp1").value,
+      comparison2: document.getElementById("pr-cmp2").value,
       report: currentReport,
     };
   }
@@ -87,12 +121,12 @@
     errorEl.classList.remove("d-none");
   }
 
-  function fillSelect(sel, values, keep) {
-    var prev = keep || sel.value;
+  function fillSelect(sel, values, placeholder) {
+    var prev = sel.value;
     sel.innerHTML = "";
     var all = document.createElement("option");
     all.value = "";
-    all.textContent = "All";
+    all.textContent = placeholder || "All";
     sel.appendChild(all);
     (values || []).forEach(function (v) {
       var opt = document.createElement("option");
@@ -103,21 +137,59 @@
     });
   }
 
+  function applyFilterVisibility() {
+    var show = FILTER_MAP[currentMain] || FILTER_MAP.production;
+    document.querySelectorAll(".pr-f").forEach(function (el) {
+      var key = el.getAttribute("data-show");
+      var on = show.indexOf(key) !== -1;
+      el.classList.toggle("d-none", !on);
+    });
+    // Cycle: single date instead of range
+    if (currentMain === "cycle") {
+      document
+        .querySelectorAll('.pr-f[data-show="range"]')
+        .forEach(function (el) {
+          el.classList.add("d-none");
+        });
+      document
+        .querySelectorAll('.pr-f[data-show="cycle"]')
+        .forEach(function (el) {
+          el.classList.remove("d-none");
+        });
+    }
+  }
+
   function loadFilters() {
     var params = filterParams();
     delete params.machine;
     delete params.work_order;
     delete params.employee;
     delete params.report;
+    delete params.work_status;
+    delete params.handling;
+    delete params.comparison1;
+    delete params.comparison2;
     return fetch(filtersUrl + "?" + qs(params), { credentials: "same-origin" })
       .then(function (r) {
         if (!r.ok) throw new Error("Filter load failed");
         return r.json();
       })
       .then(function (data) {
-        fillSelect(document.getElementById("pr-machine"), data.machines);
-        fillSelect(document.getElementById("pr-wo"), data.work_orders);
-        fillSelect(document.getElementById("pr-emp"), data.employees);
+        fillSelect(
+          document.getElementById("pr-machine"),
+          data.machines,
+          "Select machine",
+        );
+        fillSelect(
+          document.getElementById("pr-wo"),
+          data.work_orders,
+          "Select work order",
+        );
+        fillSelect(
+          document.getElementById("pr-emp"),
+          data.employees,
+          "Select employee",
+        );
       })
       .catch(function () {
         /* keep existing options */
@@ -139,39 +211,86 @@
     }
     dataTable = null;
     var table = document.getElementById("pr-table");
-    table.innerHTML = "<thead></thead><tbody></tbody>";
+    table.innerHTML = "<thead></thead><tbody></tbody><tfoot></tfoot>";
   }
 
-  function destroyChart() {
-    if (chartObj) {
-      chartObj.destroy();
-      chartObj = null;
-    }
+  function syncColumnPicker(headers) {
+    if (!columnsSel) return;
+    var prev = {};
+    Array.prototype.forEach.call(columnsSel.options, function (opt) {
+      prev[opt.value] = opt.selected;
+    });
+    columnsSel.innerHTML = "";
+    (headers || []).forEach(function (h, idx) {
+      if (idx === 0) return; // keep S.No always
+      var opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = h;
+      opt.selected = prev[String(idx)] !== false;
+      columnsSel.appendChild(opt);
+    });
   }
 
-  function setViewMode() {
-    var chart = isChartMode();
-    chartCard.classList.toggle("d-none", !chart);
-    tableCard.classList.toggle("d-none", chart);
-    if (chart) {
-      destroyTable();
-    } else {
-      destroyChart();
-      totalsEl.innerHTML = "";
+  function visibleColumnIndexes(headers) {
+    if (currentMain !== "insights" || !columnsSel) {
+      return headers.map(function (_, i) {
+        return i;
+      });
     }
+    var selected = Array.prototype.filter
+      .call(columnsSel.options, function (o) {
+        return o.selected;
+      })
+      .map(function (o) {
+        return Number(o.value);
+      });
+    if (!selected.length) {
+      return headers.map(function (_, i) {
+        return i;
+      });
+    }
+    return [0].concat(selected).sort(function (a, b) {
+      return a - b;
+    });
+  }
+
+  function buildFooter(headers, rows, visible) {
+    var map = TOTAL_COLS[currentReport];
+    if (!map || !rows || !rows.length) return null;
+    var foot = headers.map(function () {
+      return "";
+    });
+    foot[0] = "Total";
+    Object.keys(map).forEach(function (key) {
+      var idx = map[key];
+      var sum = 0;
+      rows.forEach(function (row) {
+        sum += toNum(row[idx]);
+      });
+      foot[idx] = Math.round(sum);
+    });
+    return visible.map(function (i) {
+      return foot[i] || "";
+    });
   }
 
   function renderTable(headers, rows) {
     destroyTable();
+    lastHeaders = headers || [];
+    if (currentMain === "insights") {
+      syncColumnPicker(lastHeaders);
+    }
+    var visible = visibleColumnIndexes(lastHeaders);
     var thead = document.querySelector("#pr-table thead");
     var tbody = document.querySelector("#pr-table tbody");
+    var tfoot = document.querySelector("#pr-table tfoot");
     var hr = document.createElement("tr");
-    (headers || []).forEach(function (h) {
+    visible.forEach(function (i) {
       var th = document.createElement("th");
-      th.textContent = h;
+      th.textContent = lastHeaders[i] || "";
       hr.appendChild(th);
     });
-    if (!(headers || []).length) {
+    if (!visible.length) {
       var thEmpty = document.createElement("th");
       thEmpty.textContent = "";
       hr.appendChild(thEmpty);
@@ -186,14 +305,27 @@
     emptyEl.classList.add("d-none");
     rows.forEach(function (row) {
       var tr = document.createElement("tr");
-      row.forEach(function (cell) {
+      visible.forEach(function (i) {
         var td = document.createElement("td");
+        var cell = row[i];
         td.textContent =
           cell === null || cell === undefined ? "-" : String(cell);
         tr.appendChild(td);
       });
       tbody.appendChild(tr);
     });
+
+    var footVals = buildFooter(lastHeaders, rows, visible);
+    if (footVals) {
+      var fr = document.createElement("tr");
+      footVals.forEach(function (v) {
+        var td = document.createElement("td");
+        td.innerHTML = v !== "" ? "<strong>" + v + "</strong>" : "";
+        fr.appendChild(td);
+      });
+      tfoot.appendChild(fr);
+    }
+
     countEl.textContent = rows.length + " rows";
 
     if (window.jQuery && jQuery.fn.DataTable) {
@@ -205,288 +337,18 @@
         scrollX: true,
         autoWidth: false,
         language: {
-          emptyTable: "No data for selected filters.",
+          emptyTable: "No data found.",
+          info: "_START_ - _END_ of _TOTAL_",
+          lengthMenu: "_MENU_ / page",
         },
       });
     }
-  }
-
-  function aggregateMap(rows, keyIdx, valueIdx) {
-    var map = {};
-    (rows || []).forEach(function (row) {
-      var key = String(row[keyIdx] || "-");
-      map[key] = (map[key] || 0) + toNum(row[valueIdx]);
-    });
-    return map;
-  }
-
-  function sortedPairs(map, limit) {
-    return Object.keys(map)
-      .map(function (k) {
-        return { name: k, y: map[k] };
-      })
-      .sort(function (a, b) {
-        return b.y - a.y;
-      })
-      .slice(0, limit || 25);
-  }
-
-  function buildChartSeries(report, rows) {
-    var categories = [];
-    var series = [];
-    var totals = { planned: 0, production: 0, strokes: 0 };
-
-    if (report === "production_single_day") {
-      var plannedMap = {};
-      var prodMap = {};
-      rows.forEach(function (row) {
-        var m = String(row[2] || "-");
-        plannedMap[m] = (plannedMap[m] || 0) + toNum(row[5]);
-        prodMap[m] = (prodMap[m] || 0) + toNum(row[6]);
-        totals.planned += toNum(row[5]);
-        totals.production += toNum(row[6]);
-      });
-      var machines = Object.keys(prodMap).sort(function (a, b) {
-        return prodMap[b] - prodMap[a];
-      });
-      categories = machines;
-      series = [
-        {
-          name: "Production Quantity",
-          data: machines.map(function (m) {
-            return prodMap[m];
-          }),
-          color: "#5B9BD5",
-        },
-        {
-          name: "Planned Quantity",
-          data: machines.map(function (m) {
-            return plannedMap[m] || 0;
-          }),
-          color: "#ED7D31",
-        },
-      ];
-      return {
-        categories: categories,
-        series: series,
-        totals: totals,
-        xTitle: "Machines",
-        yTitle: "Quantity",
-      };
-    }
-
-    if (report === "production_part_stroke") {
-      var strokeMap = aggregateMap(rows, 1, 3);
-      var pairs = sortedPairs(strokeMap, 20);
-      pairs.forEach(function (p) {
-        totals.strokes += p.y;
-      });
-      return {
-        categories: pairs.map(function (p) {
-          return p.name;
-        }),
-        series: [
-          {
-            name: "Stroke Count",
-            data: pairs.map(function (p) {
-              return p.y;
-            }),
-            color: "#5B9BD5",
-          },
-        ],
-        totals: totals,
-        xTitle: "Work / Part",
-        yTitle: "Strokes",
-      };
-    }
-
-    if (report === "production_part_date") {
-      var dateMap = aggregateMap(rows, 1, 4);
-      var datePairs = sortedPairs(dateMap, 31).reverse();
-      datePairs.forEach(function (p) {
-        totals.production += p.y;
-      });
-      return {
-        categories: datePairs.map(function (p) {
-          return p.name;
-        }),
-        series: [
-          {
-            name: "Production Quantity",
-            data: datePairs.map(function (p) {
-              return p.y;
-            }),
-            color: "#5B9BD5",
-          },
-        ],
-        totals: totals,
-        xTitle: "Date",
-        yTitle: "Quantity",
-      };
-    }
-
-    if (report === "production_machine_part") {
-      var mpMap = {};
-      rows.forEach(function (row) {
-        var key = String(row[1] || "-") + " / " + String(row[2] || "-");
-        mpMap[key] = (mpMap[key] || 0) + toNum(row[4]);
-        totals.production += toNum(row[4]);
-        totals.planned += toNum(row[3]);
-      });
-      var mpPairs = sortedPairs(mpMap, 20);
-      return {
-        categories: mpPairs.map(function (p) {
-          return p.name;
-        }),
-        series: [
-          {
-            name: "Production Quantity",
-            data: mpPairs.map(function (p) {
-              return p.y;
-            }),
-            color: "#5B9BD5",
-          },
-        ],
-        totals: totals,
-        xTitle: "Machine / Part",
-        yTitle: "Quantity",
-      };
-    }
-
-    if (report === "production_part_spm") {
-      var spmMap = {};
-      rows.forEach(function (row) {
-        var key = String(row[1] || "-");
-        var spm = toNum(row[5]);
-        if (!spmMap[key] || spm > spmMap[key]) spmMap[key] = spm;
-      });
-      var spmPairs = sortedPairs(spmMap, 20);
-      return {
-        categories: spmPairs.map(function (p) {
-          return p.name;
-        }),
-        series: [
-          {
-            name: "SPM",
-            data: spmPairs.map(function (p) {
-              return p.y;
-            }),
-            color: "#70AD47",
-          },
-        ],
-        totals: totals,
-        xTitle: "Work / Part",
-        yTitle: "SPM",
-      };
-    }
-
-    if (report === "production_hour_stroke") {
-      var hourMap = aggregateMap(rows, 2, 4);
-      var hours = Object.keys(hourMap).sort();
-      hours.forEach(function (h) {
-        totals.strokes += hourMap[h];
-      });
-      return {
-        categories: hours,
-        series: [
-          {
-            name: "Stroke Count",
-            data: hours.map(function (h) {
-              return hourMap[h];
-            }),
-            color: "#5B9BD5",
-          },
-        ],
-        totals: totals,
-        xTitle: "Hour",
-        yTitle: "Strokes",
-      };
-    }
-
-    return {
-      categories: [],
-      series: [],
-      totals: totals,
-      xTitle: "",
-      yTitle: "",
-    };
-  }
-
-  function renderChartTotals(totals) {
-    var parts = [];
-    if (totals.planned) {
-      parts.push(
-        '<span class="pr-tot"><i class="pr-dot pr-dot--planned"></i>Total Planned quantity <b>' +
-          Math.round(totals.planned) +
-          "</b></span>",
-      );
-    }
-    if (totals.production) {
-      parts.push(
-        '<span class="pr-tot"><i class="pr-dot pr-dot--prod"></i>Total Production quantity <b>' +
-          Math.round(totals.production) +
-          "</b></span>",
-      );
-    }
-    if (totals.strokes) {
-      parts.push(
-        '<span class="pr-tot"><i class="pr-dot pr-dot--stroke"></i>Total Strokes <b>' +
-          Math.round(totals.strokes) +
-          "</b></span>",
-      );
-    }
-    totalsEl.innerHTML = parts.join("");
-  }
-
-  function renderChart(report, title, rows) {
-    destroyChart();
-    if (!window.Highcharts) {
-      showError("Chart library failed to load.");
-      return;
-    }
-    if (!rows || !rows.length) {
-      chartEmptyEl.classList.remove("d-none");
-      document.getElementById("pr-chart").innerHTML = "";
-      totalsEl.innerHTML = "";
-      return;
-    }
-    chartEmptyEl.classList.add("d-none");
-    var built = buildChartSeries(report, rows);
-    renderChartTotals(built.totals);
-    chartTitleEl.textContent = title || "Chart";
-
-    chartObj = Highcharts.chart("pr-chart", {
-      chart: { type: "column", height: 420 },
-      title: { text: null },
-      xAxis: {
-        categories: built.categories,
-        title: { text: built.xTitle },
-        labels: { rotation: built.categories.length > 8 ? -35 : 0 },
-      },
-      yAxis: {
-        min: 0,
-        title: { text: built.yTitle || "Value" },
-      },
-      legend: { enabled: built.series.length > 1 },
-      tooltip: { shared: true },
-      plotOptions: {
-        column: {
-          borderWidth: 0,
-          dataLabels: {
-            enabled: true,
-            style: { fontSize: "10px", fontWeight: "600", textOutline: "none" },
-          },
-        },
-      },
-      series: built.series,
-      credits: { enabled: false },
-    });
   }
 
   function loadReport() {
     setStatus("Loading…");
     showError("");
-    setViewMode();
+    applyFilterVisibility();
     var params = filterParams();
     return fetch(apiUrl + "?" + qs(params), { credentials: "same-origin" })
       .then(function (r) {
@@ -495,22 +357,12 @@
       })
       .then(function (data) {
         if (!data.ok) throw new Error(data.error || "No data");
-        if (isChartMode()) {
-          var chartTitle = (data.title || "Chart").replace(/Report$/i, "Chart");
-          chartTitleEl.textContent = chartTitle;
-          renderChart(currentReport, chartTitle, data.rows);
-        } else {
-          titleEl.textContent = data.title || "Report";
-          renderTable(data.headers, data.rows);
-        }
+        titleEl.textContent = data.title || "Report";
+        renderTable(data.headers, data.rows);
         setStatus("Loaded");
       })
       .catch(function (err) {
-        if (isChartMode()) {
-          renderChart(currentReport, "Chart", []);
-        } else {
-          renderTable([], []);
-        }
+        renderTable([], []);
         setStatus("Error", false);
         showError(err.message || "Failed to load");
       });
@@ -534,7 +386,7 @@
     } else {
       currentReport = report;
     }
-    setViewMode();
+    applyFilterVisibility();
   }
 
   document.querySelectorAll("#prMainTabs .nav-link").forEach(function (btn) {
@@ -543,7 +395,7 @@
         btn.getAttribute("data-main"),
         btn.getAttribute("data-report"),
       );
-      loadReport();
+      loadFilters().then(loadReport);
     });
   });
 
@@ -566,10 +418,15 @@
   document.getElementById("pr-reset").addEventListener("click", function () {
     document.getElementById("pr-from").value = defaultFrom;
     document.getElementById("pr-to").value = defaultTo;
+    document.getElementById("pr-date").value = defaultTo;
     document.getElementById("pr-shift").value = "ALL";
     document.getElementById("pr-machine").value = "";
     document.getElementById("pr-wo").value = "";
     document.getElementById("pr-emp").value = "";
+    document.getElementById("pr-work-status").value = "";
+    document.getElementById("pr-handling").value = "with";
+    document.getElementById("pr-cmp1").value = "Operator";
+    document.getElementById("pr-cmp2").value = "Loss";
     setMainTab("production", "production_single_day");
     loadFilters().then(loadReport);
   });

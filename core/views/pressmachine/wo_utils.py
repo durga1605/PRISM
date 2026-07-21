@@ -9,6 +9,58 @@ IST = timezone(timedelta(hours=5, minutes=30))
 WO_COL = "work_order_entry"
 MAX_ROWS = 5000
 QUERY_MAX_TIME_MS = 20000
+PROD_DAY_START_HOUR = 8  # production day: 08:00 → next 08:00 IST
+
+
+def production_day(now: datetime | date | None = None) -> date:
+    """Plant production day date (08:00 IST → next day 08:00).
+
+    Before 08:00, still previous production day.
+    Plain ``date`` values returned as-is (already a day label).
+    """
+    if now is None:
+        now = datetime.now(IST)
+    elif isinstance(now, date) and not isinstance(now, datetime):
+        return now
+    elif isinstance(now, datetime):
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=IST)
+        else:
+            now = now.astimezone(IST)
+    else:
+        return datetime.now(IST).date()
+    if now.hour < PROD_DAY_START_HOUR:
+        return (now - timedelta(days=1)).date()
+    return now.date()
+
+
+def production_day_key(value: Any) -> str | None:
+    """Map timestamp/date → YYYY-MM-DD production day."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return production_day(value).strftime("%Y-%m-%d")
+    if isinstance(value, date):
+        return value.strftime("%Y-%m-%d")
+    text = str(value).strip()
+    if not text:
+        return None
+    if len(text) >= 10 and text[4] == "-" and text[7] == "-":
+        # Date-only string → treat as production-day label
+        if len(text) == 10 or text[10:11] in ("", " ", "T"):
+            # If time present and parseable, use full production-day rules
+            if len(text) > 10:
+                try:
+                    parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+                    return production_day(parsed).strftime("%Y-%m-%d")
+                except ValueError:
+                    pass
+            return text[:10]
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        return production_day(parsed).strftime("%Y-%m-%d")
+    except ValueError:
+        return None
 
 
 def parse_date(value: str | None) -> date | None:
@@ -61,19 +113,22 @@ def fmt_duration(secs: float) -> str:
 
 
 def shift_window(selected: date, shift: str) -> tuple[datetime, datetime]:
-    """IST shift windows matching plant convention."""
+    """IST shift windows matching plant convention.
+
+    ALL / FULL = production day: selected 08:00 → next day 08:00.
+    """
     shift = (shift or "ALL").upper()
     if shift in ("1", "A"):
-        start = datetime.combine(selected, time(8, 0), tzinfo=IST)
+        start = datetime.combine(selected, time(PROD_DAY_START_HOUR, 0), tzinfo=IST)
         end = datetime.combine(selected, time(16, 30), tzinfo=IST)
     elif shift in ("2", "B"):
         start = datetime.combine(selected, time(16, 30), tzinfo=IST)
         end = datetime.combine(selected + timedelta(days=1), time(1, 0), tzinfo=IST)
     elif shift in ("3", "C"):
         start = datetime.combine(selected, time(1, 0), tzinfo=IST)
-        end = datetime.combine(selected, time(8, 0), tzinfo=IST)
+        end = datetime.combine(selected, time(PROD_DAY_START_HOUR, 0), tzinfo=IST)
     else:
-        start = datetime.combine(selected, time(8, 0), tzinfo=IST)
+        start = datetime.combine(selected, time(PROD_DAY_START_HOUR, 0), tzinfo=IST)
         end = start + timedelta(days=1)
     return start, end
 
@@ -92,7 +147,9 @@ def date_range_bounds(
     start, _ = shift_window(from_date, shift)
     shift_u = (shift or "ALL").upper()
     if shift_u in ("ALL", "", "FULL"):
-        end = datetime.combine(to_date + timedelta(days=1), time(8, 0), tzinfo=IST)
+        end = datetime.combine(
+            to_date + timedelta(days=1), time(PROD_DAY_START_HOUR, 0), tzinfo=IST
+        )
     else:
         _, end = shift_window(to_date, shift)
     return start, end

@@ -11,14 +11,9 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (
-    WO_COL,
-    naive_bounds,
-    num,
-    shift_window,
-    to_seconds,
-    wo_time_match,
-)
+from core.views.pressmachine.wo_utils import (WO_COL, naive_bounds, num,
+                                              production_day, shift_window,
+                                              to_seconds, wo_time_match)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 QUERY_MAX_TIME_MS = 25000
@@ -31,7 +26,7 @@ def _parse_date(value: str | None) -> date:
             return datetime.strptime(str(value).strip()[:10], "%Y-%m-%d").date()
         except ValueError:
             pass
-    return datetime.now(IST).date()
+    return production_day()
 
 
 def _fmt_clock(secs: float) -> str:
