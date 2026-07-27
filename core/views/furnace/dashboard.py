@@ -5,15 +5,17 @@
 import calendar
 import json
 import re
+import traceback
 from datetime import datetime, time, timedelta, timezone
 
 from bson import ObjectId
 from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import render
-from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
+from core.utility.log import log_traceability
 
 FURNACE_STATUS_RUNNING = "RUNNING"
 FURNACE_STATUS_IDLE = "IDLE"
@@ -70,8 +72,11 @@ def _get_sqf_collection(db):
             if db[name].find_one(probe, {"_id": 1}, maxTimeMS=2500):
                 return db[name]
         except Exception:
-            continue
-
+            log_traceability(
+                request=request,
+                level=0,
+                message=f"Error finding SQF collection: {traceback.format_exc()}",
+            )
     for name in sorted(names):
         lower = name.lower()
         if not any(
@@ -83,7 +88,7 @@ def _get_sqf_collection(db):
             if db[name].find_one(probe, {"_id": 1}, maxTimeMS=2500):
                 return db[name]
         except Exception:
-            continue
+            log_traceability(f"Error finding SQF collection: {traceback.format_exc()}")
 
     if "sqf_data" in names:
         return db["sqf_data"]
@@ -160,7 +165,9 @@ def _discover_sqf_machines(db, max_time_ms=8000):
             if n:
                 numbers.add(n)
     except Exception:
-        pass
+        log_traceability(
+            f"Error discovering SQF machines from topics: {traceback.format_exc()}"
+        )
 
     try:
         for doc in _scan_recent_docs(sqf_col, limit=8000, max_time_ms=max_time_ms):
@@ -173,7 +180,9 @@ def _discover_sqf_machines(db, max_time_ms=8000):
                 if n:
                     numbers.add(n)
     except Exception:
-        pass
+        log_traceability(
+            f"Error discovering SQF machines from recent docs: {traceback.format_exc()}"
+        )
 
     try:
         if "heat_treatment" in set(db.list_collection_names()):
@@ -187,7 +196,9 @@ def _discover_sqf_machines(db, max_time_ms=8000):
                 if n:
                     numbers.add(n)
     except Exception:
-        pass
+        log_traceability(
+            f"Error discovering SQF machines from heat_treatment: {traceback.format_exc()}"
+        )
 
     if not numbers:
         return ["SQF1"]
@@ -433,7 +444,9 @@ def _latest_machine_timestamp(collection, machine_id, max_time_ms=10000):
                 maxTimeMS=max_time_ms,
             )
         except Exception:
-            continue
+            log_traceability(
+                f"Error finding latest machine timestamp: {traceback.format_exc()}"
+            )
         ts = _timestamp_from_doc(doc)
         if ts:
             return ts
@@ -784,7 +797,9 @@ def _scan_machine_docs(collection, machine_id, limit=2500, max_time_ms=15000):
             if len(docs) >= limit:
                 break
         except Exception:
-            continue
+            log_traceability(
+                f"Error discovering SQF machines from queries: {traceback.format_exc()}"
+            )
 
     if not docs:
         for query in base_queries:
@@ -793,7 +808,9 @@ def _scan_machine_docs(collection, machine_id, limit=2500, max_time_ms=15000):
                 if len(docs) >= limit:
                     break
             except Exception:
-                continue
+                log_traceability(
+                    f"Error discovering SQF machines from queries: {traceback.format_exc()}"
+                )
 
     if docs:
         docs.sort(key=lambda d: d.get("_id"), reverse=True)
@@ -879,9 +896,13 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
                 if len(docs) >= limit:
                     break
             except Exception:
-                continue
+                log_traceability(
+                    f"Error discovering SQF machines from id range queries: {traceback.format_exc()}"
+                )
     except Exception:
-        pass
+        log_traceability(
+            f"Error discovering SQF machines from id range queries: {traceback.format_exc()}"
+        )
 
     # 2. Fallback to recent docs if _id range didn't yield enough docs
     # This avoids slow $or time-clause scans that cause MaxTimeExpired.
@@ -898,7 +919,9 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
                         if len(docs) >= limit:
                             break
         except Exception:
-            pass
+            log_traceability(
+                f"Error discovering SQF machines from recent docs: {traceback.format_exc()}"
+            )
 
     # 3. Final fallback: scan recent docs
     if len(docs) < limit:
@@ -913,7 +936,9 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
                         seen_ids.add(oid)
                         docs.append(doc)
         except Exception:
-            pass
+            log_traceability(
+                f"Error discovering SQF machines from fallback docs: {traceback.format_exc()}"
+            )
 
     docs.sort(key=lambda d: _doc_chart_ms(d) or 0)
     return docs[:limit]
@@ -1043,7 +1068,7 @@ def _build_trends_from_scan(  # pylint: disable=too-many-arguments
         try:
             points.append({"x": ts, "y": val})
         except (TypeError, ValueError):
-            continue
+            log_traceability(f"Error appending trend point: {traceback.format_exc()}")
         if not filtered and len(points) >= limit:
             break
     return sorted(points, key=lambda x: x["x"])
@@ -1180,7 +1205,7 @@ def furnace_dashboard(request):
     )
 
 
-@csrf_exempt
+@require_GET
 def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
     """
     AJAX endpoint to fetch latest furnace data and historical trends.
@@ -1663,7 +1688,7 @@ def _fetch_charge_cp_points(opc_collection, ctx, start_dt, end_dt, max_time_ms=1
         )
         query["_id"] = {"$gte": oid_start, "$lte": oid_end}
     except Exception:
-        pass
+        log_traceability(f"Error fetching charge CP points: {traceback.format_exc()}")
 
     docs = list(
         opc_collection.find(query, {"_id": 0, "message": 1})
@@ -1686,7 +1711,9 @@ def _fetch_charge_cp_points(opc_collection, ctx, start_dt, end_dt, max_time_ms=1
             ts = float(ts)
             value = float(value)
         except Exception:
-            continue
+            log_traceability(
+                f"Error converting timestamp or value: {traceback.format_exc()}"
+            )
         if ts < start_epoch or ts > end_epoch:
             continue
         points.append((ts, tag, value))
@@ -1773,7 +1800,7 @@ def _classify_charge_doc(doc, opc_collection, config):
     return result
 
 
-@csrf_exempt
+@require_GET
 def furnace_energy_data(request):
     """Return furnace energy monitoring JSON data."""
     plant_code = get_plant_code(request)
@@ -1786,7 +1813,6 @@ def furnace_energy_data(request):
         return JsonResponse({"error": str(e)}, status=500)
 
 
-@csrf_exempt
 def furnace_charge_data(request):
     """Return furnace charge analysis JSON data."""
     plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
@@ -1910,7 +1936,7 @@ def furnace_charge_data(request):
         return JsonResponse({"error": str(e)}, status=500)
 
 
-@csrf_exempt
+@require_GET
 def furnace_cycle_data(request):
     """Return furnace cycle time JSON data."""
     plant_code = get_plant_code(request)

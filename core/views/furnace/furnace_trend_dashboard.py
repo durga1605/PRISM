@@ -1,15 +1,16 @@
 """Furnace Trend Analysis Dashboard — SQF multi-chart grid for selected furnace."""
 
+import traceback
 from collections import defaultdict
 from datetime import datetime, time, timedelta, timezone
 
 from django.http import JsonResponse
 from django.shortcuts import render
-from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.plants import PLANT_NAMES, get_plant_display
+from core.utility.log import log_traceability
 from core.views.furnace.dashboard import (
     FURNACE_CANONICAL_SUFFIX,
     TREND_DOWNSAMPLE_MAX,
@@ -422,7 +423,9 @@ def furnace_trend_dashboard_page(request):
                 {"id": mid, "label": _machine_display_label(mid)} for mid in machine_ids
             ]
         except Exception:
-            pass
+            log_traceability(
+                f"Error discovering SQF machines: {traceback.format_exc()}"
+            )
 
     requested = _normalize_machine_id(request.GET.get("machine"))
     if any(opt["id"] == requested for opt in furnace_options):
@@ -458,7 +461,6 @@ def furnace_trend_dashboard_page(request):
     )
 
 
-@csrf_exempt
 @mongo_login_required
 @require_GET
 def furnace_trend_dashboard_data(request):

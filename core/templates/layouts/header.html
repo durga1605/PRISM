@@ -53,12 +53,21 @@
       </button>
       <div class="collapse navbar-collapse" id="navbarSupportedContent">
         <ul class="mb-2 navbar-nav ms-auto align-items-center navbar-list mb-lg-0">
+          {% if not is_plant_picker %}
+          {% if plant_name or plant_code %}
+          <li class="nav-item">
+            <span class="badge bg-primary text-white me-2" title="Active plant">
+              <i class="fas fa-industry me-1"></i>{{ plant_name|default:plant_code }}
+            </span>
+          </li>
+          {% endif %}
           {% if is_readonly_view %}
           <li class="nav-item">
             <span class="badge bg-warning text-dark me-2">
-              Viewing {{ plant_name|default:plant_code }} (Read-only)
+              Read-only
             </span>
           </li>
+          {% endif %}
           {% endif %}
           {% if request.session.user_id %}
           <li class="nav-item">

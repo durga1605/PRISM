@@ -63,7 +63,11 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       const response = await fetch(url.toString(), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": _meta.csrfToken || "",
+          "X-Requested-With": "XMLHttpRequest",
+        },
         body: JSON.stringify(payload),
         signal: controller.signal,
         credentials: "same-origin",

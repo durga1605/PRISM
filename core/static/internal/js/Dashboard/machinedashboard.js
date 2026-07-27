@@ -187,10 +187,6 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function oeeBarColor(d, i) {
       if (!machineHasData(d)) return NO_DATA_COLOR;
-      const y = Number(d.y) || 0;
-      if (y >= 100) return "#28a745";
-      if (y >= 65) return "#ffc107";
-      if (y >= 30) return "#fd7e14";
       return colors[i % colors.length];
     }
 

@@ -7,7 +7,6 @@ from datetime import datetime, timedelta, timezone
 
 from django.http import JsonResponse
 from django.shortcuts import render
-from django.views.decorators.csrf import csrf_exempt
 
 from core.mongo_connection import get_db_connection_machine
 
@@ -354,7 +353,6 @@ def _list_all_machines(collection, machines):
     )
 
 
-@csrf_exempt
 def furnace_loading_data(request):
     """JSON: loading gaps from heat_treatment consecutive cycles."""
     plant_code = get_plant_code(request)

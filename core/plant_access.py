@@ -3,6 +3,19 @@
 from core.nav_module_settings import is_nav_admin
 from core.utils import sync_session_role
 
+# Fixed sidebar when viewing a plant other than home (corp admin / viewer set).
+CROSS_PLANT_VIEW_MODULE_KEYS = frozenset(
+    {
+        "dashboard",
+        "press",
+        "furnace",
+        "tool_management",
+        "tool_calibration",
+        "report",
+        "traceability",
+    }
+)
+
 
 def set_login_plants(request, plant_code, plant_name=""):
     """Set home + active plant at login."""
@@ -48,3 +61,11 @@ def is_readonly_plant_view(request):
     if not home or not active:
         return False
     return home != active
+
+
+def filter_cross_plant_nav_modules(enabled_map):
+    """Keep only corp-admin cross-plant modules; hide settings."""
+    return {
+        key: bool(enabled_map.get(key)) and key in CROSS_PLANT_VIEW_MODULE_KEYS
+        for key in enabled_map
+    }

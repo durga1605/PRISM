@@ -13,10 +13,13 @@ Features:
 """
 
 import re
+import traceback
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
+
+from core.utility.log import log_traceability
 
 # Column name variations mapping
 # Maps canonical names to possible variations in Excel files
@@ -262,7 +265,7 @@ def detect_planning_sheet(
             if not df.empty:
                 return sheet_name, None
         except Exception:
-            continue
+            log_traceability(f"Error reading Excel file: {traceback.format_exc()}")
 
     return None, None
 

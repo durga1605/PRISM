@@ -3,6 +3,7 @@
 from core.nav_module_settings import is_nav_admin
 from core.plant_access import (
     ensure_home_plant_session,
+    filter_cross_plant_nav_modules,
     get_home_plant_code,
     is_readonly_plant_view,
 )
@@ -73,11 +74,15 @@ def nav_modules(request):
 
     plant_code = request.session.get("plant_code", "") or ""
     role_id = sync_session_role(request)
+    cross = is_readonly_plant_view(request)
     enabled = get_nav_modules_for_user(
         plant_code,
         role_id,
-        is_cross_plant_view=is_readonly_plant_view(request),
+        is_cross_plant_view=cross,
     )
+    # Belt: never show plant-wide menus on read-only plant switch (non-admin).
+    if cross and not is_nav_admin(role_id):
+        enabled = filter_cross_plant_nav_modules(enabled)
     return {
         "nav_modules_enabled": enabled,
         "is_nav_admin": is_nav_admin(role_id),

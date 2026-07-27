@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import traceback
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -13,6 +14,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
+from core.utility.log import log_traceability
 from core.views.mainviews import mongo_login_required
 from core.views.pressmachine.wo_utils import production_day
 from core.views.pressmachine.wo_utils import shift_window as _shared_shift_window
@@ -235,7 +237,7 @@ def _infer_status(doc: dict[str, Any]) -> str:
     return "Idle"
 
 
-def _ensure_indexes(db) -> None:
+def _ensure_indexes(db, plant_code: str) -> None:
     """Best-effort index creation (idempotent)."""
     try:
         db[WO_COL].create_index(
@@ -257,7 +259,12 @@ def _ensure_indexes(db) -> None:
             background=True,
         )
     except Exception:
-        pass
+        log_traceability(
+            request=None,
+            plant_code=plant_code,
+            level=2,
+            message=("Press machine index ensure failed: " f"{traceback.format_exc()}"),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -391,8 +398,8 @@ def _pipeline_filter_options(f: dict[str, Any]) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
-def _build_dashboard_payload(db, f: dict[str, Any]) -> dict[str, Any]:
-    _ensure_indexes(db)
+def _build_dashboard_payload(db, f: dict[str, Any], plant_code: str) -> dict[str, Any]:
+    _ensure_indexes(db, plant_code)
 
     machine_rows = list(
         db[WO_COL].aggregate(_pipeline_machine_summary(f), allowDiskUse=True)
@@ -623,10 +630,12 @@ def _fmt_dt(value: Any) -> str:
     return str(value)[:16]
 
 
-def _build_detail_payload(db, machine_id: str, f: dict[str, Any]) -> dict[str, Any]:
+def _build_detail_payload(
+    db, machine_id: str, f: dict[str, Any], plant_code: str
+) -> dict[str, Any]:
     f = dict(f)
     f["machine"] = machine_id
-    base = _build_dashboard_payload(db, f)
+    base = _build_dashboard_payload(db, f, plant_code)
 
     latest = list(
         db[WO_COL]
@@ -809,7 +818,7 @@ def press_machine_api_dashboard(request):
     try:
         db = get_db_connection_machine(plant_code)
         f = _get_filters(request)
-        payload = _build_dashboard_payload(db, f)
+        payload = _build_dashboard_payload(db, f, plant_code)
         return JsonResponse(payload)
     except Exception as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=500)
@@ -825,7 +834,7 @@ def press_machine_api_detail(request, machine_id: str):
     try:
         db = get_db_connection_machine(plant_code)
         f = _get_filters(request)
-        payload = _build_detail_payload(db, machine_id, f)
+        payload = _build_detail_payload(db, machine_id, f, plant_code)
         return JsonResponse(payload)
     except Exception as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=500)
@@ -843,7 +852,7 @@ def press_machine_api_export(request):
     try:
         db = get_db_connection_machine(plant_code)
         f = _get_filters(request)
-        data = _build_dashboard_payload(db, f)
+        data = _build_dashboard_payload(db, f, plant_code)
     except Exception as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=500)
 

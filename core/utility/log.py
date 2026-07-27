@@ -7,10 +7,12 @@ from datetime import datetime
 from core.mongo_connection import get_db_connection_machine
 
 
-def log_traceability(  # pylint: disable=too-many-arguments
-    request=None, level=0, message="", username=None, name=None, plant_code=None
-):
+def log_traceability(request=None, level=0, message="", **kwargs):
     """Write a traceability log entry to the plant MongoDB."""
+
+    username = kwargs.get("username")
+    name = kwargs.get("name")
+    plant_code = kwargs.get("plant_code")
 
     if request is not None:
         plant_code = plant_code or request.session.get("plant_code")

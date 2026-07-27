@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -21,6 +22,7 @@ from core.mbd_cycle_utils import (
     mbd_value_to_seconds,
 )
 from core.mongo_connection import get_db_connection_machine
+from core.utility.log import log_traceability
 from core.views.mainviews import mongo_login_required
 
 
@@ -442,12 +444,22 @@ def get_machine_data_map(db, machines, shift_start, shift_end):
 
     # No Mongo $gte on timestamp — avoids aware/naive compare failures.
     try:
+        limit = max(300, len(machine_list) * 100)
+
         docs = list(
-            db["machine_data"]
+            db["Mbd"]
             .find({"machine_name": {"$in": machine_list}})
             .sort("timestamp", -1)
-            .limit(max(300, len(machine_list) * 100))
+            .limit(limit)
         )
+
+        if not docs:
+            docs = list(
+                db["machine_data"]
+                .find({"machine_name": {"$in": machine_list}})
+                .sort("timestamp", -1)
+                .limit(limit)
+            )
     except Exception:
         return {}
 
@@ -735,9 +747,10 @@ def get_api_part_and_cycle_time(
                 logs, start_ist, end_ist, IST
             )
             logs_all.extend(logs)
-        except Exception as e:
-            print(f"API Error for {machine} at {url}: {e}")
-            continue
+        except Exception:
+            log_traceability(
+                f"API Error for {machine} at {url}: {traceback.format_exc()}"
+            )
 
     if not logs_all:
         z = (0, 0, False)
@@ -784,7 +797,7 @@ def get_api_part_and_cycle_time(
                 cycle_times.append(cycle_time_sec)
 
         except Exception:
-            continue
+            log_traceability(f"Error getting cycle time: {traceback.format_exc()}")
 
     if cycle_times:
         ct_seconds = int(sum(cycle_times) / len(cycle_times))
@@ -1364,7 +1377,9 @@ def machine_dashboard(request):
         f"{plant_code}|{trace_collection}|{project_filter}|{cell_filter}|"
         f"{machine_filter}|{start_date}|{end_date}|show_zero_v3"
     )
-    cache_hash = hashlib.md5(cache_seed.encode("utf-8")).hexdigest()
+    cache_hash = hashlib.md5(
+        cache_seed.encode("utf-8"), usedforsecurity=False
+    ).hexdigest()
     dashboard_cache_key = f"machine_dashboard_payload:{cache_hash}"
     cached_payload = cache.get(dashboard_cache_key)
     # Skip empty cached payloads — project overview was sticking on "No data"
@@ -1693,7 +1708,9 @@ def machine_dashboard(request):
             daily_plan_map[machine_name] = doc.get("output_per_day", 0) or 0
     except Exception:
         # collection may not exist or query could fail; ignore and fall back to trace-based plan
-        pass
+        log_traceability(
+            f"Error getting daily planned qty map: {traceback.format_exc()}"
+        )
 
     # Actual per machine from trace pipeline (8AM shift window) for robustness
     actual_map = {}
@@ -1731,7 +1748,7 @@ def machine_dashboard(request):
             if doc["_id"] in filtered_machines:
                 actual_map[doc["_id"]] = doc.get("actual_qty", 0) or 0
     except Exception:
-        pass
+        log_traceability(f"Error getting actual qty map: {traceback.format_exc()}")
 
     for machine in filtered_machines:
         planned_qty = daily_plan_map.get(machine, plan_map.get(machine, 0) or 0)
@@ -1839,7 +1856,7 @@ def build_machine_alias_map(db, machines):
                         alias[key] = canonical
                     alias[_norm_machine_key(val)] = canonical
     except Exception:
-        pass
+        log_traceability(f"Error building machine alias map: {traceback.format_exc()}")
     return alias
 
 
@@ -1876,7 +1893,9 @@ def _plan_date_candidates(plan_date_str):
         candidates.append(datetime(y, m, d, tzinfo=ZoneInfo("Asia/Kolkata")))
         candidates.append(datetime(y, m, d))
     except (ValueError, TypeError):
-        pass
+        log_traceability(
+            f"Error getting plan date candidates: {traceback.format_exc()}"
+        )
     return candidates
 
 
@@ -1943,7 +1962,9 @@ def get_monthly_planned_qty_map(db, machines, plan_date_str):
                 )
             aggregated[canonical] = aggregated.get(canonical, 0) + row_qty
     except Exception:
-        pass
+        log_traceability(
+            f"Error getting monthly planned qty map: {traceback.format_exc()}"
+        )
 
     for machine, qty in aggregated.items():
         out[machine] = qty
@@ -1990,7 +2011,9 @@ def get_trace_planned_qty_map(
             if qty > out[canonical]:
                 out[canonical] = qty
     except Exception:
-        pass
+        log_traceability(
+            f"Error getting trace planned qty map: {traceback.format_exc()}"
+        )
     return out
 
 
@@ -2043,7 +2066,9 @@ def get_daily_planned_qty_map(db, machines, plan_date_str, plant_code=None):
                     )
                 aggregated[canonical] = aggregated.get(canonical, 0) + row_qty
     except Exception:
-        pass
+        log_traceability(
+            f"Error getting daily planned qty map: {traceback.format_exc()}"
+        )
 
     monthly = get_monthly_planned_qty_map(db, machines, plan_date_str)
     for machine in machines:
@@ -2123,7 +2148,7 @@ def get_planned_actual_qty_map(
                     doc.get("actual_qty", 0) or 0
                 )
     except Exception:
-        pass
+        log_traceability(f"Error getting actual qty map: {traceback.format_exc()}")
 
     for machine in machines:
         planned_qty = _safe_int_qty(daily_planned_map.get(machine, 0), 0)

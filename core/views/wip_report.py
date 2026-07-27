@@ -92,8 +92,8 @@ def wip_report(request):
 def wip_report_detail(request):
     """
     Renders the WIP Detailed Report with part-level data aggregated from machine data.
-    Columns: date, part name, process name, planned qty FG, production qty FG,
-    production qty wip in, planned qty (machines), rework qty, rejection qty
+    Columns: date, part name, process name, planned qty FG, production qty FG, production qty wip in,
+    planned qty (machines), rework qty, rejection qty
     """
     plant_code = request.session.get("plant_code")
     if not plant_code:

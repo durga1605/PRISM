@@ -21,7 +21,7 @@ def get_db_connection_machine(plant_code):
     elif plant_code == "143":
         print("im into vallam (143) database")
         uri = "mongodb://python_admin:LGBchnpythonPass2026@192.168.121.219:27017/LGB_DB?authSource=LGB_DB"
-        db_name = "LGB_DB"
+        db_name = "trace"
 
     elif plant_code == "003":
         print("im into annur (003) database")

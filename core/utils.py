@@ -1,9 +1,11 @@
 """Utility functions for logging and other core helpers."""
 
 import re
+import traceback
 from datetime import datetime
 
 from core.mongo_connection import get_db_connection_machine
+from core.utility.log import log_traceability
 
 ADMIN_ROLE_ID = "2"
 
@@ -82,7 +84,7 @@ def sync_session_role(request):
                 request.session["role_id"] = fresh
             return fresh
     except Exception:
-        pass
+        log_traceability(f"Error syncing session role: {traceback.format_exc()}")
 
     return normalize_role_id(request.session.get("role_id"))
 

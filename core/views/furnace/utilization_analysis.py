@@ -9,17 +9,27 @@ from datetime import datetime, timedelta, timezone
 from bson import ObjectId
 from django.http import JsonResponse
 from django.shortcuts import render
-from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 
-from .dashboard import (IST, _get_sqf_collection, _machine_tag_queries,
-                        _machine_topic_query, get_plant_code)
-from .utilization_calculator import (DEFAULT_GAP_MINUTES, FURNACE_LABELS,
-                                     calc_month_utilization,
-                                     label_to_machine_id, machine_id_to_label,
-                                     month_key, month_production_range,
-                                     parse_month_key)
+from .dashboard import (
+    IST,
+    _get_sqf_collection,
+    _machine_tag_queries,
+    _machine_topic_query,
+    get_plant_code,
+)
+from .utilization_calculator import (
+    DEFAULT_GAP_MINUTES,
+    FURNACE_LABELS,
+    calc_month_utilization,
+    label_to_machine_id,
+    machine_id_to_label,
+    month_key,
+    month_production_range,
+    parse_month_key,
+)
 
 # Hour-bucket agg is much faster than per-minute and still covers full past days.
 _MONTH_AGG_MAX_TIME_MS = 25000
@@ -132,9 +142,7 @@ def _agg_hours_for_range(  # pylint: disable=too-many-arguments
             if not hour_key:
                 continue
             try:
-                hour_ts = datetime.strptime(hour_key, "%Y-%m-%dT%H").replace(
-                    tzinfo=IST
-                )
+                hour_ts = datetime.strptime(hour_key, "%Y-%m-%dT%H").replace(tzinfo=IST)
             except ValueError:
                 continue
             if _expand_hour_to_minutes(
@@ -258,7 +266,7 @@ def _parse_request_payload(request) -> dict:
     return request.GET.dict()
 
 
-@csrf_exempt
+@require_GET
 def furnace_utilization_data(request):
     """
     JSON API for Utilization Analysis calendar + compare.

@@ -3,6 +3,7 @@
 import io
 import json
 import re
+import traceback
 from datetime import datetime, time, timedelta, timezone
 
 from bson import ObjectId
@@ -11,6 +12,8 @@ from django.shortcuts import render
 from django.views.decorators.http import require_GET, require_POST
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
+
+from core.utility.log import log_traceability
 
 try:
     from reportlab.lib import colors
@@ -194,7 +197,9 @@ def _discover_sqf_furnaces(db):
             if n:
                 numbers.add(n)
     except Exception:
-        pass
+        log_traceability(
+            f"Error discovering SQF furnaces from topics: {traceback.format_exc()}"
+        )
 
     try:
         cursor = (
@@ -217,7 +222,9 @@ def _discover_sqf_furnaces(db):
             if tag_match:
                 numbers.add(int(tag_match.group(1)))
     except Exception:
-        pass
+        log_traceability(
+            f"Error discovering SQF furnaces from tags: {traceback.format_exc()}"
+        )
 
     if "heat_treatment" in set(db.list_collection_names()):
         try:
@@ -227,7 +234,9 @@ def _discover_sqf_furnaces(db):
                 if n:
                     numbers.add(n)
         except Exception:
-            pass
+            log_traceability(
+                f"Error discovering SQF furnaces from heat_treatment: {traceback.format_exc()}"
+            )
 
     if not numbers:
         numbers.update(FURNACE_FALLBACK_NUMBERS)
@@ -243,7 +252,9 @@ def _furnace_options_for_plant(plant_code):
             db = get_db_connection_machine(plant_code)
             numbers = _discover_sqf_furnaces(db)
         except Exception:
-            pass
+            log_traceability(
+                f"Error discovering SQF furnaces for plant {plant_code}: {traceback.format_exc()}"
+            )
     for n in numbers:
         options.append({"value": str(n), "label": f"SQF {n}"})
     return options

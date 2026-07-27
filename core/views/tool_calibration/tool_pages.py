@@ -38,7 +38,7 @@ def tool_entry_page(request, tool_number):
             messages.error(
                 request, f"Production qty exceeds balance ({current_balance})"
             )
-            return redirect(request.path)
+            return redirect("tool_entry_page")
 
         entry = {
             "qty": qty,

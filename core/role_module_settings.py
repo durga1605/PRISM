@@ -13,6 +13,7 @@ from core.nav_module_settings import (
     module_visible,
 )
 from core.nav_modules import NAV_MODULE_KEYS, get_nav_modules
+from core.plant_access import CROSS_PLANT_VIEW_MODULE_KEYS
 from core.utils import normalize_role_id
 
 COLLECTION = "PMS_nav_role_module_settings"
@@ -224,9 +225,9 @@ def get_nav_modules_for_user(plant_code, role_id, *, is_cross_plant_view=False):
     """
     Navbar visibility for current session context.
 
-    Admin: all modules at every plant.
+    Admin: all modules at every plant (incl. settings).
     Home plant: plant toggles AND role toggles.
-    Other plant (read-only view): plant toggles only for that plant.
+    Other plant (read-only): fixed corp-admin modules only (no settings).
     """
     if is_nav_admin(role_id):
         enabled = _base_enabled_map()
@@ -234,7 +235,10 @@ def get_nav_modules_for_user(plant_code, role_id, *, is_cross_plant_view=False):
         return enabled
 
     if is_cross_plant_view:
-        enabled = get_enabled_map(plant_code)
+        # Fixed corp-admin set only — ignore other plant's module toggles.
+        enabled = {key: False for key in _base_enabled_map()}
+        for key in CROSS_PLANT_VIEW_MODULE_KEYS:
+            enabled[key] = True
         enabled["settings"] = False
         return enabled
 
