@@ -10,28 +10,36 @@ from core.mongo_connection import get_db_connection_machine
 def log_traceability(request=None, level=0, message="", **kwargs):
     """Write a traceability log entry to the plant MongoDB."""
 
+    # Back-compat: some callers passed message as the first positional arg.
+    if isinstance(request, str):
+        message = request
+        request = None
+
     username = kwargs.get("username")
     name = kwargs.get("name")
     plant_code = kwargs.get("plant_code")
 
-    if request is not None:
+    if request is not None and hasattr(request, "session"):
         plant_code = plant_code or request.session.get("plant_code")
 
     if not plant_code:
-        raise ValueError("Plant code is required for logging traceability")
+        return
 
     db = get_db_connection_machine(plant_code)
 
+    has_session = request is not None and hasattr(request, "session")
     log_entry = {
         "timestamp": datetime.now(),
         "level": level,
         "message": message,
-        "url_path": request.path if request else "CELERY_TASK",
-        "ip": get_client_ip(request) if request else "",
+        "url_path": (
+            getattr(request, "path", "CELERY_TASK") if request else "CELERY_TASK"
+        ),
+        "ip": get_client_ip(request) if request and hasattr(request, "META") else "",
         "username": username
-        or (request.session.get("employee_code", "") if request else "SYSTEM"),
+        or (request.session.get("employee_code", "") if has_session else "SYSTEM"),
         "name": name
-        or (request.session.get("employee_name", "") if request else "SYSTEM"),
+        or (request.session.get("employee_name", "") if has_session else "SYSTEM"),
     }
 
     db["traceability_log"].insert_one(log_entry)

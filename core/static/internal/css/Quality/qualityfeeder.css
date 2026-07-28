@@ -1,12 +1,5 @@
-/* --- style block 1 (from template) --- */
-.table thead.thead th {
-  background-color: #20356f !important;
-  color: #ffffff !important;
-  text-align: center;
-  font-weight: 600;
-}
+/* Quality Feeder — Tabulator layout */
 
-/* 100% zoom: wide DataTable must not expand past viewport (Hope-UI sidebar + main) */
 main.main-content:has(.qualityfeeder-root) {
   min-width: 0;
   max-width: 100%;
@@ -18,7 +11,6 @@ main.main-content:has(.qualityfeeder-root) {
   max-width: 100%;
 }
 
-/* Scroll only the table region; keeps filter row full width */
 .qualityfeeder-table-panel {
   display: block;
   width: 100%;
@@ -28,25 +20,73 @@ main.main-content:has(.qualityfeeder-root) {
   -webkit-overflow-scrolling: touch;
 }
 
-/* DataTables 2 + scrollX */
-#wipreport_wrapper,
-.qualityfeeder-table-panel .dt-container {
-  max-width: 100% !important;
+#qualityFeederTable {
+  width: 100%;
+  height: auto !important;
+  max-height: none !important;
 }
 
-.qualityfeeder-table-panel div.dt-scroll-body {
-  overflow-x: auto !important;
+/* Show all page rows — no inner vertical scrollbar */
+#qualityFeederTable .tabulator-tableholder {
+  overflow-y: visible !important;
+  max-height: none !important;
+  height: auto !important;
 }
 
-/* Long strings: lower intrinsic min-width so table fits more often */
-.qualityfeeder-table-panel table.dataTable td,
-.qualityfeeder-table-panel table#wipreport td {
-  white-space: normal;
-  vertical-align: middle;
+#qualityFeederTable .tabulator-header .tabulator-col {
+  background-color: #20356f !important;
+  color: #ffffff !important;
+  font-weight: 600;
 }
 
-.qualityfeeder-table-panel table th:nth-child(6),
-.qualityfeeder-table-panel table td:nth-child(6) {
-  max-width: 16rem;
-  word-break: break-word;
+#qualityFeederTable .tabulator-cell {
+  font-size: 0.85rem;
+}
+
+/* Readonly cells — muted, no edit affordance */
+#qualityFeederTable .qf-cell-locked,
+#qualityFeederTable .tabulator-cell.qf-cell-locked {
+  background-color: #f1f5f9 !important;
+  color: #475569;
+}
+
+#qualityFeederTable .qf-readonly {
+  display: inline-block;
+  width: 100%;
+  color: #475569;
+}
+
+/* Editable cells — light yellow, look like inputs */
+#qualityFeederTable .qf-cell-editable,
+#qualityFeederTable .tabulator-cell.qf-cell-editable {
+  background-color: #fffbeb !important;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px #f59e0b55;
+}
+
+#qualityFeederTable .qf-editable {
+  display: inline-block;
+  width: 100%;
+  min-height: 1.4em;
+  padding: 0.15rem 0.35rem;
+  border-radius: 3px;
+  background: #fff;
+  border: 1px dashed #f59e0b;
+}
+
+#qualityFeederTable .qf-placeholder {
+  color: #b45309;
+  font-style: italic;
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+
+#qualityFeederTable .tabulator-editing input,
+#qualityFeederTable .tabulator-editing select {
+  width: 100%;
+  height: 100%;
+  padding: 0.2rem 0.35rem;
+  font-size: 0.85rem;
+  border: 1px solid #f59e0b;
+  background: #fff;
 }

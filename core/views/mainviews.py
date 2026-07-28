@@ -203,9 +203,8 @@ def SignIn(request):
                     existing_user = collection.find_one({"username": employee_code})
                     if existing_user:
                         request.session["user_id"] = str(existing_user["_id"])
-                        request.session["employee_code"] = str(
-                            existing_user["username"]
-                        )
+                        # Always AMS login username (same as form username)
+                        request.session["employee_code"] = str(employee_code).strip()
                         request.session["employee_name"] = user_data["employee_name"]
 
                         resolved_role = resolve_login_role_id(db, employee_code)
@@ -274,6 +273,7 @@ def SignIn(request):
                         )
 
                         request.session["user_id"] = str(user_id)
+                        request.session["employee_code"] = str(employee_code).strip()
                         request.session["employee_name"] = user_data["employee_name"]
                         request.session["role_id"] = normalize_role_id(new_role_id)
                         log_event(

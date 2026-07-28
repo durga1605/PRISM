@@ -417,14 +417,17 @@ def furnace_trend_dashboard_page(request):
     if session_plant:
         try:
             db = get_db_connection_machine(session_plant)
-            machine_ids = _discover_sqf_machines(db)
+            machine_ids = _discover_sqf_machines(db, plant_code=session_plant)
             default_machine = machine_ids[0] if machine_ids else "SQF1"
             furnace_options = [
                 {"id": mid, "label": _machine_display_label(mid)} for mid in machine_ids
             ]
         except Exception:
             log_traceability(
-                f"Error discovering SQF machines: {traceback.format_exc()}"
+                request=request,
+                level=0,
+                message=f"Error discovering SQF machines: {traceback.format_exc()}",
+                plant_code=session_plant,
             )
 
     requested = _normalize_machine_id(request.GET.get("machine"))
@@ -574,4 +577,9 @@ def furnace_trend_dashboard_data(request):
             }
         )
     except Exception as exc:
+        log_traceability(
+            request=request,
+            level=0,
+            message=f"Error loading furnace trend dashboard data: {traceback.format_exc()}",
+        )
         return JsonResponse({"error": str(exc)}, status=500)

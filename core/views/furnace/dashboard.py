@@ -47,7 +47,7 @@ def _sqf_probe_filter():
     }
 
 
-def _get_sqf_collection(db):
+def _get_sqf_collection(db, plant_code=None):
     """
     Return the Mongo collection that holds SQF telemetry for this plant.
     Plant 034 uses sqf_data; plant 004 (factory_db) typically uses mqtt_data/opcua_data.
@@ -73,9 +73,9 @@ def _get_sqf_collection(db):
                 return db[name]
         except Exception:
             log_traceability(
-                request=request,
                 level=0,
                 message=f"Error finding SQF collection: {traceback.format_exc()}",
+                plant_code=plant_code,
             )
     for name in sorted(names):
         lower = name.lower()
@@ -88,7 +88,11 @@ def _get_sqf_collection(db):
             if db[name].find_one(probe, {"_id": 1}, maxTimeMS=2500):
                 return db[name]
         except Exception:
-            log_traceability(f"Error finding SQF collection: {traceback.format_exc()}")
+            log_traceability(
+                level=0,
+                message=f"Error finding SQF collection: {traceback.format_exc()}",
+                plant_code=plant_code,
+            )
 
     if "sqf_data" in names:
         return db["sqf_data"]
@@ -146,13 +150,13 @@ def _sqf_number_from_scanned_name(name):
     return int(match.group(1)) if match else None
 
 
-def _discover_sqf_machines(db, max_time_ms=8000):
+def _discover_sqf_machines(db, max_time_ms=8000, plant_code=None):
     """
     Discover SQF furnace numbers present in this plant's MongoDB.
     Uses sqf_data topics/names and heat_treatment scanned_machine values.
     """
     numbers = set()
-    sqf_col = _get_sqf_collection(db)
+    sqf_col = _get_sqf_collection(db, plant_code=plant_code)
 
     try:
         topics = sqf_col.distinct(
@@ -166,7 +170,9 @@ def _discover_sqf_machines(db, max_time_ms=8000):
                 numbers.add(n)
     except Exception:
         log_traceability(
-            f"Error discovering SQF machines from topics: {traceback.format_exc()}"
+            level=0,
+            message=f"Error discovering SQF machines from topics: {traceback.format_exc()}",
+            plant_code=plant_code,
         )
 
     try:
@@ -181,7 +187,9 @@ def _discover_sqf_machines(db, max_time_ms=8000):
                     numbers.add(n)
     except Exception:
         log_traceability(
-            f"Error discovering SQF machines from recent docs: {traceback.format_exc()}"
+            level=0,
+            message=f"Error discovering SQF machines from recent docs: {traceback.format_exc()}",
+            plant_code=plant_code,
         )
 
     try:
@@ -197,7 +205,9 @@ def _discover_sqf_machines(db, max_time_ms=8000):
                     numbers.add(n)
     except Exception:
         log_traceability(
-            f"Error discovering SQF machines from heat_treatment: {traceback.format_exc()}"
+            level=0,
+            message=f"Error discovering SQF machines from heat_treatment: {traceback.format_exc()}",
+            plant_code=plant_code,
         )
 
     if not numbers:
@@ -410,7 +420,9 @@ def _timestamp_from_doc(doc):
     return None
 
 
-def _latest_machine_timestamp(collection, machine_id, max_time_ms=10000):
+def _latest_machine_timestamp(
+    collection, machine_id, max_time_ms=10000, plant_code=None
+):
     """
     Newest timestamp for one SQF machine.
     Plant 004 often ingests null-value heartbeats; KPI scan skips those but
@@ -436,6 +448,7 @@ def _latest_machine_timestamp(collection, machine_id, max_time_ms=10000):
     ]
 
     for sort_spec in sort_candidates:
+        doc = None
         try:
             doc = collection.find_one(
                 topic_query,
@@ -445,8 +458,11 @@ def _latest_machine_timestamp(collection, machine_id, max_time_ms=10000):
             )
         except Exception:
             log_traceability(
-                f"Error finding latest machine timestamp: {traceback.format_exc()}"
+                level=0,
+                message=f"Error finding latest machine timestamp: {traceback.format_exc()}",
+                plant_code=plant_code,
             )
+            continue
         ts = _timestamp_from_doc(doc)
         if ts:
             return ts
@@ -759,7 +775,9 @@ def _scan_recent_docs(collection, limit=12000, max_time_ms=25000):
     )
 
 
-def _scan_machine_docs(collection, machine_id, limit=2500, max_time_ms=15000):
+def _scan_machine_docs(
+    collection, machine_id, limit=2500, max_time_ms=15000, plant_code=None
+):
     """Fetch recent docs for one SQF — topic-filtered when possible (faster)."""
     machine_id = _normalize_machine_id(machine_id)
     projection = _doc_projection()
@@ -798,7 +816,9 @@ def _scan_machine_docs(collection, machine_id, limit=2500, max_time_ms=15000):
                 break
         except Exception:
             log_traceability(
-                f"Error discovering SQF machines from queries: {traceback.format_exc()}"
+                level=0,
+                message=f"Error discovering SQF machines from queries: {traceback.format_exc()}",
+                plant_code=plant_code,
             )
 
     if not docs:
@@ -809,7 +829,9 @@ def _scan_machine_docs(collection, machine_id, limit=2500, max_time_ms=15000):
                     break
             except Exception:
                 log_traceability(
-                    f"Error discovering SQF machines from queries: {traceback.format_exc()}"
+                    level=0,
+                    message=f"Error discovering SQF machines from queries: {traceback.format_exc()}",
+                    plant_code=plant_code,
                 )
 
     if docs:
@@ -826,6 +848,7 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
     range_end,
     limit=10000,
     max_time_ms=90000,
+    plant_code=None,
 ):
     """Fetch SQF docs whose timestamps fall in [range_start, range_end)."""
     machine_id = _normalize_machine_id(machine_id)
@@ -897,11 +920,15 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
                     break
             except Exception:
                 log_traceability(
-                    f"Error discovering SQF machines from id range queries: {traceback.format_exc()}"
+                    level=0,
+                    message=f"Error discovering SQF machines from id range queries: {traceback.format_exc()}",
+                    plant_code=plant_code,
                 )
     except Exception:
         log_traceability(
-            f"Error discovering SQF machines from id range queries: {traceback.format_exc()}"
+            level=0,
+            message=f"Error discovering SQF machines from id range queries: {traceback.format_exc()}",
+            plant_code=plant_code,
         )
 
     # 2. Fallback to recent docs if _id range didn't yield enough docs
@@ -920,7 +947,9 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
                             break
         except Exception:
             log_traceability(
-                f"Error discovering SQF machines from recent docs: {traceback.format_exc()}"
+                level=0,
+                message=f"Error discovering SQF machines from recent docs: {traceback.format_exc()}",
+                plant_code=plant_code,
             )
 
     # 3. Final fallback: scan recent docs
@@ -937,7 +966,9 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
                         docs.append(doc)
         except Exception:
             log_traceability(
-                f"Error discovering SQF machines from fallback docs: {traceback.format_exc()}"
+                level=0,
+                message=f"Error discovering SQF machines from fallback docs: {traceback.format_exc()}",
+                plant_code=plant_code,
             )
 
     docs.sort(key=lambda d: _doc_chart_ms(d) or 0)
@@ -1013,6 +1044,7 @@ def _build_trends_from_scan(  # pylint: disable=too-many-arguments
     topics=None,
     time_start=None,
     time_end=None,
+    plant_code=None,
 ):
     tag_set = set(t for t in tag_variants if t)
     if not tag_set:
@@ -1068,7 +1100,11 @@ def _build_trends_from_scan(  # pylint: disable=too-many-arguments
         try:
             points.append({"x": ts, "y": val})
         except (TypeError, ValueError):
-            log_traceability(f"Error appending trend point: {traceback.format_exc()}")
+            log_traceability(
+                level=0,
+                message=f"Error appending trend point: {traceback.format_exc()}",
+                plant_code=plant_code,
+            )
         if not filtered and len(points) >= limit:
             break
     return sorted(points, key=lambda x: x["x"])
@@ -1167,7 +1203,7 @@ def furnace_dashboard(request):
 
             if machine_ids is None:
                 db = get_db_connection_machine(plant_code)
-                machine_ids = _discover_sqf_machines(db)
+                machine_ids = _discover_sqf_machines(db, plant_code=plant_code)
 
                 # Cache for 1 hour
                 cache.set(cache_key, machine_ids, timeout=3600)
@@ -1189,6 +1225,12 @@ def furnace_dashboard(request):
             ]
 
         except Exception:
+            log_traceability(
+                request=request,
+                level=0,
+                message=f"Error discovering SQF machines: {traceback.format_exc()}",
+                plant_code=plant_code,
+            )
             sqf_machines = [{"id": "SQF1", "label": "SQF-1", "selected": True}]
             default_machine = "SQF1"
     else:
@@ -1658,7 +1700,9 @@ def _charge_cp_context(scanned_machine):
     }
 
 
-def _fetch_charge_cp_points(opc_collection, ctx, start_dt, end_dt, max_time_ms=12000):
+def _fetch_charge_cp_points(
+    opc_collection, ctx, start_dt, end_dt, max_time_ms=12000, plant_code=None
+):
     """Fast sqf_data fetch: _id window + topic/tags, filter epoch in Python."""
     start_epoch = _to_epoch_seconds(start_dt)
     end_epoch = _to_epoch_seconds(end_dt)
@@ -1688,7 +1732,11 @@ def _fetch_charge_cp_points(opc_collection, ctx, start_dt, end_dt, max_time_ms=1
         )
         query["_id"] = {"$gte": oid_start, "$lte": oid_end}
     except Exception:
-        log_traceability(f"Error fetching charge CP points: {traceback.format_exc()}")
+        log_traceability(
+            level=0,
+            message=f"Error fetching charge CP points: {traceback.format_exc()}",
+            plant_code=plant_code,
+        )
 
     docs = list(
         opc_collection.find(query, {"_id": 0, "message": 1})
@@ -1712,7 +1760,9 @@ def _fetch_charge_cp_points(opc_collection, ctx, start_dt, end_dt, max_time_ms=1
             value = float(value)
         except Exception:
             log_traceability(
-                f"Error converting timestamp or value: {traceback.format_exc()}"
+                level=0,
+                message=f"Error converting timestamp or value: {traceback.format_exc()}",
+                plant_code=plant_code,
             )
         if ts < start_epoch or ts > end_epoch:
             continue

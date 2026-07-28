@@ -1,43 +1,562 @@
-"""Package/module `core.views.qualityfeeder`."""
+"""Quality Feeder views — list, filter, and dual SAP approval."""
 
 import calendar
+import logging
+import traceback
 from datetime import date, datetime
 
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
+from core.Callbapi import call_bapi
 from core.mongo_connection import get_db_connection_machine
+from core.utility.log import log_traceability
+
+logger = logging.getLogger(__name__)
+
+# Exact SAP INPUT field names for ZBAPI_QUALITY_FEEDER_OT (from SAP entry sheet).
+# Tuple: sap_name, db_fallback_keys, always_editable, always_required
+SAP_QUALITY_FIELD_SPECS = [
+    ("EMPNO", [], False, True),  # AMS login only — never from DB
+    ("PLANT", ["PLANT", "sap_plant_code", "plant"], False, True),
+    ("LOCATION", ["LOCATION", "location"], False, False),
+    ("TYPE", ["TYPE", "type"], True, False),
+    ("PARTNO", ["PARTNO", "partno", "part_name", "OP_OLDMATERIAL"], False, True),
+    ("MATERIAL", ["MATERIAL", "material_code", "material"], False, True),
+    ("WONO", ["WONO", "wono", "work_order"], False, True),
+    ("DATE", ["DATE", "date"], False, True),
+    (
+        "MATERIAL_DESCRIPTION",
+        [
+            "MATERIAL_DESCRIPTION",
+            "material_description",
+            "machine_description",
+            "MAKTX",
+        ],
+        False,
+        True,
+    ),
+    ("QUALITY", ["wo_qty", "work_order_count"], False, False),  # WO qty
+    ("OKQTY", ["OKQTY", "ok_qty", "production_count"], False, True),
+    ("QTU", ["QTU", "qtu"], True, True),
+    ("DEF", ["DEF", "def", "defect", "defect_code"], True, False),
+    ("CAUSE", ["CAUSE", "cause", "CAUS", "caus", "cause_code"], True, False),
+    ("REASON", ["REASON", "reason"], True, False),
+    ("CFLAG", ["CFLAG", "cflag"], True, False),
+]
+
+# Posted to SAP; REJECTION/REWORK are UI helpers that feed REJREW.
+SAP_QUALITY_ALL_FIELDS = [name for name, *_rest in SAP_QUALITY_FIELD_SPECS] + ["REJREW"]
+SAP_ALWAYS_REQUIRED = {
+    name for name, _keys, _edit, required in SAP_QUALITY_FIELD_SPECS if required
+}
+QTU_CHOICES = ("OK", "REJECTION", "REWORK")
+
+
+def _rejection_reason_text(rejection_details):
+    """Join rejection reason strings for display / SAP REASON."""
+    if not rejection_details:
+        return ""
+    reasons = []
+    for item in rejection_details:
+        if not isinstance(item, dict):
+            continue
+        reason = (item.get("reason") or "").strip()
+        if reason:
+            reasons.append(reason)
+    return ", ".join(reasons)
+
+
+def _format_operator_no(operator_id):
+    """SAP expects last 6 digits of employee number."""
+    raw_emp = str(operator_id or "").strip()
+    if not raw_emp:
+        return ""
+    return raw_emp[-6:] if len(raw_emp) >= 6 else raw_emp.zfill(6)
+
+
+def _session_login_empno(request):
+    """
+    AMS SignIn employee code only (request.session['employee_code']).
+    Never use Quality_Feeder operator_id / DB EMPNO / employee_name.
+    Backfills session when older SignIn omitted employee_code.
+    """
+    emp = str(request.session.get("employee_code") or "").strip()
+    if emp:
+        return emp
+
+    user_id = request.session.get("user_id")
+    plant_code = request.session.get("plant_code")
+    if not user_id or not plant_code:
+        return ""
+
+    try:
+        from bson import ObjectId
+
+        db = get_db_connection_machine(plant_code)
+        if db is None:
+            return ""
+        user = db["users"].find_one({"_id": ObjectId(str(user_id))}, {"username": 1})
+        emp = str((user or {}).get("username") or "").strip()
+        if emp:
+            request.session["employee_code"] = emp
+        return emp
+    except Exception:
+        logger.exception("Failed to resolve login employee_code from session user_id")
+        return ""
+
+
+def _doc_date_time(doc):
+    """DATE / TIME strings for SAP from doc timestamp (fallback now)."""
+    ts = doc.get("timestamp") if doc else None
+    if isinstance(ts, datetime):
+        return ts.strftime("%d.%m.%Y"), ts.strftime("%H:%M:%S")
+    if isinstance(ts, str) and ts.strip():
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+            try:
+                parsed = datetime.strptime(ts.strip()[:19], fmt)
+                return parsed.strftime("%d.%m.%Y"), parsed.strftime("%H:%M:%S")
+            except ValueError:
+                continue
+    now = datetime.now()
+    return now.strftime("%d.%m.%Y"), now.strftime("%H:%M:%S")
+
+
+def _lookup_doc_value(doc, keys):
+    """Return first non-empty value for any of the given keys."""
+    for key in keys:
+        value = doc.get(key)
+        if value is None:
+            continue
+        text = str(value).strip()
+        if text != "":
+            return text
+    return ""
+
+
+def _safe_int(value, default=0):
+    try:
+        return int(float(value or 0))
+    except (TypeError, ValueError):
+        return default
+
+
+def _default_qtu(doc):
+    """Suggest QTU from Quality_Feeder quantities."""
+    rejected = _safe_int(doc.get("rejected_count"))
+    rework = _safe_int(doc.get("rework_count"))
+    if rework > 0:
+        return "REWORK"
+    if rejected > 0:
+        return "REJECTION"
+    return "OK"
+
+
+def _build_sap_fields(doc, session_empno=""):
+    """
+    Build SAP field cells for UI.
+    EMPNO = AMS login only. QUALITY = WO qty.
+    After OKQTY: REJECTION (readonly) + REWORK (always editable).
+    """
+    date_str, _time_str = _doc_date_time(doc)
+    reason_default = _rejection_reason_text(doc.get("rejection_details") or [])
+    total_rejected = _safe_int(doc.get("rejected_count"))
+    rework_default = _safe_int(doc.get("rework_count"))
+    if rework_default > total_rejected:
+        rework_default = total_rejected
+    rejection_balance = max(total_rejected - rework_default, 0)
+
+    fields = []
+    for sap_name, keys, always_edit, _required in SAP_QUALITY_FIELD_SPECS:
+        value = _lookup_doc_value(doc, keys)
+
+        if sap_name == "EMPNO":
+            # AMS login employee code only — ignore DB operator_id
+            value = _format_operator_no(session_empno)
+            editable = False
+        elif sap_name == "QUALITY":
+            value = str(_safe_int(doc.get("wo_qty") or doc.get("work_order_count")))
+            editable = False
+        elif sap_name == "DATE" and not value:
+            value = date_str
+            editable = always_edit or not value
+        elif sap_name == "PLANT" and value:
+            value = str(value)
+            editable = always_edit or not value
+        elif sap_name == "WONO" and not value:
+            value = str(doc.get("work_order") or "")
+            editable = always_edit or not value
+        elif sap_name == "REASON" and not value:
+            value = reason_default
+            editable = always_edit or not value
+        elif sap_name == "QTU" and not value:
+            value = _default_qtu(doc)
+            editable = True
+        elif sap_name == "CFLAG" and not value:
+            value = "S"
+            editable = True
+        else:
+            editable = always_edit or not value
+
+        fields.append(
+            {
+                "name": sap_name,
+                "value": value,
+                "editable": editable,
+                "is_qtu": sap_name == "QTU",
+                "is_rejection": False,
+                "is_rework": False,
+            }
+        )
+
+        # Insert REJECTION + REWORK UI columns right after OKQTY
+        if sap_name == "OKQTY":
+            fields.append(
+                {
+                    "name": "REJECTION",
+                    "value": str(rejection_balance),
+                    "editable": False,
+                    "is_qtu": False,
+                    "is_rejection": True,
+                    "is_rework": False,
+                    "total_rejected": total_rejected,
+                }
+            )
+            fields.append(
+                {
+                    "name": "REWORK",
+                    "value": str(rework_default),
+                    "editable": True,
+                    "is_qtu": False,
+                    "is_rejection": False,
+                    "is_rework": True,
+                    "total_rejected": total_rejected,
+                }
+            )
+
+    return fields
+
+
+def _enrich_feeder_rows(data, session_empno=""):
+    """Add display helpers used by the Quality Feeder table."""
+    login_empno = _format_operator_no(session_empno)
+    for item in data:
+        if isinstance(item.get("timestamp"), datetime):
+            item["timestamp"] = item["timestamp"].strftime("%Y-%m-%d %H:%M:%S")
+        item["rejection_reason"] = _rejection_reason_text(
+            item.get("rejection_details") or []
+        )
+        if item.get("ok_qty") is None:
+            item["ok_qty"] = item.get("production_count", 0)
+        item["total_rejected"] = _safe_int(item.get("rejected_count"))
+        # Never expose DB operator as EMPNO to the UI
+        item["login_empno"] = login_empno
+        item["EMPNO"] = login_empno
+        item["sap_fields"] = _build_sap_fields(item, session_empno=session_empno)
+    return data
+
+
+def _collect_sap_input_from_request(request):
+    """
+    Read SAP fields from POST and validate per SAP sheet rules.
+    EMPNO forced from AMS session.
+    REJECTION (readonly balance) + REWORK (editable) → REJREW for SAP by QTU.
+    """
+    sap_input = {}
+    for field_name in SAP_QUALITY_FIELD_SPECS:
+        name = field_name[0]
+        sap_input[name] = (request.POST.get(name) or "").strip()
+
+    # AMS login only — never trust POST / DB operator_id
+    sap_input["EMPNO"] = _format_operator_no(_session_login_empno(request))
+
+    if not sap_input.get("CFLAG"):
+        sap_input["CFLAG"] = "S"
+
+    qtu = (sap_input.get("QTU") or "").strip().upper()
+    sap_input["QTU"] = qtu
+
+    total_rejected = _safe_int(
+        request.POST.get("total_rejected") or request.POST.get("rejected_count")
+    )
+    rework_count = _safe_int(request.POST.get("REWORK"))
+    if rework_count > total_rejected:
+        return None, "REWORK cannot be greater than total rejected qty"
+    rejection_qty = max(total_rejected - rework_count, 0)
+    # Prefer posted REJECTION if present (should match balance)
+    posted_rejection = request.POST.get("REJECTION")
+    if posted_rejection is not None and str(posted_rejection).strip() != "":
+        rejection_qty = _safe_int(posted_rejection)
+
+    if qtu == "REWORK":
+        sap_input["REJREW"] = str(rework_count)
+    elif qtu == "REJECTION":
+        sap_input["REJREW"] = str(rejection_qty)
+    else:
+        sap_input["REJREW"] = "0"
+
+    missing = [name for name in SAP_ALWAYS_REQUIRED if not sap_input.get(name)]
+    if qtu not in QTU_CHOICES:
+        missing.append("QTU")
+
+    if qtu in ("REJECTION", "REWORK"):
+        for name in ("DEF", "CAUSE", "REASON"):
+            if not sap_input.get(name):
+                missing.append(name)
+        if _safe_int(sap_input.get("REJREW")) <= 0 and total_rejected > 0:
+            # Still allow if total was 0; otherwise require qty
+            if qtu == "REWORK" and rework_count <= 0:
+                missing.append("REWORK")
+            if qtu == "REJECTION" and rejection_qty <= 0:
+                missing.append("REJECTION")
+    elif qtu == "OK":
+        sap_input["DEF"] = ""
+        sap_input["CAUSE"] = ""
+        sap_input["REASON"] = ""
+
+    missing = list(dict.fromkeys(missing))
+    if missing:
+        return None, f"Required SAP fields missing: {', '.join(missing)}"
+
+    sap_input["_rework_count"] = rework_count
+    sap_input["_rejection_qty"] = rejection_qty
+    sap_input["_total_rejected"] = total_rejected
+    return sap_input, None
+
+
+def fetch_process_details(work_order, sap_plant_code):
+    """Fetch process details for a work order using BAPI."""
+    try:
+        bapi_params = {
+            "LV_WONO": work_order,
+            "PLANT": str(sap_plant_code),
+            "LV_FLAG": "Q",
+        }
+        bapi_response = call_bapi("ZPP_FM_MATWORKCENTER_DET", bapi_params)
+
+        if not isinstance(bapi_response, dict):
+            return None, False, "Invalid response from BAPI", 0, []
+
+        process_data = bapi_response.get("data", {})
+        if not isinstance(process_data, dict):
+            return None, False, str(process_data), 0, []
+        process_data = process_data.get("IT_WOSTK_DET", [])
+
+        if not process_data:
+            return (
+                None,
+                False,
+                "Work order not found or already completed in SAP.",
+                0,
+                [],
+            )
+
+        woqty = 0
+        if process_data and isinstance(process_data, list):
+            try:
+                first_qty = next(
+                    (
+                        item.get("IP_STOCKQTY")
+                        for item in process_data
+                        if item.get("IP_STOCKQTY") not in (None, "")
+                    ),
+                    0,
+                )
+                woqty = float(first_qty or 0)
+            except Exception:
+                woqty = 0
+
+        material_plant_list = [
+            {
+                "MATERIAL": item.get("OP_MATERIAL"),
+                "PLANT": item.get("PLANT"),
+                "OP_DESCRIPTION": item.get("OP_DESCRIPTION"),
+                "WOQTY": item.get("WOQTY"),
+                "IP_MATERIAL": item.get("IP_MATERIAL", ""),
+                "IP_DESCRIPTION": item.get("IP_DESCRIPTION", ""),
+                "IP_SLOC": item.get("IP_SLOC", ""),
+                "ALT_BOM": item.get("ALT_BOM", ""),
+                "IP_STOCKQTY": item.get("IP_STOCKQTY", 0),
+                "LOT_QTY": item.get("LOT_QTY", 0),
+            }
+            for item in process_data
+        ]
+
+        process_result = [
+            {
+                "MATERIAL": item.get("OP_MATERIAL"),
+                "WORK_CENTER": item.get("IDNRK"),
+                "PLANT": item.get("PLANT"),
+                "OP_DESCRIPTION": item.get("OP_DESCRIPTION", ""),
+                "WOQTY": item.get("WOQTY"),
+                "IP_MATERIAL": item.get("IP_MATERIAL", ""),
+                "IP_DESCRIPTION": item.get("IP_DESCRIPTION", ""),
+                "IP_SLOC": item.get("IP_SLOC", ""),
+                "ALT_BOM": item.get("ALT_BOM", ""),
+                "IP_STOCKQTY": item.get("IP_STOCKQTY", 0),
+                "LOT_QTY": item.get("LOT_QTY", 0),
+                "OP_OLDMATERIAL": item.get("OP_OLDMATERIAL", ""),
+            }
+            for item in process_data
+        ]
+        return (
+            process_result,
+            bapi_response.get("status", "unknown"),
+            None,
+            woqty,
+            material_plant_list,
+        )
+
+    except ValueError:
+        logger.exception("Value error during BAPI fetch.")
+        return None, False, "Invalid value encountered.", 0, []
+    except Exception as exc:
+        logger.error("Error fetching process details for WO %s: %s", work_order, exc)
+        return None, False, str(exc), 0, []
+
+
+def post_to_sap_prodent_ot(
+    sap_code,
+    work_order,
+    machine_id,
+    operator_id,
+    rejected_count,
+    ok_qty,
+    material_record,
+):
+    """Post production entry to SAP using ZBAPI_PRODENT_OT BAPI."""
+    try:
+        current_date = datetime.now().strftime("%d.%m.%Y")
+        current_time = datetime.now().strftime("%H:%M:%S")
+
+        if not material_record:
+            material_record = {}
+
+        operator_no = _format_operator_no(operator_id)
+
+        payload = {
+            "INPUT2": [
+                {
+                    "ENT_TYPE": "NEW DATE",
+                    "STAGE": "WIP STAGE",
+                    "PLANT": str(sap_code),
+                    "DATE": current_date,
+                    "TIME": current_time,
+                    "WO_ORDER": work_order,
+                    "RM_COIL_BATCH": "",
+                    "INP_MAT": material_record.get("IP_MATERIAL") or "",
+                    "INP_LOC": material_record.get("IP_SLOC") or "",
+                    "INP_BATCH": "",
+                    "INP_STK_QTY": float(material_record.get("IP_STOCKQTY", 0) or 0),
+                    "OP_MAT": material_record.get("MATERIAL") or "",
+                    "ALT_BOM": material_record.get("ALT_BOM") or "",
+                    "TOOL_CODE": "",
+                    "WORK_CENTER": (machine_id or "").strip(),
+                    "EMPNO": operator_no,
+                    "PROD_QTY": str(ok_qty or 0),
+                    "LOT_QTY": str(material_record.get("LOT_QTY", 0) or 0),
+                    "REJ_QTY": str(rejected_count or 0),
+                    "FLAG": "S",
+                }
+            ]
+        }
+
+        logger.debug("SAP payload for ZBAPI_PRODENT_OT: %s", payload)
+        response = call_bapi("ZBAPI_PRODENT_OT", payload)
+
+        if not response or "data" not in response:
+            return {"status": False, "message": "No response from SAP"}
+
+        sap_data = response.get("data", {})
+        sap_return = sap_data.get("RETURN", {})
+        sap_type = sap_return.get("TYPE")
+        sap_message = sap_return.get("MESSAGE")
+
+        if not sap_message:
+            errors = sap_data.get("IT_ERROR1", [])
+            if errors:
+                sap_type = errors[0].get("TYPE")
+                sap_message = errors[0].get("MESSAGE")
+
+        if not sap_message:
+            sap_message = "Unknown SAP response"
+
+        return {"status": sap_type == "S", "message": sap_message}
+
+    except Exception as exc:
+        logging.exception("SAP production posting crashed")
+        return {"status": False, "message": str(exc)}
+
+
+def post_to_sap_quality_feeder_ot(sap_input):
+    """Post QA disposition to SAP using ZBAPI_QUALITY_FEEDER_OT."""
+    try:
+        row = {name: (sap_input.get(name) or "") for name in SAP_QUALITY_ALL_FIELDS}
+        payload = {"INPUT": [row]}
+
+        logger.debug("SAP payload for ZBAPI_QUALITY_FEEDER_OT: %s", payload)
+        response = call_bapi("ZBAPI_QUALITY_FEEDER_OT", payload)
+
+        if not response or "data" not in response:
+            return {"status": False, "message": "No response from SAP"}
+
+        sap_data = response.get("data", {})
+        sap_return = sap_data.get("RETURN", {})
+        sap_type = sap_return.get("TYPE")
+        sap_message = sap_return.get("MESSAGE")
+
+        if not sap_message:
+            errors = sap_data.get("IT_ERROR1", []) or sap_data.get("IT_ERROR", [])
+            if errors:
+                sap_type = errors[0].get("TYPE")
+                sap_message = errors[0].get("MESSAGE")
+
+        if not sap_message:
+            sap_message = "Unknown SAP response"
+
+        return {"status": sap_type == "S", "message": sap_message}
+
+    except Exception as exc:
+        logging.exception("SAP quality feeder posting crashed")
+        return {"status": False, "message": str(exc)}
+
+
+def _resolve_material_record(material_list, machine_description):
+    """Pick SAP material row matching machine description (with fallbacks)."""
+    resolved = (machine_description or "").strip()
+    material_record = next(
+        (
+            m
+            for m in (material_list or [])
+            if (m.get("OP_DESCRIPTION") or "").strip() == resolved
+        ),
+        None,
+    )
+    if not material_record and material_list:
+        material_record = material_list[0]
+    return material_record
 
 
 def quality_feeder(request):
     """Quality Feeder."""
-    plant_code = ""
-    if not plant_code:
-        plant_code = request.session.get("plant_code")
+    plant_code = request.session.get("plant_code") or ""
 
     if not plant_code:
-        # Cannot log without knowing which DB to use
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
 
     db = get_db_connection_machine(plant_code)
 
-    # Default to current month
     today = date.today()
     start_date = datetime(today.year, today.month, 1)
     last_day = calendar.monthrange(today.year, today.month)[1]
     end_date = datetime(today.year, today.month, last_day, 23, 59, 59)
 
     filters = {"timestamp": {"$gte": start_date, "$lte": end_date}}
-
-    # Get data with descending order
     data = list(db["Quality_Feeder"].find(filters, {"_id": 0}).sort("timestamp", -1))
-
-    # Convert timestamp for template
-    for item in data:
-        if isinstance(item.get("timestamp"), datetime):
-            item["timestamp"] = item["timestamp"].strftime("%Y-%m-%d %H:%M:%S")
+    session_empno = _session_login_empno(request)
+    _enrich_feeder_rows(data, session_empno=session_empno)
 
     return render(
         request,
@@ -46,6 +565,7 @@ def quality_feeder(request):
             "wipreport": data,
             "start_date": start_date.strftime("%Y-%m-%d"),
             "end_date": end_date.strftime("%Y-%m-%d"),
+            "login_empno": _format_operator_no(session_empno),
         },
     )
 
@@ -68,17 +588,14 @@ def qualityfeeder_filter(request):
     end_date = request.POST.get("end_date")
     work_order = request.POST.get("work_order")
 
-    # Handle date filtering
     if start_date or end_date:
         date_filter = {}
         if start_date:
             start_dt = datetime.strptime(start_date, "%Y-%m-%d")
-            # Set to beginning of the day
             start_dt = start_dt.replace(hour=0, minute=0, second=0, microsecond=0)
             date_filter["$gte"] = start_dt
         if end_date:
             end_dt = datetime.strptime(end_date, "%Y-%m-%d")
-            # Set to end of the day
             end_dt = end_dt.replace(hour=23, minute=59, second=59, microsecond=999999)
             date_filter["$lte"] = end_dt
         filters["timestamp"] = date_filter
@@ -87,19 +604,22 @@ def qualityfeeder_filter(request):
         filters["work_order"] = work_order
 
     data = list(collection.find(filters, {"_id": 0}))
-    for item in data:
-        if isinstance(item.get("timestamp"), datetime):
-            item["timestamp"] = item["timestamp"].strftime("%Y-%m-%d %H:%M:%S")
-    return JsonResponse({"wipreport": data})
+    session_empno = _session_login_empno(request)
+    _enrich_feeder_rows(data, session_empno=session_empno)
+    return JsonResponse(
+        {
+            "wipreport": data,
+            "login_empno": _format_operator_no(session_empno),
+        }
+    )
 
 
 def approve_workorder(request):
-    """Approve Workorder."""
+    """Approve work order: post quality + production BAPIs, then update Mongo."""
     try:
         if request.method != "POST":
             return JsonResponse({"error": "Invalid request method"}, status=400)
 
-        print(request.POST, "qqqqqqqqqqqqqqqqqqqq")
         plant_code = request.session.get("plant_code")
         if not plant_code:
             return JsonResponse(
@@ -107,164 +627,220 @@ def approve_workorder(request):
                 status=400,
             )
 
-        # Get data from the request
-        work_order = request.POST.get("work_order")
+        work_order = request.POST.get("work_order") or request.POST.get("WONO")
         wo_qty = request.POST.get("wo_qty")
         machine_id = request.POST.get("machine_id")
-        plant = request.POST.get("plant")
-        material = request.POST.get("material")
-        order_date = request.POST.get("date")
-        rejected_count = request.POST.get("rejected_count", 0)
+        plant = request.POST.get("plant") or request.POST.get("PLANT")
+        material = request.POST.get("material") or request.POST.get("MATERIAL")
+        order_date = request.POST.get("date") or request.POST.get("DATE")
+        rejected_count = int(request.POST.get("rejected_count", 0) or 0)
         partial_qty = request.POST.get("partial_qty", 0)
-        rework_count = request.POST.get("rework_count", 0)
-        rejection_qty = request.POST.get("rejection_qty", 0)
 
-        # Validate required fields
-        if not all([work_order, plant, material, order_date]):
+        sap_input, sap_field_error = _collect_sap_input_from_request(request)
+        if sap_field_error:
+            return JsonResponse({"error": sap_field_error}, status=400)
+
+        work_order = work_order or sap_input.get("WONO")
+        plant = plant or sap_input.get("PLANT")
+        material = material or sap_input.get("MATERIAL")
+        order_date = order_date or sap_input.get("DATE")
+
+        qtu = sap_input.get("QTU") or "OK"
+        rework_count = _safe_int(sap_input.get("_rework_count"))
+        rejection_qty = _safe_int(sap_input.get("_rejection_qty"))
+        rejrew = _safe_int(sap_input.get("REJREW"))
+
+        if not all([work_order, plant, material, order_date, machine_id]):
             return JsonResponse({"error": "Missing required fields"}, status=400)
 
         employee_code = request.session.get("employee_name", "Unknown")
-
-        # Connect to the database
         db = get_db_connection_machine(plant_code)
-        collection = db["PCB_Trace"]  # Change to your PCB Trace collection name
+        quality_collection = db["Quality_Feeder"]
+        pcb_collection = db["PCB_Trace"]
 
-        # Update existing PCB Trace document
+        feeder_doc = quality_collection.find_one(
+            {
+                "work_order": work_order,
+                "machine_id": machine_id,
+                "status": {"$ne": "Approved"},
+            }
+        )
+        if not feeder_doc:
+            feeder_doc = quality_collection.find_one(
+                {"work_order": work_order, "machine_id": machine_id}
+            )
+        if not feeder_doc:
+            return JsonResponse(
+                {"error": "Quality Feeder record not found for this work order."},
+                status=400,
+            )
+        if (feeder_doc.get("status") or "").strip() == "Approved":
+            return JsonResponse(
+                {"error": "This work order is already approved."},
+                status=400,
+            )
+
+        sap_code = sap_input.get("PLANT") or feeder_doc.get("sap_plant_code") or plant
+        operator_id = sap_input.get("EMPNO") or ""
+        machine_description = (
+            sap_input.get("MATERIAL_DESCRIPTION")
+            or feeder_doc.get("machine_description")
+            or ""
+        ).strip()
+        ok_qty = _safe_int(sap_input.get("OKQTY"))
+        if ok_qty <= 0 and qtu == "OK":
+            ok_qty = _safe_int(
+                feeder_doc.get("ok_qty") or feeder_doc.get("production_count")
+            )
+
+        # Strip internal helpers before SAP post
+        sap_payload = {k: v for k, v in sap_input.items() if not str(k).startswith("_")}
+
+        # 1) Quality feeder BAPI — SAP sheet fields
+        quality_result = post_to_sap_quality_feeder_ot(sap_payload)
+        if not quality_result.get("status"):
+            return JsonResponse(
+                {
+                    "error": quality_result.get("message")
+                    or "Quality feeder SAP post failed."
+                },
+                status=400,
+            )
+
+        # 2) Production entry BAPI
+        result, status, error_msg, _woqty, material_list = fetch_process_details(
+            work_order, sap_code
+        )
+        if not status or result is None:
+            log_traceability(
+                request=request,
+                level=0,
+                message=(
+                    f"Quality feeder SAP OK but process fetch failed for WO "
+                    f"{work_order}: {error_msg or 'unknown'}\n{traceback.format_exc()}"
+                ),
+                plant_code=plant_code,
+            )
+            return JsonResponse(
+                {
+                    "error": (
+                        error_msg
+                        or "SAP process fetch failed after quality post. "
+                        "Contact support before retrying."
+                    )
+                },
+                status=400,
+            )
+
+        material_record = _resolve_material_record(material_list, machine_description)
+        if not material_record:
+            log_traceability(
+                request=request,
+                level=0,
+                message=(
+                    f"Quality feeder SAP OK but no material record for WO "
+                    f"{work_order} / {machine_description}"
+                ),
+                plant_code=plant_code,
+            )
+            return JsonResponse(
+                {
+                    "error": (
+                        "Unable to retrieve matching SAP material details after "
+                        "quality post. Contact support before retrying."
+                    )
+                },
+                status=400,
+            )
+
+        prodent_result = post_to_sap_prodent_ot(
+            sap_code=sap_code,
+            work_order=work_order,
+            machine_id=machine_id,
+            operator_id=operator_id,
+            rejected_count=rejection_qty if qtu != "OK" else 0,
+            ok_qty=ok_qty,
+            material_record=material_record,
+        )
+        if not prodent_result.get("status"):
+            log_traceability(
+                request=request,
+                level=0,
+                message=(
+                    f"Quality feeder SAP OK but PRODENT failed for WO {work_order}: "
+                    f"{prodent_result.get('message')}"
+                ),
+                plant_code=plant_code,
+            )
+            return JsonResponse(
+                {
+                    "error": (
+                        prodent_result.get("message")
+                        or "Production entry SAP post failed after quality post. "
+                        "Contact support before retrying."
+                    )
+                },
+                status=400,
+            )
+
+        # 3) DB updates only after both SAP posts succeed
         pcb_trace_filter = {
             "work_order": work_order,
             "machine_id": machine_id,
-            "sap_plant_code": plant,
         }
         pcb_trace_update = {
             "$set": {
-                "wo_qty": int(wo_qty),
-                "partial_qty": int(partial_qty),
-                "rework_count": int(rework_count),
-                "rejected_count": int(rejection_qty),
+                "wo_qty": int(float(wo_qty or 0)),
+                "partial_qty": int(float(partial_qty or 0)),
+                "rework_count": rework_count,
+                "rejected_count": rejection_qty if qtu == "REJECTION" else rejrew,
                 "approval_timestamp": datetime.now(),
                 "approved_by": employee_code,
+                "sap_plant_code": sap_code,
             }
         }
-        print(pcb_trace_filter, pcb_trace_update, "ppppppppppppppppppppp")
-        result = collection.update_one(pcb_trace_filter, pcb_trace_update)
+        pcb_result = pcb_collection.update_one(pcb_trace_filter, pcb_trace_update)
 
-        # Optionally update the Quality_Feeder collection to mark as approved
-        quality_collection = db["Quality_Feeder"]
         quality_collection.update_one(
-            {"work_order": work_order},
+            {"_id": feeder_doc["_id"]},
             {
                 "$set": {
                     "status": "Approved",
                     "approved_at": datetime.now(),
-                    "rework_count": int(rework_count),
-                    "rejected_count": int(rejected_count),
-                    "rejection_by_qa": int(rejection_qty),
+                    "approved_by": employee_code,
+                    "rework_count": rework_count,
+                    "rejected_count": int(float(feeder_doc.get("rejected_count") or 0)),
+                    "rejection_by_qa": rejection_qty,
+                    "QTU": sap_input.get("QTU"),
+                    "DEF": sap_input.get("DEF"),
+                    "CAUSE": sap_input.get("CAUSE"),
+                    "REASON": sap_input.get("REASON"),
+                    "REJREW": sap_payload.get("REJREW"),
+                    "OKQTY": sap_payload.get("OKQTY"),
+                    "CFLAG": sap_payload.get("CFLAG"),
+                    "TYPE": sap_payload.get("TYPE"),
+                    "LOCATION": sap_payload.get("LOCATION"),
+                    "QUALITY": sap_payload.get("QUALITY"),
+                    "PARTNO": sap_payload.get("PARTNO"),
+                    "sap_quality_input": sap_payload,
                 }
             },
         )
-        print(quality_collection, "lllllllllllllllllllllllll")
 
+        sap_message = (
+            prodent_result.get("message")
+            or quality_result.get("message")
+            or "Work order approved and posted to SAP."
+        )
         return JsonResponse(
             {
-                "message": "Work order approved successfully and saved to PCB Trace",
-                "modified_count": result.modified_count,
+                "message": sap_message,
+                "sap_message": sap_message,
+                "quality_message": quality_result.get("message"),
+                "prodent_message": prodent_result.get("message"),
+                "modified_count": pcb_result.modified_count,
             }
         )
-    except Exception as e:
-        return JsonResponse({"error": f"Server error: {str(e)}"}, status=500)
-
-
-# def approve_workorder(request):
-#     """
-#     View to approve a work order and send data to SAP BAPI.
-#     """
-#     try:
-#         # Collect data from POST request
-#         work_order = request.POST.get("work_order")
-#         plant = request.POST.get("plant")
-#         material = request.POST.get("material")
-#         date_raw = request.POST.get("date")
-#         date_only = date_raw[:10]
-#         date_obj = datetime.strptime(date_only, "%Y-%m-%d")
-#         date = date_obj.strftime("%Y%m%d")
-#         description = request.POST.get("description")
-#         ok_qty = request.POST.get("ok_qty")
-#         rejected_qty = request.POST.get("rejected_qty")
-#         cflag = "X"
-
-#         # print(
-#         #     "Received data:",
-#         #     work_order,
-#         #     plant,
-#         #     material,
-#         #     date,
-#         #     description,
-#         #     ok_qty,
-#         #     rejected_qty,
-#         # )
-
-#         if not work_order or not plant:
-#             return JsonResponse({"error": "Missing required data"}, status=400)
-
-#         # Build INPUT structure
-#         # print(date, "dateeeeeeeeeeeeeeeeeeeeee")
-#         bapi_params = {
-#             "INPUT": {
-#                 "WERKS": plant,
-#                 "CFLAG": cflag,
-#             },
-#             "IT_DATA": [
-#                 {
-#                     "WERKS": plant,
-#                     "MATNR": material,
-#                     "DATUM": date,
-#                     "WONUM": work_order,
-#                     "LABST": ok_qty,
-#                     "INSME": rejected_qty,
-#                     "SPEME": "0",
-#                     "LABST1": "0",
-#                     "INSME1": "0",
-#                     "SPEME1": "0",
-#                     "BWART": "",
-#                     "REASN": "",
-#                     "BWART1": "",
-#                     "REASN1": "",
-#                     "REASN2": "",
-#                     "DATUM1": date.replace("-", ""),
-#                     "MAKTX": description,
-#                     "BISMT": "",
-#                     "LGORT": "",
-#                     "SMDEF": "",
-#                     "SMCAU": "",
-#                 }
-#             ],
-#         }
-
-#         # print("BAPI Parameters:", bapi_params)
-
-#         # Call BAPI
-#         bapi_response = call_bapi("ZBAPI_WO_QUALITY_MOVEMENTS", bapi_params)
-#         print(bapi_response, "repomseeeeeeeeeeeeee")
-#         # print("BAPI Response:", bapi_response)
-
-#         if bapi_response.get("status"):
-#             data = bapi_response.get("data", {})
-#             imp_return = data.get("RETURN", {})
-#             if imp_return.get("TYPE") == "E":
-#                 return JsonResponse({"error": imp_return.get("MESSAGE")}, status=500)
-
-#             # Success
-#             return JsonResponse(
-#                 {
-#                     "message": "Approval sent to SAP successfully.",
-#                     "docno": data.get("LS_DOCNO1"),
-#                     "sap_response": data,
-#                 }
-#             )
-
-#         else:
-#             return JsonResponse({"error": str(bapi_response.get("data"))}, status=500)
-
-#     except Exception as e:
-#         traceback.print_exc()
-#         return JsonResponse({"error": f"Server error: {str(e)}"}, status=500)
+    except Exception as exc:
+        logging.exception("Quality feeder approval failed")
+        return JsonResponse({"error": f"Server error: {str(exc)}"}, status=500)
