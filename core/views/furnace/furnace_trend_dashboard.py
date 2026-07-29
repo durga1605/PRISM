@@ -16,7 +16,6 @@ from core.views.furnace.dashboard import (
     TREND_DOWNSAMPLE_MAX,
     _bare_tag_suffixes,
     _canonical_tag_name,
-    _discover_sqf_machines,
     _doc_chart_ms,
     _downsample_points,
     _extract_latest_from_scan,
@@ -35,6 +34,7 @@ from core.views.furnace.dashboard import (
     _scan_machine_docs,
     _scan_machine_docs_in_range,
     _topic_matches_machine,
+    get_plant_sqf_options,
     resolve_furnace_tags,
 )
 from core.views.mainviews import mongo_login_required, resolve_plant_code
@@ -416,18 +416,16 @@ def furnace_trend_dashboard_page(request):
 
     if session_plant:
         try:
-            db = get_db_connection_machine(session_plant)
-            machine_ids = _discover_sqf_machines(db, plant_code=session_plant)
-            default_machine = machine_ids[0] if machine_ids else "SQF1"
-            furnace_options = [
-                {"id": mid, "label": _machine_display_label(mid)} for mid in machine_ids
-            ]
+            opts = get_plant_sqf_options(session_plant)
+            if opts:
+                furnace_options = [{"id": o["id"], "label": o["label"]} for o in opts]
+                default_machine = next(
+                    (o["id"] for o in opts if o.get("selected")),
+                    opts[0]["id"],
+                )
         except Exception:
             log_traceability(
-                request=request,
-                level=0,
-                message=f"Error discovering SQF machines: {traceback.format_exc()}",
-                plant_code=session_plant,
+                f"Error discovering SQF machines: {traceback.format_exc()}"
             )
 
     requested = _normalize_machine_id(request.GET.get("machine"))
@@ -577,9 +575,4 @@ def furnace_trend_dashboard_data(request):
             }
         )
     except Exception as exc:
-        log_traceability(
-            request=request,
-            level=0,
-            message=f"Error loading furnace trend dashboard data: {traceback.format_exc()}",
-        )
         return JsonResponse({"error": str(exc)}, status=500)

@@ -10,7 +10,7 @@ SHIFT_START_HOUR = 8
 DEFAULT_GAP_MINUTES = 5
 PRODUCTION_DAY_SECONDS = 24 * 3600
 
-FURNACE_LABELS = [f"SQF-{i:02d}" for i in range(1, 6)]
+FURNACE_LABELS = []  # Plant-specific; use get_plant_sqf_labels(plant_code)
 
 
 def label_to_machine_id(label: str) -> str:

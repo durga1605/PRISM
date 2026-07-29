@@ -1370,14 +1370,14 @@
     "semantic_hash": "5aeac5c8616e49bc3c9c82a2a1d46397"
   },
   "core/static/internal/js/Furnace/charge_analysis.js": {
-    "mtime": 1784979343.131743,
-    "ast_hash": "32dd27f8e45342e2e2e24aaf98dde34e",
+    "mtime": 1785238446.5868123,
+    "ast_hash": "7f5b72b490801f404bb029037deed670",
     "semantic_hash": ""
   },
   "core/static/internal/js/Furnace/cycle_time_analysis.js": {
-    "mtime": 1784538334.3762782,
-    "ast_hash": "e357ffcf7caa44f9dc7a8a8e327a5348",
-    "semantic_hash": "e357ffcf7caa44f9dc7a8a8e327a5348"
+    "mtime": 1785239301.160707,
+    "ast_hash": "56e193eafcfb30ce78ef8cfaa16509c9",
+    "semantic_hash": ""
   },
   "core/static/internal/js/Furnace/data_logger_report/report.js": {
     "mtime": 1784543053.1269898,
@@ -1405,14 +1405,14 @@
     "semantic_hash": "97553de14fdd47463e9f59ca7987a412"
   },
   "core/static/internal/js/Furnace/loading_time_analysis.js": {
-    "mtime": 1784979798.436458,
-    "ast_hash": "e13ed1402b749bfdac2533da35e80a14",
+    "mtime": 1785239296.5703871,
+    "ast_hash": "241b34ec549247406f833c728c44c832",
     "semantic_hash": ""
   },
   "core/static/internal/js/Furnace/utilization_analysis.js": {
-    "mtime": 1784289441.436949,
-    "ast_hash": "bbaf138bcbdaa1058b1e689226d40265",
-    "semantic_hash": "bbaf138bcbdaa1058b1e689226d40265"
+    "mtime": 1785239284.3011625,
+    "ast_hash": "6bfee7bce58599b42379f75d80f9c1a5",
+    "semantic_hash": ""
   },
   "core/static/internal/js/Heattreatment/addheattreatment.js": {
     "mtime": 1780469699.0,
@@ -1550,8 +1550,8 @@
     "semantic_hash": "76e24f3202c721f2c15e43ebb9fb2748"
   },
   "core/static/internal/js/Quality/qualityfeeder.js": {
-    "mtime": 1785224890.6546102,
-    "ast_hash": "5b84f656c241c11f27514d68c247fef1",
+    "mtime": 1785232716.8977656,
+    "ast_hash": "e9bc3a692f574e871fb2b8512480b5f1",
     "semantic_hash": ""
   },
   "core/static/internal/js/Quality/setup_inspection.js": {
@@ -1885,7 +1885,7 @@
     "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
   },
   "core/urls.py": {
-    "mtime": 1784977777.812526,
+    "mtime": 1785239007.3470793,
     "ast_hash": "049ba6ef02d9b31e5527ec1b7afc33d8",
     "semantic_hash": "049ba6ef02d9b31e5527ec1b7afc33d8"
   },
@@ -1975,13 +1975,13 @@
     "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
   },
   "core/views/furnace/cycle_time_analysis.py": {
-    "mtime": 1784538328.218251,
-    "ast_hash": "12f6b341ab92f0894825b7152a5a7245",
-    "semantic_hash": "12f6b341ab92f0894825b7152a5a7245"
+    "mtime": 1785239047.3614092,
+    "ast_hash": "775332393e5c677069261db3b9998dd2",
+    "semantic_hash": ""
   },
   "core/views/furnace/dashboard.py": {
-    "mtime": 1785230293.1545238,
-    "ast_hash": "81833307b8f9a1f29a4f73d8e8de1304",
+    "mtime": 1785300055.9238527,
+    "ast_hash": "f0ccdc9af2e1089f2fb6950d5d8484bf",
     "semantic_hash": ""
   },
   "core/views/furnace/furnace_part_spec.py": {
@@ -1990,8 +1990,8 @@
     "semantic_hash": "daeed66733e92e22e2d14008dc14abde"
   },
   "core/views/furnace/furnace_report.py": {
-    "mtime": 1784973981.2438376,
-    "ast_hash": "204c56c84ceec26f66e7eb8da2580423",
+    "mtime": 1785239036.579377,
+    "ast_hash": "67f55d446a1feb1ec063d5964c17fad1",
     "semantic_hash": ""
   },
   "core/views/furnace/furnace_scada_params.py": {
@@ -2000,13 +2000,13 @@
     "semantic_hash": "d60e8676d12ed3513b38bd6631c60a48"
   },
   "core/views/furnace/furnace_trend_dashboard.py": {
-    "mtime": 1785125750.1010327,
-    "ast_hash": "21628b7423b2b8771b20200be12c2c36",
+    "mtime": 1785239028.1124454,
+    "ast_hash": "baadfb79074ac108b6e610e85723deae",
     "semantic_hash": ""
   },
   "core/views/furnace/loading_time_analysis.py": {
-    "mtime": 1784979784.3320644,
-    "ast_hash": "4eb4b4ca6b52c93910d88d210b97f246",
+    "mtime": 1785239025.8315995,
+    "ast_hash": "0f6434db382dfb64b710f11ab21ee607",
     "semantic_hash": ""
   },
   "core/views/furnace/scada_rule_engine.py": {
@@ -2015,14 +2015,14 @@
     "semantic_hash": "a0c1ac8432c87e65e0b353bb400bcfc6"
   },
   "core/views/furnace/utilization_analysis.py": {
-    "mtime": 1784979789.2912805,
-    "ast_hash": "c490718048815f2df10a259b18eae54e",
+    "mtime": 1785300056.7128565,
+    "ast_hash": "346d7d8238eb18c1f79a842b64f35cd3",
     "semantic_hash": ""
   },
   "core/views/furnace/utilization_calculator.py": {
-    "mtime": 1784295595.124486,
-    "ast_hash": "e0e492077c4e93010cf9d358ac8da025",
-    "semantic_hash": "e0e492077c4e93010cf9d358ac8da025"
+    "mtime": 1785239025.222518,
+    "ast_hash": "0ca2f805558ab178dfdfcf45ecf32053",
+    "semantic_hash": ""
   },
   "core/views/heattreatment.py": {
     "mtime": 1784293942.8595378,
@@ -2540,13 +2540,13 @@
     "semantic_hash": ""
   },
   "core/templates/Furnace/charge_analysis.html": {
-    "mtime": 1784979339.4235406,
-    "ast_hash": "cff8836fbc578ff8197b5ede6d653678",
+    "mtime": 1785238388.55126,
+    "ast_hash": "07bd354edf76294537dd7114dedc5981",
     "semantic_hash": ""
   },
   "core/templates/Furnace/cycle_time_analysis.html": {
-    "mtime": 1784538330.176131,
-    "ast_hash": "e00609b03ce36fbc1cc609b49be06c25",
+    "mtime": 1785239385.8253884,
+    "ast_hash": "e6fe4d9024bfef4e9da4a8613fc9402b",
     "semantic_hash": ""
   },
   "core/templates/Furnace/dashboard.html": {
@@ -2560,8 +2560,8 @@
     "semantic_hash": ""
   },
   "core/templates/Furnace/energy_monitoring.html": {
-    "mtime": 1781333533.0927322,
-    "ast_hash": "c8cf7982d58e3afcabb743bcc280a35d",
+    "mtime": 1785238394.2802417,
+    "ast_hash": "c2a94ac8d8c0fdd98c3961fd8f01a274",
     "semantic_hash": ""
   },
   "core/templates/Furnace/furnace_part_spec.html": {
@@ -2580,13 +2580,13 @@
     "semantic_hash": ""
   },
   "core/templates/Furnace/loading_time_analysis.html": {
-    "mtime": 1784979793.906911,
-    "ast_hash": "78d11ef333c0d7fd3c219257c9979cbd",
+    "mtime": 1785239391.3765783,
+    "ast_hash": "9b98d824e05a3f93e9427583c936e2d4",
     "semantic_hash": ""
   },
   "core/templates/Furnace/utilization_analysis.html": {
-    "mtime": 1784289445.4172554,
-    "ast_hash": "61b14c2ed48a72d1b3b6e8fb4bc91c9a",
+    "mtime": 1785239388.6936586,
+    "ast_hash": "3bec31aba2ea53ea0753f00a3549f4d4",
     "semantic_hash": ""
   },
   "core/templates/Heattreatment/addheattreatment.html": {

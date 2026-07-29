@@ -45,11 +45,20 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function fillMachines(machines, selected) {
     var current = selected || machineFilter.value || "ALL";
-    var opts = ['<option value="ALL">All</option>'];
-    machines.forEach(function (m) {
-      opts.push('<option value="' + esc(m) + '">' + esc(m) + "</option>");
-    });
-    machineFilter.innerHTML = opts.join("");
+    var seeded = Array.from(machineFilter.options)
+      .map(function (o) {
+        return o.value;
+      })
+      .filter(function (v) {
+        return v && v !== "ALL";
+      });
+    if (!seeded.length) {
+      var opts = ['<option value="ALL">All</option>'];
+      (machines || []).forEach(function (m) {
+        opts.push('<option value="' + esc(m) + '">' + esc(m) + "</option>");
+      });
+      machineFilter.innerHTML = opts.join("");
+    }
     var found = Array.from(machineFilter.options).some(function (o) {
       return o.value === current;
     });
@@ -58,11 +67,19 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function renderTargetInputs(machines, defaultTargets) {
     targetInputs = {};
-    if (!machines || !machines.length) {
+    var seeded = Array.from(machineFilter.options)
+      .map(function (o) {
+        return o.value;
+      })
+      .filter(function (v) {
+        return v && v !== "ALL";
+      });
+    var list = seeded.length ? seeded : machines || [];
+    if (!list.length) {
       targetGrid.innerHTML = "";
       return;
     }
-    var html = machines.map(function (m) {
+    var html = list.map(function (m) {
       var def = (defaultTargets && defaultTargets[m]) || 600;
       return (
         '<div class="target-field">' +

@@ -868,14 +868,10 @@
   "866": "wire_planning_master_template.py",
   "867": "InternalDecoderCesu8",
   "868": "assemblyreport.py",
-  "869": "Component",
-  "870": "UnselectAuto",
   "871": "InternalEncoder",
-  "872": "PrependBOMWrapper",
   "873": "Utf32AutoEncoder",
   "874": "callbackified",
   "875": "onFocusBlur",
   "876": "machinedashboard.js",
-  "877": "EventSourceApi",
-  "880": "InternalDecoder"
+  "877": "EventSourceApi"
 }

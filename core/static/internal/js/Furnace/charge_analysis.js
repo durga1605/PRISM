@@ -7,8 +7,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const monthFilter = document.getElementById("monthFilter");
   const machineFilter = document.getElementById("machineFilter");
   const statusFilter = document.getElementById("statusFilter");
-  const sqf1SetpointCp = document.getElementById("sqf1SetpointCp");
-  const sqf2SetpointCp = document.getElementById("sqf2SetpointCp");
+  const cpSetpoints = () =>
+    Array.from(document.querySelectorAll(".cp-setpoint")).map((el) =>
+      toNumber(el.value, 90),
+    );
   const redCount = document.getElementById("redCount");
   const greenCount = document.getElementById("greenCount");
   const redPercent = document.getElementById("redPercent");
@@ -49,10 +51,7 @@ document.addEventListener("DOMContentLoaded", () => {
         status: statusFilter.value,
         cp_threshold: 90,
         window_minutes: 10,
-        default_cp_sp: Math.max(
-          toNumber(sqf1SetpointCp.value, 90),
-          toNumber(sqf2SetpointCp.value, 90),
-        ),
+        default_cp_sp: Math.max(90, ...cpSetpoints()),
       };
 
       const controller = new AbortController();

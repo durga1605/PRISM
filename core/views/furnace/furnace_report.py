@@ -181,7 +181,8 @@ def _sqf_number_from_topic(topic):
 
 def _discover_sqf_furnaces(db):
     """
-    Discover SQF units from sqf_data topics/tags and heat_treatment scanned_machine.
+    Discover SQF units from sqf_data topics/tags.
+    Fall back to heat_treatment only when OPC yields none.
     """
     numbers = set()
     sqf_col = _get_sqf_collection(db)
@@ -225,6 +226,9 @@ def _discover_sqf_furnaces(db):
         log_traceability(
             f"Error discovering SQF furnaces from tags: {traceback.format_exc()}"
         )
+
+    if numbers:
+        return sorted(numbers)
 
     if "heat_treatment" in set(db.list_collection_names()):
         try:

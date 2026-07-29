@@ -30,7 +30,7 @@
     "semantic_hash": "5ec7aaf8a6c9cccaf9ec6e2ae07a02e0"
   },
   "core/Callbapi.py": {
-    "mtime": 1785214248.6371229,
+    "mtime": 1785229849.3956308,
     "ast_hash": "aebe93d3a38c13503764dfffa10bee1f",
     "semantic_hash": ""
   },
@@ -1550,8 +1550,8 @@
     "semantic_hash": "76e24f3202c721f2c15e43ebb9fb2748"
   },
   "core/static/internal/js/Quality/qualityfeeder.js": {
-    "mtime": 1785224850.8802178,
-    "ast_hash": "fa563d8cd6fdb12bfe31cda359d6d10b",
+    "mtime": 1785224890.6546102,
+    "ast_hash": "5b84f656c241c11f27514d68c247fef1",
     "semantic_hash": ""
   },
   "core/static/internal/js/Quality/setup_inspection.js": {
@@ -1980,8 +1980,8 @@
     "semantic_hash": "12f6b341ab92f0894825b7152a5a7245"
   },
   "core/views/furnace/dashboard.py": {
-    "mtime": 1785125961.0209372,
-    "ast_hash": "05240b5bf0afc36bdae283580dea4ade",
+    "mtime": 1785230293.1545238,
+    "ast_hash": "81833307b8f9a1f29a4f73d8e8de1304",
     "semantic_hash": ""
   },
   "core/views/furnace/furnace_part_spec.py": {
@@ -2150,7 +2150,7 @@
     "semantic_hash": "832edb33ce66abcf85ccc6aed9f02fb2"
   },
   "core/views/qualityfeeder.py": {
-    "mtime": 1785224804.2892828,
+    "mtime": 1785224886.3746638,
     "ast_hash": "1b78acaba228d6a5e5fc40d137415938",
     "semantic_hash": ""
   },
@@ -2795,7 +2795,7 @@
     "semantic_hash": ""
   },
   "core/templates/Quality/qualityfeeder.html": {
-    "mtime": 1785224805.5801442,
+    "mtime": 1785224882.7516997,
     "ast_hash": "67c2ca39efe98122966e41a92093286b",
     "semantic_hash": ""
   },

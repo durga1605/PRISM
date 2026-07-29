@@ -1,8 +1,8 @@
 const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const machines = ["SQF-01", "SQF-02", "SQF-03", "SQF-04", "SQF-05"];
+let machines = [];
 const FETCH_TIMEOUT_MS = 60000;
 
-let activeMachine = "SQF-01";
+let activeMachine = "";
 let monthLabelMap = {};
 let utilizationCache = {};
 let apiUrl = "";
@@ -22,6 +22,32 @@ function readMeta() {
   apiUrl = meta.dataset.apiUrl || "";
   plantCode = meta.dataset.plantCode || "";
   defaultMonth = meta.dataset.defaultMonth || currentMonthKey();
+
+  const fromJson = document.getElementById("utilization-machines");
+  if (fromJson) {
+    try {
+      const parsed = JSON.parse(fromJson.textContent);
+      if (Array.isArray(parsed) && parsed.length) {
+        machines = parsed.map((m) => String(m).trim()).filter(Boolean);
+      }
+    } catch (e) {
+      machines = [];
+    }
+  }
+
+  if (!machines.length) {
+    machines = Array.from(
+      document.querySelectorAll("#machineTabs .machine-pill[data-machine]"),
+    )
+      .map((btn) => btn.dataset.machine || btn.textContent.trim())
+      .filter(Boolean);
+  }
+
+  activeMachine =
+    meta.dataset.defaultMachine || machines[0] || "SQF-01";
+  if (!machines.includes(activeMachine)) {
+    activeMachine = machines[0] || "SQF-01";
+  }
 }
 
 function showLoading(furnace, hint) {
@@ -193,23 +219,32 @@ function getColor(util) {
   return "#0d5f7f";
 }
 
-function buildMachineTabs() {
-  const tabs = document.getElementById("machineTabs");
-  tabs.innerHTML = "";
-  machines.forEach((name) => {
-    const btn = document.createElement("button");
-    btn.className = `machine-pill ${name === activeMachine ? "active" : ""}`;
-    btn.type = "button";
-    btn.textContent = name;
+function syncMachineTabActive() {
+  document.querySelectorAll("#machineTabs .machine-pill").forEach((btn) => {
+    const name = btn.dataset.machine || btn.textContent.trim();
+    btn.classList.toggle("active", name === activeMachine);
+  });
+}
+
+function wireMachineTabs() {
+  document.querySelectorAll("#machineTabs .machine-pill").forEach((btn) => {
+    if (btn.dataset.qfBound) return;
+    btn.dataset.qfBound = "1";
     btn.addEventListener("click", () => {
-      if (name === activeMachine) return;
+      const name = btn.dataset.machine || btn.textContent.trim();
+      if (!name || name === activeMachine) return;
       activeMachine = name;
-      buildMachineTabs();
-      seedMachineSelects();
+      syncMachineTabActive();
+      syncMachineSelects();
       loadDashboard({ force: false });
     });
-    tabs.appendChild(btn);
   });
+  syncMachineTabActive();
+}
+
+function buildMachineTabs() {
+  // Tabs are server-rendered per plant; only refresh active state.
+  wireMachineTabs();
 }
 
 function machinePayload(payload, machine, monthKey) {
@@ -445,17 +480,22 @@ async function renderComparison(calendarPayload = null) {
   }
 }
 
-function seedMachineSelects() {
+function syncMachineSelects() {
   const firstMachine = document.getElementById("firstMachine");
   const secondMachine = document.getElementById("secondMachine");
-  firstMachine.innerHTML = "";
-  secondMachine.innerHTML = "";
-  machines.forEach((name) => {
-    firstMachine.add(new Option(name, name));
-    secondMachine.add(new Option(name, name));
-  });
-  firstMachine.value = activeMachine;
-  secondMachine.value = activeMachine;
+  if (firstMachine && [...firstMachine.options].some((o) => o.value === activeMachine)) {
+    firstMachine.value = activeMachine;
+  }
+  if (
+    secondMachine &&
+    [...secondMachine.options].some((o) => o.value === activeMachine)
+  ) {
+    secondMachine.value = activeMachine;
+  }
+}
+
+function seedMachineSelects() {
+  syncMachineSelects();
 }
 
 function wireEvents() {

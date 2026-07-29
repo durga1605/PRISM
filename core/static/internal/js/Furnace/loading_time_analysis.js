@@ -50,11 +50,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function fillMachines(machines, selected) {
     const current = selected || machineFilter.value || "ALL";
-    const opts = ['<option value="ALL">All</option>'];
-    (machines || []).forEach((m) => {
-      opts.push(`<option value="${esc(m)}">${esc(m)}</option>`);
-    });
-    machineFilter.innerHTML = opts.join("");
+    const seeded = [...machineFilter.options]
+      .map((o) => o.value)
+      .filter((v) => v && v !== "ALL");
+    if (!seeded.length) {
+      const opts = ['<option value="ALL">All</option>'];
+      (machines || []).forEach((m) => {
+        opts.push(`<option value="${esc(m)}">${esc(m)}</option>`);
+      });
+      machineFilter.innerHTML = opts.join("");
+    }
     machineFilter.value = [...machineFilter.options].some(
       (o) => o.value === current,
     )

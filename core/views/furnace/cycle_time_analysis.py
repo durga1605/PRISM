@@ -11,6 +11,9 @@ from django.views.decorators.csrf import csrf_exempt
 
 from core.mongo_connection import get_db_connection_machine
 
+from .dashboard import get_plant_sqf_labels
+from .utilization_calculator import label_to_machine_id, machine_id_to_label
+
 IST = timezone(timedelta(hours=5, minutes=30))
 
 DEFAULT_TARGET_MIN = 600.0
@@ -39,7 +42,13 @@ def _safe_datetime(value):
 
 
 def _normalize_machine(machine_name):
-    return (machine_name or "").strip().upper()
+    raw = (machine_name or "").strip()
+    if not raw:
+        return ""
+    upper = raw.upper()
+    if upper == "ALL":
+        return "ALL"
+    return machine_id_to_label(label_to_machine_id(upper))
 
 
 def _current_month_key_ist():
@@ -97,6 +106,10 @@ def _att_tone(attainment_pct):
 
 
 def _machine_regex(machine):
+    mid = label_to_machine_id(machine)
+    if mid.startswith("SQF") and mid[3:].isdigit():
+        n = int(mid[3:])
+        return {"$regex": rf"^\s*SQF[-_]?0*{n}\s*$", "$options": "i"}
     return {"$regex": f"^\\s*{re.escape(machine)}\\s*$", "$options": "i"}
 
 
@@ -112,12 +125,14 @@ def _parse_payload(request):
 def cycle_time_analysis(request):
     """Render cycle time analysis page."""
     plant_code = get_plant_code(request)
+    plant_machines = get_plant_sqf_labels(plant_code) if plant_code else ["SQF-01"]
     return render(
         request,
         "Furnace/cycle_time_analysis.html",
         {
             "plant_code": plant_code,
             "default_month": _current_month_key_ist(),
+            "sqf_machines": plant_machines,
         },
     )
 
@@ -134,15 +149,11 @@ def _fetch_month_docs(collection, start_dt, end_dt, machine_filter):
     )
 
 
-def _list_all_machines(collection, machines_seen):
-    try:
-        distinct = collection.distinct("scanned_machine", maxTimeMS=8000)
-    except Exception:  # pylint: disable=broad-except
-        distinct = []
-    return sorted(
-        set(machines_seen)
-        | {_normalize_machine(m) for m in distinct if _normalize_machine(m)}
-    )
+def _list_all_machines(plant_code, machines_seen):
+    plant = get_plant_sqf_labels(plant_code) if plant_code else []
+    if not plant:
+        return sorted(set(machines_seen)) if machines_seen else ["SQF-01"]
+    return plant
 
 
 def _aggregate_cycles(docs, targets):
@@ -320,6 +331,7 @@ def furnace_cycle_data(request):
                 {"error": "heat_treatment collection missing"}, status=404
             )
         collection = db["heat_treatment"]
+        plant_machines = get_plant_sqf_labels(plant_code)
 
         payload = _parse_payload(request)
         month_key = (payload.get("month") or "").strip() or _current_month_key_ist()
@@ -343,22 +355,28 @@ def furnace_cycle_data(request):
                 for d in docs
                 if _normalize_machine(d.get("scanned_machine"))
             }
+            & set(plant_machines)
         )
 
-        for mach in machines_seen:
+        for mach in plant_machines:
             targets.setdefault(mach, DEFAULT_TARGET_MIN)
 
         day_machine, total_minutes, total_cycles = _aggregate_cycles(docs, targets)
 
-        machines = machines_seen
-        if machine_filter != "ALL" and machine_filter not in machines:
-            machines = [machine_filter] if total_cycles else []
+        if machine_filter == "ALL":
+            machines = [m for m in plant_machines if m in machines_seen] or list(
+                plant_machines
+            )
+        elif machine_filter in plant_machines:
+            machines = [machine_filter]
+        else:
+            machines = []
 
         dates = _active_date_span(day_machine, start_dt)
         rows = _build_detail_rows(dates, machines, day_machine)
         daily, scale_max = _build_daily_trend(dates, day_machine, machines)
         heatmap = _build_heatmap(dates, machines, day_machine)
-        all_machines = _list_all_machines(collection, machines)
+        all_machines = _list_all_machines(plant_code, machines)
 
         avg_cycle = round(total_minutes / total_cycles, 2) if total_cycles else 0.0
 

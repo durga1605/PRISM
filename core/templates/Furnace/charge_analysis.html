@@ -21,12 +21,10 @@
                 <div class="field">
                     <label for="machineFilter">Machine</label>
                     <select id="machineFilter">
-                        <option selected>All</option>
-                        <option>SQF-01</option>
-                        <option>SQF-02</option>
-                        <option>SQF-03</option>
-                        <option>SQF-04</option>
-                        <option>SQF-05</option>
+                        <option value="All" selected>All</option>
+                        {% for machine in sqf_machines %}
+                        <option value="{{ machine.label_padded|default:machine.label }}">{{ machine.label_padded|default:machine.label }}</option>
+                        {% endfor %}
                     </select>
                 </div>
                 <div class="field">
@@ -95,8 +93,25 @@
             <h2 class="section-title">Deviations</h2>
             <p class="section-note">Allowed var count before RED logic is triggered.</p>
             <div class="machine-columns">
-
-                <!-- SQF-01 -->
+                {% for machine in sqf_machines %}
+                <div class="machine-card">
+                    <p class="machine-head">{{ machine.label_padded|default:machine.label }}</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>{{ machine.id }}A_CP_PV %</label>
+                            <input type="text" value="5">
+                        </div>
+                        <div class="metric-field">
+                            <label>{{ machine.id }}A_OIL_TEMP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                        <div class="metric-field">
+                            <label>{{ machine.id }}A_TP_PV (C)</label>
+                            <input type="text" value="10">
+                        </div>
+                    </div>
+                </div>
+                {% empty %}
                 <div class="machine-card">
                     <p class="machine-head">SQF-01</p>
                     <div class="metric-grid">
@@ -104,93 +119,9 @@
                             <label>SQF1A_CP_PV %</label>
                             <input type="text" value="5">
                         </div>
-                        <div class="metric-field">
-                            <label>SQF1A_OIL_TEMP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF1A_TP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
                     </div>
                 </div>
-
-                <!-- SQF-02 -->
-                <div class="machine-card">
-                    <p class="machine-head">SQF-02</p>
-                    <div class="metric-grid">
-                        <div class="metric-field">
-                            <label>SQF2A_CP_PV %</label>
-                            <input type="text" value="5">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF2A_OIL_TEMP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF2A_TP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- SQF-03 -->
-                <div class="machine-card">
-                    <p class="machine-head">SQF-03</p>
-                    <div class="metric-grid">
-                        <div class="metric-field">
-                            <label>SQF3A_CP_PV %</label>
-                            <input type="text" value="5">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF3A_OIL_TEMP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF3A_TP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- SQF-04 -->
-                <div class="machine-card">
-                    <p class="machine-head">SQF-04</p>
-                    <div class="metric-grid">
-                        <div class="metric-field">
-                            <label>SQF4A_CP_PV %</label>
-                            <input type="text" value="5">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF4A_OIL_TEMP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF4A_TP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- SQF-05 -->
-                <div class="machine-card">
-                    <p class="machine-head">SQF-05</p>
-                    <div class="metric-grid">
-                        <div class="metric-field">
-                            <label>SQF5A_CP_PV %</label>
-                            <input type="text" value="5">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF5A_OIL_TEMP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF5A_TP_PV (C)</label>
-                            <input type="text" value="10">
-                        </div>
-                    </div>
-                </div>
-
+                {% endfor %}
             </div>
         </div>
 
@@ -198,101 +129,35 @@
             <h2 class="section-title">Setpoints</h2>
             <p class="section-note">Reference values used for charge comparison.</p>
             <div class="machine-columns">
-
-                <!-- SQF-01 -->
+                {% for machine in sqf_machines %}
+                <div class="machine-card">
+                    <p class="machine-head">{{ machine.label_padded|default:machine.label }}</p>
+                    <div class="metric-grid">
+                        <div class="metric-field">
+                            <label>{{ machine.id }}A_CP_PV</label>
+                            <input type="text" class="cp-setpoint" value="90">
+                        </div>
+                        <div class="metric-field">
+                            <label>{{ machine.id }}A_OIL_TEMP_PV</label>
+                            <input type="text" value="60">
+                        </div>
+                        <div class="metric-field">
+                            <label>{{ machine.id }}A_TP_PV</label>
+                            <input type="text" value="830">
+                        </div>
+                    </div>
+                </div>
+                {% empty %}
                 <div class="machine-card">
                     <p class="machine-head">SQF-01</p>
                     <div class="metric-grid">
                         <div class="metric-field">
                             <label>SQF1A_CP_PV</label>
-                            <input type="text" id="sqf1SetpointCp" value="90">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF1A_OIL_TEMP_PV</label>
-                            <input type="text" value="110">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF1A_TP_PV</label>
-                            <input type="text" value="830">
+                            <input type="text" class="cp-setpoint" value="90">
                         </div>
                     </div>
                 </div>
-
-                <!-- SQF-02 -->
-                <div class="machine-card">
-                    <p class="machine-head">SQF-02</p>
-                    <div class="metric-grid">
-                        <div class="metric-field">
-                            <label>SQF2A_CP_PV</label>
-                            <input type="text" id="sqf2SetpointCp" value="90">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF2A_OIL_TEMP_PV</label>
-                            <input type="text" value="60">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF2A_TP_PV</label>
-                            <input type="text" value="830">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- SQF-03 -->
-                <div class="machine-card">
-                    <p class="machine-head">SQF-03</p>
-                    <div class="metric-grid">
-                        <div class="metric-field">
-                            <label>SQF3A_CP_PV</label>
-                            <input type="text" value="90">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF3A_OIL_TEMP_PV</label>
-                            <input type="text" value="60">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF3A_TP_PV</label>
-                            <input type="text" value="830">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- SQF-04 -->
-                <div class="machine-card">
-                    <p class="machine-head">SQF-04</p>
-                    <div class="metric-grid">
-                        <div class="metric-field">
-                            <label>SQF4A_CP_PV</label>
-                            <input type="text" value="90">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF4A_OIL_TEMP_PV</label>
-                            <input type="text" value="60">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF4A_TP_PV</label>
-                            <input type="text" value="830">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- SQF-05 -->
-                <div class="machine-card">
-                    <p class="machine-head">SQF-05</p>
-                    <div class="metric-grid">
-                        <div class="metric-field">
-                            <label>SQF5A_CP_PV</label>
-                            <input type="text" value="90">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF5A_OIL_TEMP_PV</label>
-                            <input type="text" value="60">
-                        </div>
-                        <div class="metric-field">
-                            <label>SQF5A_TP_PV</label>
-                            <input type="text" value="830">
-                        </div>
-                    </div>
-                </div>
+                {% endfor %}
             </div>
         </div>
     </div>

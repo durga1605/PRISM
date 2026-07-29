@@ -150,69 +150,180 @@ def _sqf_number_from_scanned_name(name):
     return int(match.group(1)) if match else None
 
 
-def _discover_sqf_machines(db, max_time_ms=8000, plant_code=None):
-    """
-    Discover SQF furnace numbers present in this plant's MongoDB.
-    Uses sqf_data topics/names and heat_treatment scanned_machine values.
-    """
-    numbers = set()
-    sqf_col = _get_sqf_collection(db, plant_code=plant_code)
+_DISCOVERY_HT_LOOKBACK_DAYS = 365
+_DISCOVERY_OPC_LOOKBACK_DAYS = 90
 
+
+def _sqf_numbers_from_scanned_names(names):
+    numbers = set()
+    for name in names or []:
+        n = _sqf_number_from_scanned_name(name)
+        if n:
+            numbers.add(n)
+    return numbers
+
+
+def _discover_sqf_from_heat_treatment(
+    db, max_time_ms=8000, lookback_days=None, plant_code=None
+):
+    """
+    Machines seen on recent heat_treatment charges — best match for physical furnaces.
+    """
+    if "heat_treatment" not in set(db.list_collection_names()):
+        return set()
+    days = lookback_days or _DISCOVERY_HT_LOOKBACK_DAYS
+    cutoff = datetime.now(IST) - timedelta(days=days)
+    cutoff_naive = cutoff.replace(tzinfo=None)
+    try:
+        scanned = db["heat_treatment"].distinct(
+            "scanned_machine",
+            {
+                "scanned_machine": {"$regex": r"^SQF", "$options": "i"},
+                "start_time": {"$gte": cutoff_naive},
+            },
+            maxTimeMS=max_time_ms,
+        )
+        return _sqf_numbers_from_scanned_names(scanned)
+    except Exception:
+        log_traceability(
+            level=0,
+            message=(
+                "Error discovering SQF machines from recent heat_treatment: "
+                f"{traceback.format_exc()}"
+            ),
+            plant_code=plant_code,
+        )
+        return set()
+
+
+def _discover_sqf_from_recent_opc(
+    db, sqf_col, max_time_ms=8000, lookback_days=None, plant_code=None
+):
+    """OPC machines with telemetry in the lookback window (not stale topic config)."""
+    numbers = set()
+    days = lookback_days or _DISCOVERY_OPC_LOOKBACK_DAYS
+    oid_cutoff = ObjectId.from_datetime(
+        (datetime.now(timezone.utc) - timedelta(days=days)).replace(tzinfo=None)
+    )
     try:
         topics = sqf_col.distinct(
             "topic",
             {"topic": {"$regex": r"factory/opcua/SQF", "$options": "i"}},
             maxTimeMS=max_time_ms,
         )
-        for topic in topics:
-            n = _sqf_number_from_topic(topic)
-            if n:
-                numbers.add(n)
     except Exception:
         log_traceability(
             level=0,
-            message=f"Error discovering SQF machines from topics: {traceback.format_exc()}",
+            message=(
+                "Error discovering SQF machines from OPC topics: "
+                f"{traceback.format_exc()}"
+            ),
             plant_code=plant_code,
         )
+        return numbers
 
-    try:
-        for doc in _scan_recent_docs(sqf_col, limit=8000, max_time_ms=max_time_ms):
-            n = _sqf_number_from_topic(doc.get("topic"))
-            if n:
-                numbers.add(n)
-            record = _record_from_doc(doc)
-            if record:
-                n = _sqf_number_from_tag(record.get("name"))
-                if n:
-                    numbers.add(n)
-    except Exception:
-        log_traceability(
-            level=0,
-            message=f"Error discovering SQF machines from recent docs: {traceback.format_exc()}",
-            plant_code=plant_code,
-        )
+    candidate_numbers = set()
+    for topic in topics:
+        n = _sqf_number_from_topic(topic)
+        if n:
+            candidate_numbers.add(n)
 
-    try:
-        if "heat_treatment" in set(db.list_collection_names()):
-            scanned = db["heat_treatment"].distinct(
-                "scanned_machine",
-                {"scanned_machine": {"$regex": r"^SQF", "$options": "i"}},
+    for n in sorted(candidate_numbers):
+        machine_id = f"SQF{n}"
+        topic_query = _machine_topic_query(machine_id)
+        if not topic_query:
+            continue
+        try:
+            doc = sqf_col.find_one(
+                {"$and": [topic_query, {"_id": {"$gte": oid_cutoff}}]},
+                {"_id": 1},
                 maxTimeMS=max_time_ms,
             )
-            for name in scanned:
-                n = _sqf_number_from_scanned_name(name)
-                if n:
-                    numbers.add(n)
-    except Exception:
-        log_traceability(
-            level=0,
-            message=f"Error discovering SQF machines from heat_treatment: {traceback.format_exc()}",
+            if doc:
+                numbers.add(n)
+        except Exception:
+            continue
+    return numbers
+
+
+def _discover_sqf_machines(db, max_time_ms=8000, plant_code=None):
+    """
+    Discover SQF furnace numbers present in this plant's MongoDB.
+
+    Prefer recent heat_treatment scanned_machine (actual charges at plant).
+    Fall back to OPC topics only when those have recent telemetry.
+    Avoids listing SQF3–SQF5 when only SQF1–SQF2 exist (stale topic config).
+    """
+    sqf_col = _get_sqf_collection(db, plant_code=plant_code)
+
+    numbers = _discover_sqf_from_heat_treatment(
+        db,
+        max_time_ms=max_time_ms,
+        lookback_days=_DISCOVERY_HT_LOOKBACK_DAYS,
+        plant_code=plant_code,
+    )
+    if numbers:
+        numbers = _machines_with_recent_telemetry(
+            sqf_col,
+            numbers,
+            max_time_ms=max_time_ms,
+            lookback_days=_DISCOVERY_OPC_LOOKBACK_DAYS,
+        )
+    if not numbers:
+        numbers = _discover_sqf_from_recent_opc(
+            db,
+            sqf_col,
+            max_time_ms=max_time_ms,
+            lookback_days=_DISCOVERY_OPC_LOOKBACK_DAYS,
             plant_code=plant_code,
         )
 
     if not numbers:
         return ["SQF1"]
     return [f"SQF{n}" for n in sorted(numbers)]
+
+
+def get_cached_sqf_machine_ids(plant_code, max_time_ms=8000):
+    """Cached plant SQF ids (SQF1, SQF2, …) — shared by all furnace dashboards."""
+    if not plant_code:
+        return ["SQF1"]
+    cache_key = f"sqf_machine_list_v5_{plant_code}"
+    machine_ids = cache.get(cache_key)
+    if machine_ids is None:
+        db = get_db_connection_machine(plant_code)
+        machine_ids = _discover_sqf_machines(
+            db, max_time_ms=max_time_ms, plant_code=plant_code
+        ) or ["SQF1"]
+        cache.set(cache_key, machine_ids, timeout=3600)
+    return list(machine_ids)
+
+
+def get_plant_sqf_labels(plant_code, max_time_ms=8000):
+    """Plant SQF labels in SQF-01 form for filters / utilization UI."""
+    # Local import avoids circular import with utilization_calculator consumers
+    from .utilization_calculator import machine_id_to_label
+
+    return [
+        machine_id_to_label(mid)
+        for mid in get_cached_sqf_machine_ids(plant_code, max_time_ms=max_time_ms)
+    ]
+
+
+def get_plant_sqf_options(plant_code, selected=None, max_time_ms=8000):
+    """Dropdown/tab options: [{id, label, selected}, ...]."""
+    machine_ids = get_cached_sqf_machine_ids(plant_code, max_time_ms=max_time_ms)
+    selected_id = _normalize_machine_id(selected) if selected else None
+    if not selected_id or selected_id not in machine_ids:
+        selected_id = machine_ids[0] if machine_ids else "SQF1"
+    return [
+        {
+            "id": mid,
+            "label": _machine_display_label(mid),
+            "label_padded": f"SQF-{int(mid[3:]):02d}" if mid[3:].isdigit() else mid,
+            "selected": mid == selected_id,
+        }
+        for mid in machine_ids
+    ]
 
 
 def _parse_timestamp(value, source_is_ist=False):
@@ -539,6 +650,55 @@ def _machine_topic_query(machine_id):
             {"topic": {"$regex": rf"SQF[-_]?0?{n}(?:[^0-9]|$)", "$options": "i"}},
         ]
     }
+
+
+def _machine_presence_query(machine_id):
+    """
+    Strict per-machine filter for utilization-style presence scans.
+
+    Uses exact OPC topic paths plus tag-prefix filters only (no loose topic
+    regex) so SQF-02 and SQF-03 cannot pull the same telemetry stream.
+    """
+    machine_id = _normalize_machine_id(machine_id)
+    clauses = []
+    topics = list(_machine_topics(machine_id))
+    if topics:
+        clauses.append({"topic": {"$in": topics}})
+    clauses.extend(_machine_tag_queries(machine_id))
+    if not clauses:
+        return {}
+    if len(clauses) == 1:
+        return clauses[0]
+    return {"$or": clauses}
+
+
+def _machines_with_recent_telemetry(
+    sqf_col, numbers, max_time_ms=8000, lookback_days=None
+):
+    """Keep only furnace numbers that have OPC/tag telemetry in the lookback window."""
+    if not numbers:
+        return set()
+    days = lookback_days or _DISCOVERY_OPC_LOOKBACK_DAYS
+    oid_cutoff = ObjectId.from_datetime(
+        (datetime.now(timezone.utc) - timedelta(days=days)).replace(tzinfo=None)
+    )
+    validated = set()
+    for n in sorted(numbers):
+        machine_id = f"SQF{n}"
+        presence = _machine_presence_query(machine_id)
+        if not presence:
+            continue
+        try:
+            doc = sqf_col.find_one(
+                {"$and": [presence, {"_id": {"$gte": oid_cutoff}}]},
+                {"_id": 1},
+                maxTimeMS=max_time_ms,
+            )
+            if doc:
+                validated.add(n)
+        except Exception:
+            continue
+    return validated
 
 
 def _value_present_clause():
@@ -1196,34 +1356,12 @@ def furnace_dashboard(request):
 
     if plant_code:
         try:
-            cache_key = f"sqf_machine_list_{plant_code}"
-
-            # Get machine list from cache
-            machine_ids = cache.get(cache_key)
-
-            if machine_ids is None:
-                db = get_db_connection_machine(plant_code)
-                machine_ids = _discover_sqf_machines(db, plant_code=plant_code)
-
-                # Cache for 1 hour
-                cache.set(cache_key, machine_ids, timeout=3600)
-
-            requested = _normalize_machine_id(request.GET.get("machine"))
-            default_machine = (
-                requested
-                if requested in machine_ids
-                else (machine_ids[0] if machine_ids else "SQF1")
+            requested = request.GET.get("machine")
+            sqf_machines = get_plant_sqf_options(plant_code, selected=requested)
+            default_machine = next(
+                (m["id"] for m in sqf_machines if m.get("selected")),
+                sqf_machines[0]["id"] if sqf_machines else "SQF1",
             )
-
-            sqf_machines = [
-                {
-                    "id": machine_id,
-                    "label": _machine_display_label(machine_id),
-                    "selected": machine_id == default_machine,
-                }
-                for machine_id in machine_ids
-            ]
-
         except Exception:
             log_traceability(
                 request=request,
@@ -1597,19 +1735,82 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
 def energy_monitoring(request):
     """Render furnace energy monitoring page."""
     plant_code = get_plant_code(request)
-    return render(request, "Furnace/energy_monitoring.html", {"plant_code": plant_code})
+    sqf_machines = []
+    try:
+        if plant_code:
+            sqf_machines = get_plant_sqf_options(plant_code)
+    except Exception:
+        log_traceability(
+            request=request,
+            level=0,
+            message=f"Error discovering SQF machines: {traceback.format_exc()}",
+            plant_code=plant_code,
+        )
+        sqf_machines = [
+            {"id": "SQF1", "label": "SQF-1", "label_padded": "SQF-01", "selected": True}
+        ]
+    if not sqf_machines:
+        sqf_machines = [
+            {"id": "SQF1", "label": "SQF-1", "label_padded": "SQF-01", "selected": True}
+        ]
+    default_label = next(
+        (
+            m.get("label_padded") or m["label"]
+            for m in sqf_machines
+            if m.get("selected")
+        ),
+        sqf_machines[0].get("label_padded") or sqf_machines[0]["label"],
+    )
+    return render(
+        request,
+        "Furnace/energy_monitoring.html",
+        {
+            "plant_code": plant_code,
+            "sqf_machines": sqf_machines,
+            "default_machine_label": default_label,
+        },
+    )
 
 
 def charge_analysis(request):
     """Render furnace charge analysis page."""
     plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
     default_month = _current_month_key_ist()
+    sqf_machines = []
+    try:
+        if plant_code:
+            sqf_machines = get_plant_sqf_options(plant_code)
+    except Exception:
+        log_traceability(
+            request=request,
+            level=0,
+            message=f"Error discovering SQF machines: {traceback.format_exc()}",
+            plant_code=plant_code,
+        )
+        sqf_machines = [
+            {
+                "id": "SQF1",
+                "label": "SQF-1",
+                "label_padded": "SQF-01",
+                "selected": True,
+            }
+        ]
+    if not sqf_machines:
+        sqf_machines = [
+            {
+                "id": "SQF1",
+                "label": "SQF-1",
+                "label_padded": "SQF-01",
+                "selected": True,
+            }
+        ]
     return render(
         request,
         "Furnace/charge_analysis.html",
         {
             "plant_code": plant_code,
             "default_month": default_month,
+            "sqf_machines": sqf_machines,
         },
     )
 
@@ -1896,8 +2097,16 @@ def furnace_charge_data(request):
         }
 
         query = {}
-        if machine_filter != "ALL":
-            query["scanned_machine"] = machine_filter
+        if machine_filter and machine_filter != "ALL":
+            match = re.match(r"^SQF[-_]?(\d+)$", machine_filter, re.I)
+            if match:
+                n = int(match.group(1))
+                query["scanned_machine"] = {
+                    "$regex": rf"^\s*SQF[-_]?0*{n}\s*$",
+                    "$options": "i",
+                }
+            else:
+                query["scanned_machine"] = machine_filter
 
         start_dt, end_dt = _month_bounds(month_key)
         if start_dt and end_dt:

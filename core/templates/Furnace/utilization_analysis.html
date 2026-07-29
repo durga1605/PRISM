@@ -6,13 +6,14 @@
 {% endblock %}
 
 {% block body %}
-<div id="utilization-meta" data-api-url="{% url 'furnace_utilization_data' %}" data-plant-code="{{ plant_code }}" data-default-month="{{ default_month }}"></div>
+<div id="utilization-meta" data-api-url="{% url 'furnace_utilization_data' %}" data-plant-code="{{ plant_code }}" data-default-month="{{ default_month }}" data-default-machine="{{ default_machine }}"></div>
+{{ sqf_machines|json_script:"utilization-machines" }}
 
 <div id="utilLoadingOverlay" class="util-loading-overlay d-none" aria-live="polite" aria-busy="true">
     <div class="util-loading-card">
         <div class="util-spinner" aria-hidden="true"></div>
         <p class="util-loading-title">Loading furnace data</p>
-        <p class="util-loading-furnace" id="utilLoadingFurnace">SQF-01</p>
+        <p class="util-loading-furnace" id="utilLoadingFurnace">{{ default_machine }}</p>
         <p class="util-loading-hint" id="utilLoadingHint">Fetching utilization…</p>
     </div>
 </div>
@@ -36,10 +37,16 @@
     </div>
 
     <div class="content-card">
-        <div class="machine-tab-row" id="machineTabs"></div>
+        <div class="machine-tab-row" id="machineTabs">
+            {% for machine in sqf_machines %}
+            <button type="button" class="machine-pill{% if machine == default_machine %} active{% endif %}" data-machine="{{ machine }}">{{ machine }}</button>
+            {% empty %}
+            <button type="button" class="machine-pill active" data-machine="SQF-01">SQF-01</button>
+            {% endfor %}
+        </div>
         <div class="machine-month-row">
             <div>
-                <h2 class="machine-label" id="activeMachineLabel">SQF-01</h2>
+                <h2 class="machine-label" id="activeMachineLabel">{{ default_machine }}</h2>
                 <p class="machine-meta" id="machineMonthMeta">Ready</p>
             </div>
             <div>
@@ -66,11 +73,23 @@
             </div>
             <div class="filter-block">
                 <label for="firstMachine">First Machine</label>
-                <select id="firstMachine"></select>
+                <select id="firstMachine">
+                    {% for machine in sqf_machines %}
+                    <option value="{{ machine }}"{% if machine == default_machine %} selected{% endif %}>{{ machine }}</option>
+                    {% empty %}
+                    <option value="SQF-01" selected>SQF-01</option>
+                    {% endfor %}
+                </select>
             </div>
             <div class="filter-block">
                 <label for="secondMachine">Second Machine</label>
-                <select id="secondMachine"></select>
+                <select id="secondMachine">
+                    {% for machine in sqf_machines %}
+                    <option value="{{ machine }}"{% if machine == default_machine %} selected{% endif %}>{{ machine }}</option>
+                    {% empty %}
+                    <option value="SQF-01" selected>SQF-01</option>
+                    {% endfor %}
+                </select>
             </div>
         </div>
 

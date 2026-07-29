@@ -16,13 +16,12 @@ from core.mongo_connection import get_db_connection_machine
 from .dashboard import (
     IST,
     _get_sqf_collection,
-    _machine_tag_queries,
-    _machine_topic_query,
+    _machine_presence_query,
     get_plant_code,
+    get_plant_sqf_labels,
 )
 from .utilization_calculator import (
     DEFAULT_GAP_MINUTES,
-    FURNACE_LABELS,
     calc_month_utilization,
     label_to_machine_id,
     machine_id_to_label,
@@ -53,12 +52,15 @@ def utilization_analysis_view(request):
     """Render furnace utilization analysis page."""
     plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
     now_ist = datetime.now(IST)
+    plant_machines = get_plant_sqf_labels(plant_code) if plant_code else ["SQF-01"]
     return render(
         request,
         "Furnace/utilization_analysis.html",
         {
             "plant_code": plant_code,
             "default_month": month_key(now_ist.year, now_ist.month),
+            "sqf_machines": plant_machines,
+            "default_machine": plant_machines[0] if plant_machines else "SQF-01",
         },
     )
 
@@ -71,8 +73,8 @@ def _oid_bounds(range_start: datetime, range_end: datetime):
 
 
 def _primary_machine_query(machine_id: str) -> dict:
-    """Prefer topic filter only (indexed / selective)."""
-    return _machine_topic_query(machine_id) or {}
+    """Exact topic paths + tag prefixes for one machine (no shared regex)."""
+    return _machine_presence_query(machine_id) or {}
 
 
 def _expand_hour_to_minutes(
@@ -174,7 +176,7 @@ def fetch_machine_timestamps(
         return timestamps
 
     match_query = _primary_machine_query(machine_id)
-    hours = _agg_hours_for_range(
+    _agg_hours_for_range(
         collection,
         match_query,
         range_start,
@@ -183,19 +185,6 @@ def fetch_machine_timestamps(
         timestamps,
         max_time_ms,
     )
-
-    if hours == 0:
-        tag_queries = _machine_tag_queries(machine_id)
-        if tag_queries:
-            _agg_hours_for_range(
-                collection,
-                tag_queries[0],
-                range_start,
-                range_end,
-                seen_minutes,
-                timestamps,
-                max_time_ms,
-            )
 
     timestamps.sort()
     return timestamps
@@ -274,7 +263,7 @@ def furnace_utilization_data(request):
     Query/body params:
       month          YYYY-MM (required unless months provided)
       months         comma-separated YYYY-MM for batch fetch
-      machine        SQF-01 .. SQF-05 (optional; default all five)
+      machine        SQF-01 .. (optional; default all plant machines)
       machines       comma-separated labels (optional)
       gap_minutes    timestamp gap threshold (default 5)
       compare        1 -> include side-by-side summary for two machine/month pairs
@@ -283,6 +272,10 @@ def furnace_utilization_data(request):
     plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
     if not plant_code:
         return JsonResponse({"error": "Invalid plant code"}, status=400)
+
+    plant_machines = get_plant_sqf_labels(plant_code)
+    if not plant_machines:
+        plant_machines = ["SQF-01"]
 
     payload = _parse_request_payload(request)
     gap_minutes = float(payload.get("gap_minutes") or DEFAULT_GAP_MINUTES)
@@ -303,7 +296,7 @@ def furnace_utilization_data(request):
     elif machine_param:
         machine_labels = [machine_param]
     else:
-        machine_labels = list(FURNACE_LABELS)
+        machine_labels = list(plant_machines)
 
     if is_compare:
         first_month = (payload.get("first_month") or "").strip()
@@ -333,7 +326,7 @@ def furnace_utilization_data(request):
             "available_months": [
                 {"key": key, "label": _month_label(key)} for key in available_months
             ],
-            "machines": FURNACE_LABELS,
+            "machines": plant_machines,
             "data": {},
         }
 
@@ -344,8 +337,10 @@ def furnace_utilization_data(request):
             year, month = parsed
             response["data"][mk] = {}
             for label in machine_labels:
-                if label not in FURNACE_LABELS:
-                    label = machine_id_to_label(label_to_machine_id(label))
+                normalized = machine_id_to_label(label_to_machine_id(label))
+                if normalized not in plant_machines:
+                    continue
+                label = normalized
                 response["data"][mk][label] = _build_machine_payload(
                     collection,
                     label,
@@ -362,12 +357,12 @@ def furnace_utilization_data(request):
             second_machine = (
                 payload.get("second_machine") or machine_labels[0]
             ).strip()
-            if first_machine not in FURNACE_LABELS:
-                first_machine = machine_id_to_label(label_to_machine_id(first_machine))
-            if second_machine not in FURNACE_LABELS:
-                second_machine = machine_id_to_label(
-                    label_to_machine_id(second_machine)
-                )
+            first_machine = machine_id_to_label(label_to_machine_id(first_machine))
+            second_machine = machine_id_to_label(label_to_machine_id(second_machine))
+            if first_machine not in plant_machines:
+                first_machine = plant_machines[0]
+            if second_machine not in plant_machines:
+                second_machine = plant_machines[0]
 
             left = _side_from_cached_data(response["data"], first_machine, first_month)
             right = _side_from_cached_data(

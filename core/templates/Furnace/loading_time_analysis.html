@@ -21,6 +21,9 @@
                     <label for="machineFilter">Scanned Machine</label>
                     <select id="machineFilter">
                         <option value="ALL" selected>All</option>
+                        {% for machine in sqf_machines %}
+                        <option value="{{ machine }}">{{ machine }}</option>
+                        {% endfor %}
                     </select>
                 </div>
             </div>

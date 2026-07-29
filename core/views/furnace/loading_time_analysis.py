@@ -10,6 +10,9 @@ from django.shortcuts import render
 
 from core.mongo_connection import get_db_connection_machine
 
+from .dashboard import get_plant_sqf_labels
+from .utilization_calculator import label_to_machine_id, machine_id_to_label
+
 IST = timezone(timedelta(hours=5, minutes=30))
 MINUTES_PER_DAY = 1440.0
 HEAT_RED_PCT = 5.0
@@ -37,7 +40,13 @@ def _safe_datetime(value):
 
 
 def _normalize_machine(machine_name):
-    return (machine_name or "").strip().upper()
+    raw = (machine_name or "").strip()
+    if not raw:
+        return ""
+    upper = raw.upper()
+    if upper == "ALL":
+        return "ALL"
+    return machine_id_to_label(label_to_machine_id(upper))
 
 
 def _current_month_key_ist():
@@ -108,6 +117,10 @@ def _trend_tone(minutes, scale_max):
 
 
 def _machine_regex(machine):
+    mid = label_to_machine_id(machine)
+    if mid.startswith("SQF") and mid[3:].isdigit():
+        n = int(mid[3:])
+        return {"$regex": rf"^\s*SQF[-_]?0*{n}\s*$", "$options": "i"}
     return {"$regex": f"^\\s*{re.escape(machine)}\\s*$", "$options": "i"}
 
 
@@ -123,12 +136,14 @@ def _parse_payload(request):
 def loading_time_analysis(request):
     """Render loading time analysis page."""
     plant_code = get_plant_code(request)
+    plant_machines = get_plant_sqf_labels(plant_code) if plant_code else ["SQF-01"]
     return render(
         request,
         "Furnace/loading_time_analysis.html",
         {
             "plant_code": plant_code,
             "default_month": _current_month_key_ist(),
+            "sqf_machines": plant_machines,
         },
     )
 
@@ -342,15 +357,12 @@ def _build_heatmap(dates, machines, day_machine):
     return heatmap
 
 
-def _list_all_machines(collection, machines):
-    try:
-        distinct = collection.distinct("scanned_machine", maxTimeMS=8000)
-    except Exception:
-        distinct = []
-    return sorted(
-        set(machines)
-        | {_normalize_machine(m) for m in distinct if _normalize_machine(m)}
-    )
+def _list_all_machines(plant_code, machines):
+    """Plant machines only (not every historical distinct scanned_machine)."""
+    plant = get_plant_sqf_labels(plant_code) if plant_code else []
+    if not plant:
+        plant = sorted(set(machines)) if machines else ["SQF-01"]
+    return plant
 
 
 def furnace_loading_data(request):
@@ -366,6 +378,7 @@ def furnace_loading_data(request):
                 {"error": "heat_treatment collection missing"}, status=404
             )
         collection = db["heat_treatment"]
+        plant_machines = get_plant_sqf_labels(plant_code)
 
         payload = _parse_payload(request)
         month_key = (payload.get("month") or "").strip() or _current_month_key_ist()
@@ -381,7 +394,13 @@ def furnace_loading_data(request):
                 for d in docs
                 if _normalize_machine(d.get("scanned_machine"))
             }
+            & set(plant_machines)
         )
+        # Keep plant order for heatmap rows even when month has sparse data
+        if machine_filter == "ALL":
+            machines_in_month = [
+                m for m in plant_machines if m in machines_in_month
+            ] or [m for m in plant_machines]
         prior_by_machine = _fetch_prior_cycles(collection, machines_in_month, start_dt)
         by_machine = _group_cycles_by_machine(docs, prior_by_machine)
         day_machine, total_loading, month_cycle_count = _aggregate_day_machine(
@@ -390,13 +409,17 @@ def furnace_loading_data(request):
 
         machines = machines_in_month
         if machine_filter != "ALL" and machine_filter not in machines:
-            machines = [machine_filter] if month_cycle_count else []
+            machines = (
+                [machine_filter]
+                if machine_filter in plant_machines and month_cycle_count
+                else []
+            )
 
         dates = _active_date_span(day_machine, start_dt)
         rows = _build_detail_rows(dates, machines, day_machine)
         daily, scale_max = _build_daily_trend(dates, day_machine)
         heatmap = _build_heatmap(dates, machines, day_machine)
-        all_machines = _list_all_machines(collection, machines)
+        all_machines = _list_all_machines(plant_code, machines)
 
         return JsonResponse(
             {
