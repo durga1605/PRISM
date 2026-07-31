@@ -55,6 +55,7 @@
      class="d-none"
      data-url-filter="{% url 'qualityfeeder_filter' %}"
      data-url-approve="{% url 'approve_workorder' %}"
+     data-url-lookups="{% url 'qualityfeeder_lookups' %}"
      data-login-empno="{{ login_empno|default:request.session.employee_code|default:'' }}"></div>
 <script src="{% static 'internal/js/Quality/qualityfeeder.js' %}"></script>
 {% endblock page_scripts %}

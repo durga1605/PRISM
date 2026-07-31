@@ -9,7 +9,6 @@ import requests
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
-
 # from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from pymongo import errors as pymongo_errors

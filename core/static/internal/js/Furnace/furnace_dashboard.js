@@ -231,6 +231,22 @@ document.addEventListener("DOMContentLoaded", function () {
     return toNumber(value).toFixed(decimals);
   }
 
+  function formatWorkOrders(workOrders) {
+    if (!workOrders || !workOrders.length) return "-";
+    return workOrders
+      .map((wo) => {
+        if (wo && typeof wo === "object") {
+          const no = wo.workorder_no || wo.work_order || "";
+          const part = wo.part_no || wo.op_oldmaterial || "";
+          if (no && part) return `${no} - ${part}`;
+          return no || part || "";
+        }
+        return String(wo || "");
+      })
+      .filter(Boolean)
+      .join(", ");
+  }
+
   async function fetchData(options = {}) {
     const { showChartLoading = false, background = false } = options;
     const seq = ++dataSeq;
@@ -426,10 +442,7 @@ document.addEventListener("DOMContentLoaded", function () {
     setText("batch_start_time", batch.start_time || "-");
     setText("batch_end_time", batch.end_time || "-");
     setText("batch_details", batch.batch_details || "-");
-    setText(
-      "batch_work_orders",
-      (batch.work_orders || []).length ? batch.work_orders.join(", ") : "-",
-    );
+    setText("batch_work_orders", formatWorkOrders(batch.work_orders));
     setText(
       "batch_curr_temp",
       `${formatValue(

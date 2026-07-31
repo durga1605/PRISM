@@ -2,6 +2,7 @@
   const meta = document.getElementById("qualityfeeder-meta")?.dataset || {};
   const URL_FILTER = meta.urlFilter || "";
   const URL_APPROVE = meta.urlApprove || "";
+  const URL_LOOKUPS = meta.urlLookups || "";
   // Application login employee code only (never DB operator_id)
   let LOGIN_EMPNO = (meta.loginEmpno || "").trim();
 
@@ -28,6 +29,10 @@
     "QTU",
     "REWORK",
   ]);
+
+  const sapLookupsCache = {};
+  const lookupsInFlight = {};
+  const lookupsAttempted = {};
 
   function formatEmpno(raw) {
     const v = String(raw || "").trim();
@@ -93,10 +98,117 @@
     row.EMPNO = loginEmp || resolveLoginEmpno(trace);
     const rework = parseInt(row.REWORK, 10) || 0;
     row.REJECTION = String(Math.max(totalRejected - rework, 0));
-    if (!row.CFLAG) row.CFLAG = "S";
     if (!row.QTU) row.QTU = totalRejected > 0 ? "REJECTION" : "OK";
+    if (row.CFLAG == null || row.CFLAG === undefined) row.CFLAG = "";
 
     return row;
+  }
+
+  function isCflagFetchMode(data) {
+    return !(data.CFLAG || "").trim();
+  }
+
+  function shouldFetchSapLookups(data) {
+    if (!needsSapLookups(data)) return false;
+    return isCflagFetchMode(data);
+  }
+
+  function lookupCacheKey(data) {
+    return [
+      data.PLANT || data.sap_plant_code || "",
+      data.MATERIAL || data.material_code || "",
+      data.WONO || data.work_order || "",
+      data.QTU || "",
+    ].join("|");
+  }
+
+  function lookupValuesForField(data, field) {
+    const items = lookupItems(data, field);
+    if (!items.length) return null;
+    const values = {};
+    items.forEach(function (item) {
+      values[item.value] = item.label || item.value;
+    });
+    return values;
+  }
+
+  function needsSapLookups(data) {
+    const qtu = (data.QTU || "").toUpperCase();
+    return qtu === "REJECTION" || qtu === "REWORK";
+  }
+
+  function buildLookupPostData(data) {
+    return {
+      EMPNO: formatEmpno(LOGIN_EMPNO),
+      PLANT: data.PLANT || data.sap_plant_code || "",
+      LOCATION: data.LOCATION || "",
+      TYPE: data.TYPE || "",
+      PARTNO: data.PARTNO || "",
+      MATERIAL: data.MATERIAL || data.material_code || "",
+      WONO: data.WONO || data.work_order || "",
+      DATE: data.DATE || "",
+      MATERIAL_DESCRIPTION:
+        data.MATERIAL_DESCRIPTION || data.machine_description || "",
+      QUALITY: data.QUALITY || String(data.wo_qty || ""),
+      OKQTY: data.OKQTY || "",
+      QTU: data.QTU || "",
+      REJREW: data.REWORK || data.REJECTION || "0",
+      CFLAG: "",
+      DEF: "",
+      CAUSE: "",
+      REASON: "",
+    };
+  }
+
+  function fetchSapLookupsForRow(row, options) {
+    const opts = options || {};
+    const data = row.getData();
+    if (!shouldFetchSapLookups(data)) return Promise.resolve(null);
+
+    const key = lookupCacheKey(data);
+    if (Object.prototype.hasOwnProperty.call(sapLookupsCache, key)) {
+      lookupsAttempted[key] = true;
+      return Promise.resolve(sapLookupsCache[key]);
+    }
+    if (lookupsInFlight[key]) return lookupsInFlight[key];
+
+    lookupsInFlight[key] = $.ajax({
+      url: URL_LOOKUPS,
+      type: "POST",
+      data: buildLookupPostData(data),
+      dataType: "json",
+      timeout: 90000,
+      headers: { "X-CSRFToken": getCSRFToken() },
+    })
+      .then(function (resp) {
+        sapLookupsCache[key] = resp.lookups || {};
+        lookupsAttempted[key] = true;
+        reformatRowsForLookupKey(key);
+        return sapLookupsCache[key];
+      })
+      .catch(function (xhr) {
+        lookupsAttempted[key] = true;
+        const msg =
+          (xhr.responseJSON && xhr.responseJSON.error) ||
+          (xhr.statusText === "timeout"
+            ? "SAP lookup timed out."
+            : "Could not load DEF/CAUSE/REASON from SAP.");
+        if (!opts.silent && typeof Swal !== "undefined" && !Swal.isVisible()) {
+          Swal.fire({
+            icon: "warning",
+            title: "SAP lookup",
+            text: msg + " You can still type codes manually.",
+          });
+        }
+        sapLookupsCache[key] = {};
+        reformatRowsForLookupKey(key);
+        return sapLookupsCache[key];
+      })
+      .always(function () {
+        delete lookupsInFlight[key];
+      });
+
+    return lookupsInFlight[key];
   }
 
   function isRowEditable(data) {
@@ -139,6 +251,48 @@
     return `<span class="qf-readonly">${text}</span>`;
   }
 
+  function isLookupLoading(data) {
+    return !!lookupsInFlight[lookupCacheKey(data)];
+  }
+
+  function lookupItems(data, field) {
+    return (sapLookupsCache[lookupCacheKey(data)] || {})[field] || [];
+  }
+
+  function reformatRowsForLookupKey(key) {
+    table.getRows().forEach(function (row) {
+      if (lookupCacheKey(row.getData()) === key) {
+        row.reformat();
+      }
+    });
+  }
+
+  function lookupPlaceholder(data, field) {
+    if (!isCflagFetchMode(data)) {
+      return "Set CFLAG blank to load SAP list";
+    }
+    const key = lookupCacheKey(data);
+    if (isLookupLoading(data)) return "Loading SAP codes…";
+    if (!lookupsAttempted[key]) return "Click to load " + field;
+    const items = lookupItems(data, field);
+    if (items.length) return "Select " + field + " ▾";
+    return "Type " + field + " code";
+  }
+
+  function lookupFormatter(cell, field) {
+    const val = cell.getValue();
+    const text = val == null || val === "" ? "" : String(val);
+    const data = cell.getRow().getData();
+    if (!isRowEditable(data)) {
+      return readonlyFormatter(cell);
+    }
+    if (text) {
+      return `<span class="qf-editable" title="Click to change">${text}</span>`;
+    }
+    const hint = lookupPlaceholder(data, field);
+    return `<span class="qf-editable" title="Click to select">${hint ? `<em class="qf-placeholder">${hint}</em>` : ""}</span>`;
+  }
+
   function editableHintFormatter(cell) {
     const val = cell.getValue();
     const text = val == null || val === "" ? "" : String(val);
@@ -176,6 +330,58 @@
       }
     }
     return "qf-cell-locked";
+  }
+
+  function cflagFormatter(cell) {
+    const val = (cell.getValue() || "").trim();
+    const data = cell.getRow().getData();
+    if (!isRowEditable(data)) {
+      return readonlyFormatter(cell);
+    }
+    if (!val) {
+      return `<span class="qf-editable" title="Leave blank to fetch DEF/CAUSE/REASON from SAP"><em class="qf-placeholder">blank → fetch</em></span>`;
+    }
+    return `<span class="qf-editable" title="S = save to SAP">${val}</span>`;
+  }
+
+  function makeLookupCol(title, field, width) {
+    return {
+      title: title,
+      field: field,
+      width: width,
+      editor: function (cell) {
+        const items = lookupItems(cell.getRow().getData(), field);
+        return items.length ? "list" : "input";
+      },
+      editorParams: function (cell) {
+        const data = cell.getRow().getData();
+        const values = lookupValuesForField(data, field);
+        if (!values) return {};
+        return {
+          values: values,
+          autocomplete: true,
+          listOnEmpty: true,
+        };
+      },
+      editable: function (cell) {
+        return canEditField(cell, field);
+      },
+      formatter: function (cell) {
+        return lookupFormatter(cell, field);
+      },
+      cellClick: function (e, cell) {
+        if (!canEditField(cell, field)) return;
+        const row = cell.getRow();
+        if (!shouldFetchSapLookups(row.getData())) return;
+        const key = lookupCacheKey(row.getData());
+        if (Object.prototype.hasOwnProperty.call(sapLookupsCache, key)) return;
+        e.stopPropagation();
+        fetchSapLookupsForRow(row).always(function () {
+          cell.edit(true);
+        });
+      },
+      cssClass: "qf-col",
+    };
   }
 
   function makeTextCol(title, field, width, alwaysCheckEdit) {
@@ -287,10 +493,20 @@
           return readonlyFormatter(cell);
         },
       },
-      makeTextCol("DEF", "DEF", 100),
-      makeTextCol("CAUSE", "CAUSE", 100),
-      makeTextCol("REASON", "REASON", 140),
-      makeTextCol("CFLAG", "CFLAG", 80),
+      {
+        title: "CFLAG",
+        field: "CFLAG",
+        width: 110,
+        editor: "input",
+        editable: function (cell) {
+          return canEditField(cell, "CFLAG");
+        },
+        formatter: cflagFormatter,
+        cssClass: "qf-col",
+      },
+      makeLookupCol("DEF", "DEF", 120),
+      makeLookupCol("CAUSE", "CAUSE", 120),
+      makeLookupCol("REASON", "REASON", 160),
       {
         title: "Status",
         field: "status",
@@ -433,6 +649,19 @@
       const qtu = String(cell.getValue() || "").toUpperCase();
       if (qtu === "OK") {
         row.update({ DEF: "", CAUSE: "", REASON: "" });
+      } else if (shouldFetchSapLookups(row.getData())) {
+        fetchSapLookupsForRow(row);
+      }
+    }
+
+    if (field === "CFLAG") {
+      const key = lookupCacheKey(row.getData());
+      delete lookupsAttempted[key];
+      delete sapLookupsCache[key];
+      if (shouldFetchSapLookups(row.getData())) {
+        fetchSapLookupsForRow(row);
+      } else {
+        row.reformat();
       }
     }
 
@@ -474,7 +703,8 @@
     });
   }
 
-  function handleApprove(tabRow) {
+  function handleApprove(tabRow, options) {
+    const opts = options || {};
     const data = tabRow.getData();
     if (data.is_approved || data.status === "Approved") return;
 
@@ -488,8 +718,33 @@
       EMPNO: formatEmpno(LOGIN_EMPNO),
     });
     const latest = tabRow.getData();
-    if (!latest.CFLAG) latest.CFLAG = "S";
     latest.EMPNO = formatEmpno(LOGIN_EMPNO);
+
+    if (!opts.skipLookupFetch && shouldFetchSapLookups(latest)) {
+      const key = lookupCacheKey(latest);
+      if (!sapLookupsCache[key]) {
+        if (lookupsInFlight[key]) {
+          lookupsInFlight[key].always(function () {
+            handleApprove(tabRow, { skipLookupFetch: true });
+          });
+          return;
+        }
+        Swal.fire({
+          icon: "info",
+          title: "Loading SAP codes",
+          text: "Fetching DEF/CAUSE/REASON from SAP…",
+          allowOutsideClick: false,
+          didOpen: function () {
+            Swal.showLoading();
+          },
+        });
+        fetchSapLookupsForRow(tabRow).always(function () {
+          Swal.close();
+          handleApprove(tabRow, { skipLookupFetch: true });
+        });
+        return;
+      }
+    }
 
     const missing = validateRow(latest);
     if (missing.length) {
@@ -559,7 +814,7 @@
         DEF: latest.DEF || "",
         CAUSE: latest.CAUSE || "",
         REASON: latest.REASON || "",
-        CFLAG: latest.CFLAG || "S",
+        CFLAG: (latest.CFLAG || "").trim().toUpperCase() || "S",
       };
 
       $.ajax({

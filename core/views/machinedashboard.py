@@ -20,6 +20,8 @@ from core.mbd_cycle_utils import (
     mbd_aggregate_cycle_time_seconds,
     mbd_station_index_from_tag,
     mbd_value_to_seconds,
+    parse_hhmmss_to_seconds,
+    structured_doc_cycle_seconds,
 )
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
@@ -332,24 +334,7 @@ def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
 
 def _hhmmss_to_seconds(value):
     """Parse 'HH:MM:SS' (or H:MM:SS) duration string to integer seconds."""
-    if value is None:
-        return 0
-    if isinstance(value, (int, float)):
-        return int(value) if value > 0 else 0
-    text = str(value).strip()
-    if not text:
-        return 0
-    parts = text.split(":")
-    try:
-        if len(parts) == 3:
-            hours, minutes, seconds = (int(float(p)) for p in parts)
-            return max(0, hours * 3600 + minutes * 60 + seconds)
-        if len(parts) == 2:
-            minutes, seconds = (int(float(p)) for p in parts)
-            return max(0, minutes * 60 + seconds)
-        return max(0, int(float(text)))
-    except (TypeError, ValueError):
-        return 0
+    return parse_hhmmss_to_seconds(value)
 
 
 def _coerce_datetime(value):
@@ -442,24 +427,27 @@ def get_machine_data_map(db, machines, shift_start, shift_end):
             or alias_to_canon.get(_normalize_machine_code(key))
         )
 
-    # No Mongo $gte on timestamp — avoids aware/naive compare failures.
+    # Structured snapshots live in Mbd and/or machine_data (e.g. K-Palayam uses machine_data).
     try:
         limit = max(300, len(machine_list) * 100)
-
-        docs = list(
-            db["Mbd"]
-            .find({"machine_name": {"$in": machine_list}})
-            .sort("timestamp", -1)
-            .limit(limit)
-        )
-
-        if not docs:
-            docs = list(
-                db["machine_data"]
+        docs = []
+        collection_names = set(db.list_collection_names())
+        for coll_name in ("Mbd", "machine_data"):
+            if coll_name not in collection_names:
+                continue
+            batch = list(
+                db[coll_name]
                 .find({"machine_name": {"$in": machine_list}})
                 .sort("timestamp", -1)
                 .limit(limit)
             )
+            docs.extend(batch)
+
+        docs.sort(
+            key=lambda d: _as_comparable_utc(d.get("timestamp"))
+            or datetime.min.replace(tzinfo=timezone.utc),
+            reverse=True,
+        )
     except Exception:
         return {}
 
@@ -487,17 +475,7 @@ def get_machine_data_map(db, machines, shift_start, shift_end):
         except (TypeError, ValueError):
             ok_count = max(0, part_count - rejected)
 
-        cycle_seconds = _hhmmss_to_seconds(doc.get("machine_cycle_time"))
-        cycle_start = doc.get("cycle_start")
-        cycle_stop = doc.get("cycle_stop")
-        if (
-            isinstance(cycle_start, datetime)
-            and isinstance(cycle_stop, datetime)
-            and cycle_stop > cycle_start
-        ):
-            delta = int((cycle_stop - cycle_start).total_seconds())
-            if 1 <= delta <= 3600:
-                cycle_seconds = delta
+        cycle_seconds = structured_doc_cycle_seconds(doc)
 
         if part_count <= 0 and cycle_seconds <= 0:
             continue

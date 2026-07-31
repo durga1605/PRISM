@@ -193,6 +193,11 @@ Dashboard_OEEproject = [
         name="approve_workorder",
     ),
     path(
+        "qualityfeeder/lookups/",
+        qualityfeeder.qualityfeeder_lookups,
+        name="qualityfeeder_lookups",
+    ),
+    path(
         "setup-inspection-report/",
         setup_inspection.setup_inspection_report,
         name="setup_inspection_report",

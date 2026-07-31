@@ -35,6 +35,8 @@ from core.mongo_connection import get_db_connection_machine
 from core.plants import PLANT_NAMES, get_plant_display
 from core.views.mainviews import mongo_login_required, resolve_plant_code
 
+from .dashboard import get_cached_sqf_machine_ids
+
 IST = timezone(timedelta(hours=5, minutes=30))
 DEFAULT_PAGE_SIZE = 50
 MAX_EXPORT_ROWS = 5000
@@ -179,11 +181,21 @@ def _sqf_number_from_topic(topic):
     return int(match.group(1)) if match else None
 
 
-def _discover_sqf_furnaces(db):
-    """
-    Discover SQF units from sqf_data topics/tags.
-    Fall back to heat_treatment only when OPC yields none.
-    """
+def _discover_sqf_furnaces(db, plant_code=None):
+    """Plant SQF furnace numbers — shared discovery with furnace dashboards."""
+    if plant_code:
+        try:
+            return [
+                int(mid[3:])
+                for mid in get_cached_sqf_machine_ids(plant_code)
+                if re.fullmatch(r"SQF\d+", mid)
+            ]
+        except Exception:
+            log_traceability(
+                f"Error discovering SQF furnaces for plant {plant_code}: "
+                f"{traceback.format_exc()}"
+            )
+
     numbers = set()
     sqf_col = _get_sqf_collection(db)
 
@@ -254,7 +266,7 @@ def _furnace_options_for_plant(plant_code):
     if plant_code:
         try:
             db = get_db_connection_machine(plant_code)
-            numbers = _discover_sqf_furnaces(db)
+            numbers = _discover_sqf_furnaces(db, plant_code=plant_code)
         except Exception:
             log_traceability(
                 f"Error discovering SQF furnaces for plant {plant_code}: {traceback.format_exc()}"

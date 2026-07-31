@@ -22,11 +22,26 @@ document.addEventListener("DOMContentLoaded", () => {
     return Number.isFinite(n) ? n : fallback;
   };
 
+  function formatWorkOrders(workOrders) {
+    if (!workOrders || !workOrders.length) return "-";
+    return workOrders
+      .map((wo) => {
+        if (wo && typeof wo === "object") {
+          const no = wo.workorder_no || wo.work_order || "";
+          const part = wo.part_no || wo.op_oldmaterial || "";
+          if (no && part) return `${no} - ${part}`;
+          return no || part || "";
+        }
+        return String(wo || "");
+      })
+      .filter(Boolean)
+      .join(", ");
+  }
+
   function rowHtml(row) {
     const statusClass = row.status === "RED" ? "pill-red" : "pill-green";
     const violated = (row.violated_kpis || []).join(", ") || "-";
-    const workOrders =
-      (row.work_orders || []).filter(Boolean).join(", ") || "-";
+    const workOrders = formatWorkOrders(row.work_orders);
     return `
                 <tr>
                     <td>${row.charge_no || "-"}</td>

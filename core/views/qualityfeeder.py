@@ -2,6 +2,7 @@
 
 import calendar
 import logging
+import re
 import traceback
 from datetime import date, datetime
 
@@ -15,7 +16,7 @@ from core.utility.log import log_traceability
 
 logger = logging.getLogger(__name__)
 
-# Exact SAP INPUT field names for ZBAPI_QUALITY_FEEDER_OT (from SAP entry sheet).
+# UI / Mongo field names for ZBAPI_QUALITY_FEEDER_OT row (passed inside SAP table param).
 # Tuple: sap_name, db_fallback_keys, always_editable, always_required
 SAP_QUALITY_FIELD_SPECS = [
     ("EMPNO", [], False, True),  # AMS login only — never from DB
@@ -193,9 +194,10 @@ def _build_sap_fields(doc, session_empno=""):
         elif sap_name == "QTU" and not value:
             value = _default_qtu(doc)
             editable = True
-        elif sap_name == "CFLAG" and not value:
-            value = "S"
-            editable = True
+        elif sap_name == "CFLAG":
+            # Blank = fetch DEF/CAUSE/REASON from SAP; S = save on Approval
+            value = value or ""
+            editable = (doc.get("status") or "").strip() != "Approved"
         else:
             editable = always_edit or not value
 
@@ -489,17 +491,254 @@ def post_to_sap_prodent_ot(
         return {"status": False, "message": str(exc)}
 
 
+# ZBAPI_PRODENT_OT uses INPUT2; quality feeder FM uses a sibling table import.
+_QUALITY_FEEDER_TABLE_CANDIDATES = (
+    "INPUT1",
+    "INPUT3",
+    "IT_INPUT",
+    "T_INPUT",
+    "INPUT",
+)
+_QUALITY_FEEDER_TABLE_PARAM = None
+
+
+def _quality_feeder_row(sap_row):
+    """One quality-feeder row (EMPNO, PLANT, CFLAG, …) for the SAP table import."""
+    return {name: str(sap_row.get(name) or "") for name in SAP_QUALITY_ALL_FIELDS}
+
+
+def _call_quality_feeder_bapi(sap_row):
+    """
+    Call ZBAPI_QUALITY_FEEDER_OT with the row wrapped in a table parameter.
+
+    Flat RFC params are invalid (EMPNO/INPUT not found). Same pattern as PRODENT INPUT2.
+    """
+    global _QUALITY_FEEDER_TABLE_PARAM  # pylint: disable=global-statement
+
+    row = _quality_feeder_row(sap_row)
+    candidates = []
+    if _QUALITY_FEEDER_TABLE_PARAM:
+        candidates.append(_QUALITY_FEEDER_TABLE_PARAM)
+    for name in _QUALITY_FEEDER_TABLE_CANDIDATES:
+        if name not in candidates:
+            candidates.append(name)
+
+    last_response = None
+    last_error = "SAP call failed"
+    for table_name in candidates:
+        payload = {table_name: [row]}
+        logger.debug(
+            "SAP payload for ZBAPI_QUALITY_FEEDER_OT (%s): %s", table_name, payload
+        )
+        response = call_bapi("ZBAPI_QUALITY_FEEDER_OT", payload)
+        last_response = response
+        if response and response.get("status"):
+            _QUALITY_FEEDER_TABLE_PARAM = table_name
+            return response
+
+        last_error = _sap_call_error(response, "SAP call failed")
+        if "not found" not in last_error.lower():
+            break
+
+    return last_response
+
+
+def _sap_call_error(response, default="SAP call failed"):
+    """Short user-facing message from call_bapi failure payload."""
+    data = response.get("data") if isinstance(response, dict) else None
+    if not isinstance(data, str):
+        return default
+    match = re.search(r"message=([^,\[]+)", data)
+    if match:
+        return match.group(1).strip()
+    if "RFC_INVALID_PARAMETER" in data:
+        return "SAP parameter mismatch — contact support with BAPI field list."
+    return data[:300] if len(data) > 300 else data
+
+
+def _table_codes(table_rows, code_keys):
+    """Normalize SAP table rows to {value, label} dropdown entries."""
+    items = []
+    for row in table_rows or []:
+        if not isinstance(row, dict):
+            continue
+        code = ""
+        for key in code_keys:
+            val = row.get(key)
+            if val not in (None, ""):
+                code = str(val).strip()
+                break
+        if not code:
+            continue
+        text = ""
+        for key in (
+            "TEXT",
+            "DESCRIPTION",
+            "DESC",
+            "DEF_TEXT",
+            "CAUSE_TEXT",
+            "REASON_TEXT",
+            "REASON_DESC",
+        ):
+            val = row.get(key)
+            if val not in (None, ""):
+                text = str(val).strip()
+                break
+        label = f"{code} - {text}" if text else code
+        items.append({"value": code, "label": label})
+
+    seen = set()
+    deduped = []
+    for item in items:
+        if item["value"] in seen:
+            continue
+        seen.add(item["value"])
+        deduped.append(item)
+    return deduped
+
+
+def _pick_sap_table(sap_data, *names):
+    """Return first non-empty list table from a SAP BAPI response."""
+    if not isinstance(sap_data, dict):
+        return []
+    for name in names:
+        val = sap_data.get(name)
+        if isinstance(val, list) and val:
+            return val
+    return []
+
+
+def _scan_response_lists(sap_data, code_field_names):
+    """Scan every list in the BAPI response for rows that look like code tables."""
+    if not isinstance(sap_data, dict):
+        return []
+    code_names_upper = {n.upper() for n in code_field_names}
+    merged = []
+    for val in sap_data.values():
+        if not isinstance(val, list) or not val:
+            continue
+        first = val[0]
+        if not isinstance(first, dict):
+            continue
+        row_keys = {str(k).upper() for k in first.keys()}
+        if row_keys & code_names_upper:
+            merged.extend(_table_codes(val, code_field_names))
+    return merged
+
+
+def _parse_sap_quality_lookups(sap_data):
+    """Extract DEF / CAUSE / REASON lists from ZBAPI_QUALITY_FEEDER_OT fetch mode."""
+    lookups = {
+        "DEF": _table_codes(
+            _pick_sap_table(
+                sap_data,
+                "IT_DEF",
+                "ET_DEF",
+                "DEF",
+                "IT_DEFECT",
+                "T_DEF",
+                "OT_DEF",
+                "DEF_LIST",
+            ),
+            ("DEF", "CODE", "DEFECT", "DEFECT_CODE", "FEGRP", "FCODE"),
+        ),
+        "CAUSE": _table_codes(
+            _pick_sap_table(
+                sap_data,
+                "IT_CAUSE",
+                "ET_CAUSE",
+                "CAUSE",
+                "IT_CAUS",
+                "T_CAUSE",
+                "OT_CAUSE",
+                "CAUSE_LIST",
+            ),
+            ("CAUSE", "CAUS", "CODE", "CAUSE_CODE", "FENUM"),
+        ),
+        "REASON": _table_codes(
+            _pick_sap_table(
+                sap_data,
+                "IT_REASON",
+                "ET_REASON",
+                "REASON",
+                "T_REASON",
+                "OT_REASON",
+                "REASON_LIST",
+            ),
+            ("REASON", "CODE", "REASON_CODE", "GRUND"),
+        ),
+    }
+    for field, code_keys in (
+        ("DEF", ("DEF", "CODE", "DEFECT", "DEFECT_CODE", "FEGRP", "FCODE")),
+        ("CAUSE", ("CAUSE", "CAUS", "CODE", "CAUSE_CODE", "FENUM")),
+        ("REASON", ("REASON", "CODE", "REASON_CODE", "GRUND")),
+    ):
+        if lookups[field]:
+            continue
+        val = sap_data.get(field)
+        if isinstance(val, list) and val:
+            lookups[field] = _table_codes(val, code_keys)
+        if not lookups[field]:
+            lookups[field] = _scan_response_lists(sap_data, code_keys)
+    return lookups
+
+
+def fetch_sap_quality_lookups(sap_context):
+    """
+    Fetch DEF/CAUSE/REASON from SAP (CFLAG blank per SAP entry sheet).
+    """
+    try:
+        row = {name: (sap_context.get(name) or "") for name in SAP_QUALITY_ALL_FIELDS}
+        row["CFLAG"] = ""
+        row["DEF"] = ""
+        row["CAUSE"] = ""
+        row["REASON"] = ""
+
+        response = _call_quality_feeder_bapi(row)
+
+        if not response or not response.get("status"):
+            return None, _sap_call_error(response, "SAP lookup call failed")
+
+        sap_data = response.get("data", {})
+        if not isinstance(sap_data, dict):
+            return None, "Invalid SAP lookup response"
+
+        sap_return = sap_data.get("RETURN", {})
+        if isinstance(sap_return, dict) and sap_return.get("TYPE") == "E":
+            return None, sap_return.get("MESSAGE") or "SAP lookup error"
+
+        lookups = _parse_sap_quality_lookups(sap_data)
+        if not any(lookups.values()):
+            keys = list(sap_data.keys()) if isinstance(sap_data, dict) else []
+            logger.warning(
+                "SAP quality lookup returned no codes; response keys: %s", keys
+            )
+            hint = ", ".join(keys[:15]) if keys else "none"
+            return None, (
+                "SAP returned no DEF/CAUSE/REASON codes "
+                f"(response keys: {hint}). Type codes manually."
+            )
+
+        return lookups, None
+
+    except Exception as exc:
+        logging.exception("SAP quality feeder lookup failed")
+        return None, str(exc)
+
+
 def post_to_sap_quality_feeder_ot(sap_input):
     """Post QA disposition to SAP using ZBAPI_QUALITY_FEEDER_OT."""
     try:
         row = {name: (sap_input.get(name) or "") for name in SAP_QUALITY_ALL_FIELDS}
-        payload = {"INPUT": [row]}
-
-        logger.debug("SAP payload for ZBAPI_QUALITY_FEEDER_OT: %s", payload)
-        response = call_bapi("ZBAPI_QUALITY_FEEDER_OT", payload)
+        if not row.get("CFLAG"):
+            row["CFLAG"] = "S"
+        response = _call_quality_feeder_bapi(row)
 
         if not response or "data" not in response:
-            return {"status": False, "message": "No response from SAP"}
+            return {
+                "status": False,
+                "message": _sap_call_error(response, "No response from SAP"),
+            }
 
         sap_data = response.get("data", {})
         sap_return = sap_data.get("RETURN", {})
@@ -568,6 +807,44 @@ def quality_feeder(request):
             "login_empno": _format_operator_no(session_empno),
         },
     )
+
+
+def qualityfeeder_lookups(request):
+    """Fetch DEF/CAUSE/REASON from SAP (CFLAG blank)."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Invalid request"}, status=400)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse(
+            {"error": "Your session has expired. Please log in again."},
+            status=400,
+        )
+
+    sap_context = {}
+    for field_name in SAP_QUALITY_FIELD_SPECS:
+        name = field_name[0]
+        sap_context[name] = (request.POST.get(name) or "").strip()
+    sap_context["EMPNO"] = _format_operator_no(_session_login_empno(request))
+    sap_context["REJREW"] = (request.POST.get("REJREW") or "").strip()
+    # Blank CFLAG triggers SAP fetch mode for DEF/CAUSE/REASON lists.
+    sap_context["CFLAG"] = ""
+    sap_context["DEF"] = ""
+    sap_context["CAUSE"] = ""
+    sap_context["REASON"] = ""
+
+    qtu = (sap_context.get("QTU") or "").strip().upper()
+    if qtu not in ("REJECTION", "REWORK"):
+        return JsonResponse(
+            {"error": "DEF/CAUSE/REASON are only required for REJECTION or REWORK"},
+            status=400,
+        )
+
+    lookups, error = fetch_sap_quality_lookups(sap_context)
+    if error:
+        return JsonResponse({"error": error}, status=400)
+
+    return JsonResponse({"lookups": lookups})
 
 
 def qualityfeeder_filter(request):

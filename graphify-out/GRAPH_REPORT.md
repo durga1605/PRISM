@@ -1,16 +1,16 @@
-# Graph Report - Prism  (2026-07-29)
+# Graph Report - Prism  (2026-07-31)
 
 ## Corpus Check
-- 475 files · ~3,076,668 words
+- 475 files · ~3,079,028 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 33398 nodes · 82640 edges · 872 communities (630 shown, 242 thin omitted)
+- 33451 nodes · 82757 edges · 874 communities (622 shown, 252 thin omitted)
 - Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 3316 edges (avg confidence: 0.61)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `788c9c8c`
+- Built from commit: `849caf10`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -561,7 +561,7 @@
 - circle-progress.js
 - tJ
 - rs
-- Keybindings
+- ModuleBinder
 - PositionCache
 - ElementScrollController
 - ElementScrollController
@@ -574,9 +574,9 @@
 - user_account_setting.js
 - email_config.js
 - Je
-- prepackingreport.js
+- ue
 - Format
-- Keybindings
+- Command
 - send_bits
 - send_bits
 - Theme
@@ -588,12 +588,14 @@
 - AutoScroller
 - moment/main.js
 - moment/main.esm.js
+- Command
 - callbackified
 - bootstrap/README.md
 - e
 - ppc_blankreq.js
 - oeereport.js
 - core/README.md
+- Command
 - daygrid/README.md
 - GridCalculator
 - GridCalculator
@@ -640,6 +642,7 @@
 - loading.js
 - EventSourceApi
 - OptionsManager
+- ts
 - DayGridFillRenderer
 - DayGridFillRenderer
 - SimpleDayGridEventRenderer
@@ -655,8 +658,10 @@
 - charge_analysis.js
 - utility.py
 - luxon/README.md
+- Command
 - frame
 - frame
+- clipPolygon
 - moment/README.md
 - moment-timezone/README.md
 - rrule/README.md
@@ -704,15 +709,12 @@
 - pylint_docstrings.sh
 - emit_patch_navbar.py
 - extract_user_account_setting.py
-- assemblyreport.py
-- InternalEncoder
-- callbackified
-- onFocusBlur
-- machinedashboard.js
-- UnselectAuto
 - InternalDecoder
+- assemblyreport.py
+- EventSourceApi
+- Splitter
+- UnselectAuto
 - InternalDecoderCesu8
-- PrependBOMWrapper
 - Utf16Encoder
 
 ## God Nodes (most connected - your core abstractions)
@@ -730,10 +732,10 @@
 ## Surprising Connections (you probably didn't know these)
 - `ce()` --indirect_call--> `i()`  [INFERRED]
   core/static/assets/js/plugins/fslightbox.js → core/static/assets/js/plugins/prism.mini.js
+- `o()` --indirect_call--> `l()`  [INFERRED]
+  core/static/assets/js/plugins/prism.mini.js → core/static/assets/js/plugins/jquery-3.6.0.min1.js
 - `li()` --indirect_call--> `G()`  [INFERRED]
   core/static/assets/plugin/js/highcharts/chart.umd.min.js → core/static/assets/plugin/js/highcharts/exporting.js
-- `c()` --indirect_call--> `mn()`  [INFERRED]
-  core/static/assets/vendor/lodash/lodash.min.js → core/static/assets/vendor/Leaflet/leaflet.js
 - `getJsonData()` --indirect_call--> `e()`  [INFERRED]
   core/static/internal/js/Dashboard/wipdashboard.js → core/static/internal/js/filedownload/html2pdf.bundle.min.js
 - `getJsonDataSimple()` --indirect_call--> `e()`  [INFERRED]
@@ -742,111 +744,111 @@
 ## Import Cycles
 - None detected.
 
-## Communities (872 total, 242 thin omitted)
+## Communities (874 total, 252 thin omitted)
 
 ### Community 0 - "datatables.js"
 Cohesion: 0.01
-Nodes (291): $43d7963e56408b24$export$3c52dd84024ae72c(), $43d7963e56408b24$export$410364bbb673ddbc(), $43d7963e56408b24$export$52c8ea63abd07594(), $43d7963e56408b24$export$727d9dbc4fbb948f(), $43d7963e56408b24$export$7b6804e8df61fcf5(), $43d7963e56408b24$export$92f6187db8ca6d26(), $43d7963e56408b24$export$941569448d136665(), $43d7963e56408b24$export$a11bdcffe109e74b() (+283 more)
+Nodes (303): $43d7963e56408b24$export$3c52dd84024ae72c(), $43d7963e56408b24$export$410364bbb673ddbc(), $43d7963e56408b24$export$52c8ea63abd07594(), $43d7963e56408b24$export$727d9dbc4fbb948f(), $43d7963e56408b24$export$7b6804e8df61fcf5(), $43d7963e56408b24$export$92f6187db8ca6d26(), $43d7963e56408b24$export$941569448d136665(), $43d7963e56408b24$export$a11bdcffe109e74b() (+295 more)
 
 ### Community 1 - "DataTables/datatables.min.js"
 Cohesion: 0.01
-Nodes (95): _addListener(), arrayClone(), asciiSlice(), base64Slice(), bi_reverse(), boundsError(), build_tree(), checkBoxedPrimitive() (+87 more)
+Nodes (112): $43d7963e56408b24$export$3c52dd84024ae72c(), $43d7963e56408b24$export$410364bbb673ddbc(), $43d7963e56408b24$export$52c8ea63abd07594(), $43d7963e56408b24$export$727d9dbc4fbb948f(), $43d7963e56408b24$export$7b6804e8df61fcf5(), $43d7963e56408b24$export$a11bdcffe109e74b(), $43d7963e56408b24$export$a5b49f4dc6a07d2c(), $43d7963e56408b24$export$aebd617640818cda() (+104 more)
 
 ### Community 2 - "plugins/datatables.min.js"
 Cohesion: 0.01
-Nodes (135): $43d7963e56408b24$export$3c52dd84024ae72c(), $43d7963e56408b24$export$410364bbb673ddbc(), $43d7963e56408b24$export$52c8ea63abd07594(), $43d7963e56408b24$export$727d9dbc4fbb948f(), $43d7963e56408b24$export$7b6804e8df61fcf5(), $43d7963e56408b24$export$a11bdcffe109e74b(), $43d7963e56408b24$export$a5b49f4dc6a07d2c(), $43d7963e56408b24$export$aebd617640818cda() (+127 more)
+Nodes (137): $43d7963e56408b24$export$3c52dd84024ae72c(), $43d7963e56408b24$export$410364bbb673ddbc(), $43d7963e56408b24$export$52c8ea63abd07594(), $43d7963e56408b24$export$727d9dbc4fbb948f(), $43d7963e56408b24$export$7b6804e8df61fcf5(), $43d7963e56408b24$export$a11bdcffe109e74b(), $43d7963e56408b24$export$a5b49f4dc6a07d2c(), $43d7963e56408b24$export$aebd617640818cda() (+129 more)
 
 ### Community 3 - "get_db_connection_machine"
 Cohesion: 0.01
-Nodes (232): block_if_readonly_view(), Deny entire view in cross-plant read-only mode., Command, BaseCommand, Backfill WIP planned qty from pre_packing counts., Management command to fix WIP planned_qty fields., Package/module `core.management.commands.update_planning_months`., get_db_connection_machine() (+224 more)
+Nodes (212): block_if_readonly_view(), Block writes when user is viewing another plant., JSON or redirect response for cross-plant write denial., Deny entire view in cross-plant read-only mode., Allow GET/HEAD; block mutating methods in cross-plant read-only mode., readonly_denied_response(), require_home_plant_write(), _wants_json() (+204 more)
 
 ### Community 4 - "plugin/js/tabulator.min.js"
 Cohesion: 0.02
-Nodes (185): activeSheetFunc(), _addPlaceholder(), addRange(), addRangeFromComponent(), addSheet(), addTreeChildRow(), adjustForScrollbar(), ae (+177 more)
+Nodes (201): activeSheetFunc(), _addPlaceholder(), addRange(), addRangeFromComponent(), addSheet(), addTreeChildRow(), adjustForScrollbar(), ae (+193 more)
 
 ### Community 5 - "core/main.d.ts"
 Cohesion: 0.01
-Nodes (219): Action, AllowFunc, BusinessHoursInput, ButtonIconsInput, ButtonTextCompoundInput, CalendarComponentProps, CalendarInteraction, CalendarInteractionClass (+211 more)
+Nodes (218): Action, AllowFunc, BusinessHoursInput, ButtonIconsInput, ButtonTextCompoundInput, CalendarComponentProps, CalendarInteraction, CalendarInteractionClass (+210 more)
 
 ### Community 6 - "plugin/js/tabulator.js"
 Cohesion: 0.02
-Nodes (107): adaptable(), _addPlaceholder(), _ajaxRequest(), array$2(), _bindInputEvents(), _buildItem(), _buildList(), _cancel() (+99 more)
+Nodes (100): _addPlaceholder(), _ajaxRequest(), array$2(), BasicHorizontal, _bindInputEvents(), _buildItem(), _buildList(), _cancel() (+92 more)
 
 ### Community 7 - ".getElement"
-Cohesion: 0.02
-Nodes (9): CalcComponent, ColumnComponent, _escapeCheck(), register(), RowComponent, Sheet, tableDestroyed(), Tabulator (+1 more)
+Cohesion: 0.03
+Nodes (4): ModuleBinder, ResizeRows, Row, Tabulator
 
 ### Community 8 - ".on"
 Cohesion: 0.03
-Nodes (45): getColor(), style(), ajaxExtend(), _api_scope(), _buttonSourced(), cellRange(), checkboxClass(), cloneCopyEvent() (+37 more)
+Nodes (42): getColor(), style(), ajaxExtend(), _api_scope(), _buttonSourced(), cellRange(), checkboxClass(), clear() (+34 more)
 
 ### Community 9 - ".dispatch"
-Cohesion: 0.04
-Nodes (4): Column, OptionsList, ResizeColumns, ResizeRows
+Cohesion: 0.02
+Nodes (7): Cell, Column, ColumnManager, fitDataStretch(), OptionsList, ResizeTable, RowManager
 
 ### Community 10 - "tabulator/js/tabulator.min.js"
 Cohesion: 0.02
-Nodes (104): adaptable(), _addPlaceholder(), _ajaxRequest(), array$2(), _bindInputEvents(), _buildItem(), _buildList(), _cancel() (+96 more)
+Nodes (109): adaptable(), _addPlaceholder(), _ajaxRequest(), Alert, array$2(), _bindInputEvents(), _buildItem(), _buildList() (+101 more)
 
 ### Community 11 - "core/main.js"
 Cohesion: 0.02
-Nodes (133): addEvent(), addSources(), allowContextMenu(), allowSelection(), applyMutationToRelated(), buildDateEnv$1(), buildLocale(), buildNativeFormattingFunc() (+125 more)
+Nodes (139): addEvent(), addSources(), allowContextMenu(), allowSelection(), applyMutationToEventDef(), applyMutationToEventStore(), applyMutationToRelated(), buildDateEnv$1() (+131 more)
 
 ### Community 12 - ".getElement"
-Cohesion: 0.03
-Nodes (11): adaptable$1(), BasicHorizontal, BasicVertical, Comms, Edit, FrozenRows, MoveColumns, MoveRows (+3 more)
+Cohesion: 0.06
+Nodes (4): BasicVertical, PseudoRow, Renderer, VirtualDomVertical
 
 ### Community 13 - "e"
 Cohesion: 0.02
-Nodes (4): c(), dt, e, t
+Nodes (4): c(), e, ot, t
 
 ### Community 14 - ".dispatch"
-Cohesion: 0.02
-Nodes (9): Cell, Column, ColumnManager, fitColumns(), fitData(), fitDataGeneral(), fitDataStretch(), OptionsList (+1 more)
+Cohesion: 0.03
+Nodes (4): Cell, ColumnManager, ResizeTable, RowManager
 
 ### Community 15 - "tabulator/js/tabulator_esm.mjs"
-Cohesion: 0.02
-Nodes (102): adaptable(), _addPlaceholder(), _ajaxRequest(), array$2(), _bindInputEvents(), _buildItem(), _buildList(), _cancel() (+94 more)
+Cohesion: 0.03
+Nodes (101): _addPlaceholder(), _ajaxRequest(), array$2(), _bindInputEvents(), _buildItem(), _buildList(), _cancel(), _checkContainerIsParent() (+93 more)
 
 ### Community 16 - "core/main.esm.js"
 Cohesion: 0.02
-Nodes (131): addEvent(), addSources(), allConstraintsPass(), allowContextMenu(), allowSelection(), applyMutationToEventDef(), applyMutationToEventStore(), applyMutationToRelated() (+123 more)
+Nodes (131): addEvent(), addSources(), allowContextMenu(), allowSelection(), applyMutationToEventDef(), applyMutationToEventStore(), applyMutationToRelated(), buildLocale() (+123 more)
 
 ### Community 17 - "Tabulator"
 Cohesion: 0.02
-Nodes (8): CalcComponent, CellComponent, ColumnComponent, GroupComponent, RangeComponent, register(), RowComponent, Tabulator
+Nodes (11): adaptable(), adaptable$1(), CalcComponent, CellComponent, ColumnComponent, Edit, Format, GroupComponent (+3 more)
 
 ### Community 18 - "e"
 Cohesion: 0.03
 Nodes (9): extendModule(), gt, mt, nt, registerModule(), rt(), s, te (+1 more)
 
 ### Community 20 - "tabulator/js/tabulator.js"
-Cohesion: 0.02
-Nodes (105): adaptable(), _addPlaceholder(), _ajaxRequest(), array$2(), _bindInputEvents(), _buildItem(), _buildList(), _cancel() (+97 more)
+Cohesion: 0.03
+Nodes (97): _addPlaceholder(), _ajaxRequest(), array$2(), _bindInputEvents(), _buildItem(), _buildList(), _cancel(), _checkContainerIsParent() (+89 more)
 
 ### Community 21 - "reports.py"
-Cohesion: 0.04
-Nodes (146): _build_payload(), daily_dashboard_api(), daily_dashboard_page(), _fmt_hhmm_hrs(), _fmt_hm_from_mins(), _machine_label(), _mins_label(), _parse_date() (+138 more)
+Cohesion: 0.05
+Nodes (112): mongo_login_required(), Decorator to require login for MongoDB-based views., _build_payload(), daily_dashboard_api(), daily_dashboard_page(), _fmt_hhmm_hrs(), _fmt_hm_from_mins(), _machine_label() (+104 more)
 
 ### Community 22 - ".getElement"
-Cohesion: 0.03
-Nodes (24): array$2(), BasicVertical, color(), Comms, FooterManager, handle(), json$1(), link() (+16 more)
+Cohesion: 0.05
+Nodes (4): BasicVertical, PseudoRow, Renderer, VirtualDomVertical
 
 ### Community 23 - ".getComponent"
 Cohesion: 0.03
-Nodes (6): CalcComponent, ColumnComponent, register(), RowComponent, Tabulator, Validate
+Nodes (7): ComponentFunctionBinder, DataLoader, DependencyRegistry, Import, ModuleBinder, register(), Tabulator
 
 ### Community 24 - ".getElement"
 Cohesion: 0.03
-Nodes (24): array$2(), BasicVertical, color(), Comms, FooterManager, handle(), json$1(), link() (+16 more)
+Nodes (8): BasicVertical, FooterManager, FrozenRows, MoveColumns, MoveRows, PseudoRow, Renderer, VirtualDomVertical
 
 ### Community 25 - ".getComponent"
 Cohesion: 0.03
-Nodes (9): adaptable(), adaptable$1(), CalcComponent, Edit, Format, History, ResizeRows, RowComponent (+1 more)
+Nodes (9): ColumnComponent, Comms, History, ResizeRows, ResizeTable, RowComponent, Sheet, Validate (+1 more)
 
 ### Community 26 - "machinedashboard.py"
-Cohesion: 0.02
-Nodes (125): Command, Command, BaseCommand, Management command to save night-segment daywise OEE., Save night (00:00–07:55 IST) OEE segment and full summary., BaseCommand, Management command to save daywise OEE., Save day and optional night OEE segments for a business day. (+117 more)
+Cohesion: 0.01
+Nodes (305): detect_header_row(), detect_planning_sheet(), find_matching_column(), normalize_column_name(), parse_planning_data(), parse_planning_file(), Any, DataFrame (+297 more)
 
 ### Community 27 - ".getElement"
 Cohesion: 0.04
@@ -854,27 +856,27 @@ Nodes (7): ae, de, deregister(), qe, receive(), vt, ye
 
 ### Community 28 - ".getElement"
 Cohesion: 0.03
-Nodes (18): _bindMouseMove(), bindTouchEvents(), c, checkBasicModeGroupHeaderWidth(), cleanup(), detachRow(), endMove(), generateCollapsedRowContent() (+10 more)
+Nodes (25): _bindMouseMove(), bindTouchEvents(), c, calcGuidePosition(), _calcSpace(), checkBasicModeGroupHeaderWidth(), _checkResizability(), cleanup() (+17 more)
 
 ### Community 29 - ".dispatch"
 Cohesion: 0.02
-Nodes (11): Cell, Column, ColumnManager, fitColumns(), fitData(), fitDataGeneral(), fitDataStretch(), Layout (+3 more)
+Nodes (6): Column, ColumnComponent, ColumnManager, fitDataStretch(), ResizeRows, Sheet
 
 ### Community 30 - ".dispatchExternal"
 Cohesion: 0.03
 Nodes (4): Cell, ColumnManager, ResizeTable, RowManager
 
 ### Community 31 - ".dispatch"
-Cohesion: 0.04
-Nodes (4): Column, Layout, OptionsList, ResizeColumns
+Cohesion: 0.03
+Nodes (3): Column, ColumnManager, OptionsList
 
 ### Community 32 - "e"
 Cohesion: 0.03
-Nodes (4): c(), Ce, e, t
+Nodes (4): c(), e, ot, t
 
 ### Community 33 - "core/role_module_settings.py"
-Cohesion: 0.04
-Nodes (115): another_context(), custom_context(), employee_name(), nav_modules(), plant_code(), Custom context processors for Django templates., Example custom context processor.     Returns a dictionary to be added to the t, Another example context processor. (+107 more)
+Cohesion: 0.03
+Nodes (127): another_context(), custom_context(), employee_name(), nav_modules(), plant_code(), Custom context processors for Django templates., Example custom context processor.     Returns a dictionary to be added to the t, Another example context processor. (+119 more)
 
 ### Community 34 - "Group"
 Cohesion: 0.13
@@ -889,96 +891,96 @@ Cohesion: 0.03
 Nodes (8): FrozenColumns, json$2(), jsonLines(), range(), ReactiveData, SelectRange, tickCross$1(), toggle()
 
 ### Community 37 - ".dispatchExternal"
-Cohesion: 0.03
-Nodes (9): a(), ae, child(), hideOnBlur(), l(), ne, Q, renderCallback() (+1 more)
+Cohesion: 0.06
+Nodes (6): child(), hideOnBlur(), re, renderCallback(), u(), ve
 
 ### Community 38 - "SelectRange"
 Cohesion: 0.03
-Nodes (8): FrozenColumns, json$2(), jsonLines(), range(), ReactiveData, SelectRange, tickCross$1(), toggle()
+Nodes (6): FrozenColumns, json$2(), jsonLines(), range(), ReactiveData, SelectRange
 
 ### Community 39 - ".getElement"
-Cohesion: 0.04
-Nodes (6): extendModule(), gt, mt, registerModule(), t, We()
+Cohesion: 0.03
+Nodes (10): extendModule(), fe, gt, mt, nt, registerModule(), rt(), s (+2 more)
 
 ### Community 40 - ".push"
-Cohesion: 0.02
-Nodes (141): _addClass(), addNumericalSeparator(), addToPrefiltersOrTransports(), _addToZip(), adoptValue(), ajaxConvert(), ajaxHandleResponses(), Animation() (+133 more)
+Cohesion: 0.03
+Nodes (102): _addClass(), addNumericalSeparator(), _addToZip(), _applyDecoratedDescriptor(), arrayToHash(), _colGroup(), _columnAutoClass(), _columnAutoRender() (+94 more)
 
 ### Community 41 - "plugin/js/tabulator_esm.js"
-Cohesion: 0.02
-Nodes (101): adaptable(), _addPlaceholder(), _ajaxRequest(), array$2(), _bindInputEvents(), _buildItem(), _buildList(), _cancel() (+93 more)
+Cohesion: 0.03
+Nodes (80): _addPlaceholder(), _ajaxRequest(), _bindInputEvents(), _buildItem(), _buildList(), _cancel(), _checkContainerIsParent(), _chooseItem() (+72 more)
 
 ### Community 42 - "k"
-Cohesion: 0.02
-Nodes (3): Ce, k, x
+Cohesion: 0.03
+Nodes (4): _escapeCheck(), k, tableDestroyed(), x
 
 ### Community 43 - ".getComponent"
-Cohesion: 0.03
-Nodes (4): Column, ColumnManager, OptionsList, ResizeTable
+Cohesion: 0.02
+Nodes (10): Cell, Column, ColumnManager, fitColumns(), fitData(), fitDataGeneral(), fitDataStretch(), OptionsList (+2 more)
 
 ### Community 44 - "leaflet-src.js"
 Cohesion: 0.03
-Nodes (15): create$1(), createCorner(), _flat(), formatNum(), getMousePosition(), getScale(), isFlat(), RFC-7946 (+7 more)
+Nodes (79): addClass(), addDoubleTapListener(), addOne(), _addPointerEnd(), addPointerListener(), _addPointerMove(), _addPointerStart(), asFeature() (+71 more)
 
 ### Community 45 - "core/tasks.py"
-Cohesion: 0.02
-Nodes (113): Command, BaseCommand, Package/module `core.management.commands.save_wip_daily`., Add Arguments for this object., Execute the management command., Django management command., Command, BaseCommand (+105 more)
+Cohesion: 0.25
+Nodes (6): Command, BaseCommand, Add Arguments for this object., Execute the management command., Django management command., _report()
 
 ### Community 46 - "k"
-Cohesion: 0.02
+Cohesion: 0.03
 Nodes (4): _escapeCheck(), k, tableDestroyed(), x
 
-### Community 48 - "ze"
-Cohesion: 0.03
-Nodes (4): ot, Q, Se, ze
+### Community 47 - ".dispatchExternal"
+Cohesion: 0.05
+Nodes (5): BasicVertical, deregister(), Renderer, rows(), VirtualDomVertical
 
 ### Community 49 - "gt"
-Cohesion: 0.05
-Nodes (4): fe, nt, te, tt
+Cohesion: 0.03
+Nodes (69): get_client_ip(), log_event(), Returns the client IP address from the request., Logs an event to the PMS_logs collection.     level: 0=info, 1=success, 2=warni, add_process(), editstation(), get_process_machine_data(), machine_dropdown() (+61 more)
 
 ### Community 50 - "plugin/js/tabulator_esm.mjs"
 Cohesion: 0.03
 Nodes (79): _addPlaceholder(), _ajaxRequest(), _bindInputEvents(), _buildItem(), _buildList(), _cancel(), _checkContainerIsParent(), _chooseItem() (+71 more)
 
 ### Community 51 - "tabulator/js/tabulator_esm.js"
-Cohesion: 0.03
-Nodes (79): _addPlaceholder(), _ajaxRequest(), _bindInputEvents(), _buildItem(), _buildList(), _cancel(), _checkContainerIsParent(), _chooseItem() (+71 more)
+Cohesion: 0.02
+Nodes (99): adaptable(), _addPlaceholder(), _ajaxRequest(), array$2(), _bindInputEvents(), _buildItem(), _buildList(), _cancel() (+91 more)
 
 ### Community 52 - "k"
 Cohesion: 0.03
 Nodes (4): _escapeCheck(), k, tableDestroyed(), x
 
 ### Community 53 - ".getElement"
-Cohesion: 0.05
-Nodes (5): de, qe, receive(), vt, ye
+Cohesion: 0.04
+Nodes (8): ae, de, deregister(), qe, receive(), tt, vt, ye
 
 ### Community 54 - ".getElement"
 Cohesion: 0.04
-Nodes (9): ae, de, getConnections(), qe, receive(), send(), u(), vt (+1 more)
+Nodes (8): ae, de, deregister(), qe, receive(), tt, vt, ye
+
+### Community 55 - ".dispatchExternal"
+Cohesion: 0.05
+Nodes (4): Persistence, Sheet, Sort, Spreadsheet
 
 ### Community 56 - "RowManager"
 Cohesion: 0.04
-Nodes (8): columnLayoutUpdated(), generateCollapsedContent(), hideColumn(), l, r, showColumn(), tableRedraw(), update()
+Nodes (5): columnLayoutUpdated(), l, r, tableRedraw(), update()
 
 ### Community 57 - ".getComponent"
-Cohesion: 0.03
-Nodes (8): adaptable$1(), CalcComponent, Edit, History, ResizeRows, RowComponent, Sheet, Validate
+Cohesion: 0.02
+Nodes (11): adaptable(), adaptable$1(), CalcComponent, CellComponent, ComponentFunctionBinder, Edit, Format, GroupComponent (+3 more)
 
 ### Community 58 - ".getElement"
 Cohesion: 0.04
-Nodes (7): BasicVertical, Comms, FrozenRows, MoveColumns, MoveRows, rows(), VirtualDomVertical
-
-### Community 59 - "SelectRange"
-Cohesion: 0.03
-Nodes (5): FrozenColumns, json$2(), jsonLines(), range(), SelectRange
+Nodes (9): BasicVertical, Comms, FrozenColumns, FrozenRows, MoveColumns, MoveRows, ResizeRows, rows() (+1 more)
 
 ### Community 60 - ".subscribe"
 Cohesion: 0.03
-Nodes (11): Ajax, Download, Export, hideOnBlur(), Layout, Menu, Module, Popup (+3 more)
+Nodes (10): Ajax, Download, hideOnBlur(), Layout, Menu, Module, Popup, renderCallback() (+2 more)
 
 ### Community 61 - "ke"
 Cohesion: 0.03
-Nodes (4): Ge, Je, ke, R
+Nodes (3): Ge, ke, R
 
 ### Community 62 - "tabulator/js/tabulator_esm.min.mjs"
 Cohesion: 0.05
@@ -986,71 +988,71 @@ Nodes (63): _, _addPlaceholder(), _ajaxRequest(), _bindInputEvents(), _buildItem
 
 ### Community 63 - "Column"
 Cohesion: 0.03
-Nodes (3): Cell, Row, RowManager
-
-### Community 64 - "ze"
-Cohesion: 0.03
-Nodes (3): g(), Se, ze
+Nodes (4): Cell, ColumnManager, ResizeTable, RowManager
 
 ### Community 66 - ".getElement"
-Cohesion: 0.04
+Cohesion: 0.05
 Nodes (7): ae, de, deregister(), qe, receive(), vt, ye
 
 ### Community 67 - ".subscribe"
 Cohesion: 0.03
-Nodes (10): Accessor, Ajax, FrozenRows, hideOnBlur(), Menu, Module, Popup, register() (+2 more)
+Nodes (11): Ajax, hideOnBlur(), Layout, Localize, Menu, Module, Popup, register() (+3 more)
 
 ### Community 68 - "chart.umd.min.js"
 Cohesion: 0.03
-Nodes (40): be(), _calculateBarIndexPixels(), d(), destroy(), determineDataLimits(), Di(), fe(), ga() (+32 more)
+Nodes (44): Ae(), As(), average(), be(), buildTicks(), _calculateBarIndexPixels(), _calculateBarValuePixels(), d() (+36 more)
 
 ### Community 69 - "ke"
-Cohesion: 0.04
-Nodes (4): Ee, Ge, Je, R
+Cohesion: 0.02
+Nodes (3): c(), ke, R
 
 ### Community 70 - "core/main.min.js"
 Cohesion: 0.05
-Nodes (104): a(), ae(), ar(), at(), b(), be(), bt(), c() (+96 more)
+Nodes (96): a(), ae(), ar(), b(), be(), bt(), c(), Cr() (+88 more)
 
 ### Community 71 - "SelectRange"
-Cohesion: 0.04
-Nodes (5): FrozenColumns, json$2(), jsonLines(), range(), SelectRange
+Cohesion: 0.03
+Nodes (6): FrozenColumns, json$2(), jsonLines(), range(), SelectRange, Sort
 
 ### Community 72 - ".subscribe"
 Cohesion: 0.03
-Nodes (10): Ajax, FrozenRows, hideOnBlur(), Layout, Localize, Menu, Module, Popup (+2 more)
+Nodes (10): Accessor, Ajax, hideOnBlur(), Layout, Menu, Module, Popup, Print (+2 more)
 
 ### Community 73 - ".emit"
-Cohesion: 0.03
-Nodes (71): addChunk(), addErrorHandlerIfEventEmitter(), afterWrite(), base64End(), callFinal(), chunkInvalid(), clear(), clearBuffer() (+63 more)
+Cohesion: 0.05
+Nodes (46): addChunk(), afterWrite(), callFinal(), chunkInvalid(), clearBuffer(), clearBuffers(), decodeChunk(), destroy() (+38 more)
 
 ### Community 74 - ".subscribe"
 Cohesion: 0.03
 Nodes (10): Accessor, Ajax, FrozenRows, hideOnBlur(), Menu, Module, Popup, register() (+2 more)
 
 ### Community 75 - ".getComponent"
-Cohesion: 0.02
-Nodes (12): CalcComponent, CellComponent, ColumnComponent, ComponentFunctionBinder, _escapeCheck(), GroupComponent, RangeComponent, responsiveCollapse() (+4 more)
+Cohesion: 0.04
+Nodes (22): array$2(), BasicHorizontal, color(), Comms, handle(), json$1(), link(), Localize (+14 more)
+
+### Community 76 - ".dispatch"
+Cohesion: 0.05
+Nodes (5): _escapeCheck(), ModuleBinder, register(), tableDestroyed(), Tabulator
 
 ### Community 77 - "d"
-Cohesion: 0.06
-Nodes (95): a(), ae(), at(), B(), Bi(), Bt(), c(), ce() (+87 more)
+Cohesion: 0.07
+Nodes (87): a(), ae(), at(), B(), Bi(), Bt(), c(), ce() (+79 more)
 
 ### Community 78 - "concat"
 Cohesion: 0.04
-Nodes (82): adjustLength(), areEqualArrayBuffers(), areSimilarFloatArrays(), areSimilarRegExps(), areSimilarTypedArrays(), AssertionError(), _assertThisInitialized(), checkBoxedPrimitive() (+74 more)
+Nodes (72): areEqualArrayBuffers(), areSimilarFloatArrays(), areSimilarRegExps(), areSimilarTypedArrays(), AssertionError(), _assertThisInitialized(), checkBoxedPrimitive(), checkIsPromise() (+64 more)
 
 ### Community 79 - "Row"
-Cohesion: 0.04
-Nodes (8): BasicVertical, Comms, Group, html$1(), MoveColumns, MoveRows, rows(), VirtualDomVertical
+Cohesion: 0.05
+Nodes (7): Comms, Localize, MoveColumns, MoveRows, ResizeRows, string(), xlsx$1()
 
-### Community 81 - "ze"
-Cohesion: 0.03
-Nodes (5): He, Le, ot, w, ze
+### Community 80 - "_filter"
+Cohesion: 0.07
+Nodes (4): adaptable$1(), Edit, History, ResizeTable
 
 ### Community 82 - ".subscribe"
-Cohesion: 0.04
-Nodes (8): Ajax, hideOnBlur(), Menu, Module, Popup, register(), renderCallback(), Tooltip
+Cohesion: 0.03
+Nodes (11): Ajax, FrozenRows, hideOnBlur(), Layout, Menu, Module, Popup, register() (+3 more)
 
 ### Community 83 - "Tabulator"
 Cohesion: 0.03
@@ -1058,47 +1060,47 @@ Nodes (4): DataLoader, Import, Row, Tabulator
 
 ### Community 84 - "js/accessibility.js"
 Cohesion: 0.05
-Nodes (62): addAnnounceRegion(), addEvent(), addGroup(), createAnnouncerContainer(), createElement(), createZoomProxyButton(), defaultAfterChartFormatter(), defaultBeforeChartFormatter() (+54 more)
+Nodes (86): a(), addAnnounceRegion(), addEvent(), addGroup(), addProxyEventsToElement(), constructor(), createAnnouncerContainer(), createElement() (+78 more)
 
 ### Community 85 - "l"
-Cohesion: 0.04
-Nodes (8): child(), Ee, hideOnBlur(), lt, re, renderCallback(), u(), ve
+Cohesion: 0.06
+Nodes (6): child(), hideOnBlur(), re, renderCallback(), u(), ve
 
 ### Community 86 - "DocMeasure"
 Cohesion: 0.04
-Nodes (41): buildCanvas(), buildColumnWidths(), calculatePageHeight(), copyStyle(), createMetadata(), createPatterns(), docEndGroup(), DocMeasure() (+33 more)
+Nodes (36): buildCanvas(), buildColumnWidths(), copyStyle(), docEndGroup(), DocMeasure(), DocPreprocessor(), FontProvider(), fontStringify() (+28 more)
 
 ### Community 87 - "SelectRange"
-Cohesion: 0.03
-Nodes (5): FrozenColumns, json$2(), jsonLines(), range(), SelectRange
+Cohesion: 0.04
+Nodes (4): json$2(), jsonLines(), range(), SelectRange
 
 ### Community 88 - "SelectRange"
 Cohesion: 0.03
-Nodes (4): FrozenColumns, range(), SelectRange, VirtualDomHorizontal
+Nodes (5): FrozenColumns, GroupComponent, range(), RangeComponent, SelectRange
 
 ### Community 89 - ".subscribe"
-Cohesion: 0.04
-Nodes (7): child(), hideOnBlur(), lt, re, renderCallback(), u(), ve
+Cohesion: 0.06
+Nodes (6): child(), hideOnBlur(), re, renderCallback(), u(), ve
 
 ### Community 90 - ".subscribe"
 Cohesion: 0.03
-Nodes (15): Ajax, Download, Export, hideOnBlur(), Layout, Menu, Module, pages() (+7 more)
+Nodes (10): Ajax, FrozenRows, hideOnBlur(), History, Menu, Module, Popup, register() (+2 more)
 
 ### Community 91 - ".getComponent"
-Cohesion: 0.05
-Nodes (5): d(), j, pt, v, we
+Cohesion: 0.03
+Nodes (5): j, Le, ne, v, w
 
 ### Community 92 - "gt"
-Cohesion: 0.03
-Nodes (9): extendModule(), gt, mt, nt, registerModule(), rt(), s, te (+1 more)
+Cohesion: 0.04
+Nodes (7): extendModule(), gt, mt, nt, registerModule(), rt(), te
 
 ### Community 93 - ".createElement"
 Cohesion: 0.03
-Nodes (10): Accessor, Ajax, hideOnBlur(), Layout, Menu, Module, Popup, Print (+2 more)
+Nodes (11): Accessor, Ajax, Download, hideOnBlur(), Layout, Menu, Module, Popup (+3 more)
 
 ### Community 94 - ".createElement"
-Cohesion: 0.08
-Nodes (7): image(), Page, pages(), responsiveCollapse(), rownum(), rows(), textarea$1()
+Cohesion: 0.05
+Nodes (10): Download, Export, image(), Page, pages(), Print, responsiveCollapse(), rownum() (+2 more)
 
 ### Community 95 - ".getComponent"
 Cohesion: 0.10
@@ -1109,48 +1111,44 @@ Cohesion: 0.06
 Nodes (7): BasicHorizontal, fitColumns(), fitData(), fitDataGeneral(), fitDataStretch(), ResponsiveLayout, VirtualDomHorizontal
 
 ### Community 97 - "_"
-Cohesion: 0.02
-Nodes (5): Cell, ColumnManager, ResizeTable, Row, RowManager
+Cohesion: 0.05
+Nodes (4): a(), f, ue, z()
 
 ### Community 98 - ".processNode"
-Cohesion: 0.04
-Nodes (31): addAll(), addPageItem(), beginClip(), bottomMostContext(), cloneLine(), decorateNode(), DocumentContext(), drawBackground() (+23 more)
+Cohesion: 0.03
+Nodes (42): addAll(), addPageItem(), beginClip(), bottomMostContext(), calculatePageHeight(), cloneLine(), createMetadata(), createPatterns() (+34 more)
 
 ### Community 99 - ".createElement"
 Cohesion: 0.05
-Nodes (7): Export, FooterManager, Page, pages(), Print, rownum(), rows()
+Nodes (10): Download, Export, image(), Page, pages(), Print, responsiveCollapse(), rownum() (+2 more)
 
 ### Community 101 - ".slice"
 Cohesion: 0.38
 Nodes (3): detectEncoding(), Utf16Decoder(), Utf32AutoDecoder()
 
 ### Community 102 - "o"
-Cohesion: 0.09
-Nodes (93): b(), A(), addPageBreaksIfNecessary(), Ae(), assign(), at(), B(), Be() (+85 more)
+Cohesion: 0.12
+Nodes (84): b(), A(), addPageBreaksIfNecessary(), Ae(), at(), B(), Be(), c() (+76 more)
 
 ### Community 103 - "i"
 Cohesion: 0.04
-Nodes (6): a, assignRowToExistingGroup(), _escapeCheck(), i, register(), tableDestroyed()
+Nodes (4): a, _escapeCheck(), i, tableDestroyed()
 
 ### Community 104 - "SelectRange"
-Cohesion: 0.03
-Nodes (4): FrozenColumns, range(), RangeComponent, SelectRange
+Cohesion: 0.04
+Nodes (5): json$2(), jsonLines(), range(), ReactiveData, SelectRange
 
 ### Community 105 - ".attr"
-Cohesion: 0.05
-Nodes (10): E(), eK, getMarkPath(), handleOverflow(), i6, iU, R(), render() (+2 more)
-
-### Community 106 - ".dispatch"
-Cohesion: 0.03
-Nodes (4): Cell, ReactiveData, Row, RowManager
+Cohesion: 0.07
+Nodes (12): E(), getMarkPath(), iU, L(), la(), lr(), O(), R() (+4 more)
 
 ### Community 107 - "p"
 Cohesion: 0.05
-Nodes (75): be(), ct(), ge(), m(), a(), ae(), at(), be() (+67 more)
+Nodes (70): be(), ge(), a(), ae(), at(), be(), bt(), C() (+62 more)
 
 ### Community 108 - "highcharts/accessibility.js"
 Cohesion: 0.04
-Nodes (74): addAnnounceRegion(), addEvent(), addGroup(), addProxyEventsToElement(), constructor(), createAnnouncerContainer(), createElement(), createProxyPosContainer() (+66 more)
+Nodes (72): addAnnounceRegion(), addEvent(), addGroup(), addProxyEventsToElement(), constructor(), createAnnouncerContainer(), createElement(), createProxyPosContainer() (+64 more)
 
 ### Community 109 - "plugin/js/tabulator_esm.min.mjs"
 Cohesion: 0.05
@@ -1162,67 +1160,55 @@ Nodes (5): Clipboard, html(), list(), Mutator, SheetComponent
 
 ### Community 111 - "libs.min.js"
 Cohesion: 0.08
-Nodes (63): a(), ae(), at(), b(), be(), bt(), C(), D() (+55 more)
+Nodes (66): a(), ae(), b(), be(), bt(), C(), D(), dt() (+58 more)
 
 ### Community 112 - "h"
 Cohesion: 0.05
-Nodes (30): addLabel(), adjustStackPosition(), buildSVG(), constructor(), createLabel(), dateFormat(), destroy(), g() (+22 more)
+Nodes (31): addLabel(), adjustStackPosition(), buildSVG(), constructor(), createLabel(), dateFormat(), destroy(), g() (+23 more)
 
 ### Community 113 - "Group"
-Cohesion: 0.04
-Nodes (6): ColumnCalcs, ColumnComponent, _escapeCheck(), Group, html$1(), tableDestroyed()
+Cohesion: 0.03
+Nodes (8): child(), ColumnCalcs, DataTree, _escapeCheck(), Group, GroupRows, html$1(), tableDestroyed()
 
 ### Community 114 - "Edit"
-Cohesion: 0.05
-Nodes (5): CoreFeature, DeprecationAdvisor, History, Spreadsheet, string()
+Cohesion: 0.06
+Nodes (3): clearSheet(), ge, o
 
 ### Community 115 - "RangeComponent"
-Cohesion: 0.06
-Nodes (5): ExternalEventBus, hide(), Interaction, InteractionManager, InternalEventBus
+Cohesion: 0.04
+Nodes (6): CellComponent, ExternalEventBus, hide(), Interaction, InteractionManager, InternalEventBus
 
 ### Community 116 - "Buffer"
-Cohesion: 0.05
-Nodes (20): arrayIndexOf(), ArrayReader(), bidirectionalIndexOf(), Buffer(), checkIEEE754(), checkInt(), checkOffset(), computeNewHighWaterMark() (+12 more)
+Cohesion: 0.03
+Nodes (51): alloc(), allocUnsafe(), arrayIndexOf(), ArrayReader(), asciiToBytes(), asciiWrite(), assertSize(), base64clean() (+43 more)
 
 ### Community 117 - "Leaflet/leaflet.js"
 Cohesion: 0.06
-Nodes (51): a(), ai(), bi(), ce(), ci(), D(), de(), di() (+43 more)
-
-### Community 118 - ".createElement"
-Cohesion: 0.05
-Nodes (5): DataLoader, Import, Localize, Sheet, string()
+Nodes (49): a(), ai(), bi(), ce(), ci(), D(), de(), di() (+41 more)
 
 ### Community 119 - "js/highcharts.js"
 Cohesion: 0.04
-Nodes (53): addLabel(), adjustStackPosition(), applyRowCount(), B(), buildSVG(), C(), constructor(), createLabel() (+45 more)
+Nodes (55): k(), M(), A(), addLabel(), adjustStackPosition(), applyRowCount(), B(), buildSVG() (+47 more)
 
 ### Community 120 - "g"
-Cohesion: 0.11
+Cohesion: 0.12
 Nodes (85): a(), u(), A(), Ae(), assign(), at(), B(), Be() (+77 more)
 
 ### Community 121 - ".createElement"
-Cohesion: 0.05
-Nodes (3): CellComponent, ComponentFunctionBinder, RangeComponent
-
-### Community 123 - ".getComponent"
-Cohesion: 0.03
-Nodes (4): Cell, ColumnManager, ResizeTable, RowManager
-
-### Community 124 - "gt"
 Cohesion: 0.04
-Nodes (5): extendModule(), gt, mt, ne, registerModule()
+Nodes (4): CalcComponent, CellComponent, ComponentFunctionBinder, RangeComponent
+
+### Community 122 - "Column"
+Cohesion: 0.04
+Nodes (4): Column, Layout, OptionsList, ResizeColumns
 
 ### Community 126 - "emit"
-Cohesion: 0.18
-Nodes (14): attrib(), beginWhiteSpace(), charAt(), closeTag(), emitNode(), isAttribEnd(), isWhitespace(), newTag() (+6 more)
-
-### Community 127 - "s"
-Cohesion: 0.05
-Nodes (7): BasicHorizontal, fitColumns(), fitData(), fitDataGeneral(), fitDataStretch(), ResponsiveLayout, VirtualDomHorizontal
+Cohesion: 0.08
+Nodes (34): afterTransform(), afterWrite(), attrib(), callFinal(), charAt(), clearBuffer(), closeTag(), closeText() (+26 more)
 
 ### Community 128 - ".getComponent"
-Cohesion: 0.03
-Nodes (5): h(), Le, ne, p(), w
+Cohesion: 0.04
+Nodes (4): h(), j, ne, p()
 
 ### Community 129 - "furnace_report.py"
 Cohesion: 0.04
@@ -1233,36 +1219,36 @@ Cohesion: 0.06
 Nodes (15): buildDateEnv(), buildDelayedRerender(), buildEventUiBases(), buildTheme(), Calendar(), capitaliseFirstLetter(), DayHeader(), debounce() (+7 more)
 
 ### Community 131 - "planning.py"
-Cohesion: 0.02
-Nodes (160): detect_header_row(), detect_planning_sheet(), find_matching_column(), normalize_column_name(), parse_planning_data(), parse_planning_file(), Any, DataFrame (+152 more)
+Cohesion: 0.15
+Nodes (20): detect_header_row(), detect_planning_sheet(), find_matching_column(), normalize_column_name(), parse_planning_data(), parse_planning_file(), Any, DataFrame (+12 more)
 
 ### Community 132 - "Deflate"
 Cohesion: 0.03
-Nodes (96): adler32(), assert(), assign(), bi_flush(), bi_windup(), binstring2buf(), BrotliBitReader(), BrotliDecompress() (+88 more)
+Nodes (93): addErrorHandlerIfEventEmitter(), adler32(), assert(), bi_flush(), bi_reverse(), bi_windup(), binstring2buf(), buf2binstring() (+85 more)
 
 ### Community 133 - "GroupRows"
 Cohesion: 0.05
-Nodes (3): child(), DataTree, GroupRows
+Nodes (5): child(), DataTree, fitData(), FrozenColumns, VirtualDomHorizontal
 
 ### Community 134 - "html2pdf.bundle.min.js"
-Cohesion: 0.11
-Nodes (74): a(), at(), B(), be(), C(), Ce(), Cr(), ct() (+66 more)
+Cohesion: 0.10
+Nodes (78): ct(), m(), b, a(), at(), B(), be(), C() (+70 more)
 
 ### Community 135 - "x"
-Cohesion: 0.04
-Nodes (80): addChunk(), _addListener(), afterTransform(), afterWrite(), attrib(), beginWhiteSpace(), callFinal(), charAt() (+72 more)
+Cohesion: 0.03
+Nodes (88): addChunk(), _addListener(), afterTransform(), afterWrite(), attrib(), beginWhiteSpace(), callFinal(), charAt() (+80 more)
 
 ### Community 136 - "va"
-Cohesion: 0.05
-Nodes (32): Ae(), afterDraw(), afterEvent(), afterUpdate(), at(), beforeLayout(), Bi(), Ci() (+24 more)
+Cohesion: 0.06
+Nodes (29): afterDraw(), afterEvent(), afterUpdate(), b(), beforeLayout(), Bi(), Ci(), f() (+21 more)
 
 ### Community 137 - ".createElement"
-Cohesion: 0.08
-Nodes (4): d(), m, register(), s
+Cohesion: 0.03
+Nodes (6): CalcComponent, CellComponent, ComponentFunctionBinder, GroupComponent, RangeComponent, RowComponent
 
 ### Community 138 - "Group"
-Cohesion: 0.05
-Nodes (3): child(), DataTree, GroupRows
+Cohesion: 0.09
+Nodes (5): adaptable(), Download, Export, Format, Print
 
 ### Community 139 - "plugin/js/tabulator_esm.min.js"
 Cohesion: 0.04
@@ -1270,11 +1256,11 @@ Nodes (64): _, _addPlaceholder(), _ajaxRequest(), _bindInputEvents(), _buildItem
 
 ### Community 141 - "GroupRows"
 Cohesion: 0.04
-Nodes (4): ColumnCalcs, Group, GroupRows, html$1()
+Nodes (5): _escapeCheck(), Group, GroupRows, html$1(), tableDestroyed()
 
 ### Community 143 - "tabulator/js/tabulator_esm.min.js"
 Cohesion: 0.05
-Nodes (61): _, _addPlaceholder(), _ajaxRequest(), _bindInputEvents(), _buildItem(), _buildList(), _cancel(), _checkContainerIsParent() (+53 more)
+Nodes (63): _, _addPlaceholder(), _ajaxRequest(), _bindInputEvents(), _buildItem(), _buildList(), _cancel(), _checkContainerIsParent() (+55 more)
 
 ### Community 144 - "Calendar"
 Cohesion: 0.05
@@ -1286,15 +1272,15 @@ Nodes (9): a(), Ci(), ei(), fe(), ge(), ii(), l(), ri() (+1 more)
 
 ### Community 146 - "an"
 Cohesion: 0.06
-Nodes (14): addBox(), afterDatasetsUpdate(), an(), ca(), configure(), generateLabels(), Ie(), ke() (+6 more)
+Nodes (15): addBox(), afterDatasetsUpdate(), an(), configure(), generateLabels(), ke(), Mn(), oa() (+7 more)
 
 ### Community 147 - "DateComponent"
 Cohesion: 0.04
-Nodes (26): addToHash(), anyRangesContainRange(), applyAll(), buildSegCompareObj(), cssToStr(), DateComponent(), elementClosest(), elementMatches() (+18 more)
+Nodes (23): addToHash(), anyRangesContainRange(), applyAll(), cssToStr(), DateComponent(), elementClosest(), EmitterMixin(), enableCursor() (+15 more)
 
 ### Community 148 - "js/leaflet.js"
 Cohesion: 0.05
-Nodes (56): a(), Ae(), at(), be(), bi(), c(), Ci(), d() (+48 more)
+Nodes (53): a(), Ae(), at(), be(), bi(), c(), Ci(), d() (+45 more)
 
 ### Community 149 - "leaflet copy.js"
 Cohesion: 0.05
@@ -1304,29 +1290,25 @@ Nodes (53): a(), Ae(), at(), be(), bi(), c(), Ci(), d() (+45 more)
 Cohesion: 0.06
 Nodes (7): d(), e(), render(), renderGridLine(), renderMark(), T(), v()
 
-### Community 151 - ".options"
-Cohesion: 0.06
-Nodes (3): FooterManager, History, Spreadsheet
-
 ### Community 152 - ".registerTableOption"
-Cohesion: 0.05
-Nodes (5): dt, et, m, Oe, register()
+Cohesion: 0.04
+Nodes (7): d(), dt, et, Oe, register(), s, we
 
 ### Community 153 - ".getWidth"
-Cohesion: 0.06
-Nodes (7): BasicHorizontal, fitColumns(), fitData(), fitDataGeneral(), fitDataStretch(), ResponsiveLayout, VirtualDomHorizontal
+Cohesion: 0.05
+Nodes (3): BasicHorizontal, Row, VirtualDomHorizontal
 
 ### Community 154 - "l"
 Cohesion: 0.03
-Nodes (10): adaptable$1(), BasicHorizontal, BasicVertical, Edit, FrozenRows, MoveColumns, MoveRows, PseudoRow (+2 more)
+Nodes (9): BasicVertical, Comms, Localize, MoveColumns, MoveRows, PseudoRow, Renderer, VirtualDomVertical (+1 more)
 
 ### Community 155 - "R"
 Cohesion: 0.03
 Nodes (3): Ge, ke, R
 
 ### Community 156 - ".getComponent"
-Cohesion: 0.04
-Nodes (5): DataLoader, Import, ModuleBinder, register(), Tabulator
+Cohesion: 0.03
+Nodes (6): CalcComponent, ColumnComponent, register(), RowComponent, Tabulator, Validate
 
 ### Community 157 - "moment.min.js"
 Cohesion: 0.07
@@ -1334,47 +1316,51 @@ Nodes (62): a(), Ae(), at(), b(), bt(), c(), ce(), cn() (+54 more)
 
 ### Community 158 - "leaflet.map.js"
 Cohesion: 0.05
-Nodes (56): a(), Ae(), at(), be(), bi(), c(), Ci(), d() (+48 more)
+Nodes (53): a(), Ae(), at(), be(), bi(), c(), Ci(), d() (+45 more)
 
 ### Community 159 - "n"
 Cohesion: 0.06
 Nodes (6): A(), getLabelSize(), getMarkPath(), n(), replaceMovedLabel(), y()
 
 ### Community 160 - "ColumnCalcs"
-Cohesion: 0.05
-Nodes (3): GroupRows, Page, pages()
+Cohesion: 0.03
+Nodes (6): ColumnCalcs, FrozenRows, Group, GroupRows, html$1(), Mutator
 
 ### Community 161 - ".dispatch"
-Cohesion: 0.02
-Nodes (4): c(), e, ke, rt()
+Cohesion: 0.03
+Nodes (5): e, hide(), ie, it, st
 
 ### Community 162 - "FgEventRenderer"
-Cohesion: 0.06
-Nodes (15): addToHash(), anyRangesContainRange(), applyAll(), DateComponent(), elementClosest(), EmitterMixin(), EventClicking(), EventHovering() (+7 more)
+Cohesion: 0.04
+Nodes (24): addToHash(), anyRangesContainRange(), applyAll(), cssToStr(), DateComponent(), elementClosest(), elementMatches(), EmitterMixin() (+16 more)
 
 ### Community 163 - "ns"
 Cohesion: 0.04
-Nodes (22): As(), beforeUpdate(), bn, buildTicks(), dn(), ei(), ii(), initialize() (+14 more)
-
-### Community 164 - "b"
-Cohesion: 0.07
-Nodes (3): b(), k(), w
+Nodes (22): at(), beforeUpdate(), bn, ei(), getBasePixel(), ii(), initialize(), je() (+14 more)
 
 ### Community 165 - "Sortable.js"
 Cohesion: 0.06
 Nodes (56): ea(), eh(), el(), AnimationStateManager(), _arrayWithoutHoles(), AutoScrollPlugin(), calculateRealTime(), cancelThrottle() (+48 more)
 
 ### Community 166 - "GroupRows"
+Cohesion: 0.04
+Nodes (9): BasicHorizontal, fitColumns(), fitData(), fitDataGeneral(), fitDataStretch(), FrozenColumns, ReactiveData, ResponsiveLayout (+1 more)
+
+### Community 167 - "RowManager"
 Cohesion: 0.07
-Nodes (25): autoScroll(), cellValueChanged(), clearSheet(), findJumpCellDown(), findJumpCellLeft(), findJumpCellRight(), findJumpCellUp(), findJumpCol() (+17 more)
+Nodes (4): hide(), ie, it, st
 
 ### Community 168 - "Group"
 Cohesion: 0.05
 Nodes (3): child(), DataTree, GroupRows
 
+### Community 169 - "Column"
+Cohesion: 0.03
+Nodes (6): Cell, ReactiveData, Row, RowManager, tickCross$1(), toggle()
+
 ### Community 170 - "Export"
-Cohesion: 0.07
-Nodes (57): a(), aa(), ai(), ao(), average(), b(), beforeDatasetsDraw(), beforeDraw() (+49 more)
+Cohesion: 0.05
+Nodes (58): a(), aa(), ai(), beforeDraw(), bo, cn(), da(), dataset() (+50 more)
 
 ### Community 171 - "DataTree"
 Cohesion: 0.05
@@ -1385,100 +1371,100 @@ Cohesion: 0.04
 Nodes (4): Column, Layout, OptionsList, ResizeColumns
 
 ### Community 173 - "DataTree"
-Cohesion: 0.07
-Nodes (5): child(), DataTree, ReactiveData, rowSelection(), SelectRow
+Cohesion: 0.08
+Nodes (4): child(), DataTree, rowSelection(), SelectRow
 
 ### Community 174 - "_filter"
 Cohesion: 0.05
-Nodes (3): j, v, we
+Nodes (5): d(), m, register(), v, we
 
 ### Community 175 - "Column"
 Cohesion: 0.04
-Nodes (11): Download, Export, GroupComponent, image(), Page, pages(), Print, responsiveCollapse() (+3 more)
-
-### Community 176 - "n"
-Cohesion: 0.05
-Nodes (3): He, n, pt
+Nodes (9): Download, Export, GroupComponent, Page, pages(), Print, responsiveCollapse(), rownum() (+1 more)
 
 ### Community 177 - "Group"
 Cohesion: 0.04
-Nodes (4): ColumnCalcs, Group, html$1(), Mutator
+Nodes (6): ColumnCalcs, _escapeCheck(), FooterManager, Group, html$1(), tableDestroyed()
 
 ### Community 178 - "tagify.min.js"
 Cohesion: 0.05
 Nodes (27): TTFFont(), build(), customBinding(), destroy(), dropdownItem(), fillHeaderFooter(), getAttributes(), getCleanValue() (+19 more)
 
 ### Community 179 - ".getWidth"
-Cohesion: 0.03
-Nodes (31): addParserEvents(), base64Text(), DBCSCodec(), DBCSDecoder(), DBCSEncoder(), escapeXML(), _excelColWidth(), fcssescape() (+23 more)
+Cohesion: 0.04
+Nodes (24): addParserEvents(), base64Text(), DBCSCodec(), escapeXML(), _excelColWidth(), fcssescape(), formatText(), InternalCodec() (+16 more)
 
 ### Community 180 - "r0"
-Cohesion: 0.06
-Nodes (4): deleteRows(), getRow(), r0, tL
+Cohesion: 0.05
+Nodes (5): deleteRows(), getRow(), hj, r0, tL
 
 ### Community 181 - "Spreadsheet"
-Cohesion: 0.02
-Nodes (8): adaptable$1(), CalcComponent, CellComponent, ColumnComponent, Edit, GroupComponent, RangeComponent, RowComponent
+Cohesion: 0.04
+Nodes (5): adaptable$1(), CoreFeature, DeprecationAdvisor, Edit, History
 
 ### Community 183 - "s$"
 Cohesion: 0.06
-Nodes (8): getLabelSize(), getPosition(), getStackBox(), nA(), nF, nL, replaceMovedLabel(), s$
+Nodes (7): getPosition(), getStackBox(), handleOverflow(), hK, nF, replaceMovedLabel(), s$
 
-### Community 186 - "ee"
-Cohesion: 0.05
-Nodes (4): ee, getChildGroups(), getFilteredTreeChildren(), ze
-
-### Community 187 - "u"
-Cohesion: 0.08
-Nodes (7): ne(), ce(), on(), one(), P(), initializeElementField(), u
-
-### Community 188 - "Row"
-Cohesion: 0.08
+### Community 185 - "Row"
+Cohesion: 0.07
 Nodes (4): hide(), ie, it, st
 
+### Community 188 - "Row"
+Cohesion: 0.10
+Nodes (28): base64End(), BrotliBitReader(), BrotliDecompress(), BrotliDecompressBuffer(), BrotliDecompressedSize(), CFFFont(), CopyUncompressedBlockToOutput(), DecodeBlockType() (+20 more)
+
 ### Community 189 - "Edit"
-Cohesion: 0.07
-Nodes (6): Alert, FooterManager, Page, pages(), responsiveCollapse(), rownum()
+Cohesion: 0.12
+Nodes (36): _bucket_reason(), _build_dashboard_payload(), _build_detail_payload(), _dt_match(), _ensure_indexes(), _fmt_dt(), _fmt_duration(), _fmt_minutes() (+28 more)
 
 ### Community 190 - "Le"
-Cohesion: 0.06
-Nodes (6): fe, resize(), rowDeleting(), rowMoving(), scrollHeaders(), wipe()
+Cohesion: 0.03
+Nodes (15): configureGroupSetup(), ee, fe, freezeRow(), getChildGroups(), getRowGroup(), getTreeParentRoot(), scrollHeaders() (+7 more)
 
 ### Community 191 - "x"
+Cohesion: 0.06
+Nodes (48): addChunk(), cleanup(), convertMargin(), deflateInit2(), deflateReset(), deflateResetKeep(), DeflateState(), Duplex() (+40 more)
+
+### Community 192 - "e9"
 Cohesion: 0.05
-Nodes (67): addChunk(), afterTransform(), afterWrite(), callFinal(), cleanup(), clearBuffer(), closeText(), convertMargin() (+59 more)
+Nodes (3): e9, eK, getLabelPosition()
 
 ### Community 193 - "re"
-Cohesion: 0.02
-Nodes (16): _, compatibilityCheck(), E, getRowGroup(), getTreeParentRoot(), initialize(), initializeExternalEvents(), initializeGroupWatchers() (+8 more)
+Cohesion: 0.03
+Nodes (16): _, E, formatCollapsedData(), hide(), initialize(), initializeExternalEvents(), initializeGroupWatchers(), initializeRowWatchers() (+8 more)
 
 ### Community 194 - ".createElement"
 Cohesion: 0.03
-Nodes (12): be, ce, constructor(), _createListElement(), createPlaceholderElement(), _deprecatedOptionsCheck(), _initializeParams(), initializeTabset() (+4 more)
+Nodes (19): be, _bindInputEvents(), ce, constructor(), _createInputElement(), _createListElement(), createPlaceholderElement(), _deprecatedOptionsCheck() (+11 more)
 
 ### Community 195 - ".options"
-Cohesion: 0.04
-Nodes (6): CoreFeature, DeprecationAdvisor, deregister(), FooterManager, History, Spreadsheet
+Cohesion: 0.06
+Nodes (5): CoreFeature, DeprecationAdvisor, deregister(), Spreadsheet, string()
 
 ### Community 197 - "leaflet-src.esm.js"
-Cohesion: 0.02
-Nodes (86): Point, j(), addClass(), addDoubleTapListener(), addOne(), _addPointerEnd(), addPointerListener(), _addPointerMove() (+78 more)
+Cohesion: 0.03
+Nodes (70): Point, j(), addClass(), addDoubleTapListener(), addOne(), asFeature(), Bounds(), browserFiresNativeDblClick() (+62 more)
+
+### Community 198 - "View"
+Cohesion: 0.05
+Nodes (8): buildViewPropTransformers(), CalendarComponent(), computeHeightAndMargins(), computeTitle(), parseBusinessHours(), parseFieldSpecs(), refineInputs(), View()
 
 ### Community 199 - "call"
 Cohesion: 0.03
-Nodes (73): AFMFont(), _applyDecoratedDescriptor(), cache(), call(), CFFEncodingVersion(), CFFPointer(), CFFSubset(), _classCallCheck() (+65 more)
+Nodes (74): AFMFont(), _applyDecoratedDescriptor(), cache(), call(), CFFEncodingVersion(), CFFPointer(), CFFSubset(), _classCallCheck() (+66 more)
 
 ### Community 202 - ".options"
-Cohesion: 0.06
-Nodes (3): j, v, we
+Cohesion: 0.03
+Nodes (5): j, Le, ne, v, w
 
 ### Community 204 - "pt"
-Cohesion: 0.05
-Nodes (11): ct(), de(), ge(), nt(), pt(), remove(), Rt(), trigger() (+3 more)
+Cohesion: 0.06
+Nodes (9): de(), ge(), remove(), Rt(), trigger(), V(), zt(), initializeElementField() (+1 more)
 
 ### Community 205 - "jquery-3.6.0.min1.js"
 Cohesion: 0.06
-Nodes (37): rt(), rt(), A(), at(), be(), ce(), e(), Ee() (+29 more)
+Nodes (28): rt(), A(), at(), Ee(), fe(), ge(), he(), j() (+20 more)
 
 ### Community 206 - "call"
 Cohesion: 0.04
@@ -1486,55 +1472,47 @@ Nodes (62): _applyDecoratedDescriptor(), cache(), call(), CFFEncodingVersion(), 
 
 ### Community 207 - "r"
 Cohesion: 0.04
-Nodes (6): f, n, redraw(), tableResized(), unwatchData(), watchData()
+Nodes (5): f, n, redraw(), resize(), rowMoving()
 
 ### Community 208 - ".subscribe"
-Cohesion: 0.04
-Nodes (6): child(), hideOnBlur(), pe, re, renderCallback(), ve
+Cohesion: 0.06
+Nodes (6): child(), hideOnBlur(), re, renderCallback(), u(), ve
 
 ### Community 209 - ".resolve"
 Cohesion: 0.06
-Nodes (36): accumulate(), all(), arrayLikeToString(), checkEntryCRC32(), checkSupport(), ConvertWorker(), createIterResult(), Document() (+28 more)
+Nodes (35): accumulate(), all(), arrayLikeToString(), checkEntryCRC32(), checkSupport(), ConvertWorker(), createIterResult(), Document() (+27 more)
 
 ### Community 210 - "l"
-Cohesion: 0.04
-Nodes (6): hide(), ie, it, re, st, ve
+Cohesion: 0.07
+Nodes (4): hide(), ie, it, st
 
 ### Community 211 - ".dispatchExternal"
 Cohesion: 0.06
-Nodes (6): adaptable(), Download, Export, Format, GroupComponent, Print
+Nodes (7): BasicHorizontal, fitColumns(), fitData(), fitDataGeneral(), fitDataStretch(), ResponsiveLayout, VirtualDomHorizontal
 
 ### Community 212 - "index"
-Cohesion: 0.07
-Nodes (20): bo, ce(), ct(), de, dt(), et(), fs(), ge() (+12 more)
+Cohesion: 0.10
+Nodes (13): ce(), ct(), de, dt(), fs(), ge(), gs(), he() (+5 more)
 
 ### Community 214 - ".subscribe"
-Cohesion: 0.07
-Nodes (4): _filter(), json$2(), jsonLines(), Sort
+Cohesion: 0.05
+Nodes (4): _filter(), Page, pages(), rownum()
 
 ### Community 215 - "c"
-Cohesion: 0.08
+Cohesion: 0.09
 Nodes (3): c(), m(), p()
 
 ### Community 216 - "Export"
-Cohesion: 0.02
-Nodes (8): c(), e, _escapeCheck(), Ge, lt, R, rt(), tableDestroyed()
-
-### Community 217 - "Be"
-Cohesion: 0.04
-Nodes (4): et, Le, Oe, w
-
-### Community 218 - ".getData"
-Cohesion: 0.07
-Nodes (10): configureGroupSetup(), freezeRow(), me, setGroupBy(), setGroupHeader(), setGroupStartOpen(), setGroupValues(), styleRows() (+2 more)
+Cohesion: 0.03
+Nodes (4): c(), e, ot, t
 
 ### Community 219 - "ke"
-Cohesion: 0.07
-Nodes (31): attrib(), beginWhiteSpace(), c(), checkBufferLength(), closeTag(), closeText(), DataWorker(), debuglog() (+23 more)
+Cohesion: 0.03
+Nodes (76): addToPrefiltersOrTransports(), adoptValue(), ajaxConvert(), ajaxHandleResponses(), Animation(), appendChoices(), attrib(), beginWhiteSpace() (+68 more)
 
 ### Community 220 - "DateEnv"
 Cohesion: 0.06
-Nodes (30): addWeeks(), arrayToLocalDate(), arrayToUtcDate(), attrsToStr(), buildDatePointApi(), buildDateSpanApi(), buildGotoAnchorHtml(), buildIsoString() (+22 more)
+Nodes (23): addMs(), addWeeks(), arrayToLocalDate(), arrayToUtcDate(), buildIsoString(), computeActiveRange(), createCalendarSystem(), DateEnv() (+15 more)
 
 ### Community 221 - "furnace_scada_params.py"
 Cohesion: 0.09
@@ -1542,23 +1520,23 @@ Nodes (54): _blank_rows(), _catalog_by_key(), _db(), _empty_alert_rule(), _empty
 
 ### Community 222 - "DataTables/jquery.dataTables.min.js"
 Cohesion: 0.08
-Nodes (57): fixedtables(), renderSVG(), ae(), at(), bt(), ce(), d(), de() (+49 more)
+Nodes (53): fixedtables(), renderSVG(), ae(), at(), bt(), ce(), d(), de() (+45 more)
 
 ### Community 223 - ".registerTableOption"
-Cohesion: 0.05
-Nodes (6): d(), dt, et, Oe, register(), s
+Cohesion: 0.04
+Nodes (4): et, Le, Oe, w
 
 ### Community 224 - "Sheet"
 Cohesion: 0.05
-Nodes (3): Persistence, Sheet, Spreadsheet
+Nodes (4): CoreFeature, DeprecationAdvisor, History, Spreadsheet
 
 ### Community 225 - "DateEnv"
 Cohesion: 0.06
-Nodes (30): addDays(), applyMutationToEventInstance(), arrayToHash(), buildViewSpec(), combineHooks(), computeAlignedDayRange(), computeVisibleDayRange(), constrainMarkerToRange() (+22 more)
+Nodes (30): addDays(), applyMutationToEventInstance(), arrayToHash(), buildViewSpec(), computeAlignedDayRange(), computeVisibleDayRange(), constrainMarkerToRange(), createDuration() (+22 more)
 
 ### Community 226 - "jquery-3.7.1.min.js"
 Cohesion: 0.08
-Nodes (42): addPageBreaksIfNecessary(), fixedtables(), P(), ht(), vt(), Ae(), B(), Be() (+34 more)
+Nodes (41): addPageBreaksIfNecessary(), fixedtables(), P(), ht(), It(), vt(), Ae(), B() (+33 more)
 
 ### Community 228 - "CoreFeature"
 Cohesion: 0.06
@@ -1581,216 +1559,228 @@ Cohesion: 0.07
 Nodes (11): buildLookupTable(), En, Fo(), _generate(), getDecimalForValue(), _getTimestampsForTable(), init(), initOffsets() (+3 more)
 
 ### Community 233 - "ColumnCalcs"
-Cohesion: 0.06
-Nodes (5): Clipboard, html(), list(), Mutator, SheetComponent
+Cohesion: 0.05
+Nodes (6): Clipboard, ColumnCalcs, html(), list(), Mutator, SheetComponent
 
 ### Community 234 - "sweetalert2@11.js"
-Cohesion: 0.10
-Nodes (22): Jt(), Qt(), $t(), dt(), e(), emit(), Ft(), _getHandlersByEventName() (+14 more)
+Cohesion: 0.07
+Nodes (30): Jt(), Qt(), $t(), Jt(), Jt(), Qt(), $t(), Qt() (+22 more)
 
 ### Community 235 - "Spreadsheet"
-Cohesion: 0.07
-Nodes (4): CoreFeature, DeprecationAdvisor, deregister(), Spreadsheet
+Cohesion: 0.06
+Nodes (5): CoreFeature, DeprecationAdvisor, deregister(), Spreadsheet, string()
+
+### Community 236 - "ue"
+Cohesion: 0.05
+Nodes (4): a(), f, ue, z()
 
 ### Community 237 - "l"
-Cohesion: 0.05
-Nodes (17): _calculateBarValuePixels(), Do(), eo(), getBasePixel(), getLabelAndValue(), getLabelForValue(), getValueForPixel(), ko (+9 more)
+Cohesion: 0.08
+Nodes (10): ca(), Do(), eo(), getLabelAndValue(), getLabelForValue(), getMaxOverflow(), jn, Oe() (+2 more)
+
+### Community 238 - "h"
+Cohesion: 0.03
+Nodes (5): g(), Je, l(), m, Xe
 
 ### Community 239 - "ue"
 Cohesion: 0.05
-Nodes (5): a(), f, p(), ue, z()
+Nodes (6): d(), dt, et, register(), s, we
 
 ### Community 240 - "h"
-Cohesion: 0.05
-Nodes (3): Je, l(), Xe
+Cohesion: 0.03
+Nodes (5): g(), Je, l(), m, Xe
 
 ### Community 241 - ".subscribedExternal"
 Cohesion: 0.06
 Nodes (5): ExternalEventBus, hide(), Interaction, InteractionManager, InternalEventBus
 
 ### Community 243 - "RangeComponent"
-Cohesion: 0.04
-Nodes (4): h(), j, ne, p()
+Cohesion: 0.02
+Nodes (6): j, Le, ne, Q, v, w
 
 ### Community 244 - ".subscribedExternal"
-Cohesion: 0.03
-Nodes (7): CellComponent, ExternalEventBus, GroupComponent, hide(), Interaction, InteractionManager, InternalEventBus
+Cohesion: 0.06
+Nodes (5): ExternalEventBus, hide(), Interaction, InteractionManager, InternalEventBus
 
 ### Community 245 - "h"
-Cohesion: 0.07
-Nodes (4): hide(), ie, it, st
+Cohesion: 0.06
+Nodes (3): initializeWatchers(), re, x
 
 ### Community 247 - "s"
 Cohesion: 0.05
-Nodes (5): d(), m, register(), v, we
+Nodes (6): d(), dt, et, Oe, register(), we
 
 ### Community 248 - "DataTree"
-Cohesion: 0.10
+Cohesion: 0.09
 Nodes (4): child(), DataTree, rowSelection(), SelectRow
 
 ### Community 249 - "call"
-Cohesion: 0.05
-Nodes (39): afterTransform(), cache(), call(), CFFEncodingVersion(), CFFPointer(), CFFSubset(), cleanUpNextTick(), condense() (+31 more)
+Cohesion: 0.04
+Nodes (45): afterTransform(), assign(), cache(), call(), CFFEncodingVersion(), CFFPointer(), CFFSubset(), cleanUpNextTick() (+37 more)
 
 ### Community 250 - "CellComponent"
-Cohesion: 0.04
-Nodes (9): CoreFeature, DeprecationAdvisor, ExternalEventBus, hide(), Interaction, InteractionManager, InternalEventBus, Localize (+1 more)
+Cohesion: 0.05
+Nodes (7): CoreFeature, DeprecationAdvisor, ExternalEventBus, hide(), Interaction, InteractionManager, InternalEventBus
 
 ### Community 251 - ".options"
-Cohesion: 0.07
-Nodes (4): CoreFeature, DeprecationAdvisor, deregister(), Spreadsheet
+Cohesion: 0.05
+Nodes (6): CoreFeature, DeprecationAdvisor, deregister(), History, Spreadsheet, string()
 
 ### Community 252 - ".options"
 Cohesion: 0.07
-Nodes (4): CoreFeature, DeprecationAdvisor, deregister(), Spreadsheet
+Nodes (5): CoreFeature, DeprecationAdvisor, deregister(), Spreadsheet, string()
 
 ### Community 253 - "Xe"
-Cohesion: 0.04
-Nodes (4): g(), Je, l(), Xe
+Cohesion: 0.03
+Nodes (5): g(), Je, l(), m, Xe
 
 ### Community 254 - ".greatestWholeUnit"
-Cohesion: 0.07
-Nodes (3): ResizeColumns, ResizeRows, Validate
+Cohesion: 0.08
+Nodes (4): DataLoader, Import, Localize, string()
 
 ### Community 256 - "sweetalert2.js"
-Cohesion: 0.08
-Nodes (26): _checkPrivateRedeclaration(), _classApplyDescriptorGet(), _classApplyDescriptorSet(), _classExtractFieldDescriptor(), _classPrivateFieldGet(), _classPrivateFieldInitSpec(), _classPrivateFieldSet(), _destroy() (+18 more)
+Cohesion: 0.07
+Nodes (27): _checkPrivateRedeclaration(), _classApplyDescriptorGet(), _classApplyDescriptorSet(), _classExtractFieldDescriptor(), _classPrivateFieldGet(), _classPrivateFieldInitSpec(), _classPrivateFieldSet(), _destroy() (+19 more)
 
 ### Community 257 - "Edit"
-Cohesion: 0.04
-Nodes (5): adaptable$1(), CoreFeature, DeprecationAdvisor, Edit, History
+Cohesion: 0.02
+Nodes (11): adaptable$1(), CalcComponent, CellComponent, ColumnComponent, Edit, _emptyValueCheck(), GroupComponent, RangeComponent (+3 more)
 
 ### Community 258 - "j"
-Cohesion: 0.12
-Nodes (3): FrozenRows, rowSelection(), SelectRow
+Cohesion: 0.08
+Nodes (4): child(), DataTree, rowSelection(), SelectRow
+
+### Community 259 - "l"
+Cohesion: 0.04
+Nodes (3): ModuleBinder, Row, Tabulator
 
 ### Community 260 - "asspack.py"
-Cohesion: 0.06
-Nodes (51): assemblyreport_filter(), asspack(), count_packing_fg_items(), _dedupe_prepacking_documents(), _dedupe_subprocess_data(), _json_safe_docs(), _json_safe_value(), _normalize_packing_doc_dates() (+43 more)
+Cohesion: 0.09
+Nodes (42): assemblyreport_filter(), asspack(), count_packing_fg_items(), _dedupe_prepacking_documents(), _dedupe_subprocess_data(), _json_safe_docs(), _json_safe_value(), _normalize_packing_doc_dates() (+34 more)
 
 ### Community 261 - "furnace/dashboard.py"
 Cohesion: 0.03
-Nodes (144): _bare_tag_suffixes(), _build_trends_from_scan(), _canonical_tag_name(), charge_analysis(), _charge_cp_context(), _classify_charge_doc(), _current_month_key_ist(), cycle_time_analysis() (+136 more)
+Nodes (140): _bare_tag_suffixes(), _build_trends_from_scan(), _canonical_tag_name(), charge_analysis(), _charge_cp_context(), _classify_charge_doc(), _current_month_key_ist(), _discover_sqf_from_heat_treatment() (+132 more)
 
 ### Community 262 - "fe"
-Cohesion: 0.06
-Nodes (5): Clipboard, html(), list(), Mutator, SheetComponent
+Cohesion: 0.05
+Nodes (6): Accessor, Clipboard, html(), list(), Mutator, SheetComponent
 
 ### Community 263 - "Clipboard"
 Cohesion: 0.04
-Nodes (9): Accessor, Clipboard, ColumnCalcs, _escapeCheck(), html(), list(), Mutator, SheetComponent (+1 more)
+Nodes (7): Clipboard, ColumnCalcs, FooterManager, html(), list(), Mutator, SheetComponent
 
 ### Community 264 - "createDuration"
-Cohesion: 0.07
-Nodes (30): addDays(), applyMutationToEventInstance(), arrayToHash(), buildViewSpec(), combineHooks(), computeAlignedDayRange(), computeVisibleDayRange(), constrainMarkerToRange() (+22 more)
+Cohesion: 0.08
+Nodes (28): addDays(), applyMutationToEventInstance(), arrayToHash(), buildViewSpec(), combineHooks(), computeAlignedDayRange(), computeVisibleDayRange(), constrainMarkerToRange() (+20 more)
 
 ### Community 265 - "Export"
 Cohesion: 0.04
 Nodes (6): ColumnCalcs, ColumnComponent, _escapeCheck(), Group, html$1(), tableDestroyed()
 
 ### Community 266 - "RangeComponent"
-Cohesion: 0.06
+Cohesion: 0.05
 Nodes (7): BasicHorizontal, fitColumns(), fitData(), fitDataGeneral(), fitDataStretch(), ResponsiveLayout, VirtualDomHorizontal
 
 ### Community 267 - ".createElement"
 Cohesion: 0.05
-Nodes (3): GroupRows, Page, pages()
+Nodes (4): GroupRows, Page, pages(), rownum()
 
 ### Community 268 - "eQ"
-Cohesion: 0.13
-Nodes (4): eQ, initBase(), nf, run()
+Cohesion: 0.08
+Nodes (7): eQ, fakeClickEvent(), initBase(), nf, onMapKbdClick(), run(), sD
 
 ### Community 269 - ".toString"
-Cohesion: 0.08
-Nodes (21): buildDateEnv$1(), buildFormattingFunc(), buildLocale(), buildNativeFormattingFunc(), computePartialFormattingOptions(), createFormatter(), diffDates(), EventApi() (+13 more)
+Cohesion: 0.11
+Nodes (13): buildDateEnv$1(), buildFormattingFunc(), buildNativeFormattingFunc(), computePartialFormattingOptions(), createFormatter(), diffDates(), EventApi(), findCommonInsertion() (+5 more)
 
 ### Community 270 - "fslightbox.js"
 Cohesion: 0.08
-Nodes (41): checkBoxedPrimitive(), isBigIntObject(), isBooleanObject(), isNumberObject(), isStringObject(), isSymbolObject(), zt(), A() (+33 more)
+Nodes (39): kt(), processPasswordR5(), saslprep(), toCodePoints(), Tt(), ue(), zt(), A() (+31 more)
 
 ### Community 271 - "binding"
 Cohesion: 0.11
 Nodes (4): Keybindings, Keybindings, Keybindings, binding()
 
 ### Community 273 - "_filter"
-Cohesion: 0.06
-Nodes (4): _filter(), json$2(), jsonLines(), Sort
+Cohesion: 0.09
+Nodes (3): _filter(), json$2(), jsonLines()
 
 ### Community 275 - "Xe"
-Cohesion: 0.07
-Nodes (4): hide(), ie, it, st
-
-### Community 276 - "t"
-Cohesion: 0.07
-Nodes (14): buildSegCompareObj(), computeContainerTag(), cssToStr(), elementMatches(), FgEventRenderer(), FillRenderer(), filterSegsViaEls(), findChildren() (+6 more)
+Cohesion: 0.15
+Nodes (4): fitColumns(), fitData(), fitDataGeneral(), ResponsiveLayout
 
 ### Community 277 - "planningMaster.js"
 Cohesion: 0.10
-Nodes (39): allMachines, applyDailyPlanFilters(), applyFilters(), changePage(), currentPlanningData, exportData(), fetchMachineStatus(), filteredData (+31 more)
+Nodes (40): allMachines, applyDailyPlanFilters(), applyFilters(), changePage(), currentPlanningData, exportData(), fetchMachineStatus(), filteredData (+32 more)
 
 ### Community 278 - "utilization_analysis.py"
+Cohesion: 0.03
+Nodes (121): date, _active_date_span(), _aggregate_cycles(), _att_tone(), _build_daily_trend(), _build_detail_rows(), _build_heatmap(), _current_month_key_ist() (+113 more)
+
+### Community 279 - "c"
+Cohesion: 0.13
+Nodes (7): b(), g(), i(), k(), O(), u(), y()
+
+### Community 280 - "_filter"
 Cohesion: 0.04
-Nodes (107): date, _active_date_span(), _aggregate_cycles(), _att_tone(), _build_daily_trend(), _build_detail_rows(), _build_heatmap(), _current_month_key_ist() (+99 more)
-
-### Community 282 - "i"
-Cohesion: 0.04
-Nodes (4): et, Le, Oe, w
-
-### Community 283 - ".subscribedExternal"
-Cohesion: 0.05
-Nodes (3): CellComponent, ComponentFunctionBinder, RangeComponent
-
-### Community 284 - "i"
-Cohesion: 0.15
-Nodes (25): a(), addProxyEventsToElement(), constructor(), createProxyPosContainer(), eb(), ef(), ex(), ey() (+17 more)
+Nodes (5): _filter(), json$2(), jsonLines(), Persistence, Sort
 
 ### Community 287 - "ie"
 Cohesion: 0.05
 Nodes (8): cellGetRanges(), colGetRanges(), getSheetDefinitions(), handleColumnResized(), ie, Oe, renderCell(), rowGetRanges()
 
 ### Community 288 - "fe"
-Cohesion: 0.04
-Nodes (5): CellComponent, ComponentFunctionBinder, GroupComponent, RangeComponent, responsiveCollapse()
+Cohesion: 0.02
+Nodes (10): adaptable$1(), CalcComponent, CellComponent, ColumnComponent, ComponentFunctionBinder, Edit, GroupComponent, RangeComponent (+2 more)
+
+### Community 289 - "Clipboard"
+Cohesion: 0.13
+Nodes (3): adaptable(), Export, Format
 
 ### Community 292 - "fe"
-Cohesion: 0.05
-Nodes (4): fe, nt, te, tt
+Cohesion: 0.04
+Nodes (7): extendModule(), gt, mt, nt, registerModule(), rt(), te
 
 ### Community 293 - "Import"
 Cohesion: 0.19
 Nodes (25): addDepRow(), applyEditor(), collectDepsFromBuilder(), collectRows(), emptyAlert(), emptySpec(), escapeHtml(), getCsrfToken() (+17 more)
 
 ### Community 294 - "RangeComponent"
-Cohesion: 0.06
-Nodes (5): Accessor, Clipboard, html(), list(), SheetComponent
+Cohesion: 0.05
+Nodes (6): Accessor, Clipboard, html(), list(), Mutator, SheetComponent
 
 ### Community 296 - "Toolbar"
-Cohesion: 0.08
-Nodes (18): appendToElement(), buildViewPropTransformers(), CalendarComponent(), computeContainerTag(), computeHeightAndMargins(), computeTitle(), createElement(), findElements() (+10 more)
+Cohesion: 0.06
+Nodes (28): appendToElement(), applyStyle(), applyStyleProp(), buildViewPropTransformers(), CalendarComponent(), compensateScroll(), computeContainerTag(), computeEdges() (+20 more)
 
 ### Community 297 - "furnace_dashboard.js"
-Cohesion: 0.13
-Nodes (38): applyDashboardData(), baseChartOptions(), buildExpandSeries(), clearFetchError(), endFetchUi(), fetchData(), fetchTodayShiftData(), filterTrendsToTodayShift() (+30 more)
+Cohesion: 0.12
+Nodes (39): applyDashboardData(), baseChartOptions(), buildExpandSeries(), clearFetchError(), endFetchUi(), fetchData(), fetchTodayShiftData(), filterTrendsToTodayShift() (+31 more)
 
 ### Community 298 - "innerDeepEqual"
-Cohesion: 0.10
-Nodes (30): AssertionError(), _assertThisInitialized(), checkIsPromise(), compare(), compareExceptionKey(), copyError(), createErrDiff(), _createSuper() (+22 more)
+Cohesion: 0.06
+Nodes (48): closeTag(), g(), $43d7963e56408b24$export$92f6187db8ca6d26(), $43d7963e56408b24$export$941569448d136665(), $43d7963e56408b24$export$c03b919c6651ed55(), AssertionError(), _assertThisInitialized(), assign() (+40 more)
 
 ### Community 301 - "ue"
-Cohesion: 0.04
-Nodes (5): a(), Ce, f, ue, z()
+Cohesion: 0.05
+Nodes (4): a(), f, ue, z()
 
 ### Community 302 - "Sortable.min.js"
-Cohesion: 0.15
-Nodes (29): nt(), et(), a(), B(), C(), d(), e(), F() (+21 more)
+Cohesion: 0.13
+Nodes (32): at(), le(), nt(), ue(), et(), a(), B(), C() (+24 more)
 
 ### Community 303 - "iI"
-Cohesion: 0.14
-Nodes (4): destroyBase(), iB(), iI, t0()
+Cohesion: 0.11
+Nodes (5): destroyBase(), iB(), iI, tD, tP()
+
+### Community 305 - "ue"
+Cohesion: 0.05
+Nodes (4): a(), f, ue, z()
 
 ### Community 306 - "jspdf-umd.min.js"
-Cohesion: 0.15
-Nodes (29): a(), b(), Be(), C(), Ct(), d(), De(), e() (+21 more)
+Cohesion: 0.14
+Nodes (30): a(), b(), Be(), C(), Ct(), d(), De(), e() (+22 more)
 
 ### Community 307 - "applyStyle"
 Cohesion: 0.11
@@ -1801,12 +1791,12 @@ Cohesion: 0.12
 Nodes (4): destroyBase(), e9(), tk(), tm()
 
 ### Community 309 - "jspdf-tabulator.js"
-Cohesion: 0.14
-Nodes (30): a(), b(), Be(), C(), Ct(), d(), De(), e() (+22 more)
+Cohesion: 0.15
+Nodes (29): a(), b(), Be(), C(), Ct(), d(), De(), e() (+21 more)
 
 ### Community 310 - "jspdf-uum.min.js"
-Cohesion: 0.10
-Nodes (43): a(), b(), Be(), C(), Ct(), d(), De(), e() (+35 more)
+Cohesion: 0.15
+Nodes (29): a(), b(), Be(), C(), Ct(), d(), De(), e() (+21 more)
 
 ### Community 311 - "Toolbar"
 Cohesion: 0.06
@@ -1814,11 +1804,11 @@ Nodes (4): CalendarComponent, Component, DayHeader, Toolbar
 
 ### Community 312 - "M"
 Cohesion: 0.13
-Nodes (4): E(), M, predictBubbleSizes(), x()
+Nodes (5): E(), j(), M, S(), x()
 
 ### Community 313 - ".createElement"
-Cohesion: 0.12
-Nodes (7): b(), g(), i(), k(), O(), u(), y()
+Cohesion: 0.16
+Nodes (8): correctSizes(), d(), drawLegendSymbol(), getMaxLabelSize(), l(), n, predictBubbleSizes(), updateRanges()
 
 ### Community 314 - "dataTables.js"
 Cohesion: 0.10
@@ -1829,20 +1819,16 @@ Cohesion: 0.06
 Nodes (3): OptionsInput, OptionsInputBase, ViewOptionsInput
 
 ### Community 318 - "xt"
-Cohesion: 0.11
-Nodes (4): gt(), st(), wt(), xt()
+Cohesion: 0.05
+Nodes (8): at(), ct(), it(), lt(), nt(), pt(), rn, en()
 
 ### Community 319 - "sa"
 Cohesion: 0.07
-Nodes (25): sa, $43d7963e56408b24$export$7d1258ebb7625a0d(), encodeChunk(), getTextPos(), parseXml(), PNG(), swap(), $43d7963e56408b24$export$7d1258ebb7625a0d() (+17 more)
-
-### Community 320 - "tn"
-Cohesion: 0.08
-Nodes (4): DataLoader, Import, Localize, string()
+Nodes (26): sa, $43d7963e56408b24$export$7d1258ebb7625a0d(), encodeChunk(), getTextPos(), parseXml(), PNG(), swap(), $43d7963e56408b24$export$7d1258ebb7625a0d() (+18 more)
 
 ### Community 322 - "EventApi"
-Cohesion: 0.07
-Nodes (21): arrayToLocalDate(), arrayToUtcDate(), buildFormattingFunc(), buildIsoString(), computePartialFormattingOptions(), createCalendarSystem(), createFormatter(), DateEnv() (+13 more)
+Cohesion: 0.06
+Nodes (24): addMs(), addWeeks(), arrayToLocalDate(), arrayToUtcDate(), buildIsoString(), computeActiveRange(), createCalendarSystem(), createFormatter() (+16 more)
 
 ### Community 323 - "moment-timezone/package.json"
 Cohesion: 0.06
@@ -1861,12 +1847,12 @@ Cohesion: 0.08
 Nodes (32): allocUnsafe(), arrayIndexOf(), asciiWrite(), assertSize(), base64ToBytes(), base64Write(), bidirectionalIndexOf(), blitBuffer() (+24 more)
 
 ### Community 328 - ".params"
-Cohesion: 0.05
-Nodes (4): ColumnCalcs, Download, Group, html$1()
+Cohesion: 0.03
+Nodes (7): ColumnCalcs, _escapeCheck(), FooterManager, Group, GroupRows, html$1(), tableDestroyed()
 
 ### Community 329 - "SelectRow"
-Cohesion: 0.07
-Nodes (6): Alert, Download, Export, FooterManager, html$1(), Print
+Cohesion: 0.10
+Nodes (16): buildEventUiForKey(), buildFormattingFunc(), buildNativeFormattingFunc(), computePartialFormattingOptions(), findCommonInsertion(), formatIsoTimeString(), formatTimeZoneOffset(), formatWeekNumber() (+8 more)
 
 ### Community 330 - "timegrid/package.json"
 Cohesion: 0.06
@@ -1874,7 +1860,7 @@ Nodes (31): author, email, name, url, bugs, copyright, dependencies, @fullcalend
 
 ### Community 331 - "zt"
 Cohesion: 0.07
-Nodes (14): Nt(), bt, color(), Ft(), Gt(), It(), jt(), kt() (+6 more)
+Nodes (17): Nt(), bt, color(), Ee(), Ft(), It(), jt(), kt() (+9 more)
 
 ### Community 332 - "luxon/package.json"
 Cohesion: 0.06
@@ -1889,16 +1875,16 @@ Cohesion: 0.06
 Nodes (30): author, email, name, url, bugs, copyright, description, docs (+22 more)
 
 ### Community 336 - "ke"
-Cohesion: 0.03
-Nodes (5): handle(), Je, o, Q, Ve
+Cohesion: 0.06
+Nodes (5): dispatchEvent(), handle(), handleTouch(), Je, Ve
 
 ### Community 337 - "Import"
-Cohesion: 0.06
-Nodes (30): allConstraintsPass(), applyMutationToEventDef(), applyMutationToEventStore(), attrsToStr(), buildDatePointApi(), buildDateSpanApi(), buildEventUiBySource(), buildEventUiForKey() (+22 more)
+Cohesion: 0.11
+Nodes (17): allConstraintsPass(), attrsToStr(), buildDatePointApi(), buildDateSpanApi(), buildGotoAnchorHtml(), buildRequestParams(), Component(), computeFallbackHeaderFormat() (+9 more)
 
 ### Community 338 - "Toolbar"
 Cohesion: 0.08
-Nodes (15): appendToElement(), buildViewPropTransformers(), CalendarComponent(), computeHeightAndMargins(), computeTitle(), createElement(), enableCursor(), findElements() (+7 more)
+Nodes (22): appendToElement(), attrsToStr(), buildDatePointApi(), buildDateSpanApi(), buildGotoAnchorHtml(), buildRequestParams(), computeContainerTag(), createElement() (+14 more)
 
 ### Community 340 - "addTags"
 Cohesion: 0.13
@@ -1907,10 +1893,6 @@ Nodes (30): addEmptyTag(), addTags(), appendTag(), editTag(), editTagChangeDetec
 ### Community 341 - "bootstrap/package.json"
 Cohesion: 0.07
 Nodes (28): author, email, name, url, bugs, copyright, description, docs (+20 more)
-
-### Community 343 - "applyStyle"
-Cohesion: 0.09
-Nodes (12): applyStyle(), applyStyleProp(), compensateScroll(), computeEdges(), computeIsRtlScrollbarOnLeft(), getIsRtlScrollbarOnLeft(), sanitizeScrollbarWidth(), ScrollComponent() (+4 more)
 
 ### Community 346 - "daygrid/package.json"
 Cohesion: 0.07
@@ -1933,44 +1915,36 @@ Cohesion: 0.09
 Nodes (28): _arrayLikeToArray(), CFFDict(), clearSubstitutionFlags(), CmapProcessor(), consonantPosition(), _createForOfIteratorHelper(), _createForOfIteratorHelperLoose(), DFont() (+20 more)
 
 ### Community 352 - ".register"
-Cohesion: 0.02
-Nodes (8): BasicHorizontal, Column, ColumnManager, fitDataStretch(), OptionsList, ResizeColumns, ResizeRows, ResizeTable
+Cohesion: 0.04
+Nodes (4): Column, OptionsList, ResizeColumns, ResizeRows
 
 ### Community 356 - "lodash.min.js"
-Cohesion: 0.22
-Nodes (22): a(), b(), c(), d(), e(), f(), g(), h() (+14 more)
+Cohesion: 0.21
+Nodes (23): mn(), a(), b(), c(), d(), e(), f(), g() (+15 more)
 
 ### Community 357 - "highcharts-more.js"
-Cohesion: 0.09
-Nodes (16): a, calculateMassAndCenter(), formatLabel(), getRangeRadius(), getRanges(), h(), haloPath(), hideOverlappingLabels() (+8 more)
-
-### Community 358 - "He"
-Cohesion: 0.07
-Nodes (38): alloc(), allocUnsafe(), asciiToBytes(), asciiWrite(), assertSize(), base64clean(), base64ToBytes(), base64Write() (+30 more)
-
-### Community 359 - "fe"
-Cohesion: 0.07
-Nodes (3): Be, deregister(), fe
+Cohesion: 0.12
+Nodes (10): a, calculateMassAndCenter(), formatLabel(), haloPath(), hideOverlappingLabels(), isValid(), render(), renderRange() (+2 more)
 
 ### Community 363 - "He"
-Cohesion: 0.04
-Nodes (7): Accessor, Clipboard, ColumnCalcs, html(), list(), Mutator, SheetComponent
+Cohesion: 0.06
+Nodes (5): Accessor, Clipboard, html(), list(), SheetComponent
+
+### Community 365 - "He"
+Cohesion: 0.03
+Nodes (3): Ge, ke, R
 
 ### Community 368 - "q"
-Cohesion: 0.08
-Nodes (41): call_bapi(), Service module to call SAP BAPI functions via pyrfc with token-based authenticat, Call a BAPI function using dynamic SAP connection parameters., add_machine(), get_sap_workcenters(), Machinelist(), Module for adding, listing machines and fetching SAP Workcenters., Retrieves all machines from the database and renders the machine list page. (+33 more)
-
-### Community 369 - "BrotliDecompress"
-Cohesion: 0.18
-Nodes (13): disableClickPropagation(), disableImageDrag(), disableScrollPropagation(), enableImageDrag(), fakeStop(), off(), on(), preventDefault() (+5 more)
+Cohesion: 0.04
+Nodes (76): call_bapi(), Service module to call SAP BAPI functions via pyrfc with token-based authenticat, Call a BAPI function using dynamic SAP connection parameters., add_machine(), get_sap_workcenters(), Machinelist(), Module for adding, listing machines and fetching SAP Workcenters., Retrieves all machines from the database and renders the machine list page. (+68 more)
 
 ### Community 371 - "AssertionError"
 Cohesion: 0.11
 Nodes (26): AssertionError(), _assertThisInitialized(), checkIsPromise(), compareExceptionKey(), copyError(), createErrDiff(), _createSuper(), endsWith() (+18 more)
 
 ### Community 372 - "Ee"
-Cohesion: 0.03
-Nodes (6): a(), Ce, g(), l(), m, Xe
+Cohesion: 0.04
+Nodes (4): g(), Je, l(), Xe
 
 ### Community 373 - "Ee"
 Cohesion: 0.13
@@ -1989,8 +1963,8 @@ Cohesion: 0.13
 Nodes (3): constructor(), destroy(), v
 
 ### Community 378 - ".greatestWholeUnit"
-Cohesion: 0.13
-Nodes (17): asRoughDays(), asRoughMinutes(), asRoughMonths(), asRoughMs(), asRoughSeconds(), asRoughYears(), computeMarkerDiffSeverity(), computeTitleFormat() (+9 more)
+Cohesion: 0.15
+Nodes (15): asRoughDays(), asRoughMinutes(), asRoughMonths(), asRoughMs(), asRoughSeconds(), asRoughYears(), computeMarkerDiffSeverity(), computeTitleFormat() (+7 more)
 
 ### Community 379 - "daygrid/main.d.ts"
 Cohesion: 0.08
@@ -2009,12 +1983,8 @@ Cohesion: 0.15
 Nodes (7): click(), getTargetPosition(), refreshPosition(), tn(), tr, ts(), updateGroupProxyElementPositions()
 
 ### Community 384 - "d"
-Cohesion: 0.19
-Nodes (7): correctSizes(), d(), drawLegendSymbol(), getMaxLabelSize(), j(), l(), updateRanges()
-
-### Community 385 - "Renderer"
-Cohesion: 0.27
-Nodes (10): power_ajax_daily(), power_ajax_hourly(), power_ajax_machine(), power_ajax_seconds(), power_kpi_data(), Package/module `core.views.powerconsumption`., Safely convert DB value (possibly string) to float, returning 0.0 on failure., Return a finite float or default. Optionally round to ndigits. (+2 more)
+Cohesion: 0.15
+Nodes (17): _addPointerEnd(), addPointerListener(), _addPointerMove(), _addPointerStart(), bind(), cosh(), easeOut(), frame() (+9 more)
 
 ### Community 387 - "pressmachine/dashboard.js"
 Cohesion: 0.16
@@ -2033,8 +2003,8 @@ Cohesion: 0.16
 Nodes (6): click(), eY(), eZ, getTargetPosition(), refreshPosition(), updateGroupProxyElementPositions()
 
 ### Community 391 - "formatValue"
-Cohesion: 0.06
-Nodes (3): DataLoader, Import, Persistence
+Cohesion: 0.04
+Nodes (5): DataLoader, fitColumns(), fitDataGeneral(), Import, Tabulator
 
 ### Community 392 - "timegrid/main.esm.js"
 Cohesion: 0.11
@@ -2045,16 +2015,12 @@ Cohesion: 0.26
 Nodes (19): a(), B(), c(), d(), e(), G(), i(), k() (+11 more)
 
 ### Community 394 - "EventEmitter"
-Cohesion: 0.15
+Cohesion: 0.16
 Nodes (4): Cs, nn(), os(), sn
 
 ### Community 396 - "ScrollGeomCache"
 Cohesion: 0.12
 Nodes (5): isIgnoredClipping(), OffsetTracker(), ScrollGeomCache(), ThirdPartyDraggable(), WindowScrollGeomCache()
-
-### Community 398 - "Renderer"
-Cohesion: 0.14
-Nodes (3): addElements(), qs(), tn
 
 ### Community 401 - "PointerDragging"
 Cohesion: 0.18
@@ -2073,32 +2039,32 @@ Cohesion: 0.13
 Nodes (4): computeDateVars(), ListEventRenderer(), ListView(), TODO: make aware that it doesn't do Hits
 
 ### Community 406 - ".removeChild"
-Cohesion: 0.22
-Nodes (11): addDoubleTapListener(), addOne(), browserFiresNativeDblClick(), getParamString(), indexOf(), isExternalTarget(), removeDoubleTapListener(), removeOne() (+3 more)
+Cohesion: 0.26
+Nodes (11): addOption(), close(), constructor(), destroy(), disable(), enable(), i(), search() (+3 more)
 
 ### Community 407 - "sD"
-Cohesion: 0.16
-Nodes (3): fakeClickEvent(), onMapKbdClick(), sD
+Cohesion: 0.34
+Nodes (13): c(), d(), e(), f(), g(), h(), i(), l() (+5 more)
 
 ### Community 408 - "m"
 Cohesion: 0.18
 Nodes (15): attachCardClickHandlers(), darkTheme, lightTheme, refreshCharts(), renderCharts(), m(), esc(), fillMachines() (+7 more)
 
 ### Community 409 - "tw"
-Cohesion: 0.17
+Cohesion: 0.16
 Nodes (4): tv(), ty(), compose(), tw
 
 ### Community 410 - "s"
-Cohesion: 0.19
-Nodes (12): D(), i(), ik(), iM(), initBase(), iT(), N(), O() (+4 more)
+Cohesion: 0.18
+Nodes (14): D(), i(), ik(), iM(), initBase(), iT(), iV(), iW() (+6 more)
 
 ### Community 411 - "Renderer"
 Cohesion: 0.03
-Nodes (8): BasicVertical, Comms, Group, MoveColumns, MoveRows, rows(), Validate, VirtualDomVertical
+Nodes (9): BasicVertical, Comms, FrozenRows, Group, MoveColumns, MoveRows, Renderer, rows() (+1 more)
 
-### Community 413 - ".options"
+### Community 412 - "Be"
 Cohesion: 0.06
-Nodes (4): Be, deregister(), ot, Q
+Nodes (3): Be, ot, Q
 
 ### Community 415 - ".format"
 Cohesion: 0.14
@@ -2113,20 +2079,12 @@ Cohesion: 0.16
 Nodes (6): computeEventForDateSpan(), computeEventMutation(), computeMutation(), EventDragging(), ExternalElementDragging(), getComponentTouchDelay$1()
 
 ### Community 418 - "l"
-Cohesion: 0.10
-Nodes (14): addOption(), close(), constructor(), destroy(), disable(), enable(), getData(), getSelected() (+6 more)
-
-### Community 420 - ".destroy"
-Cohesion: 0.07
-Nodes (8): hK, hL, I(), L(), nw(), O(), oO, z()
+Cohesion: 0.13
+Nodes (3): getData(), getSelected(), l
 
 ### Community 421 - "hope-ui.js"
 Cohesion: 0.12
 Nodes (14): backToTop, close_offcanvas(), copy, customProgressBar, darken_screen(), progressBar, rangeSlider, NOTE: This file contains the script for initialize & listener Template. (+6 more)
-
-### Community 422 - "ElementScrollController"
-Cohesion: 0.06
-Nodes (4): ElementScrollController, ScrollComponent, ScrollController, WindowScrollController
 
 ### Community 423 - "EmitterMixin"
 Cohesion: 0.11
@@ -2134,11 +2092,7 @@ Nodes (3): EmitterInterface, EmitterMixin, Mixin
 
 ### Community 424 - ".toDate"
 Cohesion: 0.05
-Nodes (26): childRowSelection(), clearSelectionData(), collapseRow(), _deselectRow(), deselectRows(), expandRow(), generateChildren(), generateControlElement() (+18 more)
-
-### Community 425 - "createElement"
-Cohesion: 0.31
-Nodes (9): bind(), cosh(), easeOut(), frame(), requestAnimFrame(), sinh(), tanh(), u() (+1 more)
+Nodes (27): checkRowSelectability(), childRowSelection(), clearSelectionData(), collapseRow(), _deselectRow(), deselectRows(), expandRow(), generateControlElement() (+19 more)
 
 ### Community 426 - "interaction/main.js"
 Cohesion: 0.13
@@ -2151,6 +2105,10 @@ Nodes (14): DateSelecting(), ElementScrollGeomCache(), getComponentTouchDelay(),
 ### Community 428 - "_fnCreateTr"
 Cohesion: 0.17
 Nodes (17): n(), _addClass(), _columnAutoClass(), _columnAutoRender(), _fnAddTr(), _fnColumnTypes(), _fnCreateTr(), _fnGetCellData() (+9 more)
+
+### Community 430 - "n"
+Cohesion: 0.13
+Nodes (7): getRangeRadius(), getRanges(), h(), p(), r, setOptions(), w()
 
 ### Community 431 - "DayGridEventRenderer"
 Cohesion: 0.12
@@ -2179,6 +2137,10 @@ Nodes (3): buildTimeGridSegCompareObj(), TimeGridEventRenderer(), TimeGridMirror
 ### Community 437 - "daily_dashboard.js"
 Cohesion: 0.32
 Nodes (16): apply(), destroyChart(), emptyChart(), load(), minsToLabel(), renderActivity(), renderBar(), renderDtEmployee() (+8 more)
+
+### Community 438 - "jn"
+Cohesion: 0.04
+Nodes (4): deregister(), Persistence, Renderer, Sheet
 
 ### Community 439 - "_fnInitialise"
 Cohesion: 0.22
@@ -2262,15 +2224,15 @@ Nodes (4): iC(), iN, iP(), iS()
 
 ### Community 465 - "slimselect.min2.js"
 Cohesion: 0.06
-Nodes (3): DataLoader, Import, Persistence
+Nodes (4): DataLoader, HtmlTableImport, Import, Sheet
 
 ### Community 466 - "utils/nav_module_settings.py"
 Cohesion: 0.19
 Nodes (14): _cache_key(), ensure_nav_modules_seeded(), get_enabled_map(), is_nav_admin(), list_modules_for_admin(), module_visible(), Load and update navbar module enable flags in MongoDB., Return True if role_id is the nav admin role. (+6 more)
 
 ### Community 467 - "Localize"
-Cohesion: 0.36
-Nodes (8): addClass(), getClass(), hasClass(), remove(), removeClass(), setClass(), splitWords(), trim()
+Cohesion: 0.05
+Nodes (7): Alert, Export, FooterManager, Page, pages(), Print, rownum()
 
 ### Community 469 - "Command"
 Cohesion: 0.19
@@ -2281,24 +2243,16 @@ Cohesion: 0.21
 Nodes (14): BrotliDecompress(), BrotliDecompressedSize(), CopyUncompressedBlockToOutput(), DecodeBlockType(), DecodeContextMap(), DecodeMetaBlockLength(), DecodeVarLenUint8(), DecodeWindowBits() (+6 more)
 
 ### Community 472 - "o"
-Cohesion: 0.13
-Nodes (14): o(), d(), E(), f(), g(), k(), l(), m() (+6 more)
+Cohesion: 0.25
+Nodes (12): d(), E(), f(), g(), k(), l(), m(), n() (+4 more)
 
 ### Community 473 - "BrotliDecompress"
 Cohesion: 0.21
 Nodes (14): BrotliDecompress(), BrotliDecompressedSize(), CopyUncompressedBlockToOutput(), DecodeBlockType(), DecodeContextMap(), DecodeMetaBlockLength(), DecodeVarLenUint8(), DecodeWindowBits() (+6 more)
 
 ### Community 474 - "w"
-Cohesion: 0.05
-Nodes (4): child(), DataTree, Sheet, Sort
-
-### Community 475 - "w"
-Cohesion: 0.32
-Nodes (8): _addPointerEnd(), addPointerListener(), _addPointerMove(), _addPointerStart(), _globalPointerDown(), _globalPointerMove(), _globalPointerUp(), _handlePointer()
-
-### Community 476 - "Import"
-Cohesion: 0.25
-Nodes (8): closestPointOnSegment(), pointToSegmentDistance(), _reducePoints(), simplify(), _simplifyDP(), _simplifyDPStep(), _sqClosestPointOnSegment(), _sqDist()
+Cohesion: 0.04
+Nodes (3): _filter(), Persistence, Sheet
 
 ### Community 484 - "timegrid/main.d.ts"
 Cohesion: 0.14
@@ -2309,16 +2263,8 @@ Cohesion: 0.30
 Nodes (13): baseOptions(), chartMapFromPayload(), clearError(), ensureChartShells(), fetchData(), init(), queryParams(), renderDashboard() (+5 more)
 
 ### Community 487 - "qe"
-Cohesion: 0.09
-Nodes (6): ye(), off(), qe(), rn, Fe(), r()
-
-### Community 488 - "FrozenRows"
-Cohesion: 0.33
-Nodes (3): ti(), tr(), ts
-
-### Community 490 - "Keybindings"
-Cohesion: 0.40
-Nodes (5): asFeature(), Bounds(), extend(), getFeature(), LatLngBounds()
+Cohesion: 0.23
+Nodes (4): ye(), qe(), Fe(), r()
 
 ### Community 491 - "k"
 Cohesion: 0.28
@@ -2336,9 +2282,13 @@ Nodes (12): badge(), esc(), load(), qs(), renderAct(), renderHist(), renderInfo(
 Cohesion: 0.37
 Nodes (12): apply(), destroyChart(), emptyChart(), load(), minsToLabel(), renderBar(), renderDowntime(), renderEmployee() (+4 more)
 
-### Community 500 - "FooterManager"
-Cohesion: 0.06
-Nodes (3): Be, ot, Q
+### Community 499 - "tD"
+Cohesion: 0.38
+Nodes (3): CmdFormatter(), createVerboseFormattingArg(), FuncFormatter()
+
+### Community 501 - "mapHash"
+Cohesion: 0.57
+Nodes (6): c(), e(), n(), r(), S(), t()
 
 ### Community 503 - "DayGridEventRenderer"
 Cohesion: 0.23
@@ -2360,17 +2310,9 @@ Nodes (9): formatDuration(), INITIAL_DAILY_DATA, INITIAL_DOWNTIME_BY_REASON, INI
 Cohesion: 0.24
 Nodes (12): _date_range_query(), _default_yesterday_str(), _fetch_oee_records(), _fmt_field(), _normalize_filter_dates(), oeedailyreport(), Package/module `core.views.oeedailyreport`., Fetch and aggregate OEE records. (+4 more)
 
-### Community 509 - "powerconsumption.py"
-Cohesion: 0.67
-Nodes (4): clipPolygon(), clipSegment(), _getBitCode(), _getEdgeIntersection()
-
 ### Community 510 - "test_mail.py"
 Cohesion: 0.22
 Nodes (8): Command, BaseCommand, Package/module `core.management.commands.run_mongo`., Execute the management command., Django management command., Package/module `core.test_mail`., Insert a sample document into MongoDB (manual/test helper)., SaveData()
-
-### Community 511 - "oa"
-Cohesion: 0.16
-Nodes (15): g(), $43d7963e56408b24$export$3c52dd84024ae72c(), $43d7963e56408b24$export$410364bbb673ddbc(), $43d7963e56408b24$export$52c8ea63abd07594(), $43d7963e56408b24$export$727d9dbc4fbb948f(), $43d7963e56408b24$export$7b6804e8df61fcf5(), $43d7963e56408b24$export$92f6187db8ca6d26(), $43d7963e56408b24$export$941569448d136665() (+7 more)
 
 ### Community 513 - "CmdFormatter"
 Cohesion: 0.18
@@ -2392,6 +2334,10 @@ Nodes (9): doFilter(), escHtml(), getCSRF(), loadPackingReport(), renderAccordio
 Cohesion: 0.38
 Nodes (6): A(), c(), E(), r(), s(), z()
 
+### Community 521 - "select"
+Cohesion: 0.03
+Nodes (23): array$2(), color(), Comms, FooterManager, handle(), json$1(), link(), Localize (+15 more)
+
 ### Community 522 - "kanban.js"
 Cohesion: 0.20
 Nodes (9): group1, group2, group3, group4, groups, sortable1, sortable2, sortable3 (+1 more)
@@ -2400,13 +2346,17 @@ Nodes (9): group1, group2, group3, group4, groups, sortable1, sortable2, sortabl
 Cohesion: 0.33
 Nodes (5): Auto-Clarity, Boundaries, Intensity, Persistence, Rules
 
+### Community 529 - "Keybindings"
+Cohesion: 0.08
+Nodes (32): ef(), tf(), tg(), ao(), beforeDatasetDraw(), beforeDatasetsDraw(), dn(), es() (+24 more)
+
 ### Community 530 - "Keybindings"
 Cohesion: 0.22
 Nodes (4): ne(), ni, nt(), oa
 
 ### Community 534 - "Slicer"
-Cohesion: 0.11
-Nodes (11): addMs(), buildEventUiForKey(), compareRanges(), computeActiveRange(), intersectRanges(), invertRanges(), isArraysEqual(), memoize() (+3 more)
+Cohesion: 0.10
+Nodes (20): allConstraintsPass(), buildEventUiBySource(), buildEventUiForKey(), buildViewSpecs(), combineEventUis(), combineTwoEventUis(), compileEventUi(), compileEventUis() (+12 more)
 
 ### Community 535 - "timegrid/main.min.js"
 Cohesion: 0.36
@@ -2428,13 +2378,9 @@ Nodes (8): ensureAssemblyTable(), ensureLogosLoaded(), flattenAssemblyRows(), lo
 Cohesion: 0.38
 Nodes (9): apply(), cardHtml(), destroyCharts(), load(), renderDonut(), renderGrid(), renderSummary(), showError() (+1 more)
 
-### Community 540 - "oeereport.py"
-Cohesion: 0.31
-Nodes (9): _date_range_query(), _default_range(), _fetch_oee_records(), _fmt_field(), oeereport(), Package/module `core.views.oeereport`., OEE Shiftwise Report — same layout/query pattern as daily report., Convert MongoDB UTC datetime to IST. (+1 more)
-
 ### Community 541 - "Command"
-Cohesion: 0.29
-Nodes (5): Command, BaseCommand, Add Arguments for this object., Execute the management command., Django management command.
+Cohesion: 0.22
+Nodes (6): Command, BaseCommand, Package/module `core.management.commands.update_planning_months`., Add Arguments for this object., Execute the management command., Django management command.
 
 ### Community 542 - "_fnSortAttachListener"
 Cohesion: 0.25
@@ -2464,9 +2410,13 @@ Nodes (5): activeBadge(), cellEmails(), dataApi(), loadTableForBlock(), normaliz
 Cohesion: 0.67
 Nodes (4): Je(), ni(), oi(), si()
 
-### Community 559 - "prepackingreport.js"
-Cohesion: 0.67
-Nodes (3): coordsToLatLngs(), geometryToLayer(), _pointToLayer()
+### Community 560 - "Format"
+Cohesion: 0.29
+Nodes (5): Command, BaseCommand, Add Arguments for this object., Execute the management command., Django management command.
+
+### Community 561 - "Command"
+Cohesion: 0.29
+Nodes (5): Command, BaseCommand, Add Arguments for this object., Execute the management command., Django management command.
 
 ### Community 562 - "send_bits"
 Cohesion: 0.39
@@ -2484,17 +2434,21 @@ Nodes (6): convertToMoment(), createMomentFormatFunc(), formatRange(), formatWit
 Cohesion: 0.43
 Nodes (6): convertToMoment(), createMomentFormatFunc(), formatRange(), formatWithCmdStr(), parseCmdStr(), toMoment()
 
-### Community 574 - "callbackified"
-Cohesion: 0.09
-Nodes (5): fitColumns(), fitData(), fitDataGeneral(), ReactiveData, ResponsiveLayout
+### Community 573 - "Command"
+Cohesion: 0.29
+Nodes (5): Command, BaseCommand, Add Arguments for this object., Execute the management command., Django management command.
 
 ### Community 576 - "e"
-Cohesion: 0.17
-Nodes (6): a, c, e(), n, populateSelectOptions(), loadMachinesForPart()
+Cohesion: 0.25
+Nodes (4): a, c, e(), n
 
 ### Community 577 - "ppc_blankreq.js"
 Cohesion: 0.43
 Nodes (6): addMonth(), balanceWeeks(), createWeeks(), getAllocated(), showMonthPlan(), showWeeks()
+
+### Community 580 - "Command"
+Cohesion: 0.29
+Nodes (5): Command, BaseCommand, Add Arguments for this object., Execute the management command., Django management command.
 
 ### Community 593 - "addcell.js"
 Cohesion: 0.38
@@ -2536,9 +2490,13 @@ Nodes (4): addDescription(), addMachine(), addProcess(), updateSerialNumbers()
 Cohesion: 0.83
 Nodes (3): ensure(), hide(), show()
 
+### Community 631 - "ts"
+Cohesion: 0.33
+Nodes (3): ti(), tr(), ts
+
 ### Community 636 - "UnselectAuto"
-Cohesion: 0.09
-Nodes (28): tf(), tg(), beforeDatasetDraw(), es(), go(), la(), na(), Qi() (+20 more)
+Cohesion: 0.39
+Nodes (8): buildPrepackingExcelData(), dedupeSubprocessEntries(), exportPrepackingExcel(), getCSRF(), getFilterForm(), prepackingDocuments, renderPrepackingRows(), runPrepackingFilter()
 
 ### Community 638 - "list/main.min.js"
 Cohesion: 0.83
@@ -2552,17 +2510,29 @@ Nodes (3): convertConstant(), convertConstants(), parseRRule()
 Cohesion: 1.00
 Nodes (3): convertConstant(), convertConstants(), parseRRule()
 
+### Community 646 - "charge_analysis.js"
+Cohesion: 0.60
+Nodes (3): formatWorkOrders(), rowHtml(), runAnalysis()
+
 ### Community 650 - "utility.py"
 Cohesion: 0.50
 Nodes (3): clean_text(), Utility script for importing unplanned reason data from Excel into MongoDB., Clean text columns by encoding/decoding as utf-8.
 
+### Community 652 - "Command"
+Cohesion: 0.40
+Nodes (3): Command, BaseCommand, Run save_shiftwise_oee for a given shift.
+
+### Community 655 - "clipPolygon"
+Cohesion: 0.67
+Nodes (4): clipPolygon(), clipSegment(), _getBitCode(), _getEdgeIntersection()
+
 ### Community 696 - "InternalDecoder"
-Cohesion: 0.10
-Nodes (13): addMs(), addWeeks(), CmdFormatter(), compareRanges(), computeActiveRange(), createVerboseFormattingArg(), dateToUtcArray(), expandZonedMarker() (+5 more)
+Cohesion: 0.38
+Nodes (3): CmdFormatter(), createVerboseFormattingArg(), FuncFormatter()
 
 ### Community 712 - "qualityfeeder.js"
-Cohesion: 0.24
-Nodes (13): canEditField(), columnCss(), editableHintFormatter(), flattenTrace(), formatEmpno(), handleApprove(), isRowEditable(), loadFilter() (+5 more)
+Cohesion: 0.17
+Nodes (27): buildLookupPostData(), canEditField(), cflagFormatter(), columnCss(), editableHintFormatter(), fetchSapLookupsForRow(), flattenTrace(), formatEmpno() (+19 more)
 
 ### Community 721 - "test.py"
 Cohesion: 0.17
@@ -2575,22 +2545,22 @@ Nodes (5): addMachine(), addProcess(), createMachineRow(), escHtml(), HEAT_MACHI
 ## Knowledge Gaps
 - **603 isolated node(s):** `RFC-3454`, `RFC-2152`, `RFC-3501`, `nq`, `hM` (+598 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **242 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **252 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `p` connect `p` to `plugin/js/tabulator.min.js`, `mapimage/leaflet.js`, `js/leaflet.js`, `leaflet copy.js`, `.attr`, `.getElement`, `moment.min.js`, `leaflet.map.js`, `ie`, `b`, `GroupRows`, `.toDate`, `bi`, `jspdf-umd.min.js`, `jspdf-tabulator.js`, `jspdf-uum.min.js`, `tt`, `RowManager`, `ee`, `ke`, `e`, `Le`, `re`, `.createElement`, `d`, `r`, `BrotliDecompress`, `BrotliDecompress`, `.getData`, `DataTables/jquery.dataTables.min.js`, `o`, `i`, `sweetalert2@11.js`, `k`, `libs.min.js`, `h`, `mapHash`, `exporting.js`?**
-  _High betweenness centrality (0.184) - this node is a cross-community bridge._
-- **Why does `We()` connect `.getElement` to `UnselectAuto`, `re`, `plugin/js/tabulator.min.js`, `plugin/js/tabulator_esm.min.js`, `plugin/js/tabulator_esm.min.mjs`, `tabulator/js/tabulator_esm.min.js`, `gt`, `e`, `gt`, `tabulator/js/tabulator_esm.min.mjs`?**
-  _High betweenness centrality (0.145) - this node is a cross-community bridge._
-- **Why does `index()` connect `Export` to `j`, `.getElement`, `.dispatch`, `binding`, `Keybindings`, `_filter`, `Keybindings`, `.getElement`, `.getElement`, `_filter`, `l`, `Renderer`, `.dispatch`, `.dispatchExternal`, `Keybindings`, `Keybindings`, `.dispatchExternal`, `.getElement`, `.subscribe`, `chart.umd.min.js`, `_filter`, `_filter`, `.subscribe`, `_filter`, `.subscribe`, `Row`, `_filter`, `.subscribe`, `w`, `Sheet`, `.getComponent`?**
+- **Why does `p` connect `p` to `Renderer`, `plugin/js/tabulator.min.js`, `mapimage/leaflet.js`, `js/leaflet.js`, `leaflet copy.js`, `.attr`, `.getElement`, `moment.min.js`, `leaflet.map.js`, `ie`, `b`, `.toDate`, `bi`, `jspdf-umd.min.js`, `jspdf-tabulator.js`, `jspdf-uum.min.js`, `tt`, `RowManager`, `ke`, `e`, `Le`, `re`, `.createElement`, `d`, `r`, `BrotliDecompress`, `BrotliDecompress`, `.getData`, `DataTables/jquery.dataTables.min.js`, `o`, `i`, `sweetalert2@11.js`, `k`, `libs.min.js`, `h`, `Edit`, `h`, `exporting.js`?**
+  _High betweenness centrality (0.178) - this node is a cross-community bridge._
+- **Why does `We()` connect `Keybindings` to `re`, `plugin/js/tabulator.min.js`, `fe`, `.getElement`, `plugin/js/tabulator_esm.min.js`, `plugin/js/tabulator_esm.min.mjs`, `tabulator/js/tabulator_esm.min.js`, `e`, `gt`, `tabulator/js/tabulator_esm.min.mjs`?**
+  _High betweenness centrality (0.146) - this node is a cross-community bridge._
+- **Why does `e()` connect `Leaflet/leaflet.js` to `d`, `leaflet-src.js`, `leaflet-src.esm.js`?**
   _High betweenness centrality (0.133) - this node is a cross-community bridge._
 - **Are the 5 inferred relationships involving `get_db_connection_machine()` (e.g. with `add_heattreatment()` and `heat_treatment_report()`) actually correct?**
   _`get_db_connection_machine()` has 5 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `RFC-3454`, `RFC-2152`, `RFC-3501` to the rest of the system?**
   _603 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `datatables.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.005148216608475389 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.005017888741071774 - nodes in this community are weakly interconnected._
 - **Should `DataTables/datatables.min.js` be split into smaller, more focused modules?**
-  _Cohesion score 0.006476973243400188 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.006187445604873804 - nodes in this community are weakly interconnected._

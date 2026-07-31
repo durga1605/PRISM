@@ -167,33 +167,41 @@ def _discover_sqf_from_heat_treatment(
     db, max_time_ms=8000, lookback_days=None, plant_code=None
 ):
     """
-    Machines seen on recent heat_treatment charges — best match for physical furnaces.
+    Machines seen on heat_treatment charges — best match for physical furnaces.
     """
-    if "heat_treatment" not in set(db.list_collection_names()):
+    collection = _heat_treatment_collection(db)
+    if collection is None:
         return set()
+
+    sqf_filter = {"scanned_machine": {"$regex": r"SQF", "$options": "i"}}
+
+    def _distinct_numbers(extra_filter=None):
+        query = dict(sqf_filter)
+        if extra_filter:
+            query.update(extra_filter)
+        try:
+            scanned = collection.distinct(
+                "scanned_machine", query, maxTimeMS=max_time_ms
+            )
+            return _sqf_numbers_from_scanned_names(scanned)
+        except Exception:
+            log_traceability(
+                level=0,
+                message=(
+                    "Error discovering SQF machines from heat_treatment: "
+                    f"{traceback.format_exc()}"
+                ),
+                plant_code=plant_code,
+            )
+            return set()
+
     days = lookback_days or _DISCOVERY_HT_LOOKBACK_DAYS
     cutoff = datetime.now(IST) - timedelta(days=days)
     cutoff_naive = cutoff.replace(tzinfo=None)
-    try:
-        scanned = db["heat_treatment"].distinct(
-            "scanned_machine",
-            {
-                "scanned_machine": {"$regex": r"^SQF", "$options": "i"},
-                "start_time": {"$gte": cutoff_naive},
-            },
-            maxTimeMS=max_time_ms,
-        )
-        return _sqf_numbers_from_scanned_names(scanned)
-    except Exception:
-        log_traceability(
-            level=0,
-            message=(
-                "Error discovering SQF machines from recent heat_treatment: "
-                f"{traceback.format_exc()}"
-            ),
-            plant_code=plant_code,
-        )
-        return set()
+    numbers = _distinct_numbers({"start_time": {"$gte": cutoff_naive}})
+    if not numbers:
+        numbers = _distinct_numbers()
+    return numbers
 
 
 def _discover_sqf_from_recent_opc(
@@ -246,13 +254,79 @@ def _discover_sqf_from_recent_opc(
     return numbers
 
 
+def _discover_sqf_from_opc_tags(sqf_col, max_time_ms=8000, plant_code=None):
+    """Discover SQF numbers from OPC topic names and tag prefixes (no date filter)."""
+    numbers = set()
+    if sqf_col is None:
+        return numbers
+
+    try:
+        topics = sqf_col.distinct(
+            "topic",
+            {"topic": {"$regex": r"SQF", "$options": "i"}},
+            maxTimeMS=max_time_ms,
+        )
+        for topic in topics:
+            n = _sqf_number_from_topic(topic) or _sqf_number_from_scanned_name(topic)
+            if n:
+                numbers.add(n)
+    except Exception:
+        log_traceability(
+            level=0,
+            message=(
+                "Error discovering SQF machines from OPC topics: "
+                f"{traceback.format_exc()}"
+            ),
+            plant_code=plant_code,
+        )
+
+    try:
+        cursor = (
+            sqf_col.find(
+                {
+                    "$or": [
+                        {"message.name": {"$regex": r"^SQF\d", "$options": "i"}},
+                        {"name": {"$regex": r"^SQF\d", "$options": "i"}},
+                        {"message.name": {"$regex": r"^SQF\d+A", "$options": "i"}},
+                        {"name": {"$regex": r"^SQF\d+A", "$options": "i"}},
+                    ]
+                },
+                {"message.name": 1, "name": 1},
+            )
+            .limit(5000)
+            .max_time_ms(max_time_ms)
+        )
+        for doc in cursor:
+            for tag in (
+                (doc.get("message") or {}).get("name"),
+                doc.get("name"),
+            ):
+                if not tag:
+                    continue
+                tag_str = str(tag)
+                tag_match = _TAG_SQF_RE.match(tag_str)
+                if tag_match:
+                    numbers.add(int(tag_match.group(1)))
+                    continue
+                legacy_match = re.match(r"^SQF(\d+)A", tag_str, re.I)
+                if legacy_match:
+                    numbers.add(int(legacy_match.group(1)))
+    except Exception:
+        log_traceability(
+            level=0,
+            message=(
+                "Error discovering SQF machines from OPC tags: "
+                f"{traceback.format_exc()}"
+            ),
+            plant_code=plant_code,
+        )
+
+    return numbers
+
+
 def _discover_sqf_machines(db, max_time_ms=8000, plant_code=None):
     """
     Discover SQF furnace numbers present in this plant's MongoDB.
-
-    Prefer recent heat_treatment scanned_machine (actual charges at plant).
-    Fall back to OPC topics only when those have recent telemetry.
-    Avoids listing SQF3–SQF5 when only SQF1–SQF2 exist (stale topic config).
     """
     sqf_col = _get_sqf_collection(db, plant_code=plant_code)
 
@@ -262,13 +336,6 @@ def _discover_sqf_machines(db, max_time_ms=8000, plant_code=None):
         lookback_days=_DISCOVERY_HT_LOOKBACK_DAYS,
         plant_code=plant_code,
     )
-    if numbers:
-        numbers = _machines_with_recent_telemetry(
-            sqf_col,
-            numbers,
-            max_time_ms=max_time_ms,
-            lookback_days=_DISCOVERY_OPC_LOOKBACK_DAYS,
-        )
     if not numbers:
         numbers = _discover_sqf_from_recent_opc(
             db,
@@ -276,6 +343,10 @@ def _discover_sqf_machines(db, max_time_ms=8000, plant_code=None):
             max_time_ms=max_time_ms,
             lookback_days=_DISCOVERY_OPC_LOOKBACK_DAYS,
             plant_code=plant_code,
+        )
+    if not numbers:
+        numbers = _discover_sqf_from_opc_tags(
+            sqf_col, max_time_ms=max_time_ms, plant_code=plant_code
         )
 
     if not numbers:
@@ -287,7 +358,7 @@ def get_cached_sqf_machine_ids(plant_code, max_time_ms=8000):
     """Cached plant SQF ids (SQF1, SQF2, …) — shared by all furnace dashboards."""
     if not plant_code:
         return ["SQF1"]
-    cache_key = f"sqf_machine_list_v5_{plant_code}"
+    cache_key = f"sqf_machine_list_v7_{plant_code}"
     machine_ids = cache.get(cache_key)
     if machine_ids is None:
         db = get_db_connection_machine(plant_code)
@@ -398,6 +469,166 @@ def _format_dt(value):
     if value.tzinfo is None:
         value = value.replace(tzinfo=IST)
     return value.strftime("%d-%m-%Y %H:%M:%S")
+
+
+_SAP_PART_KEYS = ("op_oldmaterial", "OP_OLDMATERIAL")
+_WO_NO_PATTERN = re.compile(r"^0?\d?W\d+", re.I)
+_HEAT_TREATMENT_COLLECTIONS = ("heat_treatment", "PMS_heattreatment")
+
+
+def _heat_treatment_collection(db):
+    """Return the plant heat-treatment charges collection if present."""
+    names = set(db.list_collection_names())
+    for name in _HEAT_TREATMENT_COLLECTIONS:
+        if name in names:
+            return db[name]
+    return None
+
+
+def _extract_work_order_no(entry):
+    if isinstance(entry, dict):
+        return (
+            entry.get("workorder_no")
+            or entry.get("work_order")
+            or entry.get("workorder")
+            or entry.get("AUFNR")
+            or ""
+        ).strip()
+    return str(entry or "").strip()
+
+
+def _extract_op_oldmaterial(entry):
+    """Return only op_oldmaterial; never stringify a full SAP record."""
+    if entry is None:
+        return ""
+    if isinstance(entry, str):
+        return entry.strip()
+    if isinstance(entry, (int, float)):
+        return str(entry).strip()
+    if isinstance(entry, list):
+        for item in entry:
+            part = _extract_op_oldmaterial(item)
+            if part:
+                return part
+        return ""
+    if not isinstance(entry, dict):
+        return ""
+
+    for key in _SAP_PART_KEYS:
+        val = entry.get(key)
+        if val not in (None, ""):
+            if isinstance(val, dict):
+                nested = _extract_op_oldmaterial(val)
+                if nested:
+                    return nested
+            else:
+                return str(val).strip()
+
+    nested = entry.get("sap_details")
+    if nested is not None:
+        part = _extract_op_oldmaterial(nested)
+        if part:
+            return part
+    return ""
+
+
+def _sap_part_from_entry(entry):
+    """Extract op_oldmaterial from a SAP row, list of rows, or WO-keyed value."""
+    return _extract_op_oldmaterial(entry)
+
+
+def _looks_like_work_order_key(key):
+    return bool(_WO_NO_PATTERN.match(str(key or "").strip()))
+
+
+def _sap_details_is_flat_record(sap_details):
+    """True when sap_details is one SAP row (field names), not keyed by WO."""
+    if not isinstance(sap_details, dict):
+        return False
+    if any(_looks_like_work_order_key(k) for k in sap_details):
+        return False
+    return any(k in sap_details for k in _SAP_PART_KEYS)
+
+
+def _work_order_part_map(doc):
+    """Map work order number to op_oldmaterial from heat_treatment sap_details."""
+    part_map = {}
+    if not doc or not isinstance(doc, dict):
+        return part_map
+
+    work_orders = doc.get("work_orders") or []
+    sap_details = doc.get("sap_details")
+
+    if isinstance(sap_details, dict):
+        if _sap_details_is_flat_record(sap_details):
+            part = _extract_op_oldmaterial(sap_details)
+            if part:
+                for wo_entry in work_orders:
+                    wo = _extract_work_order_no(wo_entry)
+                    if wo:
+                        part_map.setdefault(wo, part)
+        else:
+            for key, entry in sap_details.items():
+                if not _looks_like_work_order_key(key) and not isinstance(
+                    entry, (dict, list)
+                ):
+                    continue
+                wo = str(key).strip() if _looks_like_work_order_key(key) else ""
+                if isinstance(entry, dict):
+                    wo = _extract_work_order_no(entry) or wo
+                part = _sap_part_from_entry(entry)
+                if wo and part:
+                    part_map[wo] = part
+    elif isinstance(sap_details, list):
+        for idx, entry in enumerate(sap_details):
+            wo = _extract_work_order_no(entry) if isinstance(entry, dict) else ""
+            part = _sap_part_from_entry(entry)
+            if not wo and idx < len(work_orders):
+                wo = _extract_work_order_no(work_orders[idx])
+            if wo and part:
+                part_map[wo] = part
+
+    for wo_entry in work_orders:
+        if not isinstance(wo_entry, dict):
+            continue
+        wo = _extract_work_order_no(wo_entry)
+        if not wo:
+            continue
+        nested = wo_entry.get("sap_details")
+        if nested is not None:
+            part = _sap_part_from_entry(nested)
+            if part:
+                part_map.setdefault(wo, part)
+        if wo not in part_map and isinstance(sap_details, dict):
+            keyed = sap_details.get(wo)
+            if keyed is not None:
+                part = _sap_part_from_entry(keyed)
+                if part:
+                    part_map.setdefault(wo, part)
+
+    return part_map
+
+
+def _format_work_orders_with_parts(doc):
+    """Return WO rows with only workorder_no and part_no (op_oldmaterial)."""
+    if not doc or not isinstance(doc, dict):
+        return []
+
+    part_map = _work_order_part_map(doc)
+    formatted = []
+    seen = set()
+    for wo_entry in doc.get("work_orders") or []:
+        wo = _extract_work_order_no(wo_entry)
+        if not wo or wo in seen:
+            continue
+        seen.add(wo)
+        formatted.append(
+            {
+                "workorder_no": wo,
+                "part_no": part_map.get(wo, ""),
+            }
+        )
+    return formatted
 
 
 def _parse_shift_date_param(value):
@@ -1536,11 +1767,7 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 batch_details = batch_no[0].get("batch_no", "-")
             else:
                 batch_details = latest_charge_doc.get("process_name", "-")
-            work_orders = [
-                wo.get("workorder_no", "")
-                for wo in latest_charge_doc.get("work_orders", [])
-                if isinstance(wo, dict) and wo.get("workorder_no")
-            ]
+            work_orders = _format_work_orders_with_parts(latest_charge_doc)
 
         if charge_from_tag is not None and charge_from_tag > 0:
             charge_number = str(int(charge_from_tag))
@@ -1991,11 +2218,7 @@ def _classify_charge_doc(doc, opc_collection, config):
         "violations": 0,
         "violated_kpis": [],
         "why": "No CP breach found in charge window.",
-        "work_orders": [
-            wo.get("workorder_no", "")
-            for wo in doc.get("work_orders", [])
-            if isinstance(wo, dict)
-        ],
+        "work_orders": _format_work_orders_with_parts(doc),
     }
 
     ctx = _charge_cp_context(machine)
@@ -2123,6 +2346,7 @@ def furnace_charge_data(request):
                     "end_time": 1,
                     "updatedat": 1,
                     "work_orders": 1,
+                    "sap_details": 1,
                 },
             )
             .sort("start_time", -1)
@@ -2154,11 +2378,7 @@ def furnace_charge_data(request):
                     "violations": 0,
                     "violated_kpis": [],
                     "why": f"Classification error: {exc}",
-                    "work_orders": [
-                        wo.get("workorder_no", "")
-                        for wo in doc.get("work_orders", [])
-                        if isinstance(wo, dict)
-                    ],
+                    "work_orders": _format_work_orders_with_parts(doc),
                 }
 
             if status_filter in {"RED", "GREEN"} and row["status"] != status_filter:
