@@ -5,44 +5,44 @@ from datetime import datetime
 # Machines whose total cycle time = sum of all station cycle times (seconds)
 MBD_MULTI_STATION_SUM_MACHINES = frozenset({"KM-BN-01"})
 
-# Values in (0, MAX] are treated as minutes (K-Palayam / some machine_data feeds).
-CYCLE_MINUTES_MAX = 60.0
 # Values >= this are treated as milliseconds (tag-based MBD).
 CYCLE_MS_THRESHOLD = 1000.0
+# K-Palayam machine_data / MBD tags store bare numbers as minutes (not seconds).
+CYCLE_MINUTES_NUMERIC_PLANTS = frozenset({"041"})
+# Bare numbers above this (as minutes) are rejected before ×60 conversion.
+CYCLE_MINUTES_NUMERIC_MAX = 180.0
 
 
 def parse_hhmmss_to_seconds(value):
-    """Parse 'HH:MM:SS' / 'MM:SS' / plain number → integer seconds."""
+    """Parse 'HH:MM:SS' / 'MM:SS' → integer seconds."""
     if value is None:
         return 0
-    if isinstance(value, (int, float)):
-        return normalize_machine_cycle_seconds(value)
     text = str(value).strip()
     if not text:
         return 0
-    if ":" in text:
-        parts = text.split(":")
-        try:
-            if len(parts) == 3:
-                hours, minutes, seconds = (float(p) for p in parts)
-                return max(0, int(round(hours * 3600 + minutes * 60 + seconds)))
-            if len(parts) == 2:
-                minutes, seconds = (float(p) for p in parts)
-                return max(0, int(round(minutes * 60 + seconds)))
-        except (TypeError, ValueError):
-            return 0
-    return normalize_machine_cycle_seconds(text)
+    if ":" not in text:
+        return normalize_machine_cycle_seconds(value)
+    parts = text.split(":")
+    try:
+        if len(parts) == 3:
+            hours, minutes, seconds = (float(p) for p in parts)
+            return max(0, int(round(hours * 3600 + minutes * 60 + seconds)))
+        if len(parts) == 2:
+            minutes, seconds = (float(p) for p in parts)
+            return max(0, int(round(minutes * 60 + seconds)))
+    except (TypeError, ValueError):
+        return 0
+    return 0
 
 
-def normalize_machine_cycle_seconds(value, part_count=0):
+def normalize_machine_cycle_seconds(value, part_count=0, plant_code=None):
     """
     Convert machine cycle time to seconds (per part).
 
-    Handles:
-    - HH:MM:SS strings (via parse_hhmmss_to_seconds caller)
-    - Small numbers (≤60): minutes → seconds (K-Palayam machine_data)
-    - Large numbers (≥1000): milliseconds → seconds (tag-based MBD raw)
-    - Otherwise: already seconds
+    - HH:MM:SS / MM:SS strings → seconds (minutes component × 60)
+    - Values >= 1000 → milliseconds → seconds
+    - K-Palayam (041) bare numbers → minutes → seconds
+    - Otherwise → already seconds (e.g. 24, 25) — no conversion
     """
     if value is None:
         return 0
@@ -59,8 +59,15 @@ def normalize_machine_cycle_seconds(value, part_count=0):
 
     if num >= CYCLE_MS_THRESHOLD:
         seconds = num / 1000.0
-    elif num <= CYCLE_MINUTES_MAX:
-        seconds = num * 60.0
+    elif (
+        plant_code in CYCLE_MINUTES_NUMERIC_PLANTS and num <= CYCLE_MINUTES_NUMERIC_MAX
+    ):
+        # K-Palayam: 2.5 → 2.5 min; bare 25 → 25 sec (not 25 min).
+        fractional = abs(num - round(num)) > 1e-9
+        if fractional or num <= 9:
+            seconds = num * 60.0
+        else:
+            seconds = num
     else:
         seconds = num
 
@@ -114,28 +121,54 @@ def cycle_window_seconds(doc):
     return 0
 
 
-def structured_doc_cycle_seconds(doc):
+def shift_scoped_machine_runtime_seconds(doc_runtime, shift_runtime_seconds):
+    """
+    Use machine_data overall_run_time only when it fits the current shift window.
+
+    Fanuc CNC timers (P-Palayam GR-TU, etc.) store cumulative power-on time
+    (100+ hours) — that must not replace today's 8 AM → now elapsed time.
+    Per-cycle / cutting timers (under ~5 min) are also rejected.
+    """
+    if not doc_runtime or doc_runtime <= 0:
+        return 0
+    if not shift_runtime_seconds or shift_runtime_seconds <= 0:
+        return int(doc_runtime)
+    if doc_runtime > shift_runtime_seconds * 1.1:
+        return 0
+    min_valid = max(300.0, shift_runtime_seconds * 0.05)
+    if doc_runtime < min_valid:
+        return 0
+    return int(doc_runtime)
+
+
+def structured_doc_cycle_seconds(doc, plant_code=None):
     """
     Per-part cycle time from structured Mbd / machine_data document.
 
-    Prefers cycle_start→cycle_stop window; else machine_cycle_time field.
+    Fanuc feeds store machine_cycle_time as HH:MM:SS (minutes in the middle
+    field, e.g. 00:02:25 → 145 s). Prefer that over cycle_start→cycle_stop
+    wall-clock window when present.
     """
+    if not isinstance(doc, dict):
+        return 0
+
+    raw = doc.get("machine_cycle_time")
+    if raw not in (None, ""):
+        if isinstance(raw, str) and ":" in raw:
+            parsed = parse_hhmmss_to_seconds(raw)
+            if parsed > 0:
+                return parsed
+        parsed = normalize_machine_cycle_seconds(
+            raw, part_count=0, plant_code=plant_code
+        )
+        if parsed > 0:
+            return parsed
+
     window = cycle_window_seconds(doc)
     if window > 0:
         return window
 
-    raw = doc.get("machine_cycle_time")
-    if raw is None or raw == "":
-        return 0
-
-    part_count = 0
-    try:
-        part_count = int(doc.get("total_part_count") or 0)
-    except (TypeError, ValueError):
-        part_count = 0
-
-    # machine_cycle_time on these docs is per-part (HH:MM:SS), not shift total.
-    return normalize_machine_cycle_seconds(raw, part_count=0)
+    return 0
 
 
 def mbd_value_to_seconds(value):
@@ -156,16 +189,10 @@ def mbd_station_index_from_tag(tag):
         return 0
 
 
-def mbd_aggregate_cycle_time_seconds(value, part_count=0):
-    """Cycle time from aggregate 'MACHINE CYCLE TIME' tag (ms), per-part average."""
-    try:
-        raw_ms = float(value) if value else 0
-        cycle_time_min = (raw_ms / 1000) / 60
-        if part_count > 0:
-            cycle_time_min = cycle_time_min / part_count
-        return int(round(cycle_time_min * 60))
-    except (TypeError, ValueError):
-        return 0
+def mbd_aggregate_cycle_time_seconds(value, part_count=0, plant_code=None):
+    """Cycle time from 'MACHINE CYCLE TIME' tag — ms, seconds, or minutes by plant."""
+    _ = part_count  # tag value is per-part; do not divide by shift part count
+    return normalize_machine_cycle_seconds(value, part_count=0, plant_code=plant_code)
 
 
 def finalize_mbd_cycle_time(source, data):

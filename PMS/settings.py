@@ -129,7 +129,7 @@ SESSION_COOKIE_AGE = 10800  # 1 hour in seconds
 
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 50000
 
-PLANT_CODES = ["002", "034", "041", "143"]
+PLANT_CODES = ["002", "034", "041", "123", "143"]
 CELERY_BROKER_URL = "redis://localhost:6379/0"
 CELERY_RESULT_BACKEND = "redis://localhost:6379/0"
 CELERY_ACCEPT_CONTENT = ["json"]

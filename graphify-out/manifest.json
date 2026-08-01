@@ -160,8 +160,8 @@
     "semantic_hash": "7d77381e1a4f0875c1938a8dcd7264c9"
   },
   "core/mbd_cycle_utils.py": {
-    "mtime": 1785471538.5513453,
-    "ast_hash": "5fa8cd16bd39778b5d959ba3ee247716",
+    "mtime": 1785486929.8981547,
+    "ast_hash": "a91f0cf18c98f81b5c37c4f2a6699ceb",
     "semantic_hash": ""
   },
   "core/migrations/__init__.py": {
@@ -1980,8 +1980,8 @@
     "semantic_hash": ""
   },
   "core/views/furnace/dashboard.py": {
-    "mtime": 1785472976.821554,
-    "ast_hash": "f3ca63d92c119699f1e74e8e50f66abd",
+    "mtime": 1785475175.655795,
+    "ast_hash": "2019df98151f18058731706afc0622fa",
     "semantic_hash": ""
   },
   "core/views/furnace/furnace_part_spec.py": {
@@ -1990,8 +1990,8 @@
     "semantic_hash": "daeed66733e92e22e2d14008dc14abde"
   },
   "core/views/furnace/furnace_report.py": {
-    "mtime": 1785239036.579377,
-    "ast_hash": "67f55d446a1feb1ec063d5964c17fad1",
+    "mtime": 1785474747.535216,
+    "ast_hash": "abe07f64db71a2991fe8d553614c135e",
     "semantic_hash": ""
   },
   "core/views/furnace/furnace_scada_params.py": {
@@ -2040,8 +2040,8 @@
     "semantic_hash": "11aeaa3a9dcc954b351f24e3ad984499"
   },
   "core/views/machinedashboard.py": {
-    "mtime": 1785471554.694548,
-    "ast_hash": "d2f2a0c81216519584f196a41065853e",
+    "mtime": 1785486929.237278,
+    "ast_hash": "351bb428b744e1fdbdb7022e0388fa6c",
     "semantic_hash": ""
   },
   "core/views/mainviews.py": {

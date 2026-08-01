@@ -21,6 +21,7 @@ from core.mbd_cycle_utils import (
     mbd_station_index_from_tag,
     mbd_value_to_seconds,
     parse_hhmmss_to_seconds,
+    shift_scoped_machine_runtime_seconds,
     structured_doc_cycle_seconds,
 )
 from core.mongo_connection import get_db_connection_machine
@@ -271,7 +272,7 @@ def get_stroke_count_8am_to_8am(db, machines, trace_collection="PCB_Trace"):
     )
 
 
-def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
+def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end, plant_code=None):
     """Build MBD part and cycle-time map for machines in a shift window."""
     pipeline = [
         {
@@ -314,9 +315,8 @@ def get_mbd_part_and_cycle_map(db, machines, shift_start, shift_end):
                 mbd_map[source]["part_count"] = 0
 
         elif tag == "MACHINE CYCLE TIME":
-            part_count = mbd_map[source].get("part_count", 0)
             mbd_map[source]["cycle_time"] = mbd_aggregate_cycle_time_seconds(
-                value, part_count
+                value, plant_code=plant_code
             )
 
         elif tag.startswith("MACHINE CYCLE TIME STATION"):
@@ -367,7 +367,7 @@ def _as_comparable_utc(dt):
     return dt.astimezone(timezone.utc)
 
 
-def get_machine_data_map(db, machines, shift_start, shift_end):
+def get_machine_data_map(db, machines, shift_start, shift_end, plant_code=None):
     """
     Latest in-shift machine_data doc per machine.
 
@@ -475,7 +475,7 @@ def get_machine_data_map(db, machines, shift_start, shift_end):
         except (TypeError, ValueError):
             ok_count = max(0, part_count - rejected)
 
-        cycle_seconds = structured_doc_cycle_seconds(doc)
+        cycle_seconds = structured_doc_cycle_seconds(doc, plant_code=plant_code)
 
         if part_count <= 0 and cycle_seconds <= 0:
             continue
@@ -767,10 +767,6 @@ def get_api_part_and_cycle_time(
             end_dt = datetime.fromisoformat(end_ts.replace("Z", "+00:00"))
             cycle_time_sec = (end_dt - start_dt).total_seconds()
 
-            # Fix short values
-            if cycle_time_sec <= 3:
-                cycle_time_sec *= 60
-
             if 1 <= cycle_time_sec <= 3600:
                 cycle_times.append(cycle_time_sec)
 
@@ -810,6 +806,7 @@ def calculate_bulk_oee_metrics_day(
     trace_collection="PCB_Trace",
     allow_api_fallback=True,
     use_window_runtime=False,
+    plant_code=None,
 ):
     """Compute daywise OEE metrics for many machines."""
 
@@ -877,9 +874,11 @@ def calculate_bulk_oee_metrics_day(
     )
 
     mbd_part_count_map = get_mbd_part_and_cycle_map(
-        db, machines, shift_start, shift_end
+        db, machines, shift_start, shift_end, plant_code=plant_code
     )
-    machine_data_map = get_machine_data_map(db, machines, shift_start, shift_end)
+    machine_data_map = get_machine_data_map(
+        db, machines, shift_start, shift_end, plant_code=plant_code
+    )
 
     # =====================
     # Cell docs
@@ -1057,9 +1056,13 @@ def calculate_bulk_oee_metrics_day(
                 unplanned_minutes * 60
             )
 
-        # Prefer overall_run_time from machine_data when available
-        if machine_doc.get("run_time_seconds", 0) > 0:
-            actual_runtime_seconds = machine_doc["run_time_seconds"]
+        shift_runtime_seconds = actual_runtime_seconds
+        scoped_runtime = shift_scoped_machine_runtime_seconds(
+            machine_doc.get("run_time_seconds", 0),
+            shift_runtime_seconds,
+        )
+        if scoped_runtime > 0:
+            actual_runtime_seconds = scoped_runtime
 
         actual_runtime_seconds = max(0, actual_runtime_seconds)
         actual_runtime_minutes = actual_runtime_seconds / 60
@@ -1353,7 +1356,7 @@ def machine_dashboard(request):
 
     cache_seed = (
         f"{plant_code}|{trace_collection}|{project_filter}|{cell_filter}|"
-        f"{machine_filter}|{start_date}|{end_date}|show_zero_v3"
+        f"{machine_filter}|{start_date}|{end_date}|show_zero_v5"
     )
     cache_hash = hashlib.md5(
         cache_seed.encode("utf-8"), usedforsecurity=False
@@ -1379,6 +1382,7 @@ def machine_dashboard(request):
         total_time_minutes,
         trace_collection=trace_collection,
         allow_api_fallback=is_today_filter,
+        plant_code=plant_code,
     )
 
     # Keep every machine from PMS_machine_info — even 0 / no data today (OFF).

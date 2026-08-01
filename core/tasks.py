@@ -246,6 +246,7 @@ def _save_daywise_full_summary(
         trace_collection=trace_col,
         allow_api_fallback=True,
         use_window_runtime=False,
+        plant_code=plant_code,
     )
 
     total_by_machine = {r["machine"]: r.get("total_count", 0) for r in oee_results}
@@ -420,6 +421,7 @@ def run_daywise_oee(segments=None, business_date_override=None):
                     trace_collection=trace_col,
                     allow_api_fallback=True,
                     use_window_runtime=True,
+                    plant_code=plant_code,
                 )
 
                 total_by_machine = {
