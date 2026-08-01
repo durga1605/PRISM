@@ -41,6 +41,7 @@ ALERT_RULE_TYPES = (
 
 
 def _to_float(value: Any) -> Optional[float]:
+    """Convert value to float."""
     if value is None or value == "":
         return None
     if isinstance(value, bool):
@@ -52,10 +53,12 @@ def _to_float(value: Any) -> Optional[float]:
 
 
 def _normalize_text(value: Any) -> str:
+    """Normalize text."""
     return str(value).strip() if value is not None else ""
 
 
 def _compare(actual: Any, operator: str, expected: Any) -> bool:
+    """Compare actual and expected values."""
     op = (operator or "eq").lower()
     a_num = _to_float(actual)
     e_num = _to_float(expected)
@@ -86,6 +89,7 @@ def _compare(actual: Any, operator: str, expected: Any) -> bool:
 
 
 def eval_range(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
+    """Evaluate range."""
     num = _to_float(actual)
     if num is None:
         return False, "non-numeric actual"
@@ -99,6 +103,7 @@ def eval_range(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
 
 
 def eval_tolerance(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
+    """Evaluate tolerance."""
     num = _to_float(actual)
     center = _to_float(rule.get("center_value"))
     tol = _to_float(rule.get("tolerance"))
@@ -110,6 +115,7 @@ def eval_tolerance(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
 
 
 def eval_setpoint_tolerance(actual: Any, rule: Dict, ctx: Dict) -> Tuple[bool, str]:
+    """Evaluate setpoint tolerance."""
     num = _to_float(actual)
     tol = _to_float(rule.get("tolerance"))
     sp = _to_float(rule.get("center_value"))
@@ -123,6 +129,7 @@ def eval_setpoint_tolerance(actual: Any, rule: Dict, ctx: Dict) -> Tuple[bool, s
 
 
 def eval_max(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
+    """Evaluate max."""
     num = _to_float(actual)
     hi = _to_float(rule.get("max_value"))
     if num is None or hi is None:
@@ -133,6 +140,7 @@ def eval_max(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
 
 
 def eval_min(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
+    """Evaluate min."""
     num = _to_float(actual)
     lo = _to_float(rule.get("min_value"))
     if num is None or lo is None:
@@ -143,6 +151,7 @@ def eval_min(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
 
 
 def eval_exact(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
+    """Evaluate exact."""
     expected = rule.get("expected_value")
     op = rule.get("operator") or "eq"
     ok = _compare(actual, op, expected)
@@ -150,6 +159,7 @@ def eval_exact(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
 
 
 def eval_categorical(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
+    """Evaluate categorical."""
     allowed = rule.get("allowed_values") or []
     if not allowed:
         expected = rule.get("expected_value")
@@ -163,6 +173,7 @@ def eval_categorical(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
 
 
 def eval_zero(actual: Any, rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
+    """Evaluate zero."""
     num = _to_float(actual)
     if num is None:
         return False, "non-numeric actual"
@@ -195,6 +206,7 @@ def eval_ht_sheet(actual: Any, rule: Dict, ctx: Dict) -> Tuple[bool, str]:
 
 
 def eval_none(_actual: Any, _rule: Dict, _ctx: Dict) -> Tuple[bool, str]:
+    """Evaluate none."""
     return True, "no spec rule"
 
 
@@ -218,7 +230,7 @@ def evaluate_spec(
     set_point: Any = None,
     ctx: Optional[Dict] = None,
 ) -> Tuple[bool, str]:
-    """Return (in_spec, reason)."""
+    """Evaluate spec."""
     rule = spec_rule or {"rule_type": "none"}
     rule_type = (rule.get("rule_type") or "none").lower()
     evaluator = SPEC_EVALUATORS.get(rule_type, eval_none)
@@ -228,7 +240,7 @@ def evaluate_spec(
 
 
 def dependencies_met(dependencies: List[Dict], actuals: Dict[str, Any]) -> bool:
-    """AND all dependency conditions against live actuals map."""
+    """Evaluate dependencies."""
     if not dependencies:
         return True
     for dep in dependencies:
@@ -341,6 +353,7 @@ def effective_spec_for_time_relative(
 
 
 def duration_threshold_seconds(alert_rule: Optional[Dict]) -> float:
+    """Evaluate duration threshold in seconds."""
     rule = alert_rule or {}
     rule_type = (rule.get("rule_type") or "duration_out_of_spec").lower()
     if rule_type == "immediate":
@@ -352,6 +365,7 @@ def duration_threshold_seconds(alert_rule: Optional[Dict]) -> float:
 
 
 def summarize_spec(spec_rule: Optional[Dict], set_point: Any = None) -> str:
+    """Summarize spec."""
     rule = spec_rule or {}
     t = (rule.get("rule_type") or "none").lower()
     if t == "range":
@@ -384,6 +398,7 @@ def summarize_spec(spec_rule: Optional[Dict], set_point: Any = None) -> str:
 
 
 def summarize_alert(alert_rule: Optional[Dict]) -> str:
+    """Summarize alert."""
     rule = alert_rule or {}
     t = (rule.get("rule_type") or "").lower()
     if t == "immediate":
@@ -401,4 +416,5 @@ def summarize_alert(alert_rule: Optional[Dict]) -> str:
 
 
 def now_ist() -> datetime:
+    """Return current time in IST."""
     return datetime.now(IST)

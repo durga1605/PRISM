@@ -250,7 +250,14 @@ def _discover_sqf_from_recent_opc(
             if doc:
                 numbers.add(n)
         except Exception:
-            continue
+            log_traceability(
+                level=0,
+                message=(
+                    "Error discovering SQF machines from OPC topic query: "
+                    f"{traceback.format_exc()}"
+                ),
+                plant_code=plant_code,
+            )
     return numbers
 
 
@@ -904,7 +911,7 @@ def _machine_presence_query(machine_id):
 
 
 def _machines_with_recent_telemetry(
-    sqf_col, numbers, max_time_ms=8000, lookback_days=None
+    sqf_col, numbers, max_time_ms=8000, lookback_days=None, plant_code=None
 ):
     """Keep only furnace numbers that have OPC/tag telemetry in the lookback window."""
     if not numbers:
@@ -928,7 +935,12 @@ def _machines_with_recent_telemetry(
             if doc:
                 validated.add(n)
         except Exception:
-            continue
+            log_traceability(
+                level=0,
+                message=f"Error discovering SQF machines from OPC topic query: {traceback.format_exc()}",
+                plant_code=plant_code,
+            )
+
     return validated
 
 

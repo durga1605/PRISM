@@ -1074,6 +1074,7 @@ def approve_workorder(request):
                 "approval_timestamp": datetime.now(),
                 "approved_by": employee_code,
                 "sap_plant_code": sap_code,
+                "rejection_count": rejected_count,
             }
         }
         pcb_result = pcb_collection.update_one(pcb_trace_filter, pcb_trace_update)
