@@ -20,6 +20,7 @@
 
   // Always editable when row is not Approved (clear QA entry fields)
   const ALWAYS_EDITABLE_WHEN_OPEN = new Set([
+    "EMPNO",
     "LOCATION",
     "TYPE",
     "DEF",
@@ -78,10 +79,6 @@
     };
 
     (trace.sap_fields || []).forEach(function (field) {
-      if (field.name === "EMPNO") {
-        // Never take EMPNO from DB / sap_fields
-        return;
-      }
       row[field.name] = field.value != null ? String(field.value) : "";
       row["_edit_" + field.name] = !!(field.editable && !isApproved);
       if (field.is_rework) {
@@ -93,7 +90,8 @@
       }
     });
 
-    row.EMPNO = loginEmp || resolveLoginEmpno(trace);
+    row.EMPNO =
+      (row.EMPNO || "").trim() || loginEmp || resolveLoginEmpno(trace);
     const rework = parseInt(row.REWORK, 10) || 0;
     row.REJECTION = String(Math.max(totalRejected - rework, 0));
     if (!row.QTU) row.QTU = totalRejected > 0 ? "REJECTION" : "OK";
@@ -136,8 +134,15 @@
   }
 
   function buildLookupPostData(data) {
+    const qtu = (data.QTU || "").toUpperCase();
+    let rejrew = "0";
+    if (qtu === "REWORK") {
+      rejrew = String(data.REWORK != null ? data.REWORK : "0");
+    } else if (qtu === "REJECTION") {
+      rejrew = String(data.REJECTION != null ? data.REJECTION : "0");
+    }
     return {
-      EMPNO: formatEmpno(LOGIN_EMPNO),
+      EMPNO: formatEmpno(data.EMPNO || LOGIN_EMPNO),
       PLANT: data.PLANT || data.sap_plant_code || "",
       LOCATION: data.LOCATION || "",
       TYPE: data.TYPE || "",
@@ -150,7 +155,7 @@
       QUALITY: data.QUALITY || String(data.wo_qty || ""),
       OKQTY: data.OKQTY || "",
       QTU: data.QTU || "",
-      REJREW: data.REWORK || data.REJECTION || "0",
+      REJREW: rejrew,
       CFLAG: "",
       DEF: "",
       CAUSE: "",
@@ -175,7 +180,7 @@
       type: "POST",
       data: buildLookupPostData(data),
       dataType: "json",
-      timeout: 90000,
+      timeout: 45000,
       headers: { "X-CSRFToken": getCSRFToken() },
     })
       .then(function (resp) {
@@ -216,11 +221,7 @@
   function canEditField(cell, fieldName) {
     const data = cell.getRow().getData();
     if (!isRowEditable(data)) return false;
-    if (
-      fieldName === "EMPNO" ||
-      fieldName === "QUALITY" ||
-      fieldName === "REJECTION"
-    ) {
+    if (fieldName === "QUALITY" || fieldName === "REJECTION") {
       return false;
     }
     if (ALWAYS_EDITABLE_WHEN_OPEN.has(fieldName)) return true;
@@ -306,7 +307,7 @@
     const field = cell.getField();
     const data = cell.getRow().getData();
     if (!isRowEditable(data)) return "qf-cell-locked";
-    if (field === "EMPNO" || field === "QUALITY" || field === "REJECTION") {
+    if (field === "QUALITY" || field === "REJECTION") {
       return "qf-cell-locked";
     }
     if (
@@ -347,18 +348,14 @@
       title: title,
       field: field,
       width: width,
-      editor: function (cell) {
-        const items = lookupItems(cell.getRow().getData(), field);
-        return items.length ? "list" : "input";
-      },
+      editor: "list",
       editorParams: function (cell) {
-        const data = cell.getRow().getData();
-        const values = lookupValuesForField(data, field);
-        if (!values) return {};
+        const values = lookupValuesForField(cell.getRow().getData(), field);
         return {
-          values: values,
+          values: values || true,
           autocomplete: true,
           listOnEmpty: true,
+          freetext: true,
         };
       },
       editable: function (cell) {
@@ -375,7 +372,7 @@
         if (Object.prototype.hasOwnProperty.call(sapLookupsCache, key)) return;
         e.stopPropagation();
         fetchSapLookupsForRow(row).always(function () {
-          cell.edit(true);
+          row.reformat();
         });
       },
       cssClass: "qf-col",
@@ -414,14 +411,7 @@
         width: 110,
         formatter: readonlyFormatter,
       },
-      {
-        title: "EMPNO",
-        field: "EMPNO",
-        width: 90,
-        editable: false,
-        formatter: readonlyFormatter,
-        cssClass: "qf-cell-locked",
-      },
+      makeTextCol("EMPNO", "EMPNO", 90),
       makeTextCol("PLANT", "PLANT", 80),
       // makeTextCol("LOCATION", "LOCATION", 100),
       // makeTextCol("TYPE", "TYPE", 100),
@@ -662,11 +652,6 @@
         row.reformat();
       }
     }
-
-    // EMPNO must always stay login empno
-    if (data.EMPNO !== formatEmpno(LOGIN_EMPNO)) {
-      row.update({ EMPNO: formatEmpno(LOGIN_EMPNO) });
-    }
   });
 
   function setTableData(rows) {
@@ -713,10 +698,8 @@
     tabRow.update({
       REWORK: String(rework),
       REJECTION: String(rejection),
-      EMPNO: formatEmpno(LOGIN_EMPNO),
     });
     const latest = tabRow.getData();
-    latest.EMPNO = formatEmpno(LOGIN_EMPNO);
 
     if (!opts.skipLookupFetch && shouldFetchSapLookups(latest)) {
       const key = lookupCacheKey(latest);
@@ -795,7 +778,7 @@
         total_rejected: latest.total_rejected,
         wo_qty: latest.wo_qty,
         partial_qty: latest.partial_qty,
-        EMPNO: formatEmpno(LOGIN_EMPNO),
+        EMPNO: formatEmpno(latest.EMPNO || LOGIN_EMPNO),
         PLANT: latest.PLANT,
         LOCATION: latest.LOCATION || "",
         TYPE: latest.TYPE || "",

@@ -4,10 +4,12 @@ Quality Feeder — list Mongo rows, filter, approve to SAP.
 """
 
 import calendar
+import json
 import logging
 import re
 import traceback
 from datetime import date, datetime
+from decimal import Decimal
 
 import requests
 from django.conf import settings
@@ -23,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # --- SAP field list (name, mongo keys, editable?, required?) ---
 SAP_QUALITY_FIELD_SPECS = [
-    ("EMPNO", [], False, True),
+    ("EMPNO", ["EMPNO", "operator_id"], True, True),
     ("PLANT", ["PLANT", "sap_plant_code", "plant"], False, True),
     ("LOCATION", ["LOCATION", "location"], False, False),
     ("TYPE", ["TYPE", "type"], True, False),
@@ -60,16 +62,48 @@ _QUALITY_FEEDER_FM = "ZBAPI_QUALITY_FEEDER_OT"
 _QUALITY_FEEDER_WRAP = None  # e.g. ("INPUT1", "table")
 _DISCOVERED_FM_IMPORTS = None
 _FALLBACK_WRAP_NAMES = (
+    "INPUT2",  # live FM — exists; needs quality-shaped cols not PRODENT keys
     "INPUT",  # original Prism spec / SAP entry sheet wrapper
     "INPUT1",
-    "INPUT2",  # exists on FM — only if quality-shaped (PRODENT layout skipped)
+    "IT_INPUT",
+    "T_INPUT",
+    "IT_INPUT1",
+    "T_INPUT1",
+    "INPUT3",
 )
-# Map entry-sheet names → common SAP structure column aliases
+# Map entry-sheet / UI names ↔ SAP INPUT2 structure columns (from FM introspection)
 _SAP_FIELD_ALIASES = {
     "MATERIAL_DESCRIPTION": ("MAT_DESC", "MAKTX", "MATERIALDESC"),
     "WONO": ("WO_ORDER", "AUFNR"),
     "PLANT": ("WERKS",),
+    "OKQTY": ("OK_QTY",),
+    "CAUSE": ("CAUS",),
 }
+# UI / Mongo field names to try for each SAP INPUT2 column
+_INPUT2_FIELD_SOURCES = {
+    "EMPNO": ("EMPNO", "login_empno"),
+    "PLANT": ("PLANT", "sap_plant_code", "plant"),
+    "LOCATION": ("LOCATION", "location"),
+    "TYPE": ("TYPE", "type"),
+    "PARTNO": ("PARTNO", "partno", "part_name"),
+    "MATERIAL": ("MATERIAL", "material_code", "material"),
+    "WONO": ("WONO", "work_order", "wono"),
+    "DATE": ("DATE", "date"),
+    "MATERIAL_DESCRIPTION": (
+        "MATERIAL_DESCRIPTION",
+        "material_description",
+        "machine_description",
+    ),
+    "QUALITY": ("QUALITY", "wo_qty", "work_order_count"),
+    "OK_QTY": ("OKQTY", "ok_qty", "production_count"),
+    "REJREW": ("REJREW",),
+    "QTU": ("QTU", "qtu"),
+    "DEF": ("DEF", "def"),
+    "CAUS": ("CAUSE", "CAUS", "cause"),
+    "REASON": ("REASON", "reason"),
+    "CFLAG": ("CFLAG", "cflag"),
+}
+_QUALITY_FEEDER_INPUT_TABLE = "INPUT2"
 
 
 def safe_int(value, default=0):
@@ -167,8 +201,8 @@ def add_ui_fields_to_rows(rows, session_empno):
                     break
 
             if sap_name == "EMPNO":
-                value = session_empno
-                editable = False
+                value = value or session_empno
+                editable = not is_approved
             elif sap_name == "QUALITY":
                 value = str(safe_int(doc.get("wo_qty") or doc.get("work_order_count")))
                 editable = False
@@ -236,7 +270,8 @@ def read_sap_fields_from_post(request):
     for name, *_ in SAP_QUALITY_FIELD_SPECS:
         sap[name] = (request.POST.get(name) or "").strip()
 
-    sap["EMPNO"] = login_empno(request)
+    if not sap.get("EMPNO"):
+        sap["EMPNO"] = login_empno(request)
     if not sap.get("CFLAG"):
         sap["CFLAG"] = "S"
 
@@ -294,10 +329,13 @@ def sap_error_message(response, default="SAP call failed"):
         return default
 
     data_lower = data.lower()
-    if "fillvariable" in data_lower:
+    if "fillvariable" in data_lower or "fillVariable" in data:
+        detail = data.strip()
+        if len(detail) > 500:
+            detail = detail[:500] + "..."
         return (
-            "SAP row columns do not match the FM import table structure. "
-            "Check server logs for INPUT2 field list from FM introspection."
+            "SAP INPUT2 row rejected by RFC layer (field type/length mismatch). "
+            f"Detail: {detail}"
         )
 
     if "RFC_INVALID_PARAMETER" in data:
@@ -334,6 +372,27 @@ def sap_error_message(response, default="SAP call failed"):
         )
 
     return data[:400] if len(data) > 400 else data
+
+
+def _ensure_pyrfc_py3_compat():
+    """pyrfc 2.x Cython still refs long/unicode — patch for Python 3 introspection."""
+    import builtins
+
+    if not hasattr(builtins, "long"):
+        builtins.long = int  # noqa: A001
+    if not hasattr(builtins, "unicode"):
+        builtins.unicode = str  # noqa: A001
+
+
+def _quality_feeder_entry_field_specs():
+    """INPUT2 SAP column names when introspection unavailable."""
+    return [
+        {"name": name, "type": "RFCTYPE_CHAR"} for name in _INPUT2_FIELD_SOURCES.keys()
+    ]
+
+
+_INPUT2_NUMERIC_DEFAULTS = frozenset({"OK_QTY", "REJREW", "QUALITY"})
+_INPUT2_CHAR_DEFAULTS = {"TYPE": " ", "LOCATION": " "}
 
 
 def _sap_connection_params():
@@ -383,6 +442,12 @@ def _pyrfc_param_direction(param):
 
 def _pyrfc_is_import_direction(param):
     direction = _pyrfc_param_direction(param)
+    if (
+        "EXPORT" in direction
+        and "IMPORT" not in direction
+        and "CHANGING" not in direction
+    ):
+        return False
     return any(token in direction for token in ("IMPORT", "CHANGING", "TABLE"))
 
 
@@ -400,7 +465,28 @@ def _parse_type_description_fields(type_desc):
             or _pyrfc_param_attr(field, "type")
             or ""
         ).upper()
-        specs.append({"name": str(name).upper(), "type": ftype})
+        length = (
+            _pyrfc_param_attr(field, "nuc_length")
+            or _pyrfc_param_attr(field, "uc_length")
+            or 0
+        )
+        try:
+            length = int(length or 0)
+        except (TypeError, ValueError):
+            length = 0
+        decimals = _pyrfc_param_attr(field, "decimals")
+        try:
+            decimals = int(decimals or 0)
+        except (TypeError, ValueError):
+            decimals = 0
+        specs.append(
+            {
+                "name": str(name).upper(),
+                "type": ftype,
+                "length": length,
+                "decimals": decimals,
+            }
+        )
     return specs
 
 
@@ -414,6 +500,7 @@ def _pyrfc_structure_field_specs(param, conn=None):
     if not type_name:
         return []
     try:
+        _ensure_pyrfc_py3_compat()
         return _parse_type_description_fields(conn.get_type_description(type_name))
     except Exception:
         logger.debug("get_type_description failed for %s", type_name)
@@ -443,35 +530,149 @@ def _param_attempt_kind(param_type):
     return None
 
 
+def _format_sap_field_value(raw, spec):
+    """Format one INPUT2 cell to match SAP RFC type/length (avoids fillVariable)."""
+    name = spec["name"]
+    ftype = (spec.get("type") or "").upper()
+    length = int(spec.get("length") or 0)
+
+    if "DATE" in ftype or name == "DATE":
+        return _parse_sap_rfc_date(raw)
+
+    if raw in (None, ""):
+        if "BCD" in ftype or "DEC" in ftype:
+            return Decimal("0")
+        if "FLOAT" in ftype and "STRING" not in ftype:
+            return 0.0
+        if "INT" in ftype and "NUM" not in ftype and "STRING" not in ftype:
+            return 0
+        if name in _INPUT2_CHAR_DEFAULTS:
+            text = _INPUT2_CHAR_DEFAULTS[name]
+        elif name in _INPUT2_NUMERIC_DEFAULTS:
+            text = "0"
+        else:
+            text = ""
+        if length and text.isdigit():
+            return text.zfill(length)
+        return text
+
+    if "BCD" in ftype or "DEC" in ftype:
+        try:
+            return Decimal(str(raw).strip())
+        except Exception:
+            return Decimal("0")
+    if "FLOAT" in ftype and "STRING" not in ftype:
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return 0.0
+    if "INT" in ftype and "NUM" not in ftype and "STRING" not in ftype:
+        return safe_int(raw)
+
+    text = str(raw).strip()
+    if length and ("NUM" in ftype or name in _INPUT2_NUMERIC_DEFAULTS):
+        if text.isdigit() or (text.startswith("-") and text[1:].isdigit()):
+            text = text.zfill(length)
+    if length and len(text) > length:
+        text = text[:length]
+    return text
+
+
+def _row_for_input2_table(sap_row, field_specs):
+    """Build one INPUT2 table row using introspected SAP field specs."""
+    source = build_quality_feeder_row(sap_row)
+    if not field_specs:
+        return source
+    if isinstance(field_specs[0], str):
+        field_specs = [
+            {"name": n, "type": "RFCTYPE_CHAR", "length": 0} for n in field_specs
+        ]
+    mapped = {}
+    for spec in field_specs:
+        key = spec["name"]
+        raw = _source_value_for_structure_field(source, key)
+        mapped[key] = _format_sap_field_value(raw, spec)
+    return mapped
+
+
+def _quality_feeder_lookup_payload(mapped_row, discovered):
+    """INPUT2 row + empty lookup export/changing tables for one RFC call."""
+    payload = {_QUALITY_FEEDER_INPUT_TABLE: [mapped_row]}
+    for entry in discovered.get("tables", []):
+        name = entry.get("name")
+        if not name or name == _QUALITY_FEEDER_INPUT_TABLE:
+            continue
+        if name in {
+            "IT_DEFECT",
+            "IT_CAUSE",
+            "IT_REASON",
+            "IT_TYPE",
+            "IT_DATA",
+            "IT_ERROR1",
+        }:
+            payload.setdefault(name, [])
+    return payload
+
+
+def _invoke_quality_feeder_rfc(payload):
+    """Direct pyrfc call — keeps full traceback for fillVariable diagnosis."""
+    try:
+        _ensure_pyrfc_py3_compat()
+        from pyrfc import Connection
+
+        conn = Connection(**_sap_connection_params())
+        result = conn.call(_QUALITY_FEEDER_FM, **payload)
+
+        def decimal_to_str(obj):
+            if isinstance(obj, Decimal):
+                return str(obj)
+            if isinstance(obj, date):
+                return obj.isoformat()
+            raise TypeError
+
+        return {
+            "status": True,
+            "data": json.loads(json.dumps(result, default=decimal_to_str)),
+        }
+    except Exception:
+        return {"status": False, "data": traceback.format_exc()}
+
+
 def _coerce_sap_field_value(value, field_type):
     ftype = (field_type or "").upper()
     if value in (None, ""):
-        if "INT" in ftype:
-            return 0
         if "FLOAT" in ftype or "BCD" in ftype:
             return 0.0
+        if "INT" in ftype and "NUM" not in ftype and "PRINT" not in ftype:
+            return 0
         return ""
-    if "INT" in ftype:
-        return safe_int(value)
     if "FLOAT" in ftype or "BCD" in ftype:
         try:
             return float(value)
         except (TypeError, ValueError):
             return 0.0
+    if "INT" in ftype and "NUM" not in ftype and "STRING" not in ftype:
+        return safe_int(value)
     return str(value).strip()
 
 
 def _source_value_for_structure_field(source, structure_field):
     """Resolve entry-sheet value for an SAP structure column (incl. aliases)."""
     key = structure_field.upper()
-    if key in source:
+    if key in source and source[key] not in (None, ""):
         return source[key]
+
+    for src_key in _INPUT2_FIELD_SOURCES.get(key, ()):
+        raw = source.get(src_key)
+        if raw not in (None, ""):
+            return raw
+
     for sap_name, aliases in _SAP_FIELD_ALIASES.items():
         if key == sap_name or key in aliases:
-            if sap_name in source:
+            if sap_name in source and source[sap_name] not in (None, ""):
                 return source[sap_name]
             for alias in aliases:
-                if alias in source:
+                if alias in source and source[alias] not in (None, ""):
                     return source[alias]
     return source.get(key)
 
@@ -492,12 +693,49 @@ def _row_for_sap_structure(sap_row, field_specs):
     for spec in field_specs:
         key = spec["name"]
         raw = _source_value_for_structure_field(source, key)
-        mapped[key] = _coerce_sap_field_value(raw, spec.get("type"))
+        if key == "DATE":
+            mapped[key] = _parse_sap_rfc_date(raw)
+        else:
+            mapped[key] = _coerce_sap_field_value(raw, spec.get("type"))
     return mapped
 
 
+def _normalize_sap_date(value):
+    """Display / entry-sheet DATE as dd.mm.yyyy."""
+    raw = str(value or "").strip()
+    if not raw:
+        return datetime.now().strftime("%d.%m.%Y")
+    if re.match(r"^\d{2}\.\d{2}\.\d{4}$", raw):
+        return raw
+    for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return datetime.strptime(raw[:19], fmt).strftime("%d.%m.%Y")
+        except ValueError:
+            continue
+    return raw
+
+
+def _parse_sap_rfc_date(value):
+    """Python date for pyrfc RFCTYPE_DATE (INPUT2.DATE)."""
+    raw = str(value or "").strip()
+    if not raw:
+        return date.today()
+    if re.match(r"^\d{2}\.\d{2}\.\d{4}$", raw):
+        return datetime.strptime(raw, "%d.%m.%Y").date()
+    if re.match(r"^\d{2}\.\d{2}\.\d{2}$", raw):
+        return datetime.strptime(raw, "%d.%m.%y").date()
+    if re.match(r"^\d{8}$", raw):
+        return datetime.strptime(raw, "%Y%m%d").date()
+    for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return datetime.strptime(raw[:19], fmt).date()
+        except ValueError:
+            continue
+    return date.today()
+
+
 def _row_all_strings(sap_row, field_specs):
-    """Same mapping as structure row but keep every value as str (some Z tables are all-CHAR)."""
+    """Map row onto SAP structure columns; keep every value as str."""
     source = build_quality_feeder_row(sap_row)
     if not field_specs:
         return source
@@ -507,7 +745,15 @@ def _row_all_strings(sap_row, field_specs):
     for spec in field_specs:
         key = spec["name"]
         raw = _source_value_for_structure_field(source, key)
-        mapped[key] = "" if raw in (None, "") else str(raw).strip()
+        if key == "DATE":
+            mapped[key] = _parse_sap_rfc_date(raw)
+        elif raw in (None, ""):
+            if key in _INPUT2_CHAR_DEFAULTS:
+                mapped[key] = _INPUT2_CHAR_DEFAULTS[key]
+            else:
+                mapped[key] = "0" if key in _INPUT2_NUMERIC_DEFAULTS else ""
+        else:
+            mapped[key] = str(raw).strip()
     return mapped
 
 
@@ -527,6 +773,7 @@ def discover_quality_feeder_imports():
     scalars = []
     all_imports = []
     try:
+        _ensure_pyrfc_py3_compat()
         from pyrfc import Connection
 
         conn = Connection(**_sap_connection_params())
@@ -573,6 +820,12 @@ def discover_quality_feeder_imports():
                 entry["type"],
                 entry["fields"][:25],
             )
+            if entry["name"] == _QUALITY_FEEDER_INPUT_TABLE:
+                logger.warning(
+                    "%s INPUT2 field specs: %s",
+                    _QUALITY_FEEDER_FM,
+                    entry.get("field_specs"),
+                )
     except Exception:
         logger.exception(
             "Could not introspect %s import parameters", _QUALITY_FEEDER_FM
@@ -617,69 +870,87 @@ def _should_retry_sap_wrap_error(error_text, raw_data=None):
     )
 
 
-def _build_quality_feeder_attempts(discovered):
-    """Build SAP call attempts: introspected params first, then fallbacks."""
-    attempts = []
-    discovered_names = set()
-
+def _quality_feeder_input2_specs(discovered):
+    """INPUT2 import table cols from FM introspection."""
     for entry in discovered.get("tables", []):
-        discovered_names.add(entry["name"])
-        if _is_prodent_shaped_fields(entry.get("field_specs")):
-            logger.warning(
-                "Skipping %s — PRODENT-shaped, not quality feeder columns",
-                entry["name"],
-            )
-            continue
-        specs = entry.get("field_specs") or []
-        attempts.append((entry["name"], "table", specs))
-        if specs:
-            attempts.append((entry["name"], "table_str", specs))
+        if entry.get(
+            "name"
+        ) == _QUALITY_FEEDER_INPUT_TABLE and _is_quality_shaped_fields(
+            entry.get("field_specs")
+        ):
+            return entry.get("field_specs") or []
+    return []
 
-    for entry in discovered.get("structures", []):
-        discovered_names.add(entry["name"])
-        if _is_prodent_shaped_fields(entry.get("field_specs")):
-            continue
-        attempts.append((entry["name"], "struct", entry.get("field_specs") or []))
 
-    # Original spec first; INPUT2 last (exists on FM but may share PRODENT layout)
-    for name in _FALLBACK_WRAP_NAMES:
-        if name in discovered_names:
-            continue
-        attempts.append((name, "table", []))
+def _is_lookup_row(row):
+    return not str(row.get("CFLAG") or "").strip()
 
-    attempts.append(("__flat__", "flat", []))
-    return attempts
+
+def _sap_response_has_quality_lookups(sap_data):
+    if not isinstance(sap_data, dict):
+        return False
+    for name in (
+        "IT_DEFECT",
+        "IT_DEF",
+        "IT_CAUSE",
+        "IT_REASON",
+        "ET_DEF",
+        "ET_CAUSE",
+        "ET_REASON",
+    ):
+        rows = sap_data.get(name)
+        if isinstance(rows, list) and rows:
+            return True
+    return False
+
+
+def _build_quality_feeder_attempts(discovered):
+    """INPUT2 typed row, then all-string row."""
+    input2_specs = _quality_feeder_input2_specs(discovered)
+    if input2_specs:
+        return [
+            (_QUALITY_FEEDER_INPUT_TABLE, "typed", input2_specs),
+            (_QUALITY_FEEDER_INPUT_TABLE, "table_str", input2_specs),
+        ]
+    logger.error(
+        "%s: INPUT2 quality input table not found via introspection",
+        _QUALITY_FEEDER_FM,
+    )
+    return []
 
 
 def call_quality_feeder_sap(row):
     """
-    Call ZBAPI_QUALITY_FEEDER_OT.
-
-    SAP entry sheet fields (EMPNO, PLANT, …) go inside an import table/structure.
-    Live FM uses INPUT2 (not INPUT). Introspect via pyrfc when possible.
+    Call ZBAPI_QUALITY_FEEDER_OT via INPUT2 import table (from FM introspection).
     """
     global _QUALITY_FEEDER_WRAP  # pylint: disable=global-statement
 
-    sap_row = build_quality_feeder_row(row)
-    attempts = []
-
-    if _QUALITY_FEEDER_WRAP:
-        wrap = _QUALITY_FEEDER_WRAP
-        if wrap[0] == "__flat__":
-            attempts.append(wrap)
-        elif len(wrap) == 2:
-            attempts.append((wrap[0], wrap[1], []))
-        else:
-            attempts.append(wrap)
-
     discovered = discover_quality_feeder_imports()
+    input2_specs = _quality_feeder_input2_specs(discovered)
+    if not input2_specs:
+        return {
+            "status": False,
+            "data": (
+                f"{_QUALITY_FEEDER_FM} INPUT2 import table could not be resolved. "
+                "Restart the app and check SAP FM introspection logs."
+            ),
+        }
+
+    attempts = []
+    if (
+        _QUALITY_FEEDER_WRAP
+        and _QUALITY_FEEDER_WRAP[0] == _QUALITY_FEEDER_INPUT_TABLE
+        and len(_QUALITY_FEEDER_WRAP) > 2
+        and _QUALITY_FEEDER_WRAP[2]
+    ):
+        attempts.append(_QUALITY_FEEDER_WRAP)
     attempts.extend(_build_quality_feeder_attempts(discovered))
 
     seen = set()
     unique_attempts = []
     for item in attempts:
         param_name, kind = item[0], item[1]
-        field_specs = item[2] if len(item) > 2 else []
+        field_specs = item[2] if len(item) > 2 else input2_specs
         spec_key = tuple(
             (s["name"], s.get("type", "")) if isinstance(s, dict) else (s, "")
             for s in field_specs
@@ -687,63 +958,65 @@ def call_quality_feeder_sap(row):
         key = (param_name, kind, spec_key)
         if key not in seen:
             seen.add(key)
-            unique_attempts.append(item)
+            unique_attempts.append((param_name, kind, field_specs))
 
     last_response = None
     last_error = "SAP call failed"
     tried_labels = []
-    discovered_names = [e["name"] for e in discovered.get("all_imports", [])]
 
-    for attempt in unique_attempts:
-        param_name = attempt[0]
-        kind = attempt[1]
-        field_specs = attempt[2] if len(attempt) > 2 else []
-
-        if kind == "flat":
-            payload = sap_row
-            label = "flat(entry-sheet fields)"
-        elif kind == "table_str":
-            mapped_row = _row_all_strings(row, field_specs)
-            payload = {param_name: [mapped_row]}
+    for param_name, kind, field_specs in unique_attempts:
+        if kind == "table_str":
+            mapped_row = {}
+            for k, v in _row_for_input2_table(row, field_specs).items():
+                if isinstance(v, date):
+                    mapped_row[k] = v
+                elif v in (None, ""):
+                    mapped_row[k] = ""
+                else:
+                    mapped_row[k] = str(v)
             label = f"{param_name}(table,all-str)"
         else:
-            mapped_row = _row_for_sap_structure(row, field_specs)
-            if kind == "table":
-                payload = {param_name: [mapped_row]}
-            else:
-                payload = {param_name: mapped_row}
-            label = f"{param_name}({kind})"
-            if field_specs:
-                logger.warning(
-                    "%s %s mapped fields: %s",
-                    _QUALITY_FEEDER_FM,
-                    label,
-                    list(mapped_row.keys()),
-                )
+            mapped_row = _row_for_input2_table(row, field_specs)
+            label = f"{param_name}(table,typed)"
 
+        payload = _quality_feeder_lookup_payload(mapped_row, discovered)
+
+        logger.warning(
+            "%s attempt: %s values=%s",
+            _QUALITY_FEEDER_FM,
+            label,
+            mapped_row,
+        )
         tried_labels.append(label)
-        logger.warning("%s attempt: %s", _QUALITY_FEEDER_FM, label)
 
-        response = call_bapi(_QUALITY_FEEDER_FM, payload)
+        response = _invoke_quality_feeder_rfc(payload)
         last_response = response
 
         if response and response.get("status"):
+            sap_data = response.get("data") if isinstance(response, dict) else None
+            if _is_lookup_row(row) and not _sap_response_has_quality_lookups(sap_data):
+                last_error = (
+                    f"{label} RFC ok but SAP returned no DEF/CAUSE/REASON tables"
+                )
+                logger.warning("%s failed (%s)", _QUALITY_FEEDER_FM, last_error)
+                continue
             _QUALITY_FEEDER_WRAP = (param_name, kind, field_specs)
             logger.warning("%s succeeded with %s", _QUALITY_FEEDER_FM, label)
             return response
 
         raw_data = response.get("data") if isinstance(response, dict) else None
         last_error = sap_error_message(response, "SAP call failed")
-        logger.warning("%s failed (%s): %s", _QUALITY_FEEDER_FM, label, last_error)
+        logger.error(
+            "%s failed (%s): %s", _QUALITY_FEEDER_FM, label, raw_data or last_error
+        )
         if not _should_retry_sap_wrap_error(last_error, raw_data):
             break
 
     if last_response and not last_response.get("status"):
-        hint = ", ".join(tried_labels[:25])
-        import_hint = ", ".join(discovered_names[:15]) or "introspection failed"
+        hint = ", ".join(tried_labels[:10])
         last_response = {
             **last_response,
-            "data": (f"{last_error} (tried: {hint}; " f"FM imports: {import_hint})"),
+            "data": f"{last_error} (tried: {hint})",
         }
 
     return last_response
@@ -768,6 +1041,8 @@ def parse_lookup_dropdowns(sap_data):
             seen.add(code)
             text = ""
             for key in (
+                "KURZTEXT",
+                "LTEXTV",
                 "TEXT",
                 "DESCRIPTION",
                 "DESC",
@@ -844,6 +1119,13 @@ def fetch_sap_quality_lookups(sap_context):
         logger.info("QF lookup fetch started, context: %s", sap_context)
         row = {name: (sap_context.get(name) or "") for name in SAP_QUALITY_ALL_FIELDS}
         row.update(CFLAG="", DEF="", CAUSE="", REASON="")
+        qtu = (row.get("QTU") or "").strip().upper()
+        if qtu == "REWORK":
+            row["REJREW"] = str(safe_int(sap_context.get("REWORK")))
+        elif qtu == "REJECTION":
+            row["REJREW"] = str(
+                safe_int(sap_context.get("REJECTION") or sap_context.get("REJREW"))
+            )
         logger.debug("QF lookup row sent to SAP: %s", row)
 
         response = call_quality_feeder_sap(row)
@@ -1150,7 +1432,8 @@ def qualityfeeder_lookups(request):
         name: (request.POST.get(name) or "").strip()
         for name, *_ in SAP_QUALITY_FIELD_SPECS
     }
-    sap_context["EMPNO"] = login_empno(request)
+    if not sap_context.get("EMPNO"):
+        sap_context["EMPNO"] = login_empno(request)
     sap_context["REJREW"] = (request.POST.get("REJREW") or "").strip()
     sap_context.update(CFLAG="", DEF="", CAUSE="", REASON="")
 

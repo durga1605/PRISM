@@ -579,7 +579,6 @@
   "577": "ppc_blankreq.js",
   "578": "oeereport.js",
   "579": "core/README.md",
-  "580": "_addPointerStart",
   "581": "daygrid/README.md",
   "582": "GridCalculator",
   "583": "GridCalculator",
@@ -630,7 +629,6 @@
   "628": "loading.js",
   "629": "EventSourceApi",
   "630": "OptionsManager",
-  "631": "_sqClosestPointOnSegment",
   "632": "DayGridFillRenderer",
   "633": "DayGridFillRenderer",
   "634": "SimpleDayGridEventRenderer",
@@ -651,10 +649,7 @@
   "649": "process_master.js",
   "650": "utility.py",
   "651": "luxon/README.md",
-  "652": "extend",
   "653": "UnselectAuto",
-  "654": "clipPolygon",
-  "655": "EventSourceApi",
   "656": "moment/README.md",
   "657": "moment-timezone/README.md",
   "658": "rrule/README.md",
@@ -868,8 +863,5 @@
   "866": "wire_planning_master_template.py",
   "867": "UnselectAuto",
   "868": "assemblyreport.py",
-  "869": "InternalDecoder",
-  "870": "geometryToLayer",
-  "871": "callbackified",
-  "882": "InternalDecoderCesu8"
+  "869": "InternalDecoder"
 }
