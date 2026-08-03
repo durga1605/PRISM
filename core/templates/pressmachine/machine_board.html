@@ -16,40 +16,53 @@
         <span>Date</span>
         <input type="date" id="mb-date" class="form-control form-control-sm" value="{{ default_date }}">
       </label>
-      <label class="mb-field">
-        <span>Machine group name</span>
-        <select id="mb-group" class="form-select form-select-sm">
-          <option value="Default">Default</option>
-        </select>
-      </label>
       <button type="button" id="mb-refresh" class="btn btn-sm btn-outline-primary">Refresh</button>
     </div>
   </header>
 
   <div id="mb-error" class="mb-error d-none" role="alert"></div>
 
+  <!-- Status summary row -->
   <section class="mb-summary" id="mb-summary" aria-label="Status summary">
-    <div class="mb-sum-card mb-sum--interlock" data-status="Interlock">
-      <div class="mb-sum-head"><span class="mb-sum-title">Interlock</span><span class="mb-sum-count" data-count="Interlock">0</span></div>
+    <div class="mb-sum-card mb-sum--interlock">
+      <div class="mb-sum-head">
+        <span class="mb-sum-title">Interlock</span>
+        <span class="mb-sum-count" data-count="Interlock">0</span>
+      </div>
       <div class="mb-sum-chips" data-chips="Interlock"></div>
     </div>
-    <div class="mb-sum-card mb-sum--running" data-status="Running">
-      <div class="mb-sum-head"><span class="mb-sum-title">Running</span><span class="mb-sum-count" data-count="Running">0</span></div>
+    <div class="mb-sum-card mb-sum--running">
+      <div class="mb-sum-head">
+        <span class="mb-sum-title">Running</span>
+        <span class="mb-sum-count" data-count="Running">0</span>
+      </div>
       <div class="mb-sum-chips" data-chips="Running"></div>
     </div>
-    <div class="mb-sum-card mb-sum--idle" data-status="Idle">
-      <div class="mb-sum-head"><span class="mb-sum-title">Idle</span><span class="mb-sum-count" data-count="Idle">0</span></div>
+    <div class="mb-sum-card mb-sum--idle">
+      <div class="mb-sum-head">
+        <span class="mb-sum-title">Idle</span>
+        <span class="mb-sum-count" data-count="Idle">0</span>
+      </div>
       <div class="mb-sum-chips" data-chips="Idle"></div>
     </div>
-    <div class="mb-sum-card mb-sum--offline" data-status="Offline">
-      <div class="mb-sum-head"><span class="mb-sum-title">Offline</span><span class="mb-sum-count" data-count="Offline">0</span></div>
+    <div class="mb-sum-card mb-sum--offline">
+      <div class="mb-sum-head">
+        <span class="mb-sum-title">Offline</span>
+        <span class="mb-sum-count" data-count="Offline">0</span>
+      </div>
       <div class="mb-sum-chips" data-chips="Offline"></div>
     </div>
   </section>
 
+  <!-- Machine cards -->
   <section class="mb-board">
-    <header class="mb-board-h">
-      <h2 id="mb-group-label">Default</h2>
+    <div class="mb-board-toolbar">
+      <label class="mb-group-field">
+        <span>Machine group name</span>
+        <select id="mb-group" class="form-select form-select-sm">
+          <option value="Default">Default</option>
+        </select>
+      </label>
       <div class="mb-filters">
         <label class="mb-radio"><input type="radio" name="mb-status" value="All" checked> All</label>
         <label class="mb-radio"><input type="radio" name="mb-status" value="Running"> Running</label>
@@ -58,8 +71,10 @@
         <label class="mb-radio"><input type="radio" name="mb-status" value="Offline"> No Data</label>
         <input type="search" id="mb-search" class="form-control form-control-sm" placeholder="Search Machine name">
       </div>
-    </header>
+    </div>
+
     <div class="mb-grid" id="mb-grid"></div>
+
     <footer class="mb-footer">
       <span id="mb-page-info">0 - 0 of 0</span>
     </footer>

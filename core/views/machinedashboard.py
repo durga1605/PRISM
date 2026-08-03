@@ -779,9 +779,7 @@ def get_api_part_and_cycle_time(
     api_used = len(logs_all) > 0
 
     result = (total_part_count, ct_seconds, api_used)
-    print(
-        f"API fallback for {machine} on {day_key}: parts={total_part_count}, ct_sec={ct_seconds}, api_used={api_used}"
-    )
+
     cache.set(api_cache_key, result, 15)
     return result
 

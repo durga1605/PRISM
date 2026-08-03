@@ -69,6 +69,7 @@ from core.views.module_settings import (
 )
 from core.views.pressmachine import daily_dashboard as pressmachine_daily_dashboard
 from core.views.pressmachine import dashboard as pressmachine_dashboard
+from core.views.pressmachine import downtime_reports as pressmachine_downtime_reports
 from core.views.pressmachine import firststage as pressmachine_firststage
 from core.views.pressmachine import machine_board as pressmachine_machine_board
 from core.views.pressmachine import report_dashboard as pressmachine_report_dashboard
@@ -915,12 +916,40 @@ Dashboard_OEEproject = [
         pressmachine_reports.press_reports_api_export,
         name="press_reports_api_export",
     ),
+    path(
+        "pressmachine/downtime-reports/",
+        pressmachine_downtime_reports.downtime_reports_page,
+        name="downtime_reports_page",
+    ),
+    path(
+        "pressmachine/api/downtime-reports/filters/",
+        pressmachine_downtime_reports.downtime_reports_api_filters,
+        name="downtime_reports_api_filters",
+    ),
+    path(
+        "pressmachine/api/downtime-reports/data/",
+        pressmachine_downtime_reports.downtime_reports_api_data,
+        name="downtime_reports_api_data",
+    ),
+    path(
+        "pressmachine/api/downtime-reports/export/",
+        pressmachine_downtime_reports.downtime_reports_api_export,
+        name="downtime_reports_api_export",
+    ),
 ]
 
 urlpatterns = [
     *Dashboard_OEEproject,
     *extraUrls,
 ]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

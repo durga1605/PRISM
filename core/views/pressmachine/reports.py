@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import datetime
+from collections import defaultdict
+from datetime import datetime, time, timedelta
 from typing import Any, Callable
 
 from django.http import HttpResponse, JsonResponse
@@ -51,6 +52,18 @@ REPORT_LABELS = {
     "comparative": "Comparative Analysis",
 }
 
+# Production sub-reports rendered as Highcharts (not DataTables)
+PRODUCTION_CHART_KEYS = frozenset(
+    {
+        "production_single_day",
+        "production_part_stroke",
+        "production_part_date",
+        "production_machine_part",
+        "production_part_spm",
+        "production_hour_stroke",
+    }
+)
+
 
 def _get_filters(request) -> dict[str, Any]:
     today = wu.production_day()
@@ -70,7 +83,9 @@ def _get_filters(request) -> dict[str, Any]:
     machine = (request.GET.get("machine") or "").strip()
     work_order = (request.GET.get("work_order") or "").strip()
     employee = (request.GET.get("employee") or "").strip()
-    process = (request.GET.get("process") or "").strip()
+    process = (request.GET.get("process") or request.GET.get("part") or "").strip()
+    from_time = (request.GET.get("from_time") or "00:00").strip()[:5]
+    to_time = (request.GET.get("to_time") or "23:59").strip()[:5]
     work_status = (request.GET.get("work_status") or "").strip()
     handling = (request.GET.get("handling") or "with").strip().lower()
     comparison1 = (request.GET.get("comparison1") or "Operator").strip()
@@ -85,6 +100,8 @@ def _get_filters(request) -> dict[str, Any]:
         "work_order": work_order,
         "employee": employee,
         "process": process,
+        "from_time": from_time,
+        "to_time": to_time,
         "work_status": work_status,
         "handling": handling,
         "comparison1": comparison1,
@@ -1149,6 +1166,261 @@ def _rows_comparative(col, f: dict) -> tuple[list[str], list[list]]:
     return headers, rows
 
 
+def _all_machine_names(col) -> list[str]:
+    """Every unique machine_name in work_order_entry (master list for charts)."""
+    pipeline = [
+        {
+            "$match": {
+                "machine_name": {"$exists": True, "$nin": [None, "", "-", "None"]}
+            }
+        },
+        {"$group": {"_id": "$machine_name"}},
+        {"$sort": {"_id": 1}},
+    ]
+    names: list[str] = []
+    seen: set[str] = set()
+    for row in _agg(col, pipeline):
+        name = str(row.get("_id") or "").strip()
+        if name and name not in seen:
+            seen.add(name)
+            names.append(name)
+    return names
+
+
+def _part_label(part: str, code: str) -> str:
+    part = (part or "default").strip()
+    code = (code or "").strip()
+    if code:
+        return f"{part}({code})"
+    return part
+
+
+def _hour_bucket_label(hour: int) -> str:
+    nxt = (hour + 1) % 24
+    return f"{hour}-{nxt}"
+
+
+def _build_production_chart(col, f: dict) -> dict[str, Any]:
+    """Chart payload for the six Production Report sub-tabs."""
+    report = f["report"]
+    match = wu.build_wo_match(f)
+
+    chart: dict[str, Any] = {
+        "type": "column",
+        "y_title": "Qty Done",
+        "x_title": "",
+        "categories": [],
+        "values": [],
+        "total": 0,
+        "page_size": 25,
+    }
+
+    # --- 1. Single Day Production Quantity (by machine) ---
+    if report == "production_single_day":
+        chart["y_title"] = "Occurrences"
+        chart["x_title"] = "Machines"
+        chart["planned_values"] = []
+        chart["planned_total"] = 0
+        pipeline = [
+            {"$match": match},
+            {
+                "$group": {
+                    "_id": {"$ifNull": ["$machine_name", "$machine_id"]},
+                    "production": {"$sum": _prod_expr()},
+                    "planned": {"$sum": _planned_expr()},
+                }
+            },
+        ]
+        by_machine = {str(r.get("_id") or "").strip(): r for r in _agg(col, pipeline)}
+        machines = _all_machine_names(col)
+        for name in by_machine:
+            if name and name not in machines:
+                machines.append(name)
+        machines.sort(key=str.lower)
+        for m in machines:
+            row = by_machine.get(m, {})
+            prod = int(wu.num(row.get("production")))
+            plan = int(wu.num(row.get("planned")))
+            chart["categories"].append(m)
+            chart["values"].append(prod)
+            chart["planned_values"].append(plan)
+        chart["total"] = sum(chart["values"])
+        chart["planned_total"] = sum(chart["planned_values"])
+        return chart
+
+    # --- 2. Part Wise Stroke (by part name) ---
+    if report == "production_part_stroke":
+        chart["y_title"] = "Total Stock Count"
+        chart["x_title"] = "Part Name"
+        pipeline = [
+            {"$match": match},
+            {
+                "$group": {
+                    "_id": {
+                        "part": {"$ifNull": ["$process_name", "default"]},
+                        "code": {
+                            "$ifNull": [
+                                "$part_number",
+                                {"$ifNull": ["$work_order", ""]},
+                            ]
+                        },
+                    },
+                    "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
+                }
+            },
+            {"$sort": {"strokes": -1}},
+            {"$limit": wu.MAX_ROWS},
+        ]
+        for row in _agg(col, pipeline):
+            key = row.get("_id") or {}
+            chart["categories"].append(_part_label(key.get("part"), key.get("code")))
+            chart["values"].append(int(wu.num(row.get("strokes"))))
+        chart["total"] = sum(chart["values"])
+        return chart
+
+    # --- 3. Part Qty Date Wise (by log date) ---
+    if report == "production_part_date":
+        chart["x_title"] = "Log Date"
+        pipeline = [
+            {"$match": match},
+            {
+                "$group": {
+                    "_id": {
+                        "$dateToString": {
+                            "format": "%Y-%m-%d",
+                            "date": {"$ifNull": ["$timestamp", "$work_start_time"]},
+                        }
+                    },
+                    "production": {"$sum": _prod_expr()},
+                }
+            },
+            {"$sort": {"_id": 1}},
+            {"$limit": wu.MAX_ROWS},
+        ]
+        for row in _agg(col, pipeline):
+            day = str(row.get("_id") or "")
+            qty = int(wu.num(row.get("production")))
+            chart["categories"].append(f"{day} ({qty})")
+            chart["values"].append(qty)
+        chart["total"] = sum(chart["values"])
+        return chart
+
+    # --- 4. Machine Part Wise (by machine) ---
+    if report == "production_machine_part":
+        chart["x_title"] = "Machine Name"
+        pipeline = [
+            {"$match": match},
+            {
+                "$group": {
+                    "_id": {"$ifNull": ["$machine_name", "$machine_id"]},
+                    "production": {"$sum": _prod_expr()},
+                }
+            },
+        ]
+        by_machine = {
+            str(r.get("_id") or "").strip(): int(wu.num(r.get("production")))
+            for r in _agg(col, pipeline)
+        }
+        machines = _all_machine_names(col)
+        for name in by_machine:
+            if name and name not in machines:
+                machines.append(name)
+        ranked = sorted(
+            machines,
+            key=lambda m: (-by_machine.get(m, 0), m.lower()),
+        )
+        for m in ranked:
+            qty = by_machine.get(m, 0)
+            chart["categories"].append(f"{m.upper()}:({qty})")
+            chart["values"].append(qty)
+        chart["total"] = sum(chart["values"])
+        return chart
+
+    # --- 5. Part SPM (stroke count per minute) ---
+    if report == "production_part_spm":
+        chart["y_title"] = "Stroke Count"
+        chart["x_title"] = "Time (Minutes)"
+        chart["page_size"] = 50
+        if not f.get("machine"):
+            chart["message"] = "Select a machine to view SPM chart"
+            return chart
+
+        day = wu.parse_date(f["from_date"]) or wu.production_day()
+        try:
+            fh, fm = map(int, f.get("from_time", "00:00").split(":")[:2])
+            th, tm = map(int, f.get("to_time", "23:59").split(":")[:2])
+        except (ValueError, TypeError):
+            fh, fm, th, tm = 0, 0, 23, 59
+        window_start = datetime.combine(day, time(fh, fm), tzinfo=wu.IST)
+        window_end = datetime.combine(day, time(th, tm), tzinfo=wu.IST)
+        if window_end <= window_start:
+            window_end += timedelta(days=1)
+
+        minute_totals: dict[str, int] = defaultdict(int)
+        for row in col.find(
+            match,
+            {"timestamp": 1, "work_start_time": 1, "stroke_count": 1},
+        ).max_time_ms(wu.QUERY_MAX_TIME_MS):
+            ts = row.get("timestamp") or row.get("work_start_time")
+            if not isinstance(ts, datetime):
+                continue
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=wu.IST)
+            else:
+                ts = ts.astimezone(wu.IST)
+            if ts < window_start or ts > window_end:
+                continue
+            label = ts.strftime("%H:%M")
+            minute_totals[label] += int(wu.num(row.get("stroke_count")))
+
+        cursor = window_start
+        while cursor <= window_end:
+            label = cursor.strftime("%H:%M")
+            chart["categories"].append(label)
+            chart["values"].append(minute_totals.get(label, 0))
+            cursor += timedelta(minutes=1)
+        chart["total"] = sum(chart["values"])
+        return chart
+
+    # --- 6. Part Qty Hour Wise Stroke (by hour bucket) ---
+    if report == "production_hour_stroke":
+        chart["x_title"] = "Hours"
+        start = f["start"]
+        end = f["end"]
+        start_ist = start if start.tzinfo else start.replace(tzinfo=wu.IST)
+        end_ist = end if end.tzinfo else end.replace(tzinfo=wu.IST)
+        hours: list[int] = []
+        cursor = start_ist
+        while cursor < end_ist:
+            hours.append(cursor.hour)
+            cursor += timedelta(hours=1)
+        totals = {h: 0 for h in hours}
+        for row in col.find(
+            match,
+            {"timestamp": 1, "work_start_time": 1, "stroke_count": 1},
+        ).max_time_ms(wu.QUERY_MAX_TIME_MS):
+            ts = row.get("timestamp") or row.get("work_start_time")
+            if not isinstance(ts, datetime):
+                continue
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=wu.IST)
+            else:
+                ts = ts.astimezone(wu.IST)
+            if ts < start_ist or ts >= end_ist:
+                continue
+            totals[ts.hour] = totals.get(ts.hour, 0) + int(
+                wu.num(row.get("stroke_count"))
+            )
+        for h in hours:
+            qty = totals.get(h, 0)
+            chart["categories"].append(_hour_bucket_label(h))
+            chart["values"].append(qty)
+        chart["total"] = sum(chart["values"])
+        return chart
+
+    return chart
+
+
 _BUILDERS: dict[str, Callable] = {
     "production_single_day": _rows_production_single_day,
     "production_part_stroke": _rows_production_part_stroke,
@@ -1172,6 +1444,36 @@ def _build_report(col, f: dict) -> tuple[list[str], list[list], str]:
     builder = _BUILDERS.get(key, _rows_production_single_day)
     headers, rows = builder(col, f)
     return headers, rows, REPORT_LABELS.get(key, key)
+
+
+def _build_api_payload(col, f: dict) -> dict[str, Any]:
+    """JSON body for press_reports_api_data."""
+    headers, rows, title = _build_report(col, f)
+    payload: dict[str, Any] = {
+        "ok": True,
+        "title": title,
+        "report": f["report"],
+        "filters": {
+            "from_date": f["from_date"],
+            "to_date": f["to_date"],
+            "shift": f["shift"],
+            "machine": f["machine"],
+            "work_order": f["work_order"],
+            "employee": f["employee"],
+            "process": f.get("process", ""),
+            "from_time": f.get("from_time", ""),
+            "to_time": f.get("to_time", ""),
+        },
+        "headers": headers,
+        "rows": rows,
+        "count": len(rows),
+    }
+    if f["report"] in PRODUCTION_CHART_KEYS:
+        payload["view"] = "chart"
+        payload["chart"] = _build_production_chart(col, f)
+    else:
+        payload["view"] = "table"
+    return payload
 
 
 @mongo_login_required
@@ -1244,25 +1546,8 @@ def press_reports_api_data(request):
         return JsonResponse({"error": "No plant"}, status=401)
     db = get_db_connection_machine(plant_code)
     f = _get_filters(request)
-    headers, rows, title = _build_report(_col(db), f)
-    return JsonResponse(
-        {
-            "ok": True,
-            "title": title,
-            "report": f["report"],
-            "filters": {
-                "from_date": f["from_date"],
-                "to_date": f["to_date"],
-                "shift": f["shift"],
-                "machine": f["machine"],
-                "work_order": f["work_order"],
-                "employee": f["employee"],
-            },
-            "headers": headers,
-            "rows": rows,
-            "count": len(rows),
-        }
-    )
+    payload = _build_api_payload(_col(db), f)
+    return JsonResponse(payload)
 
 
 @mongo_login_required

@@ -280,8 +280,6 @@ def calculate_bulk_oee_metrics(
             ct_minutes = round(ct_seconds / 60, 2)
             print(f"⏱ Using MBD cycle time for {machine}: {ct_seconds} seconds")
 
-        # **NEW: Fetch API data if shift is recent**
-        # We use a slightly more generous window for "recent" to ensure we catch the shift being processed
         if (
             local_now - start_date_obj.astimezone(IST)
         ).total_seconds() < 172800:  # 48 hours
@@ -335,7 +333,8 @@ def calculate_bulk_oee_metrics(
                             request=None,
                             plant_code=plant_code,
                             level=2,
-                            message=f"Error parsing timestamp from log for {machine}: {str(traceback.format_exc())}",
+                            message=f"Error parsing timestamp from log for {machine}:"
+                            f"{str(traceback.format_exc())}",
                         )
 
                     if not (start_date_obj <= ts_dt < end_date_obj):
@@ -411,7 +410,8 @@ def calculate_bulk_oee_metrics(
                             request=None,
                             plant_code=plant_code,
                             level=2,
-                            message=f"Error parsing timestamp for {machine}: {str(traceback.format_exc())}",
+                            message=f"Error parsing timestamp for {machine}:"
+                            f"{str(traceback.format_exc())}",
                         )
                         continue
 
@@ -443,7 +443,8 @@ def calculate_bulk_oee_metrics(
                             request=None,
                             plant_code=plant_code,
                             level=2,
-                            message=f"Error parsing timestamps for {machine}: {str(traceback.format_exc())}",
+                            message=f"Error parsing timestamps for {machine}:"
+                            f" {str(traceback.format_exc())}",
                         )
 
                 if cycle_times:
@@ -456,7 +457,6 @@ def calculate_bulk_oee_metrics(
                     )
 
         # **END NEW API FETCH BLOCK**
-
         if not total_part_count:
             # Get the part count from mbd_part_count_map if available
             mbd_machine_data = mbd_part_count_map.get(machine, {})
@@ -484,7 +484,8 @@ def calculate_bulk_oee_metrics(
                                         request=None,
                                         plant_code=plant_code,
                                         level=2,
-                                        message=f"Error parsing cycle time for {machine} from cell data: {str(traceback.format_exc())}",
+                                        message=f"Error parsing cycle time for {machine} from cell data: "
+                                        f"{str(traceback.format_exc())}",
                                     )
                     if ct_seconds:
                         break
@@ -1155,7 +1156,6 @@ def save_wip_daily(self):
 
         except Exception as e:
             print(f"❌ Failed WIP daily save for plant {plant_code}: {e}")
-            import traceback
 
             traceback.print_exc()
 

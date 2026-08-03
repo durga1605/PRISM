@@ -1,5 +1,5 @@
 /**
- * Machine Board — live cards from work_order_entry
+ * Machine Board — status cards for every machine in work_order_entry
  */
 (function () {
   "use strict";
@@ -41,19 +41,28 @@
     ["Interlock", "Running", "Idle", "Offline"].forEach(function (st) {
       const countEl = document.querySelector('[data-count="' + st + '"]');
       if (countEl) countEl.textContent = String((counts && counts[st]) || 0);
+
       const chips = document.querySelector('[data-chips="' + st + '"]');
       if (!chips) return;
+
       const items = (summary && summary[st]) || [];
       chips.innerHTML = items
-        .slice(0, 8)
         .map(function (m) {
+          const part =
+            m.part_number && m.part_number !== "—"
+              ? "Part No (" + m.part_number + ")"
+              : "Part No (—)";
           return (
-            '<div class="mb-chip"><strong>' +
+            '<div class="mb-chip">' +
+            "<strong>" +
             (m.machine_name || "—") +
             "</strong>" +
-            (m.part_number || "—") +
-            " · " +
-            (m.shift_qty || "—") +
+            "<span>" +
+            part +
+            "</span>" +
+            "<span>" +
+            (m.shift_qty || "0") +
+            "</span>" +
             "</div>"
           );
         })
@@ -71,23 +80,24 @@
     const total = data.reduce(function (s, d) {
       return s + d.y;
     }, 0);
-    if (total <= 0) {
-      data[3].y = 1;
-    }
+    if (total <= 0) data[3].y = 1;
+
     charts[elId] = Highcharts.chart(elId, {
       chart: {
         type: "pie",
         backgroundColor: "transparent",
-        height: 96,
+        height: 88,
         margin: [0, 0, 0, 0],
         spacing: [0, 0, 0, 0],
       },
       title: { text: null },
       credits: { enabled: false },
-      tooltip: { enabled: true, pointFormat: "<b>{point.percentage:.0f}%</b>" },
+      tooltip: {
+        pointFormat: "<b>{point.y:.0f} min</b> ({point.percentage:.0f}%)",
+      },
       plotOptions: {
         pie: {
-          innerSize: "55%",
+          innerSize: "58%",
           dataLabels: { enabled: false },
           borderWidth: 0,
           size: "100%",
@@ -97,72 +107,80 @@
     });
   }
 
+  function qtyLine(current, target, label) {
+    const c = Number(current) || 0;
+    const t = Number(target) || 0;
+    return c + "/" + t + " - " + label;
+  }
+
   function cardHtml(m, idx) {
-    const statusLabel =
-      m.status === "Interlock"
-        ? "Interlock Duration"
-        : m.status === "Running"
-          ? "Running Duration"
-          : m.status === "Idle"
-            ? "Idle Duration"
-            : "Offline";
     const wifi = m.connected
       ? '<i class="fas fa-wifi mb-wifi"></i>'
       : '<i class="fas fa-wifi mb-wifi mb-wifi--off"></i>';
+
+    const interlockBadge =
+      m.status === "Interlock" && m.interlock_duration
+        ? '<div class="mb-interlock-badge">Interlock Duration: ' +
+          m.interlock_duration +
+          "</div>"
+        : "";
+
+    const partHtml =
+      m.part_number && m.part_number !== "—"
+        ? 'Part Number (<span class="mb-part">' + m.part_number + "</span>)"
+        : "Part Number (—)";
+
     const donutId = "mb-donut-" + idx;
+
     return (
       '<article class="mb-card mb-card--' +
       m.status +
       '">' +
-      '<div class="mb-card-main">' +
-      '<div class="mb-card-top"><span class="mb-card-name">' +
-      (m.machine_name || m.machine_id) +
+      '<header class="mb-card-header">' +
+      "<span>" +
+      (m.machine_name || "—") +
       "</span>" +
       wifi +
-      "</div>" +
-      '<div class="mb-status-line">' +
-      statusLabel +
-      ": " +
-      (m.status_duration || "00:00") +
-      "</div>" +
+      "</header>" +
+      interlockBadge +
+      '<div class="mb-card-body">' +
       '<div class="mb-rows">' +
       '<div class="mb-row"><i class="fas fa-user"></i><span>' +
       (m.operator_id || "—") +
       "</span></div>" +
       '<div class="mb-row"><i class="fas fa-id-badge"></i><span>' +
-      (m.operator_name || "—") +
+      (m.operator_display || "—") +
       "</span></div>" +
       '<div class="mb-row"><i class="fas fa-cube"></i><span>' +
-      (m.part_number || "—") +
+      partHtml +
       "</span></div>" +
-      '<div class="mb-row"><i class="fas fa-cog"></i><span>WO: ' +
+      '<div class="mb-row"><i class="fas fa-cog"></i><span>WO - ' +
       (m.work_order || "—") +
       "</span></div>" +
-      '<div class="mb-row"><i class="fas fa-layer-group"></i><span>Total Qty: ' +
-      (m.total_qty || 0) +
-      "/" +
-      (m.total_target || 0) +
+      '<div class="mb-row"><i class="fas fa-layer-group"></i><span>' +
+      qtyLine(m.total_qty, m.total_target, "Total Quantity") +
       "</span></div>" +
-      '<div class="mb-row"><i class="fas fa-chart-bar"></i><span>Shift Qty: ' +
-      (m.shift_qty || 0) +
-      "/" +
-      (m.shift_target || 0) +
+      '<div class="mb-row"><i class="fas fa-tachometer-alt"></i><span>' +
+      qtyLine(m.shift_qty, m.shift_target, "Shift Quantity") +
       "</span></div>" +
       '<div class="mb-row"><i class="fas fa-clock"></i><span>' +
-      (m.timestamp || "—") +
+      (m.work_duration || "—") +
+      " - Work Duration" +
       "</span></div>" +
-      '<div class="mb-row"><i class="fas fa-play"></i><span>Run ' +
+      '<div class="mb-row mb-row--run"><i class="fas fa-play-circle"></i><span>Running Status - ' +
       (m.running || "00:00") +
-      " · Idle " +
+      "</span></div>" +
+      '<div class="mb-row mb-row--idle"><i class="fas fa-pause-circle"></i><span>Idle Status - ' +
       (m.idle || "00:00") +
-      " · DT " +
+      "</span></div>" +
+      '<div class="mb-row mb-row--down"><i class="fas fa-lightbulb"></i><span>Downtime Status - ' +
       (m.downtime || "00:00") +
       "</span></div>" +
-      "</div></div>" +
+      "</div>" +
       '<div class="mb-donut" id="' +
       donutId +
       '"></div>' +
-      "</article>"
+      "</div></article>"
     );
   }
 
@@ -170,15 +188,11 @@
     destroyCharts();
     const st = statusFilter();
     const q = (searchInput.value || "").trim().toLowerCase();
+
     const filtered = allMachines.filter(function (m) {
       if (st !== "All" && m.status !== st) return false;
       if (!q) return true;
-      const hay =
-        (m.machine_name || "") +
-        " " +
-        (m.machine_id || "") +
-        " " +
-        (m.part_number || "");
+      const hay = (m.machine_name || "") + " " + (m.part_number || "");
       return hay.toLowerCase().indexOf(q) >= 0;
     });
 
@@ -188,11 +202,7 @@
       return;
     }
 
-    grid.innerHTML = filtered
-      .map(function (m, i) {
-        return cardHtml(m, i);
-      })
-      .join("");
+    grid.innerHTML = filtered.map(cardHtml).join("");
 
     filtered.forEach(function (m, i) {
       renderDonut("mb-donut-" + i, m.donut || {});
@@ -204,8 +214,6 @@
 
   function apply(data) {
     document.getElementById("mb-date-label").textContent = data.date || "—";
-    document.getElementById("mb-group-label").textContent =
-      data.group_name || "Default";
     allMachines = data.machines || [];
     renderSummary(data.counts || {}, data.summary || {});
     renderGrid();

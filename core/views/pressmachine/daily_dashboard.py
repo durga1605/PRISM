@@ -12,15 +12,9 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (
-    WO_COL,
-    naive_bounds,
-    num,
-    production_day,
-    shift_window,
-    to_seconds,
-    wo_time_match,
-)
+from core.views.pressmachine.wo_utils import (WO_COL, naive_bounds, num,
+                                              production_day, shift_window,
+                                              to_seconds, wo_time_match)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DT_COL = "PMS_unplanneddowntime"
@@ -72,9 +66,139 @@ def _mins_label(mins: int) -> str:
     return f"{hours:02d} hrs {rem:02d} mins"
 
 
-def _machine_label(doc: dict[str, Any]) -> str:
-    name = (doc.get("machine_name") or doc.get("machine_id") or "").strip()
-    return name or "—"
+def _load_machine_registry(db) -> list[dict[str, Any]]:
+    """Unique machine_name values from work_order_entry (master list for all charts)."""
+    pipeline = [
+        {
+            "$match": {
+                "machine_name": {
+                    "$exists": True,
+                    "$nin": [None, "", "-", "None"],
+                }
+            }
+        },
+        {"$group": {"_id": "$machine_name"}},
+        {"$sort": {"_id": 1}},
+    ]
+    registry: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in db[WO_COL].aggregate(pipeline, allowDiskUse=True):
+        name = str(row.get("_id") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        registry.append(
+            {
+                "key": name,
+                "label": name,
+                "aliases": {name},
+            }
+        )
+    return registry
+
+
+def _registry_from_wo(by_machine: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fallback machine list when PMS_machine_info is empty."""
+    items = []
+    for key, bucket in sorted(by_machine.items(), key=lambda x: x[1]["label"].lower()):
+        label = bucket.get("label") or key
+        items.append({"key": key, "label": label, "aliases": {key, label}})
+    return items
+
+
+def _match_machine_key(
+    row: dict[str, Any], registry: list[dict[str, Any]]
+) -> tuple[str, str]:
+    """Map WO row → (machine_name key, display label)."""
+    mname = str(row.get("machine_name") or "").strip()
+    mid = str(row.get("machine_id") or "").strip()
+    for item in registry:
+        if mname and mname in item["aliases"]:
+            return item["key"], item["label"]
+        if mid and (mid in item["aliases"] or mid == item["label"]):
+            return item["key"], item["label"]
+    key = mname or mid
+    if not key:
+        return "", "—"
+    return key, mname or mid
+
+
+def _hour_bucket_label(hour: int) -> str:
+    nxt = (hour + 1) % 24
+    return f"{hour}-{nxt} hours"
+
+
+def _build_hourly_stroke_buckets(
+    wo_rows: list[dict[str, Any]], start: datetime, end: datetime
+) -> tuple[list[str], list[int]]:
+    """Hourly stroke totals for production day (8→8 IST labels)."""
+    start_ist = start if start.tzinfo else start.replace(tzinfo=IST)
+    end_ist = end if end.tzinfo else end.replace(tzinfo=IST)
+    hours: list[int] = []
+    cursor = start_ist
+    while cursor < end_ist:
+        hours.append(cursor.hour)
+        cursor += timedelta(hours=1)
+
+    totals = {h: 0 for h in hours}
+    for row in wo_rows:
+        ts = row.get("timestamp") or row.get("work_start_time")
+        if not isinstance(ts, datetime):
+            continue
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=IST)
+        else:
+            ts = ts.astimezone(IST)
+        if ts < start_ist or ts >= end_ist:
+            continue
+        totals[ts.hour] = totals.get(ts.hour, 0) + int(num(row.get("stroke_count")))
+
+    categories = [_hour_bucket_label(h) for h in hours]
+    values = [totals.get(h, 0) for h in hours]
+    return categories, values
+
+
+def _machine_chart_rows(
+    registry: list[dict[str, Any]], by_machine: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """One row per master machine; include zeros when no WO data."""
+    rows: list[dict[str, Any]] = []
+    used_keys: set[str] = set()
+    for item in registry:
+        bucket = by_machine.get(item["key"], {})
+        rows.append(
+            {
+                "key": item["key"],
+                "label": item["label"],
+                "strokes": int(bucket.get("strokes") or 0),
+                "run": float(bucket.get("run") or 0),
+                "idle": float(bucket.get("idle") or 0),
+                "down": float(bucket.get("down") or 0),
+                "has_wo": bool(bucket.get("has_wo")),
+                "has_op": bool(bucket.get("has_op")),
+            }
+        )
+        used_keys.add(item["key"])
+
+    extras = [
+        by_machine[k]
+        for k in sorted(by_machine.keys())
+        if k not in used_keys and by_machine[k].get("label")
+    ]
+    for bucket in extras:
+        rows.append(
+            {
+                "key": bucket.get("key", ""),
+                "label": bucket["label"],
+                "strokes": int(bucket.get("strokes") or 0),
+                "run": float(bucket.get("run") or 0),
+                "idle": float(bucket.get("idle") or 0),
+                "down": float(bucket.get("down") or 0),
+                "has_wo": bool(bucket.get("has_wo")),
+                "has_op": bool(bucket.get("has_op")),
+            }
+        )
+    return rows
 
 
 def _build_payload(db, selected: date) -> dict[str, Any]:
@@ -83,6 +207,8 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
     date_str = selected.strftime("%Y-%m-%d")
     display = selected.strftime("%d-%m-%Y")
     match = wo_time_match(start_n, end_n)
+
+    registry = _load_machine_registry(db)
 
     wo_rows = list(
         db[WO_COL]
@@ -98,6 +224,8 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
                 "idle_duration": 1,
                 "downtime_duration": 1,
                 "unplanned_downtime": 1,
+                "timestamp": 1,
+                "work_start_time": 1,
             },
         )
         .max_time_ms(QUERY_MAX_TIME_MS)
@@ -107,17 +235,17 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
     total_run = 0.0
     total_idle = 0.0
     total_down = 0.0
-    machines_no_wo = set()
-    machines_no_op = set()
+    machines_no_wo: set[str] = set()
+    machines_no_op: set[str] = set()
 
     for row in wo_rows:
-        mid = str(row.get("machine_id") or row.get("machine_name") or "").strip()
+        mid, label = _match_machine_key(row, registry)
         if not mid:
             continue
-        label = _machine_label(row)
         bucket = by_machine.setdefault(
             mid,
             {
+                "key": mid,
                 "label": label,
                 "strokes": 0,
                 "run": 0.0,
@@ -147,11 +275,17 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
         if op and op not in ("-", "None"):
             bucket["has_op"] = True
 
-    for mid, bucket in by_machine.items():
-        if not bucket["has_wo"]:
-            machines_no_wo.add(mid)
-        if not bucket["has_op"]:
-            machines_no_op.add(mid)
+    if not registry:
+        registry = _registry_from_wo(by_machine)
+
+    machine_rows = _machine_chart_rows(registry, by_machine)
+    for m in machine_rows:
+        if not m["has_wo"]:
+            machines_no_wo.add(m["key"])
+        if not m["has_op"]:
+            machines_no_op.add(m["key"])
+
+    total_unique = len(registry) if registry else len(machine_rows)
 
     # Unplanned downtime for the day
     dt_docs = list(db[DT_COL].find({"date": date_str}).max_time_ms(QUERY_MAX_TIME_MS))
@@ -163,7 +297,10 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
     total_unplanned_mins = 0.0
 
     for doc in dt_docs:
-        mid = str(doc.get("machine_id") or doc.get("process_name") or "—").strip()
+        mid_raw = str(doc.get("machine_id") or doc.get("process_name") or "—").strip()
+        mid, _ = _match_machine_key(
+            {"machine_id": mid_raw, "machine_name": mid_raw}, registry
+        )
         emp = str(
             doc.get("employee_name") or doc.get("operator_id") or "Unknown"
         ).strip()
@@ -185,15 +322,28 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
     if total_unplanned_mins <= 0 and total_down > 0:
         total_unplanned_mins = total_down / 60.0
 
-    machine_items = sorted(
-        by_machine.values(), key=lambda x: (-x["strokes"], x["label"].lower())
-    )
+    machine_items = machine_rows
     prod_cats = [m["label"] for m in machine_items]
     prod_vals = [m["strokes"] for m in machine_items]
     prod_total = sum(prod_vals)
 
-    # Single-machine performance: pick top stroke machine, else first
-    top = machine_items[0] if machine_items else None
+    hour_cats, hour_vals = _build_hourly_stroke_buckets(wo_rows, start, end)
+    hour_total = sum(hour_vals)
+
+    spm_cats = prod_cats[:]
+    spm_vals = []
+    for m in machine_items:
+        run_min = m["run"] / 60.0 if m["run"] > 0 else 0.0
+        spm = round(m["strokes"] / run_min, 2) if run_min > 0 else 0.0
+        spm_vals.append(spm)
+    spm_avg = round(sum(spm_vals) / len(spm_vals), 2) if spm_vals else 0.0
+
+    # Single-machine performance: machine with most activity, else first registered
+    ranked = sorted(
+        machine_items,
+        key=lambda x: (-(x["run"] + x["idle"] + x["down"]), -x["strokes"]),
+    )
+    top = ranked[0] if ranked else None
     if top:
         run_m = int(round(top["run"] / 60.0))
         idle_m = int(round(top["idle"] / 60.0))
@@ -223,27 +373,21 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
             },
         }
 
-    # Machine downtime bars (minutes)
-    if dt_by_machine:
-        mdt_sorted = sorted(dt_by_machine.items(), key=lambda x: -x[1])[:12]
-        mdt_cats = [k for k, _ in mdt_sorted]
-        mdt_vals = [int(round(v)) for _, v in mdt_sorted]
-        mdt_labels = [_fmt_hm_from_mins(v) for v in mdt_vals]
-        mdt_total = _fmt_hm_from_mins(sum(mdt_vals))
-    else:
-        mdt_sorted = sorted(
-            ((m["label"], m["down"] / 60.0) for m in machine_items if m["down"] > 0),
-            key=lambda x: -x[1],
-        )[:12]
-        mdt_cats = [k for k, _ in mdt_sorted]
-        mdt_vals = [int(round(v)) for _, v in mdt_sorted]
-        mdt_labels = [_fmt_hm_from_mins(v) for v in mdt_vals]
-        mdt_total = _fmt_hm_from_mins(sum(mdt_vals))
+    # Machine downtime bars (minutes) — all master machines
+    mdt_cats = [m["label"] for m in machine_items]
+    mdt_vals = []
+    for m in machine_items:
+        mins = dt_by_machine.get(m["key"], 0.0)
+        if mins <= 0:
+            mins = m["down"] / 60.0
+        mdt_vals.append(int(round(mins)))
+    mdt_labels = [_fmt_hm_from_mins(v) for v in mdt_vals]
+    mdt_total = _fmt_hm_from_mins(sum(mdt_vals))
 
-    # Per-day machine stacked run/idle/down (minutes)
+    # Per-day machine stacked run/idle/down (minutes) — all machines
     pdm_cats = []
     run_series, idle_series, down_series = [], [], []
-    for m in machine_items[:12]:
+    for m in machine_items:
         r = int(round(m["run"] / 60.0))
         i = int(round(m["idle"] / 60.0))
         d = int(round(m["down"] / 60.0))
@@ -288,7 +432,14 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
         "date": display,
         "iso_date": date_str,
         "activity": {
-            "total_machines": len(by_machine),
+            "total_machines": total_unique,
+            "total_machines_detail": {
+                "run_time": _fmt_hhmm_hrs(total_run),
+                "idle_time": _fmt_hhmm_hrs(total_idle),
+                "downtime": _fmt_hhmm_hrs(
+                    total_down if total_down else total_unplanned_mins * 60
+                ),
+            },
             "missed_checkins": len(machines_no_op),
             "no_workorder": len(machines_no_wo),
             "run_time": _fmt_hhmm_hrs(total_run),
@@ -298,15 +449,20 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
             ),
         },
         "machine_performance": perf,
-        "production": {
+        "stroke_day": {
             "total": prod_total,
             "categories": prod_cats,
             "values": prod_vals,
         },
-        "stroke": {
-            "total": prod_total,
-            "categories": prod_cats,
-            "values": prod_vals,
+        "stroke_per_hour": {
+            "total": hour_total,
+            "categories": hour_cats,
+            "values": hour_vals,
+        },
+        "stroke_per_minute": {
+            "total": spm_avg,
+            "categories": spm_cats,
+            "values": spm_vals,
         },
         "machine_downtime": {
             "total_label": mdt_total,

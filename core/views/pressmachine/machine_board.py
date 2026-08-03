@@ -11,76 +11,69 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (WO_COL, naive_bounds, num,
-                                              production_day, shift_window,
-                                              to_seconds, wo_time_match)
+from core.views.pressmachine.wo_utils import (
+    WO_COL,
+    naive_bounds,
+    num,
+    production_day,
+    shift_window,
+    to_seconds,
+    wo_time_match,
+)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 QUERY_MAX_TIME_MS = 25000
 STALE_MINUTES = 30
 
 
-def _parse_date(value: str | None) -> date:
-    if value:
-        try:
-            return datetime.strptime(str(value).strip()[:10], "%Y-%m-%d").date()
-        except ValueError:
-            pass
-    return production_day()
-
-
-def _fmt_clock(secs: float) -> str:
+def fmt_clock(secs: float) -> str:
     total = max(0, int(round(secs or 0)))
     hours, rem = divmod(total, 3600)
     mins, _ = divmod(rem, 60)
     return f"{hours:02d}:{mins:02d}"
 
 
-def _fmt_ts(value: Any) -> str:
-    if value is None or value == "":
+def fmt_ts(value: Any) -> str:
+    if not value:
         return "—"
     if isinstance(value, datetime):
-        dt = value
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=IST)
-        else:
-            dt = dt.astimezone(IST)
-        return dt.strftime("%d-%m-%Y %H:%M:%S")
+        dt = value.replace(tzinfo=IST) if value.tzinfo is None else value.astimezone(IST)
+        return dt.strftime("%d-%m-%y %H:%M:%S")
     return str(value)[:19]
 
 
-def _machine_label(doc: dict[str, Any]) -> str:
-    return str(doc.get("machine_name") or doc.get("machine_id") or "").strip() or "—"
+def infer_status(doc: dict | None, now: datetime) -> str:
+    """Map a work-order row to Interlock / Running / Idle / Offline."""
+    if not doc:
+        return "Offline"
 
-
-def _infer_board_status(doc: dict[str, Any], now: datetime) -> str:
-    """Map WO row → Interlock / Running / Idle / Offline."""
     work_type = str(doc.get("work_type") or "").lower()
     end = doc.get("work_end_time")
     run_s = to_seconds(doc.get("running_duration"))
     idle_s = to_seconds(doc.get("idle_duration"))
     down_s = to_seconds(doc.get("downtime_duration"))
-
     ts = doc.get("timestamp") or doc.get("work_start_time")
+
     if isinstance(ts, datetime):
-        ts_cmp = ts.replace(tzinfo=IST) if ts.tzinfo is None else ts.astimezone(IST)
-        age_min = (now - ts_cmp).total_seconds() / 60.0
-        if age_min > STALE_MINUTES and end not in (None, "", False):
+        ts_ist = ts.replace(tzinfo=IST) if ts.tzinfo is None else ts.astimezone(IST)
+        if (now - ts_ist).total_seconds() / 60.0 > STALE_MINUTES and end not in (
+            None,
+            "",
+            False,
+        ):
             return "Offline"
 
     if "interlock" in work_type or "stop" in work_type:
         return "Interlock"
-
-    open_order = end in (None, "", False)
-    if not open_order:
-        # Closed order today still counts Offline unless recent
-        if isinstance(ts, datetime):
-            ts_cmp = ts.replace(tzinfo=IST) if ts.tzinfo is None else ts.astimezone(IST)
-            if (now - ts_cmp).total_seconds() / 60.0 > STALE_MINUTES:
-                return "Offline"
-
     if down_s > 0 and down_s >= idle_s and down_s >= run_s:
         return "Interlock"
+
+    open_order = end in (None, "", False)
+    if not open_order and isinstance(ts, datetime):
+        ts_ist = ts.replace(tzinfo=IST) if ts.tzinfo is None else ts.astimezone(IST)
+        if (now - ts_ist).total_seconds() / 60.0 > STALE_MINUTES:
+            return "Offline"
+
     if open_order:
         if idle_s > 0 and idle_s >= run_s:
             return "Idle"
@@ -94,29 +87,41 @@ def _infer_board_status(doc: dict[str, Any], now: datetime) -> str:
     return "Offline"
 
 
-def _status_duration_secs(doc: dict[str, Any], status: str) -> float:
-    if status == "Running":
-        return to_seconds(doc.get("running_duration"))
-    if status == "Idle":
-        return to_seconds(doc.get("idle_duration"))
-    if status == "Interlock":
-        return to_seconds(doc.get("downtime_duration"))
-    return 0.0
-
-
-def _build_payload(db, selected: date) -> dict[str, Any]:
+def build_payload(db, selected: date) -> dict[str, Any]:
+    """Build board JSON: all machines from work_order_entry, with today's WO data merged in."""
+    now = datetime.now(IST)
     start, end = shift_window(selected, "ALL")
     start_n, end_n = naive_bounds(start, end)
     match = wo_time_match(start_n, end_n)
-    now = datetime.now(IST)
 
-    # Latest row per machine
+    # Step 1 — master machine list (unique machine_name in work_order_entry)
+    machine_names: list[str] = []
+    seen: set[str] = set()
+    for row in db[WO_COL].aggregate(
+        [
+            {
+                "$match": {
+                    "machine_name": {"$exists": True, "$nin": [None, "", "-", "None"]}
+                }
+            },
+            {"$group": {"_id": "$machine_name"}},
+            {"$sort": {"_id": 1}},
+        ],
+        allowDiskUse=True,
+    ):
+        name = str(row.get("_id") or "").strip()
+        if name and name not in seen:
+            seen.add(name)
+            machine_names.append(name)
+
+    # Step 2 — today's aggregated data keyed by machine_name
+    day_data: dict[str, dict] = {}
     pipeline = [
         {"$match": match},
         {"$sort": {"timestamp": -1, "work_start_time": -1}},
         {
             "$group": {
-                "_id": {"$ifNull": ["$machine_id", "$machine_name"]},
+                "_id": "$machine_name",
                 "doc": {"$first": "$$ROOT"},
                 "stroke_sum": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
                 "run_sum": {"$sum": {"$ifNull": ["$running_duration", 0]}},
@@ -124,46 +129,55 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
                 "down_sum": {"$sum": {"$ifNull": ["$downtime_duration", 0]}},
             }
         },
-        {"$sort": {"_id": 1}},
     ]
-    grouped = list(
-        db[WO_COL].aggregate(pipeline, allowDiskUse=True, maxTimeMS=QUERY_MAX_TIME_MS)
-    )
-
-    machines = []
-    counts = {"Interlock": 0, "Running": 0, "Idle": 0, "Offline": 0}
-    summary_chips: dict[str, list[dict[str, Any]]] = {
-        "Interlock": [],
-        "Running": [],
-        "Idle": [],
-        "Offline": [],
-    }
-
-    for row in grouped:
-        mid = str(row.get("_id") or "").strip()
-        if not mid:
+    for row in db[WO_COL].aggregate(
+        pipeline, allowDiskUse=True, maxTimeMS=QUERY_MAX_TIME_MS
+    ):
+        name = str(row.get("_id") or "").strip()
+        if not name:
             continue
-        doc = row.get("doc") or {}
-        label = _machine_label(doc) if doc else mid
-        status = _infer_board_status(doc, now)
-        counts[status] = counts.get(status, 0) + 1
+        day_data[name] = row
+        if name not in seen:
+            seen.add(name)
+            machine_names.append(name)
 
-        run_s = to_seconds(row.get("run_sum") or doc.get("running_duration"))
-        idle_s = to_seconds(row.get("idle_sum") or doc.get("idle_duration"))
-        down_s = to_seconds(row.get("down_sum") or doc.get("downtime_duration"))
-        # Offline slice for donut: remainder of shift window not tracked → use 0 unless all zero
-        offline_s = 0.0
-        if status == "Offline" and (run_s + idle_s + down_s) <= 0:
-            offline_s = 60.0
+    machine_names.sort(key=str.lower)
 
-        strokes = int(num(row.get("stroke_sum")))
-        planned = int(num(doc.get("planned_qty") or doc.get("target_qty") or 0))
+    # Step 3 — one card per machine (zeros / Offline when no data for selected date)
+    machines: list[dict[str, Any]] = []
+    counts = {"Interlock": 0, "Running": 0, "Idle": 0, "Offline": 0}
+    summary: dict[str, list] = {k: [] for k in counts}
+
+    for name in machine_names:
+        row = day_data.get(name)
+        doc = (row or {}).get("doc") or {}
+
+        run_s = to_seconds((row or {}).get("run_sum") or doc.get("running_duration"))
+        idle_s = to_seconds((row or {}).get("idle_sum") or doc.get("idle_duration"))
+        down_s = to_seconds((row or {}).get("down_sum") or doc.get("downtime_duration"))
+        strokes = int(num((row or {}).get("stroke_sum")))
+        planned = int(num(doc.get("planned_qty") or doc.get("target_qty")))
+        shift_target = int(num(doc.get("shift_target") or planned))
         shift_qty = int(num(doc.get("shift_qty") or strokes))
-        shift_target = int(num(doc.get("shift_target") or planned or 0))
+
+        status_doc = {
+            **doc,
+            "running_duration": run_s,
+            "idle_duration": idle_s,
+            "downtime_duration": down_s,
+        }
+        status = infer_status(status_doc if doc else None, now)
+        counts[status] += 1
+
         operator_id = str(doc.get("operator_id") or "—").strip() or "—"
-        operator_name = str(
-            doc.get("operator_name") or doc.get("employee_name") or operator_id
+        op_name = str(
+            doc.get("operator_name") or doc.get("employee_name") or ""
         ).strip()
+        if op_name and operator_id != "—":
+            operator_display = f"{op_name} ({operator_id})"
+        else:
+            operator_display = op_name or operator_id
+
         part_no = str(
             doc.get("part_number")
             or doc.get("part_no")
@@ -171,48 +185,45 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
             or "—"
         ).strip()
         work_order = str(doc.get("work_order") or "—").strip() or "—"
-        status_dur = _status_duration_secs(
-            {
-                "running_duration": run_s,
-                "idle_duration": idle_s,
-                "downtime_duration": down_s,
-            },
-            status,
-        )
+
+        offline_slice = 0.0
+        if status == "Offline" and (run_s + idle_s + down_s) <= 0:
+            offline_slice = 1.0
 
         card = {
-            "machine_id": mid,
-            "machine_name": label,
+            "machine_name": name,
             "status": status,
-            "status_duration": _fmt_clock(status_dur),
+            "interlock_duration": fmt_clock(down_s) if status == "Interlock" else "",
             "operator_id": operator_id,
-            "operator_name": operator_name,
+            "operator_display": operator_display,
             "part_number": part_no,
             "work_order": work_order,
             "total_qty": strokes,
             "total_target": planned,
             "shift_qty": shift_qty,
             "shift_target": shift_target,
-            "timestamp": _fmt_ts(doc.get("timestamp") or doc.get("work_start_time")),
-            "running": _fmt_clock(run_s),
-            "idle": _fmt_clock(idle_s),
-            "downtime": _fmt_clock(down_s),
+            "work_duration": fmt_ts(doc.get("timestamp") or doc.get("work_start_time")),
+            "running": fmt_clock(run_s),
+            "idle": fmt_clock(idle_s),
+            "downtime": fmt_clock(down_s),
             "connected": status != "Offline",
             "donut": {
                 "running": round(run_s / 60.0, 1),
                 "idle": round(idle_s / 60.0, 1),
                 "interlock": round(down_s / 60.0, 1),
-                "offline": round(offline_s / 60.0, 1),
+                "offline": offline_slice,
             },
         }
         machines.append(card)
-        summary_chips[status].append(
+
+        shift_label = (
+            f"{shift_qty}/{shift_target}" if shift_target else str(shift_qty)
+        )
+        summary[status].append(
             {
-                "machine_name": label,
+                "machine_name": name,
                 "part_number": part_no,
-                "shift_qty": (
-                    f"{shift_qty}/{shift_target}" if shift_target else str(shift_qty)
-                ),
+                "shift_qty": shift_label,
             }
         )
 
@@ -221,7 +232,7 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
         "iso_date": selected.strftime("%Y-%m-%d"),
         "group_name": "Default",
         "counts": counts,
-        "summary": summary_chips,
+        "summary": summary,
         "machines": machines,
         "total": len(machines),
     }
@@ -229,11 +240,10 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
 
 @mongo_login_required
 def machine_board_page(request):
-    """Render live Machine Dashboard board."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    selected = _parse_date(None)
+    selected = production_day()
     return render(
         request,
         "pressmachine/machine_board.html",
@@ -248,14 +258,22 @@ def machine_board_page(request):
 @mongo_login_required
 @require_GET
 def machine_board_api(request):
-    """JSON for Machine Dashboard board cards."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "Session expired"}, status=401)
-    selected = _parse_date(request.GET.get("date"))
+
+    raw_date = request.GET.get("date")
+    if raw_date:
+        try:
+            selected = datetime.strptime(str(raw_date).strip()[:10], "%Y-%m-%d").date()
+        except ValueError:
+            selected = production_day()
+    else:
+        selected = production_day()
+
     try:
         db = get_db_connection_machine(plant_code)
-        payload = _build_payload(db, selected)
+        payload = build_payload(db, selected)
         payload["plant_code"] = plant_code
         return JsonResponse(payload)
     except Exception as exc:

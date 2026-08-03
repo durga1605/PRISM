@@ -81,6 +81,21 @@
       const card = document.querySelector('[data-kpi="' + key + '"] strong');
       if (card) card.textContent = map[key] == null ? "—" : map[key];
     });
+    const detailEl = document.getElementById("dd-total-machines-detail");
+    const detail = activity.total_machines_detail || {};
+    if (detailEl) {
+      if (detail.run_time || detail.idle_time || detail.downtime) {
+        detailEl.textContent =
+          "Run " +
+          (detail.run_time || "00:00 hrs") +
+          " · Idle " +
+          (detail.idle_time || "00:00 hrs") +
+          " · Down " +
+          (detail.downtime || "00:00 hrs");
+      } else {
+        detailEl.textContent = "";
+      }
+    }
   }
 
   function renderMachinePerf(data) {
@@ -146,7 +161,7 @@
     categories = categories || [];
     values = values || [];
 
-    if (!categories.length || !values.length) {
+    if (!categories.length) {
       emptyChart(containerId, options.emptyMsg || "No data for this date");
       return;
     }
@@ -183,6 +198,8 @@
           column: {
             color: options.color || "#3b82f6",
             borderRadius: 2,
+            minPointLength:
+              options.minPointLength == null ? 3 : options.minPointLength,
             dataLabels: {
               enabled: true,
               style: {
@@ -204,26 +221,55 @@
     );
   }
 
-  function renderProduction(data) {
-    document.getElementById("dd-prod-total").textContent = Number(
+  function renderStrokeDay(data) {
+    document.getElementById("dd-stroke-day-total").textContent = Number(
       data.total || 0,
     ).toLocaleString();
-    renderBar("chart-production", "production", data.categories, data.values, {
+    renderBar("chart-stroke-day", "strokeDay", data.categories, data.values, {
       seriesName: "Production",
       color: "#3b82f6",
-      emptyMsg: "No production strokes",
+      xTitle: "Machines",
+      yTitle: "COUNT",
+      emptyMsg: "No machines in work_order_entry",
+      minPointLength: 0,
     });
   }
 
-  function renderStroke(data) {
-    document.getElementById("dd-stroke-total").textContent = Number(
+  function renderStrokeHour(data) {
+    document.getElementById("dd-stroke-hour-total").textContent = Number(
       data.total || 0,
     ).toLocaleString();
-    renderBar("chart-stroke", "stroke", data.categories, data.values, {
-      seriesName: "Stroke",
+    renderBar("chart-stroke-hour", "strokeHour", data.categories, data.values, {
+      seriesName: "Stroke Count",
       color: "#3b82f6",
-      emptyMsg: "No stroke data",
+      xTitle: "HOURS",
+      yTitle: "COUNT",
+      emptyMsg: "No hourly stroke data",
+      minPointLength: 0,
     });
+  }
+
+  function renderStrokeMinute(data) {
+    document.getElementById("dd-stroke-minute-total").textContent = Number(
+      data.total || 0,
+    ).toFixed(2);
+    renderBar(
+      "chart-stroke-minute",
+      "strokeMinute",
+      data.categories,
+      data.values,
+      {
+        seriesName: "SPM",
+        color: "#3b82f6",
+        xTitle: "Machines",
+        yTitle: "SPM",
+        emptyMsg: "No machines registered",
+        minPointLength: 0,
+        labelFormatter: function () {
+          return this.y > 0 ? this.y : "0";
+        },
+      },
+    );
   }
 
   function renderMachineDowntime(data) {
@@ -240,7 +286,8 @@
         color: "#3b82f6",
         xTitle: "Machines",
         yTitle: "Duration (Hrs:min)",
-        emptyMsg: "No downtime data",
+        emptyMsg: "No machines registered",
+        minPointLength: 0,
         yFormatter: function () {
           return minsToLabel(this.value);
         },
@@ -262,9 +309,37 @@
       data.subtitle || "All Machine";
     const categories = data.categories || [];
     const rawSeries = data.series || [];
-    if (!categories.length || !rawSeries.length) {
-      emptyChart("chart-per-day-machine", "No machine time data");
+    if (!categories.length) {
+      emptyChart("chart-per-day-machine", "No machines registered");
       return;
+    }
+    if (!rawSeries.length) {
+      rawSeries.push(
+        {
+          name: "Run Time",
+          color: "#22c55e",
+          data: categories.map(function () {
+            return 0;
+          }),
+          labels: [],
+        },
+        {
+          name: "Idle Time",
+          color: "#eab308",
+          data: categories.map(function () {
+            return 0;
+          }),
+          labels: [],
+        },
+        {
+          name: "Off Time",
+          color: "#ef4444",
+          data: categories.map(function () {
+            return 0;
+          }),
+          labels: [],
+        },
+      );
     }
     const series = rawSeries.map(function (s) {
       return {
@@ -401,8 +476,9 @@
     setDateLabels(data.date || meta.dataset.displayDate);
     renderActivity(data.activity || {});
     renderMachinePerf(data.machine_performance || {});
-    renderProduction(data.production || {});
-    renderStroke(data.stroke || {});
+    renderStrokeDay(data.stroke_day || {});
+    renderStrokeHour(data.stroke_per_hour || {});
+    renderStrokeMinute(data.stroke_per_minute || {});
     renderMachineDowntime(data.machine_downtime || {});
     renderPerDayMachine(data.per_day_machine || {});
     renderDtEmployee(data.downtime_employee || {});

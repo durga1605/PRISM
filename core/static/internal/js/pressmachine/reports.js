@@ -1,6 +1,5 @@
 /**
- * Press Production Reports — table UI matching uploaded format.
- * CSP-safe (no inline handlers).
+ * Press Production Reports — charts for production sub-tabs, tables for others.
  */
 (function () {
   "use strict";
@@ -18,6 +17,10 @@
   var currentMain = "production";
   var dataTable = null;
   var lastHeaders = [];
+  var chartInstance = null;
+  var chartData = null;
+  var chartPage = 1;
+
   var form = document.getElementById("pr-filters");
   var statusEl = document.getElementById("pr-status");
   var errorEl = document.getElementById("pr-error");
@@ -26,8 +29,49 @@
   var countEl = document.getElementById("pr-count");
   var subTabs = document.getElementById("prSubTabs");
   var columnsSel = document.getElementById("pr-columns");
+  var tableCard = document.getElementById("pr-table-card");
+  var chartCard = document.getElementById("pr-chart-card");
+  var chartTitleEl = document.getElementById("pr-chart-title");
+  var chartSubEl = document.getElementById("pr-chart-sub");
+  var chartTotalsEl = document.getElementById("pr-chart-totals");
+  var chartEmptyEl = document.getElementById("pr-chart-empty");
+  var chartPageInfo = document.getElementById("pr-chart-page-info");
+  var chartPageNum = document.getElementById("pr-chart-page-num");
+  var chartPrevBtn = document.getElementById("pr-chart-prev");
+  var chartNextBtn = document.getElementById("pr-chart-next");
+  var chartPageSizeSel = document.getElementById("pr-chart-page-size");
 
-  /** Which filter groups show for each main tab */
+  var PRODUCTION_CHARTS = {
+    production_single_day: true,
+    production_part_stroke: true,
+    production_part_date: true,
+    production_machine_part: true,
+    production_part_spm: true,
+    production_hour_stroke: true,
+  };
+
+  /** Filters shown per production sub-report (matches reference UI) */
+  var PROD_FILTER_MAP = {
+    production_single_day: ["single_date", "shift_group", "shift", "machine"],
+    production_part_stroke: ["range", "shift_group", "shift", "part"],
+    production_part_date: ["range", "shift_group", "shift", "part"],
+    production_machine_part: [
+      "range",
+      "shift_group",
+      "shift",
+      "machine",
+      "part",
+    ],
+    production_part_spm: ["single_date", "machine", "spm_time", "part"],
+    production_hour_stroke: [
+      "single_date",
+      "shift_group",
+      "shift",
+      "machine",
+      "part",
+    ],
+  };
+
   var FILTER_MAP = {
     production: [
       "range",
@@ -64,6 +108,29 @@
     },
   };
 
+  var HC_BASE = {
+    chart: { backgroundColor: "transparent", style: { fontFamily: "inherit" } },
+    title: { text: null },
+    credits: { enabled: false },
+    exporting: {
+      enabled: true,
+      buttons: {
+        contextButton: {
+          menuItems: [
+            "downloadPNG",
+            "downloadJPEG",
+            "downloadPDF",
+            "downloadCSV",
+          ],
+        },
+      },
+    },
+  };
+
+  function isChartReport() {
+    return !!PRODUCTION_CHARTS[currentReport];
+  }
+
   function qs(params) {
     var parts = [];
     Object.keys(params).forEach(function (key) {
@@ -90,6 +157,14 @@
       from = dateEl.value;
       to = dateEl.value;
     }
+    if (
+      isChartReport() &&
+      (currentReport === "production_single_day" ||
+        currentReport === "production_hour_stroke" ||
+        currentReport === "production_part_spm")
+    ) {
+      to = from;
+    }
     return {
       from_date: from,
       to_date: to,
@@ -97,7 +172,10 @@
       shift: document.getElementById("pr-shift").value,
       machine: document.getElementById("pr-machine").value,
       work_order: document.getElementById("pr-wo").value,
+      process: document.getElementById("pr-part").value,
       employee: document.getElementById("pr-emp").value,
+      from_time: document.getElementById("pr-from-time").value,
+      to_time: document.getElementById("pr-to-time").value,
       work_status: document.getElementById("pr-work-status").value,
       handling: document.getElementById("pr-handling").value,
       comparison1: document.getElementById("pr-cmp1").value,
@@ -138,13 +216,22 @@
   }
 
   function applyFilterVisibility() {
-    var show = FILTER_MAP[currentMain] || FILTER_MAP.production;
+    var show;
+    if (currentMain === "production" && isChartReport()) {
+      show =
+        PROD_FILTER_MAP[currentReport] || PROD_FILTER_MAP.production_single_day;
+    } else {
+      show = FILTER_MAP[currentMain] || FILTER_MAP.production;
+    }
+
     document.querySelectorAll(".pr-f").forEach(function (el) {
-      var key = el.getAttribute("data-show");
-      var on = show.indexOf(key) !== -1;
+      var keys = (el.getAttribute("data-show") || "").split(/\s+/);
+      var on = keys.some(function (k) {
+        return show.indexOf(k) !== -1;
+      });
       el.classList.toggle("d-none", !on);
     });
-    // Cycle: single date instead of range
+
     if (currentMain === "cycle") {
       document
         .querySelectorAll('.pr-f[data-show="range"]')
@@ -157,6 +244,9 @@
           el.classList.remove("d-none");
         });
     }
+
+    tableCard.classList.toggle("d-none", isChartReport());
+    chartCard.classList.toggle("d-none", !isChartReport());
   }
 
   function loadFilters() {
@@ -164,11 +254,14 @@
     delete params.machine;
     delete params.work_order;
     delete params.employee;
+    delete params.process;
     delete params.report;
     delete params.work_status;
     delete params.handling;
     delete params.comparison1;
     delete params.comparison2;
+    delete params.from_time;
+    delete params.to_time;
     return fetch(filtersUrl + "?" + qs(params), { credentials: "same-origin" })
       .then(function (r) {
         if (!r.ok) throw new Error("Filter load failed");
@@ -184,6 +277,11 @@
           document.getElementById("pr-wo"),
           data.work_orders,
           "Select work order",
+        );
+        fillSelect(
+          document.getElementById("pr-part"),
+          data.processes,
+          "Select Part",
         );
         fillSelect(
           document.getElementById("pr-emp"),
@@ -214,6 +312,14 @@
     table.innerHTML = "<thead></thead><tbody></tbody><tfoot></tfoot>";
   }
 
+  function destroyChart() {
+    if (chartInstance) {
+      chartInstance.destroy();
+      chartInstance = null;
+    }
+    document.getElementById("pr-chart").innerHTML = "";
+  }
+
   function syncColumnPicker(headers) {
     if (!columnsSel) return;
     var prev = {};
@@ -222,7 +328,7 @@
     });
     columnsSel.innerHTML = "";
     (headers || []).forEach(function (h, idx) {
-      if (idx === 0) return; // keep S.No always
+      if (idx === 0) return;
       var opt = document.createElement("option");
       opt.value = String(idx);
       opt.textContent = h;
@@ -345,6 +451,151 @@
     }
   }
 
+  function getChartPageSize() {
+    var n = Number(chartPageSizeSel.value) || 25;
+    if (currentReport === "production_part_spm") {
+      return Number(chartPageSizeSel.value) || 50;
+    }
+    return n;
+  }
+
+  function sliceChartPage(chart) {
+    var cats = chart.categories || [];
+    var vals = chart.values || [];
+    var planned = chart.planned_values || null;
+    var pageSize = getChartPageSize();
+    var total = cats.length;
+    var totalPages = Math.max(1, Math.ceil(total / pageSize));
+    if (chartPage > totalPages) chartPage = totalPages;
+    if (chartPage < 1) chartPage = 1;
+    var start = (chartPage - 1) * pageSize;
+    var end = Math.min(start + pageSize, total);
+    var slice = {
+      categories: cats.slice(start, end),
+      values: vals.slice(start, end),
+      planned: planned ? planned.slice(start, end) : null,
+      total: total,
+      start: total ? start + 1 : 0,
+      end: end,
+      page: chartPage,
+      totalPages: totalPages,
+    };
+    return slice;
+  }
+
+  function updateChartPagination(slice) {
+    chartPageInfo.textContent =
+      slice.total === 0
+        ? "0 - 0 of 0"
+        : slice.start + " - " + slice.end + " of " + slice.total;
+    chartPageNum.textContent = String(slice.page);
+    chartPrevBtn.disabled = slice.page <= 1;
+    chartNextBtn.disabled = slice.page >= slice.totalPages;
+  }
+
+  function drawChart(chart) {
+    destroyChart();
+    if (!chart || chart.message) {
+      chartEmptyEl.classList.remove("d-none");
+      chartEmptyEl.textContent = chart.message || "No data found.";
+      updateChartPagination({
+        total: 0,
+        start: 0,
+        end: 0,
+        page: 1,
+        totalPages: 1,
+      });
+      return;
+    }
+
+    var slice = sliceChartPage(chart);
+    if (!slice.categories.length) {
+      chartEmptyEl.classList.remove("d-none");
+      chartEmptyEl.textContent = "No data found.";
+      updateChartPagination(slice);
+      return;
+    }
+    chartEmptyEl.classList.add("d-none");
+
+    var series = [
+      {
+        name: "Production",
+        data: slice.values,
+        color: "#5b9bd5",
+      },
+    ];
+    if (slice.planned && slice.planned.length) {
+      series = [
+        { name: "Planned", data: slice.planned, color: "#ed7d31" },
+        { name: "Production", data: slice.values, color: "#5b9bd5" },
+      ];
+    }
+
+    chartInstance = Highcharts.chart(
+      "pr-chart",
+      Highcharts.merge(HC_BASE, {
+        chart: { type: "column", height: 420 },
+        xAxis: {
+          categories: slice.categories,
+          title: { text: chart.x_title || "" },
+          labels: { rotation: -25, style: { fontSize: "10px" } },
+        },
+        yAxis: {
+          min: 0,
+          title: { text: chart.y_title || "Qty Done" },
+        },
+        legend: { enabled: series.length > 1 },
+        plotOptions: {
+          column: {
+            borderRadius: 2,
+            dataLabels: {
+              enabled: true,
+              style: {
+                fontSize: "10px",
+                fontWeight: "600",
+                textOutline: "none",
+              },
+            },
+          },
+        },
+        series: series,
+        tooltip: { shared: true },
+      }),
+    );
+    updateChartPagination(slice);
+  }
+
+  function renderChartPanel(title, chart) {
+    chartData = chart || {};
+    chartTitleEl.textContent = title || "Report";
+    chartSubEl.textContent =
+      "Total Count(" + Number(chart.total || 0).toLocaleString() + ")";
+    chartTotalsEl.innerHTML = "";
+
+    if (
+      chart.planned_total !== undefined &&
+      currentReport === "production_single_day"
+    ) {
+      chartTotalsEl.innerHTML =
+        '<span class="pr-tot"><span class="pr-dot pr-dot--planned"></span>Total Planned quantity <b>' +
+        Number(chart.planned_total || 0).toLocaleString() +
+        "</b></span>" +
+        '<span class="pr-tot"><span class="pr-dot pr-dot--prod"></span>Total Production quantity <b>' +
+        Number(chart.total || 0).toLocaleString() +
+        "</b></span>";
+      chartSubEl.textContent = "";
+    }
+
+    if (currentReport === "production_part_spm") {
+      chartPageSizeSel.value = "50";
+    } else {
+      chartPageSizeSel.value = "25";
+    }
+
+    chartPage = 1;
+    drawChart(chart);
+  }
+
   function loadReport() {
     setStatus("Loading…");
     showError("");
@@ -357,12 +608,21 @@
       })
       .then(function (data) {
         if (!data.ok) throw new Error(data.error || "No data");
+        if (data.view === "chart" && data.chart) {
+          renderChartPanel(data.title, data.chart);
+          setStatus("Loaded");
+          return;
+        }
         titleEl.textContent = data.title || "Report";
         renderTable(data.headers, data.rows);
         setStatus("Loaded");
       })
       .catch(function (err) {
-        renderTable([], []);
+        if (isChartReport()) {
+          renderChartPanel("Report", { categories: [], values: [], total: 0 });
+        } else {
+          renderTable([], []);
+        }
         setStatus("Error", false);
         showError(err.message || "Failed to load");
       });
@@ -406,12 +666,14 @@
         b.classList.remove("active");
       });
       btn.classList.add("active");
+      applyFilterVisibility();
       loadReport();
     });
   });
 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
+    chartPage = 1;
     loadFilters().then(loadReport);
   });
 
@@ -422,7 +684,10 @@
     document.getElementById("pr-shift").value = "ALL";
     document.getElementById("pr-machine").value = "";
     document.getElementById("pr-wo").value = "";
+    document.getElementById("pr-part").value = "";
     document.getElementById("pr-emp").value = "";
+    document.getElementById("pr-from-time").value = "00:00";
+    document.getElementById("pr-to-time").value = "23:59";
     document.getElementById("pr-work-status").value = "";
     document.getElementById("pr-handling").value = "with";
     document.getElementById("pr-cmp1").value = "Operator";
@@ -433,6 +698,21 @@
 
   document.getElementById("pr-download").addEventListener("click", function () {
     window.location.href = exportUrl + "?" + qs(filterParams());
+  });
+
+  chartPrevBtn.addEventListener("click", function () {
+    chartPage -= 1;
+    drawChart(chartData);
+  });
+
+  chartNextBtn.addEventListener("click", function () {
+    chartPage += 1;
+    drawChart(chartData);
+  });
+
+  chartPageSizeSel.addEventListener("change", function () {
+    chartPage = 1;
+    drawChart(chartData);
   });
 
   setMainTab("production", "production_single_day");

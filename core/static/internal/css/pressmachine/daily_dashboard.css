@@ -1,14 +1,14 @@
-/* Daily Dashboard */
+/* Daily Dashboard — matches reference daily_dashboard UI */
 
 :root {
-  --dd-bg: #f1f5f9;
+  --dd-bg: #eef1f5;
   --dd-surface: #ffffff;
   --dd-border: #e2e8f0;
-  --dd-text: #0f172a;
+  --dd-text: #1e293b;
   --dd-muted: #64748b;
   --dd-accent: #2563eb;
-  --dd-radius: 10px;
-  --dd-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.04);
+  --dd-radius: 12px;
+  --dd-shadow: 0 1px 4px rgb(15 23 42 / 0.06);
 }
 
 .dd-page {
@@ -28,7 +28,7 @@
 
 .dd-title {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: 1.5rem;
   font-weight: 700;
   color: var(--dd-text);
 }
@@ -98,12 +98,6 @@
   line-height: 1.35;
 }
 
-.dd-card-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
 .dd-filter {
   border: none;
   background: transparent;
@@ -120,6 +114,7 @@
   margin: 0 0 0.35rem;
   font-size: 0.8rem;
   color: var(--dd-muted);
+  text-align: center;
 }
 
 .dd-chart {
@@ -131,80 +126,96 @@
   min-height: 260px;
 }
 
+/* KPI cards — reference layout: icon left, bold value, label below */
 .dd-kpi-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.65rem;
+  gap: 0.75rem;
   flex: 1;
 }
 
 .dd-kpi {
   display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  border-radius: 8px;
-  padding: 0.75rem 0.85rem;
-  min-height: 72px;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.75rem;
+  border-radius: 10px;
+  padding: 0.85rem 0.9rem;
+  min-height: 88px;
 }
 
 .dd-kpi-icon {
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.5rem;
+  height: 2.5rem;
   border-radius: 999px;
   display: grid;
   place-items: center;
-  background: rgb(255 255 255 / 0.55);
-  color: inherit;
+  background: rgb(255 255 255 / 0.65);
+  font-size: 1rem;
   flex-shrink: 0;
 }
 
 .dd-kpi-text {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
+  gap: 0.15rem;
   min-width: 0;
+  flex: 1;
 }
 
 .dd-kpi-text strong {
-  font-size: 1.05rem;
+  font-size: 1.35rem;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.15;
 }
 
 .dd-kpi-text span {
-  font-size: 0.72rem;
-  line-height: 1.2;
-  opacity: 0.9;
+  font-size: 0.78rem;
+  line-height: 1.25;
+  font-weight: 500;
+}
+
+.dd-kpi-detail {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.68rem;
+  line-height: 1.35;
+  opacity: 0.92;
+  font-weight: 500;
+}
+
+.dd-kpi--wide {
+  grid-column: span 1;
 }
 
 .dd-kpi--green {
-  background: #dcfce7;
-  color: #166534;
+  background: #d9f7e4;
+  color: #14532d;
 }
 
 .dd-kpi--orange {
-  background: #ffedd5;
-  color: #9a3412;
+  background: #fff3d6;
+  color: #92400e;
 }
 
 .dd-kpi--purple {
-  background: #f3e8ff;
-  color: #6b21a8;
+  background: #ede4ff;
+  color: #5b21b6;
 }
 
-.dd-kpi--indigo {
-  background: #e0e7ff;
-  color: #3730a3;
+.dd-kpi--lavender {
+  background: #e8ebff;
+  color: #312e81;
 }
 
 .dd-kpi--mint {
-  background: #ccfbf1;
-  color: #115e59;
+  background: #d7f5ef;
+  color: #0f766e;
 }
 
-.dd-kpi--pink {
-  background: #fce7f3;
-  color: #9d174d;
+.dd-kpi--peach {
+  background: #ffe8d9;
+  color: #9a3412;
 }
 
 .dd-legend {
@@ -224,13 +235,9 @@
 }
 
 .dd-legend-swatch {
-  width: 0.7rem;
-  height: 0.7rem;
+  width: 0.85rem;
+  height: 0.55rem;
   border-radius: 2px;
-}
-
-.dd-pager {
-  display: none;
 }
 
 .dd-empty-chart {
@@ -241,24 +248,11 @@
   font-size: 0.85rem;
 }
 
-.dd-page-btn {
-  border: 1px solid var(--dd-border);
-  background: var(--dd-surface);
-  border-radius: 6px;
-  width: 2rem;
-  height: 2rem;
-  cursor: pointer;
-  color: var(--dd-text);
-}
-
-.dd-page-btn:hover {
-  border-color: var(--dd-accent);
-  color: var(--dd-accent);
-}
-
-#dd-page-num {
+#dd-perf-machine {
+  margin: 0 0 0.25rem;
+  font-size: 0.85rem;
   font-weight: 600;
-  min-width: 1.25rem;
+  color: var(--dd-text);
   text-align: center;
 }
 

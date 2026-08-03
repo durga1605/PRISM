@@ -23,6 +23,12 @@ from core.views.pressmachine.reports import (
     press_reports_api_filters,
     press_reports_page,
 )
+from core.views.pressmachine.downtime_reports import (
+    downtime_reports_api_data,
+    downtime_reports_api_export,
+    downtime_reports_api_filters,
+    downtime_reports_page,
+)
 
 __all__ = [
     "daily_dashboard_api",
@@ -41,4 +47,8 @@ __all__ = [
     "press_reports_api_filters",
     "press_reports_api_data",
     "press_reports_api_export",
+    "downtime_reports_page",
+    "downtime_reports_api_filters",
+    "downtime_reports_api_data",
+    "downtime_reports_api_export",
 ]

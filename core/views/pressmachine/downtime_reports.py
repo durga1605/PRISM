@@ -1,0 +1,483 @@
+"""DownTime Reports — charts and tables from PMS_unplanneddowntime."""
+
+from __future__ import annotations
+
+import csv
+import io
+from collections import defaultdict
+from datetime import date, datetime, time, timedelta
+from typing import Any
+
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import redirect, render
+from django.views.decorators.http import require_GET
+
+from core.mongo_connection import get_db_connection_machine
+from core.views.mainviews import mongo_login_required
+from core.views.pressmachine import wo_utils as wu
+
+DT_COL = "PMS_unplanneddowntime"
+QUERY_MAX_TIME_MS = 30000
+
+REPORT_KEYS = (
+    "downtime_statics",
+    "downtime_report",
+    "downtime_single_day",
+    "downtime_hour_basic",
+)
+
+REPORT_LABELS = {
+    "downtime_statics": "DownTime Statics",
+    "downtime_report": "DownTime Report",
+    "downtime_single_day": "Single Day DownTime Report",
+    "downtime_hour_basic": "DownTime Hour Basic",
+}
+
+REASON_COLORS = [
+    "#3b82f6",
+    "#14b8a6",
+    "#eab308",
+    "#22c55e",
+    "#ef4444",
+    "#a855f7",
+    "#f97316",
+    "#64748b",
+]
+
+
+def _parse_date(value: str | None) -> date | None:
+    return wu.parse_date(value)
+
+
+def _fmt_hm(mins: float) -> str:
+    total = max(0, int(round(mins or 0)))
+    h, m = divmod(total, 60)
+    return f"{h}h {m}m"
+
+
+def _fmt_hhmm(mins: float) -> str:
+    total = max(0, int(round(mins or 0)))
+    h, m = divmod(total, 60)
+    return f"{h:02d}:{m:02d}"
+
+
+def _fmt_hrs_decimal(mins: float) -> str:
+    return f"{(mins or 0) / 60.0:.2f} hrs"
+
+
+def _fmt_ts(value: Any) -> str:
+    if not value:
+        return "-"
+    if isinstance(value, datetime):
+        dt = (
+            value.replace(tzinfo=wu.IST)
+            if value.tzinfo is None
+            else value.astimezone(wu.IST)
+        )
+        return dt.strftime("%d-%m-%Y %H:%M:%S")
+    return str(value)[:19]
+
+
+def _reason_label(item: dict) -> str:
+    return (
+        str(
+            item.get("short_text")
+            or item.get("code_group")
+            or item.get("code")
+            or "Others"
+        ).strip()
+        or "Others"
+    )
+
+
+def _get_filters(request) -> dict[str, Any]:
+    today = wu.production_day()
+    report = (request.GET.get("report") or "downtime_statics").strip()
+    if report not in REPORT_KEYS:
+        report = "downtime_statics"
+
+    from_date = _parse_date(request.GET.get("from_date")) or today
+    to_date = _parse_date(request.GET.get("to_date")) or from_date
+    if report in ("downtime_single_day",):
+        to_date = from_date
+
+    shift = (request.GET.get("shift") or "ALL").strip()
+    machine = (request.GET.get("machine") or "").strip()
+    reason = (request.GET.get("reason") or "").strip()
+    employee = (request.GET.get("employee") or "").strip()
+    work_order = (request.GET.get("work_order") or "").strip()
+    from_time = (request.GET.get("from_time") or "00:00").strip()[:5]
+    to_time = (request.GET.get("to_time") or "23:59").strip()[:5]
+
+    start, end = wu.date_range_bounds(from_date, to_date, shift)
+    start_n, end_n = wu.naive_bounds(start, end)
+
+    return {
+        "report": report,
+        "from_date": from_date.strftime("%Y-%m-%d"),
+        "to_date": to_date.strftime("%Y-%m-%d"),
+        "shift": shift,
+        "machine": machine,
+        "reason": reason,
+        "employee": employee,
+        "work_order": work_order,
+        "from_time": from_time,
+        "to_time": to_time,
+        "start": start,
+        "end": end,
+        "start_n": start_n,
+        "end_n": end_n,
+    }
+
+
+def _base_dt(doc: dict, date_str: str) -> datetime:
+    for key in ("createdat", "created_at", "createdAt", "timestamp"):
+        val = doc.get(key)
+        if isinstance(val, datetime):
+            return (
+                val.replace(tzinfo=wu.IST)
+                if val.tzinfo is None
+                else val.astimezone(wu.IST)
+            )
+    try:
+        d = datetime.strptime(date_str, "%Y-%m-%d").date()
+    except ValueError:
+        d = wu.production_day()
+    return datetime.combine(d, time(8, 0), tzinfo=wu.IST)
+
+
+def _in_time_window(ts: datetime, from_time: str, to_time: str) -> bool:
+    try:
+        fh, fm = map(int, from_time.split(":")[:2])
+        th, tm = map(int, to_time.split(":")[:2])
+    except (ValueError, TypeError):
+        return True
+    mins = ts.hour * 60 + ts.minute
+    start_m = fh * 60 + fm
+    end_m = th * 60 + tm
+    if end_m >= start_m:
+        return start_m <= mins <= end_m
+    return mins >= start_m or mins <= end_m
+
+
+def _load_events(db, f: dict) -> list[dict[str, Any]]:
+    """Flatten unplanned downtime documents into event rows."""
+    query: dict[str, Any] = {
+        "date": {"$gte": f["from_date"], "$lte": f["to_date"]},
+    }
+    if f.get("machine"):
+        m = f["machine"]
+        query = {
+            "$and": [
+                {"date": {"$gte": f["from_date"], "$lte": f["to_date"]}},
+                {
+                    "$or": [
+                        {"process_name": m},
+                        {"machine_name": m},
+                        {"machine_id": m},
+                    ]
+                },
+            ]
+        }
+
+    events: list[dict[str, Any]] = []
+    cursor = db[DT_COL].find(query).max_time_ms(QUERY_MAX_TIME_MS)
+
+    for doc in cursor:
+        machine = str(
+            doc.get("process_name")
+            or doc.get("machine_name")
+            or doc.get("machine_id")
+            or "-"
+        ).strip()
+        emp = str(doc.get("employee_name") or doc.get("operator_id") or "-").strip()
+        wo = str(doc.get("work_order") or "-").strip()
+        date_str = str(doc.get("date") or "")
+
+        if f.get("work_order") and wo != f["work_order"]:
+            continue
+        if f.get("employee") and emp != f["employee"]:
+            continue
+
+        base = _base_dt(doc, date_str)
+        offset = 0
+
+        for item in doc.get("unplanned_downtime") or []:
+            reason = _reason_label(item)
+            if f.get("reason") and reason != f["reason"]:
+                continue
+
+            mins = wu.num(item.get("minutes"))
+            if mins <= 0:
+                continue
+
+            start_raw = item.get("start_time") or item.get("from_time")
+            if isinstance(start_raw, datetime):
+                start = (
+                    start_raw.replace(tzinfo=wu.IST)
+                    if start_raw.tzinfo is None
+                    else start_raw.astimezone(wu.IST)
+                )
+            else:
+                start = base + timedelta(minutes=offset)
+                offset += mins
+
+            end_raw = item.get("end_time") or item.get("to_time")
+            if isinstance(end_raw, datetime):
+                end = (
+                    end_raw.replace(tzinfo=wu.IST)
+                    if end_raw.tzinfo is None
+                    else end_raw.astimezone(wu.IST)
+                )
+            else:
+                end = start + timedelta(minutes=mins)
+
+            if f["report"] == "downtime_hour_basic":
+                if not _in_time_window(start, f["from_time"], f["to_time"]):
+                    continue
+
+            events.append(
+                {
+                    "machine": machine,
+                    "work_order": wo,
+                    "employee": emp,
+                    "reason": reason,
+                    "minutes": mins,
+                    "start": start,
+                    "end": end,
+                    "date": date_str,
+                }
+            )
+
+    events.sort(key=lambda e: (e["date"], e["machine"], e["start"]))
+    return events
+
+
+def _chart_statics(events: list[dict]) -> dict[str, Any]:
+    by_reason: dict[str, float] = defaultdict(float)
+    by_emp: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+
+    for ev in events:
+        by_reason[ev["reason"]] += ev["minutes"]
+        by_emp[ev["employee"]][ev["reason"]] += ev["minutes"]
+
+    reason_sorted = sorted(by_reason.items(), key=lambda x: -x[1])
+    total_mins = sum(by_reason.values())
+    reason_cats = [k for k, _ in reason_sorted]
+    reason_vals = [int(round(v)) for _, v in reason_sorted]
+    reason_labels = [_fmt_hm(v) for v in reason_vals]
+
+    emp_sorted = sorted(by_emp.items(), key=lambda x: -sum(x[1].values()))
+    all_reasons = sorted({r for rs in by_emp.values() for r in rs})
+    emp_cats = []
+    for emp, reasons in emp_sorted:
+        total = sum(reasons.values())
+        emp_cats.append(f"{emp} {_fmt_hm(total)}")
+
+    series = []
+    for idx, reason in enumerate(all_reasons):
+        series.append(
+            {
+                "name": reason,
+                "color": REASON_COLORS[idx % len(REASON_COLORS)],
+                "data": [
+                    int(round(reasons.get(reason, 0))) for _, reasons in emp_sorted
+                ],
+                "labels": [
+                    _fmt_hm(reasons.get(reason, 0)) if reasons.get(reason, 0) else ""
+                    for _, reasons in emp_sorted
+                ],
+            }
+        )
+
+    return {
+        "view": "statics",
+        "total_label": _fmt_hrs_decimal(total_mins),
+        "total_minutes": int(round(total_mins)),
+        "reason_chart": {
+            "categories": reason_cats,
+            "values": reason_vals,
+            "labels": reason_labels,
+            "x_title": "Work Orders",
+            "y_title": "Duration (hrs:min)",
+        },
+        "employee_chart": {
+            "categories": emp_cats,
+            "series": series,
+            "x_title": "Employee",
+            "y_title": "Duration (hrs:min)",
+        },
+    }
+
+
+def _chart_single_day(events: list[dict]) -> dict[str, Any]:
+    by_machine: dict[str, float] = defaultdict(float)
+    for ev in events:
+        by_machine[ev["machine"]] += ev["minutes"]
+
+    ranked = sorted(by_machine.items(), key=lambda x: (-x[1], x[0].lower()))
+    cats = [m for m, _ in ranked]
+    vals = [int(round(v)) for _, v in ranked]
+    labels = [_fmt_hm(v) for v in vals]
+    total = sum(vals)
+
+    return {
+        "view": "chart",
+        "total_label": _fmt_hrs_decimal(total),
+        "total_minutes": total,
+        "chart": {
+            "categories": cats,
+            "values": vals,
+            "labels": labels,
+            "x_title": "Machines",
+            "y_title": "Duration (Minutes)",
+        },
+    }
+
+
+def _table_rows(events: list[dict]) -> dict[str, Any]:
+    headers = [
+        "S.No",
+        "Machine Name",
+        "Work Name",
+        "Employee Name",
+        "Downtime Reason",
+        "Start Time",
+        "End Time",
+        "Duration (HH:MM)",
+    ]
+    rows = []
+    for idx, ev in enumerate(events, start=1):
+        rows.append(
+            [
+                idx,
+                ev["machine"],
+                ev["work_order"],
+                ev["employee"],
+                ev["reason"],
+                _fmt_ts(ev["start"]),
+                _fmt_ts(ev["end"]),
+                _fmt_hhmm(ev["minutes"]),
+            ]
+        )
+    return {
+        "view": "table",
+        "headers": headers,
+        "rows": rows,
+        "count": len(rows),
+    }
+
+
+def _build_payload(db, f: dict) -> dict[str, Any]:
+    events = _load_events(db, f)
+    report = f["report"]
+    title = REPORT_LABELS.get(report, report)
+
+    if report == "downtime_statics":
+        body = _chart_statics(events)
+    elif report == "downtime_single_day":
+        body = _chart_single_day(events)
+    else:
+        body = _table_rows(events)
+
+    return {
+        "ok": True,
+        "title": title,
+        "report": report,
+        **body,
+    }
+
+
+@mongo_login_required
+def downtime_reports_page(request):
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return redirect("signin")
+    today = wu.production_day().strftime("%Y-%m-%d")
+    month_start = wu.production_day().replace(day=1).strftime("%Y-%m-%d")
+    return render(
+        request,
+        "pressmachine/downtime_reports.html",
+        {
+            "default_from_date": month_start,
+            "default_to_date": today,
+        },
+    )
+
+
+@mongo_login_required
+@require_GET
+def downtime_reports_api_filters(request):
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"error": "No plant"}, status=401)
+
+    db = get_db_connection_machine(plant_code)
+    f = _get_filters(request)
+    events = _load_events(
+        db, {**f, "machine": "", "reason": "", "employee": "", "work_order": ""}
+    )
+
+    machines = sorted({e["machine"] for e in events if e["machine"] != "-"})
+    reasons = sorted({e["reason"] for e in events})
+    employees = sorted({e["employee"] for e in events if e["employee"] != "-"})
+    work_orders = sorted({e["work_order"] for e in events if e["work_order"] != "-"})
+
+    return JsonResponse(
+        {
+            "machines": machines,
+            "reasons": reasons,
+            "employees": employees,
+            "work_orders": work_orders,
+        }
+    )
+
+
+@mongo_login_required
+@require_GET
+def downtime_reports_api_data(request):
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"error": "No plant"}, status=401)
+
+    db = get_db_connection_machine(plant_code)
+    f = _get_filters(request)
+    return JsonResponse(_build_payload(db, f))
+
+
+@mongo_login_required
+@require_GET
+def downtime_reports_api_export(request):
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"error": "No plant"}, status=401)
+
+    db = get_db_connection_machine(plant_code)
+    f = _get_filters(request)
+    payload = _build_payload(db, f)
+    headers = payload.get("headers") or []
+    rows = payload.get("rows") or []
+
+    if not headers and payload.get("view") == "statics":
+        rc = payload.get("reason_chart") or {}
+        headers = ["Reason", "Duration (minutes)"]
+        rows = [
+            [rc["categories"][i], rc["values"][i]]
+            for i in range(len(rc.get("categories") or []))
+        ]
+    elif not headers and payload.get("view") == "chart":
+        ch = payload.get("chart") or {}
+        headers = ["Machine", "Duration (minutes)"]
+        rows = [
+            [ch["categories"][i], ch["values"][i]]
+            for i in range(len(ch.get("categories") or []))
+        ]
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(headers)
+    writer.writerows(rows)
+    safe = payload.get("title", "downtime").replace(" ", "_").lower()
+    response = HttpResponse(buf.getvalue(), content_type="text/csv")
+    response["Content-Disposition"] = f'attachment; filename="downtime_{safe}.csv"'
+    return response

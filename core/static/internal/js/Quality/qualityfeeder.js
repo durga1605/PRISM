@@ -35,9 +35,7 @@
   const lookupsAttempted = {};
 
   function formatEmpno(raw) {
-    const v = String(raw || "").trim();
-    if (!v) return "";
-    return v.length >= 6 ? v.slice(-6) : v.padStart(6, "0");
+    return String(raw || "").trim();
   }
 
   function resolveLoginEmpno(trace) {

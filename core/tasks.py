@@ -3,7 +3,9 @@
 import traceback
 from datetime import date, datetime
 from datetime import time as dtime
-from datetime import timedelta, timezone
+from datetime import timedelta
+from datetime import timezone
+from datetime import timezone as dt_timezone
 from zoneinfo import ZoneInfo
 
 import requests
@@ -657,7 +659,6 @@ def run_wip_daily(business_date_override=None):
             )
 
             # 3. Total Production FG from Packing_Trace (must match wipdashboard.py)
-            from datetime import timezone as dt_timezone
 
             total_fg = count_packing_trace_fg(
                 packing_trace_collection,
@@ -911,7 +912,6 @@ def run_wip_daily(business_date_override=None):
 
         except Exception as e:
             print(f"❌ Failed WIP daily save for plant {plant_code}: {e}")
-            import traceback
 
             traceback.print_exc()
 
@@ -919,8 +919,9 @@ def run_wip_daily(business_date_override=None):
 
 
 @shared_task()
-def save_wip_daily(self):
+def save_wip_daily(_):
     """Celery wrapper: run WIP daily save."""
+
     return run_wip_daily()
 
 
@@ -1024,7 +1025,7 @@ def _fetch_completed_rows(plant_code, start_dt, end_dt):
     return rows
 
 
-def _deliver_mail(plant_code, to, cc, bcc, subject, html_body):
+def _deliver_mail(_, to, cc, bcc, subject, html_body):
     """Send a pre-rendered HTML mail via the PRISM mail API."""
     payload = {
         "to": to,

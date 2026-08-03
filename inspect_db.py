@@ -4,10 +4,10 @@ import os
 import sys
 
 # Set up Django environment
+from core.mongo_connection import get_db_connection_machine
+
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "PMS.settings")
 sys.path.append(os.getcwd())
-
-from core.mongo_connection import get_db_connection_machine
 
 
 def inspect():

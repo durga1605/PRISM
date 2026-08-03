@@ -937,7 +937,8 @@ def _machines_with_recent_telemetry(
         except Exception:
             log_traceability(
                 level=0,
-                message=f"Error discovering SQF machines from OPC topic query: {traceback.format_exc()}",
+                message=f"Error discovering SQF machines from OPC topic query:"
+                f"{traceback.format_exc()}",
                 plant_code=plant_code,
             )
 
@@ -1233,7 +1234,8 @@ def _scan_machine_docs(
             except Exception:
                 log_traceability(
                     level=0,
-                    message=f"Error discovering SQF machines from queries: {traceback.format_exc()}",
+                    message=f"Error discovering SQF machines from queries:"
+                    f"{traceback.format_exc()}",
                     plant_code=plant_code,
                 )
 
@@ -1324,13 +1326,15 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
             except Exception:
                 log_traceability(
                     level=0,
-                    message=f"Error discovering SQF machines from id range queries: {traceback.format_exc()}",
+                    message=f"Error discovering SQF machines from id range queries:"
+                    f"{traceback.format_exc()}",
                     plant_code=plant_code,
                 )
     except Exception:
         log_traceability(
             level=0,
-            message=f"Error discovering SQF machines from id range queries: {traceback.format_exc()}",
+            message=f"Error discovering SQF machines from id range queries:"
+            f"{traceback.format_exc()}",
             plant_code=plant_code,
         )
 
@@ -1351,7 +1355,8 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
         except Exception:
             log_traceability(
                 level=0,
-                message=f"Error discovering SQF machines from recent docs: {traceback.format_exc()}",
+                message=f"Error discovering SQF machines from recent docs:"
+                f"{traceback.format_exc()}",
                 plant_code=plant_code,
             )
 
@@ -1370,7 +1375,8 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
         except Exception:
             log_traceability(
                 level=0,
-                message=f"Error discovering SQF machines from fallback docs: {traceback.format_exc()}",
+                message=f"Error discovering SQF machines from fallback docs:"
+                f"{traceback.format_exc()}",
                 plant_code=plant_code,
             )
 
