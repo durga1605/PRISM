@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import re
 import traceback
 from concurrent.futures import ThreadPoolExecutor
@@ -790,7 +791,7 @@ def _clamp_oee_pct(value, lo=0.0):
         v = float(value)
     except (TypeError, ValueError):
         return 0.0
-    if v != v:
+    if math.isnan(v):
         return 0.0
     return max(lo, v)
 
@@ -1340,13 +1341,9 @@ def machine_dashboard(request):
 
     # Always calculate for all machines to show OFF status machines
     if machine_filter:
-        # Specific machine selected
         filtered_machines = [machine_filter]
-    elif cell_filter:
-        # Only cell selected → all machines from that cell
-        filtered_machines = all_machines
     else:
-        # No filter
+        # Cell filter already applied in machine_query, or no filter
         filtered_machines = all_machines
 
     total_time_minutes = 22.5 * 60

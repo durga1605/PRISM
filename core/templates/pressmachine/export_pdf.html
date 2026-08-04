@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>Press Machine Report</title>
+    <style>
+        body {
+            font-family: Segoe UI, Arial, sans-serif;
+            padding: 24px;
+            color: #0f172a
+        }
+
+        h1 {
+            font-size: 18px;
+            margin: 0 0 8px
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            font-size: 12px
+        }
+
+        th,
+        td {
+            border: 1px solid #cbd5e1;
+            padding: 6px 8px;
+            text-align: left
+        }
+
+        th {
+            background: #e2e8f0
+        }
+
+        @media print {
+            button {
+                display: none
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <button onclick="window.print()">Print / Save PDF</button>
+    <h1>Press Machine Dashboard — {{ report_date }}</h1>
+    <p>Generated: {{ generated_at }}</p>
+    <table>
+        <thead>
+            <tr>
+                <th>Machine</th>
+                <th>Process</th>
+                <th>Status</th>
+                <th>Strokes</th>
+                <th>Run</th>
+                <th>Idle</th>
+                <th>Down</th>
+                <th>Eff%</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in rows %}
+            <tr>
+                <td>{{ r.machine_id }}</td>
+                <td>{{ r.process }}</td>
+                <td>{{ r.status }}</td>
+                <td>{{ r.stroke_count }}</td>
+                <td>{{ r.running_time }}</td>
+                <td>{{ r.idle_time }}</td>
+                <td>{{ r.downtime }}</td>
+                <td>{{ r.efficiency }}%</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <script>window.onload = function () { setTimeout(function () { window.print() }, 400) }</script>
+</body>
+
+</html>

@@ -40,9 +40,7 @@ from core.views import (
 )
 from core.views.downtime import (
     Planneddowntime,
-    Plannedlist,
     Unplanneddowtime,
-    Unplannedlist,
     add_unplanned_downtime,
     get_unplanned_downtime_data,
 )
@@ -126,10 +124,14 @@ Dashboard_OEEproject = [
     path("projectlist/", project.Project_list, name="projectlist"),
     path("add_partno/<str:project_id>/", partno.add_partno, name="add_partno"),
     path("partnos/<str:project_id>/", partno.partno_list, name="partno_list"),
-    path("add_process/<str:partno_id>/", cell.add_process, name="add_process"),
+    path("add_process/<str:partno_id>/", cell.add_process, name="add_cell_process"),
     path("station/<str:partno_id>/", cell.Station, name="station"),
     path("editstation/<str:partno_id>/", cell.editstation, name="editstation"),
-    path("update_process/<str:partno_id>/", cell.update_process, name="update_process"),
+    path(
+        "update_process/<str:partno_id>/",
+        cell.update_process,
+        name="update_cell_process",
+    ),
     # path("celllist/<str:cell_id>/", cell.Celllist, name="celllist"),
     path("get_machine_names/", cell.machine_dropdown, name="get_machine_names"),
     path(
@@ -386,12 +388,12 @@ Dashboard_OEEproject = [
     path("cellmaster/", cellmaster.cellmaster, name="cellmaster"),
     path("get_cell_name/", cellmaster.get_cell_name, name="get_cell_name"),
     path("planneddowntime/", Planneddowntime, name="planneddowntime"),
-    path("plannedlist/", Plannedlist, name="plannedlist"),
     path("unplanneddowntime/", Unplanneddowtime, name="unplanneddowntime"),
     path(
-        "add_unplanned_downtime/", add_unplanned_downtime, name="add_unplanned_downtime"
+        "add_unplanned_downtime/",
+        add_unplanned_downtime,
+        name="add_unplanned_downtime_alt",
     ),
-    path("unplannedlist/", Unplannedlist, name="unplannedlist"),
     path(
         "heattreatmentreport/",
         heattreatment.heat_treatment_report,
@@ -602,8 +604,16 @@ Dashboard_OEEproject = [
         name="delete_vendor",
     ),
     path("master/process/", masters.process_master, name="process_master"),
-    path("master/process/update/", masters.update_process, name="update_process"),
-    path("master/process/delete/", masters.delete_process, name="delete_process"),
+    path(
+        "master/process/update/",
+        masters.update_process,
+        name="master_update_process",
+    ),
+    path(
+        "master/process/delete/",
+        masters.delete_process,
+        name="master_delete_process",
+    ),
     path(
         "master/calibrations/completed/",
         calibration_views.completed_calibration_list,

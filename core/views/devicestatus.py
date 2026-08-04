@@ -51,12 +51,14 @@ def check_device_online(device):
         return device
 
     try:
-        result = subprocess.run(  # nosec B603
-            [ping_cmd, param, "1", hostname],  # validated hostname input
-            capture_output=True,
-            text=True,
-            timeout=3,
-            check=False,
+        result = (
+            subprocess.run(  # nosec B603  # nosemgrep: dangerous-subprocess-use-audit
+                ["ping", param, "1", hostname],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
         )
 
         output = result.stdout.lower()

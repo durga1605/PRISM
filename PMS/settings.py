@@ -50,8 +50,9 @@ CONTENT_SECURITY_POLICY = {
         "img-src": ["'self'", "data:"],
         "object-src": ["'none'"],
         "script-src": ["'self'"],
-        # Hope UI / Bootstrap set element styles at runtime; icon fonts use data: URIs
-        "style-src": ["'self'", "'unsafe-inline'"],
+        "style-src": [
+            "'self'",
+        ],
     }
 }
 

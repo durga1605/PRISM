@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import io
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
@@ -12,6 +11,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET
 
+from core.csv_safe import write_csv
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
 from core.views.pressmachine import wo_utils as wu
@@ -491,9 +491,7 @@ def downtime_reports_api_export(request):
         ]
 
     buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(headers)
-    writer.writerows(rows)
+    write_csv(buf, headers, rows)
     safe = payload.get("title", "downtime").replace(" ", "_").lower()
     response = HttpResponse(buf.getvalue(), content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="downtime_{safe}.csv"'

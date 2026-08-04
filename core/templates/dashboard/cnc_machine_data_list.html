@@ -3,7 +3,7 @@
 <link rel="stylesheet" href="{% static 'internal/css/dashboard/cnc_machine_data_list.css' %}">
 {% block body %}
 
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/slim-select/1.26.0/slimselect.min.css">
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 
 <div class="container mt-2">
     <h3>Machine Dashboard</h3>
@@ -47,7 +47,7 @@
                 <option value="1">Shift I (8:00 AM - 16:30 PM)</option>
                 <option value="2">Shift II (16:30 PM - 1:00 AM)</option>
                 <option value="3">Shift III (1:00 AM - 8:00 AM)</option>
-                
+
             </select>
         </div>
 
@@ -98,14 +98,9 @@
         </div>
     </div>
 
-    <div id="cnc-machine-data-meta" class="d-none"
-        data-url-get-partnumbers="{% url 'get_partnumbers' %}"
-        data-url-get-cells="{% url 'get_cells' %}"
-        data-url-get-machines="{% url 'get_machines' %}"
-        data-url-apply-filters="{% url 'apply_filters' %}"
-        data-csrf-token="{{ csrf_token }}"></div>
+    <div id="cnc-machine-data-meta" class="d-none" data-url-get-partnumbers="{% url 'get_partnumbers' %}" data-url-get-cells="{% url 'get_cells' %}" data-url-get-machines="{% url 'get_machines' %}" data-url-apply-filters="{% url 'apply_filters' %}" data-csrf-token="{{ csrf_token }}"></div>
     <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/slim-select/1.26.0/slimselect.min.js"></script>
+    <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
     <script src="{% static 'assets/js/DataTables/datatables.min.js' %}"></script>
     <script src="{% static 'assets/js/jquerydatatable/dataTables.bootstrap5.min.js' %}"></script>
     <script src="{% static 'internal/js/dashboard/cnc_machine_data_list.js' %}"></script>

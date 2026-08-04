@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import csv
 import io
 from collections import defaultdict
 from datetime import datetime, time, timedelta
@@ -14,6 +13,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET
 
+from core.csv_safe import write_csv
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
 from core.views.pressmachine import wo_utils as wu
@@ -1078,34 +1078,15 @@ def _rows_insights(col, f: dict) -> tuple[list[str], list[list]]:
 
 
 def _rows_comparative(col, f: dict) -> tuple[list[str], list[list]]:
-    cmp1 = (f.get("comparison1") or "Operator").strip().lower()
-    if "machine" in cmp1:
-        group_id: dict[str, Any] = {
-            "employee": _emp_name_expr(),
-            "employee_code": {"$ifNull": ["$employee_code", "$operator_id"]},
-            "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
-            "machine_number": {"$ifNull": ["$machine_number", "$machine_id"]},
-            "work": "$work_order",
-            "work_code": {"$ifNull": ["$work_order_code", "$reference_id"]},
-        }
-    elif "work" in cmp1:
-        group_id = {
-            "employee": _emp_name_expr(),
-            "employee_code": {"$ifNull": ["$employee_code", "$operator_id"]},
-            "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
-            "machine_number": {"$ifNull": ["$machine_number", "$machine_id"]},
-            "work": "$work_order",
-            "work_code": {"$ifNull": ["$work_order_code", "$reference_id"]},
-        }
-    else:
-        group_id = {
-            "employee": _emp_name_expr(),
-            "employee_code": {"$ifNull": ["$employee_code", "$operator_id"]},
-            "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
-            "machine_number": {"$ifNull": ["$machine_number", "$machine_id"]},
-            "work": "$work_order",
-            "work_code": {"$ifNull": ["$work_order_code", "$reference_id"]},
-        }
+    # Grouping keys are identical across comparison1 modes (machine/work/operator)
+    group_id: dict[str, Any] = {
+        "employee": _emp_name_expr(),
+        "employee_code": {"$ifNull": ["$employee_code", "$operator_id"]},
+        "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
+        "machine_number": {"$ifNull": ["$machine_number", "$machine_id"]},
+        "work": "$work_order",
+        "work_code": {"$ifNull": ["$work_order_code", "$reference_id"]},
+    }
 
     cmp2 = (f.get("comparison2") or "Loss").strip().lower()
     if "prod" in cmp2:
@@ -1561,9 +1542,7 @@ def press_reports_api_export(request):
     f = _get_filters(request)
     headers, rows, title = _build_report(_col(db), f)
     buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(headers)
-    writer.writerows(rows)
+    write_csv(buf, headers, rows)
     safe = title.replace(" ", "_").lower()
     response = HttpResponse(buf.getvalue(), content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="press_{safe}.csv"'

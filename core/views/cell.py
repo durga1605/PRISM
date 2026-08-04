@@ -34,6 +34,7 @@ def add_process(request, partno_id):
     collection = db["PMS_oee_cell"]
     parts_collection = db["PMS_partno"]
 
+    part_name = None
     try:
         data = json.loads(request.body)
         controlplanno = data.get("controlplanno")
@@ -88,7 +89,7 @@ def add_process(request, partno_id):
 
         collection.insert_one(doc)
 
-        log_event(request, 1, f"Create Master Process added for part_name: {part_name}")
+        log_event(request, 1, "Create Master Process added")
         return JsonResponse(
             {
                 "success": True,
@@ -100,7 +101,7 @@ def add_process(request, partno_id):
         log_event(
             request,
             3,
-            f"Error adding process for part_name={part_name}:\n{traceback.format_exc()}",
+            "Error adding process:\n" + traceback.format_exc(),
         )
         return JsonResponse(
             {
@@ -186,9 +187,7 @@ def Station(request, partno_id):
     project = project_collection.find_one({"_id": ObjectId(partno_id)})
     part_number = project.get("part_number")
     sap_plant_code = project.get("sap_plant_code")
-    log_event(
-        request, 1, f"Create Master Process accessed for part_name: {part_number}"
-    )
+    log_event(request, 1, "Create Master Process accessed")
 
     return render(
         request,
@@ -286,13 +285,11 @@ def editstation(request, partno_id):
     process_collection = db["PMS_oee_cell"]
 
     part_doc = partno_collection.find_one({"_id": ObjectId(partno_id)})
-    part_name = part_doc.get("part_name", "")
+    _ = part_doc.get("part_name", "")
     if not part_doc:
         return JsonResponse({"error": "Part number not found."}, status=404)
     station_data = process_collection.find_one({"partno_id": str(partno_id)})
-    log_event(
-        request, 1, f"Master Process edit page accessed for part_name: {part_name}"
-    )
+    log_event(request, 1, "Master Process edit page accessed")
     context = {
         "partno_id": str(partno_id),
         "project": {
@@ -311,6 +308,7 @@ def editstation(request, partno_id):
 @mongo_login_required
 def update_process(request, partno_id):
     """Update Process."""
+    part_name = "Unknown"
     if request.method == "POST":
         try:
             data = json.loads(request.body.decode("utf-8"))
@@ -389,7 +387,7 @@ def update_process(request, partno_id):
             log_event(
                 request,
                 1,
-                f"Master Process editpage updated for part_name: {part_name}",
+                "Master Process editpage updated",
             )
 
             return JsonResponse(
@@ -401,11 +399,7 @@ def update_process(request, partno_id):
             log_event(
                 request,
                 3,
-                (
-                    f"Error updating process for partno_id={partno_id}, "
-                    f"part_name={locals().get('part_name', 'Unknown')}:\n"
-                    f"{traceback.format_exc()}"
-                ),
+                "Error updating process:\n" + traceback.format_exc(),
             )
             return JsonResponse(
                 {"success": False, "message": traceback.format_exc()},

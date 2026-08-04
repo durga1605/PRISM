@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import io
 import re
 import traceback
@@ -13,6 +12,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET
 
+from core.csv_safe import write_csv
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
 from core.views.mainviews import mongo_login_required
@@ -857,39 +857,20 @@ def press_machine_api_export(request):
         return JsonResponse({"ok": False, "error": str(exc)}, status=500)
 
     if fmt == "pdf":
-        # Lightweight printable HTML — browser Print → Save as PDF
-        rows_html = "".join(
-            f"<tr><td>{r['machine_id']}</td><td>{r['process']}</td>"
-            f"<td>{r['status']}</td><td>{r['stroke_count']}</td>"
-            f"<td>{r['running_time']}</td><td>{r['idle_time']}</td>"
-            f"<td>{r['downtime']}</td><td>{r['efficiency']}%</td></tr>"
-            for r in data["machine_summary"]
+        return render(
+            request,
+            "pressmachine/export_pdf.html",
+            {
+                "report_date": data["filters"]["date"],
+                "generated_at": data["generated_at"],
+                "rows": data["machine_summary"],
+            },
         )
-        html = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
-<title>Press Machine Report</title>
-<style>
-body{{font-family:Segoe UI,Arial,sans-serif;padding:24px;color:#0f172a}}
-h1{{font-size:18px;margin:0 0 8px}}
-table{{border-collapse:collapse;width:100%;font-size:12px}}
-th,td{{border:1px solid #cbd5e1;padding:6px 8px;text-align:left}}
-th{{background:#e2e8f0}}
-@media print{{button{{display:none}}}}
-</style></head><body>
-<button onclick="window.print()">Print / Save PDF</button>
-<h1>Press Machine Dashboard — {data['filters']['date']}</h1>
-<p>Generated: {data['generated_at']}</p>
-<table><thead><tr>
-<th>Machine</th><th>Process</th><th>Status</th><th>Strokes</th>
-<th>Run</th><th>Idle</th><th>Down</th><th>Eff%</th>
-</tr></thead><tbody>{rows_html}</tbody></table>
-<script>window.onload=function(){{setTimeout(function(){{window.print()}},400)}}</script>
-</body></html>"""
-        return HttpResponse(html, content_type="text/html")
 
     # CSV / Excel
     buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(
+    write_csv(
+        buf,
         [
             "Machine ID",
             "Process",
@@ -903,10 +884,8 @@ th{{background:#e2e8f0}}
             "Unplanned Downtime",
             "Rejected",
             "Efficiency %",
-        ]
-    )
-    for r in data["machine_summary"]:
-        writer.writerow(
+        ],
+        [
             [
                 r["machine_id"],
                 r["process"],
@@ -921,7 +900,9 @@ th{{background:#e2e8f0}}
                 r["rejected_count"],
                 r["efficiency"],
             ]
-        )
+            for r in data["machine_summary"]
+        ],
+    )
     resp = HttpResponse(buf.getvalue(), content_type="text/csv")
     resp["Content-Disposition"] = (
         f'attachment; filename="press_machine_{f["date"]}.csv"'

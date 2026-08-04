@@ -112,6 +112,6 @@
     </div>
 </div>
 
-<div id="cycle-time-meta" hidden data-url-api="{% url 'furnace_cycle_data' %}" data-plant-code="{{ plant_code }}" data-default-month="{{ default_month }}"></div>
+<div id="cycle-time-meta" hidden data-url-api="{% url 'furnace_cycle_data' %}" data-plant-code="{{ plant_code }}" data-default-month="{{ default_month }}" data-csrf-token="{{ csrf_token }}"></div>
 <script src="{% static 'internal/js/Furnace/cycle_time_analysis.js' %}"></script>
 {% endblock body %}

@@ -12,6 +12,7 @@ click-plugins==1.1.1.2
 click-repl==0.3.0
 cryptography==45.0.4
 dill==0.4.0
+defusedcsv==3.0.0
 Django==5.2.3
 dnspython==2.7.0
 et_xmlfile==2.0.0

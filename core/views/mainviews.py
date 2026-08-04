@@ -9,8 +9,10 @@ import requests
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
+
 # from django.http import JsonResponse
 from django.shortcuts import redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from pymongo import errors as pymongo_errors
 
 from core.mongo_connection import get_db_connection_machine
@@ -72,7 +74,14 @@ def mongo_login_required(view_func):
     def _wrapped_view(request, *args, **kwargs):
         """Wrapped View."""
         if "user_id" not in request.session:
-            return redirect(f"/?next={request.path}")
+            next_path = request.path
+            if not url_has_allowed_host_and_scheme(
+                next_path,
+                allowed_hosts={request.get_host()},
+                require_https=request.is_secure(),
+            ):
+                next_path = "/"
+            return redirect("/?next=" + next_path)
         return view_func(request, *args, **kwargs)
 
     return _wrapped_view
@@ -82,7 +91,14 @@ def SignIn(request):
     """Renders the sign-in authentication page and handles login logic."""
 
     if request.session.get("user_id"):
-        return redirect(request.GET.get("next", "/project_select/"))
+        next_url = request.GET.get("next") or "/project_select/"
+        if not url_has_allowed_host_and_scheme(
+            next_url,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        ):
+            next_url = "/project_select/"
+        return redirect(next_url)
 
     employee_code = False
     if request.method == "POST":
@@ -311,7 +327,14 @@ def SignIn(request):
                 else:  # Any other role
                     response = redirect("machine_dashboard")
 
-                response.set_cookie("prev_qmsUser", employee_code, max_age=60 * 60 * 60)
+                response.set_cookie(
+                    "prev_qmsUser",
+                    employee_code,
+                    max_age=60 * 60 * 60,
+                    secure=False,
+                    httponly=True,
+                    samesite="Lax",
+                )
                 return response
 
             # Authentication failed

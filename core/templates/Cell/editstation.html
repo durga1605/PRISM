@@ -8,7 +8,7 @@
 
 <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 <input type="hidden" id="getProcessMachineDataURL" value="{% url 'getProcessMachineDataURL' %}">
-<div id="edit-station-meta" class="d-none" data-url-update-process="{% url 'update_process' partno_id %}"></div>
+<div id="edit-station-meta" class="d-none" data-url-update-process="{% url 'update_cell_process' partno_id %}"></div>
 
 <div class="container-fluid content-inner mt-n5 p-3">
     <div class="row mt-4 align-items-center">
@@ -74,7 +74,7 @@
                         </div>
                         <div class="col-md-2 d-flex align-items-center">
                             <label class="form-check-label fw-bold me-2">Vendor Process</label>
-                            <input type="checkbox" name="isChecked[]" class="form-check-input process-checkbox" {% if desc.isChecked == 1 %}checked{% endif %}>
+                            <input type="checkbox" name="isChecked[]" class="form-check-input process-checkbox" {% if desc.isChecked==1 %}checked{% endif %}>
                         </div>
 
                         <div class="machine-fields mt-2 w-100" id="machine-fields-{{ forloop.parentloop.counter }}-{{ forloop.counter }}">

@@ -5,6 +5,7 @@ from datetime import datetime, time
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 
 from core.mongo_connection import get_db_connection_machine
 
@@ -230,7 +231,13 @@ def parttrace(request):
             )
     except ValueError:
         messages.error(request, "Invalid date format. Use YYYY-MM-DD")
-        return redirect(request.path)
+        if url_has_allowed_host_and_scheme(
+            request.path,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        ):
+            return redirect(request.path)
+        return redirect("wipreport")
 
     # Default to today's data if no date filters and no workorder provided
     if not start_date and not end_date and not work_order:
