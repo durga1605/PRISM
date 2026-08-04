@@ -3,6 +3,7 @@ Quality Feeder — list Mongo rows, filter, approve to SAP.
 
 """
 
+import builtins
 import calendar
 import json
 import logging
@@ -12,10 +13,12 @@ from datetime import date, datetime
 from decimal import Decimal
 
 import requests
+from bson import ObjectId
 from django.conf import settings
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
+from pyrfc import Connection
 
 from core.Callbapi import call_bapi
 from core.mongo_connection import get_db_connection_machine
@@ -126,7 +129,6 @@ def login_empno(request):
         return ""
 
     try:
-        from bson import ObjectId
 
         db = get_db_connection_machine(plant_code)
         if db is None:
@@ -139,6 +141,40 @@ def login_empno(request):
     except Exception:
         logger.exception("Could not load employee_code from session user_id")
         return ""
+
+
+def sap_today_date_str():
+    """SAP entry DATE as dd.mm.yyyy (always today)."""
+    return date.today().strftime("%d.%m.%Y")
+
+
+def apply_sap_core_defaults(sap, feeder_doc=None):
+    """
+    Force DATE=today and fill PLANT / LOCATION / MATERIAL for SAP.
+    Prefer posted values, then Quality_Feeder Mongo doc.
+    """
+    feeder_doc = feeder_doc or {}
+    sap["DATE"] = sap_today_date_str()
+
+    if not sap.get("PLANT"):
+        sap["PLANT"] = str(
+            feeder_doc.get("sap_plant_code")
+            or feeder_doc.get("PLANT")
+            or feeder_doc.get("plant")
+            or ""
+        ).strip()
+    if not sap.get("LOCATION"):
+        sap["LOCATION"] = str(
+            feeder_doc.get("LOCATION") or feeder_doc.get("location") or ""
+        ).strip()
+    if not sap.get("MATERIAL"):
+        sap["MATERIAL"] = str(
+            feeder_doc.get("MATERIAL")
+            or feeder_doc.get("material_code")
+            or feeder_doc.get("material")
+            or ""
+        ).strip()
+    return sap
 
 
 def add_ui_fields_to_rows(rows, session_empno):
@@ -206,9 +242,9 @@ def add_ui_fields_to_rows(rows, session_empno):
             elif sap_name == "QUALITY":
                 value = str(safe_int(doc.get("wo_qty") or doc.get("work_order_count")))
                 editable = False
-            elif sap_name == "DATE" and not value:
-                value = sap_date
-                editable = not is_approved
+            elif sap_name == "DATE":
+                value = sap_today_date_str()
+                editable = False
             elif sap_name == "WONO" and not value:
                 value = str(doc.get("work_order") or "")
                 editable = not is_approved
@@ -274,6 +310,7 @@ def read_sap_fields_from_post(request):
         sap["EMPNO"] = login_empno(request)
     if not sap.get("CFLAG"):
         sap["CFLAG"] = "S"
+    apply_sap_core_defaults(sap)
 
     qtu = (sap.get("QTU") or "").strip().upper()
     sap["QTU"] = qtu
@@ -376,7 +413,6 @@ def sap_error_message(response, default="SAP call failed"):
 
 def _ensure_pyrfc_py3_compat():
     """pyrfc 2.x Cython still refs long/unicode — patch for Python 3 introspection."""
-    import builtins
 
     if not hasattr(builtins, "long"):
         builtins.long = int  # noqa: A001
@@ -618,7 +654,6 @@ def _invoke_quality_feeder_rfc(payload):
     """Direct pyrfc call — keeps full traceback for fillVariable diagnosis."""
     try:
         _ensure_pyrfc_py3_compat()
-        from pyrfc import Connection
 
         conn = Connection(**_sap_connection_params())
         result = conn.call(_QUALITY_FEEDER_FM, **payload)
@@ -774,7 +809,6 @@ def discover_quality_feeder_imports():
     all_imports = []
     try:
         _ensure_pyrfc_py3_compat()
-        from pyrfc import Connection
 
         conn = Connection(**_sap_connection_params())
         desc = conn.get_function_description(_QUALITY_FEEDER_FM)
@@ -841,7 +875,7 @@ def discover_quality_feeder_imports():
 
 
 def build_quality_feeder_row(sap_row):
-    """One SAP row: EMPNO, PLANT, CFLAG, DEF, …"""
+    """One SAP row: EMPNO, PLANT, CFLAG, DEF, … — DATE always today."""
     row = {}
     for name, *_ in SAP_QUALITY_FIELD_SPECS:
         raw = sap_row.get(name)
@@ -849,6 +883,7 @@ def build_quality_feeder_row(sap_row):
             row[name] = str(safe_int(raw))
         else:
             row[name] = str(raw or "")
+    row["DATE"] = sap_today_date_str()
     if sap_row.get("REJREW") not in (None, ""):
         row["REJREW"] = str(safe_int(sap_row.get("REJREW")))
     return row
@@ -1436,6 +1471,7 @@ def qualityfeeder_lookups(request):
         sap_context["EMPNO"] = login_empno(request)
     sap_context["REJREW"] = (request.POST.get("REJREW") or "").strip()
     sap_context.update(CFLAG="", DEF="", CAUSE="", REASON="")
+    apply_sap_core_defaults(sap_context)
 
     qtu = (sap_context.get("QTU") or "").strip().upper()
     logger.info(
@@ -1503,8 +1539,11 @@ def approve_workorder(request):
         rejection_qty = safe_int(sap_input.get("_rejection_qty"))
         rejrew = safe_int(sap_input.get("REJREW"))
 
-        if not all([work_order, plant, material, order_date, machine_id]):
-            return JsonResponse({"error": "Missing required fields"}, status=400)
+        if not all([work_order, machine_id]):
+            return JsonResponse(
+                {"error": "Missing required fields: work_order, machine_id"},
+                status=400,
+            )
 
         db = get_db_connection_machine(plant_code)
         quality_collection = db["Quality_Feeder"]
@@ -1532,6 +1571,9 @@ def approve_workorder(request):
             )
 
         sap_code = sap_input.get("PLANT") or feeder_doc.get("sap_plant_code") or plant
+        apply_sap_core_defaults(sap_input, feeder_doc)
+        sap_input["PLANT"] = sap_input.get("PLANT") or str(sap_code or "").strip()
+        sap_code = sap_input["PLANT"]
         operator_id = sap_input.get("EMPNO") or ""
         machine_description = (
             sap_input.get("MATERIAL_DESCRIPTION")
@@ -1542,6 +1584,29 @@ def approve_workorder(request):
         if ok_qty <= 0 and qtu == "OK":
             ok_qty = safe_int(
                 feeder_doc.get("ok_qty") or feeder_doc.get("production_count")
+            )
+
+        order_date = sap_input["DATE"]
+        plant = sap_input.get("PLANT") or plant
+        material = sap_input.get("MATERIAL") or material
+
+        if not all([work_order, plant, material, order_date, machine_id]):
+            return JsonResponse(
+                {
+                    "error": "Missing required fields: "
+                    + ", ".join(
+                        n
+                        for n, v in (
+                            ("work_order", work_order),
+                            ("PLANT", plant),
+                            ("MATERIAL", material),
+                            ("DATE", order_date),
+                            ("machine_id", machine_id),
+                        )
+                        if not v
+                    )
+                },
+                status=400,
             )
 
         sap_payload = {k: v for k, v in sap_input.items() if not str(k).startswith("_")}

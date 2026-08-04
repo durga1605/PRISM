@@ -39,6 +39,14 @@
     return String(raw || "").trim();
   }
 
+  function todaySapDate() {
+    const d = new Date();
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const yyyy = d.getFullYear();
+    return dd + "." + mm + "." + yyyy;
+  }
+
   function resolveLoginEmpno(trace) {
     // Prefer session login from meta / filter / row.login_empno — never operator_id
     const fromMeta = formatEmpno(LOGIN_EMPNO);
@@ -57,6 +65,10 @@
       trace.total_rejected != null
         ? Number(trace.total_rejected)
         : Number(trace.rejected_count || 0);
+    const opOkQty =
+      trace.ok_qty != null
+        ? Number(trace.ok_qty)
+        : Number(trace.production_count || 0);
     const loginEmp = resolveLoginEmpno(trace);
 
     const row = {
@@ -73,31 +85,64 @@
       timestamp: trace.timestamp || "",
       is_approved: isApproved,
       login_empno: loginEmp,
+      OP_OKQTY: String(opOkQty),
+      OP_REJECTION: String(totalRejected),
       REJECTION: String(totalRejected),
       REWORK: "0",
       EMPNO: loginEmp,
     };
 
     (trace.sap_fields || []).forEach(function (field) {
+      if (field.name === "OKQTY") {
+        // Operator OK qty already in OP_OKQTY; SAP OKQTY is auto-calc
+        return;
+      }
       row[field.name] = field.value != null ? String(field.value) : "";
       row["_edit_" + field.name] = !!(field.editable && !isApproved);
       if (field.is_rework) {
         row.REWORK = field.value != null ? String(field.value) : "0";
       }
       if (field.is_rejection) {
-        row.REJECTION =
+        // Keep operator rejection on OP_REJECTION; REJECTION used for SAP balance
+        row.OP_REJECTION =
           field.value != null ? String(field.value) : String(totalRejected);
       }
     });
 
     row.EMPNO =
       (row.EMPNO || "").trim() || loginEmp || resolveLoginEmpno(trace);
-    const rework = parseInt(row.REWORK, 10) || 0;
-    row.REJECTION = String(Math.max(totalRejected - rework, 0));
     if (!row.QTU) row.QTU = totalRejected > 0 ? "REJECTION" : "OK";
     if (row.CFLAG == null || row.CFLAG === undefined) row.CFLAG = "";
+    if (!row.QUALITY) row.QUALITY = String(row.wo_qty || "");
+    if (!row.PLANT) row.PLANT = String(row.sap_plant_code || "");
+    if (!row.MATERIAL) row.MATERIAL = String(row.material_code || "");
+    if (!row.LOCATION)
+      row.LOCATION = String(trace.location || trace.LOCATION || "");
+    row.DATE = todaySapDate();
+
+    // Default REJ/REW = operator rejection so OKQTY starts as WO − rejected
+    let rejRew = parseInt(row.REWORK, 10);
+    if (isNaN(rejRew) || rejRew < 0) rejRew = 0;
+    if (
+      rejRew === 0 &&
+      totalRejected > 0 &&
+      (row.QTU || "").toUpperCase() !== "OK"
+    ) {
+      rejRew = totalRejected;
+    }
+    const quality = parseInt(row.QUALITY || row.wo_qty, 10) || 0;
+    if (rejRew > quality) rejRew = quality;
+    row.REWORK = String(rejRew);
+    row.REJECTION = String(Math.max(totalRejected - rejRew, 0));
+    row.OKQTY = calcOkQty(row);
 
     return row;
+  }
+
+  function calcOkQty(data) {
+    const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
+    const rejRew = parseInt(data.REWORK, 10) || 0;
+    return String(Math.max(quality - rejRew, 0));
   }
 
   function isCflagFetchMode(data) {
@@ -136,10 +181,8 @@
   function buildLookupPostData(data) {
     const qtu = (data.QTU || "").toUpperCase();
     let rejrew = "0";
-    if (qtu === "REWORK") {
+    if (qtu === "REWORK" || qtu === "REJECTION") {
       rejrew = String(data.REWORK != null ? data.REWORK : "0");
-    } else if (qtu === "REJECTION") {
-      rejrew = String(data.REJECTION != null ? data.REJECTION : "0");
     }
     return {
       EMPNO: formatEmpno(data.EMPNO || LOGIN_EMPNO),
@@ -149,7 +192,7 @@
       PARTNO: data.PARTNO || "",
       MATERIAL: data.MATERIAL || data.material_code || "",
       WONO: data.WONO || data.work_order || "",
-      DATE: data.DATE || "",
+      DATE: todaySapDate(),
       MATERIAL_DESCRIPTION:
         data.MATERIAL_DESCRIPTION || data.machine_description || "",
       QUALITY: data.QUALITY || String(data.wo_qty || ""),
@@ -209,8 +252,10 @@
       })
       .always(function () {
         delete lookupsInFlight[key];
+        reformatRowsForLookupKey(key);
       });
 
+    reformatRowsForLookupKey(key);
     return lookupsInFlight[key];
   }
 
@@ -221,12 +266,17 @@
   function canEditField(cell, fieldName) {
     const data = cell.getRow().getData();
     if (!isRowEditable(data)) return false;
-    if (fieldName === "QUALITY" || fieldName === "REJECTION") {
+    if (
+      fieldName === "QUALITY" ||
+      fieldName === "OKQTY" ||
+      fieldName === "REJECTION" ||
+      fieldName === "OP_OKQTY" ||
+      fieldName === "OP_REJECTION"
+    ) {
       return false;
     }
     if (ALWAYS_EDITABLE_WHEN_OPEN.has(fieldName)) return true;
     if (data["_edit_" + fieldName]) return true;
-    // DB-filled fields that were marked editable empty
     return false;
   }
 
@@ -271,11 +321,19 @@
       return "Set CFLAG blank to load SAP list";
     }
     const key = lookupCacheKey(data);
-    if (isLookupLoading(data)) return "Loading SAP codes…";
+    if (isLookupLoading(data)) return "";
     if (!lookupsAttempted[key]) return "Click to load " + field;
     const items = lookupItems(data, field);
     if (items.length) return "Select " + field + " ▾";
     return "Type " + field + " code";
+  }
+
+  function lookupLoadingHtml() {
+    return (
+      `<span class="qf-editable qf-lookup-loading" title="Loading from SAP">` +
+      `<span class="qf-spinner" aria-hidden="true"></span>` +
+      `<em class="qf-placeholder">Loading…</em></span>`
+    );
   }
 
   function lookupFormatter(cell, field) {
@@ -284,6 +342,9 @@
     const data = cell.getRow().getData();
     if (!isRowEditable(data)) {
       return readonlyFormatter(cell);
+    }
+    if (isLookupLoading(data)) {
+      return lookupLoadingHtml();
     }
     if (text) {
       return `<span class="qf-editable" title="Click to change">${text}</span>`;
@@ -307,7 +368,13 @@
     const field = cell.getField();
     const data = cell.getRow().getData();
     if (!isRowEditable(data)) return "qf-cell-locked";
-    if (field === "QUALITY" || field === "REJECTION") {
+    if (
+      field === "QUALITY" ||
+      field === "OKQTY" ||
+      field === "REJECTION" ||
+      field === "OP_OKQTY" ||
+      field === "OP_REJECTION"
+    ) {
       return "qf-cell-locked";
     }
     if (
@@ -318,8 +385,7 @@
       field === "MATERIAL" ||
       field === "WONO" ||
       field === "DATE" ||
-      field === "MATERIAL_DESCRIPTION" ||
-      field === "OKQTY"
+      field === "MATERIAL_DESCRIPTION"
     ) {
       // Only highlight if canEditField would allow
       try {
@@ -399,7 +465,12 @@
   const table = new Tabulator("#qualityFeederTable", {
     renderVertical: "basic",
     height: false,
-    layout: "fitDataStretch",
+    layout: "fitData",
+    columnDefaults: {
+      headerWordWrap: false,
+      headerHozAlign: "center",
+      resizable: true,
+    },
     pagination: "local",
     paginationSize: 10,
     paginationSizeSelector: [10, 25, 50],
@@ -412,13 +483,13 @@
         formatter: readonlyFormatter,
       },
       makeTextCol("EMPNO", "EMPNO", 90),
-      makeTextCol("PLANT", "PLANT", 80),
+      // makeTextCol("PLANT", "PLANT", 80),
       // makeTextCol("LOCATION", "LOCATION", 100),
       // makeTextCol("TYPE", "TYPE", 100),
       makeTextCol("PARTNO", "PARTNO", 110),
-      makeTextCol("MATERIAL", "MATERIAL", 130),
+      // makeTextCol("MATERIAL", "MATERIAL", 130),
       makeTextCol("WONO", "WONO", 120),
-      makeTextCol("DATE", "DATE", 100),
+      // makeTextCol("DATE", "DATE", 100),
       makeTextCol("MATERIAL_DESCRIPTION", "MATERIAL_DESCRIPTION", 180),
       {
         title: "QUALITY",
@@ -429,29 +500,37 @@
         formatter: readonlyFormatter,
       },
       {
+        title: "OP OKQTY",
+        field: "OP_OKQTY",
+        width: 95,
+        hozAlign: "center",
+        editable: false,
+        formatter: readonlyFormatter,
+        cssClass: "qf-cell-locked",
+        headerTooltip: "Operator OK qty from DB (not editable)",
+      },
+      {
+        title: "OP REJ",
+        field: "OP_REJECTION",
+        width: 90,
+        hozAlign: "center",
+        editable: false,
+        formatter: readonlyFormatter,
+        cssClass: "qf-cell-locked",
+        headerTooltip: "Operator rejection qty from DB (not editable)",
+      },
+      {
         title: "OKQTY",
         field: "OKQTY",
         width: 80,
         hozAlign: "center",
-        editor: "number",
-        editable: function (cell) {
-          return canEditField(cell, "OKQTY");
-        },
-        formatter: function (cell) {
-          if (canEditField(cell, "OKQTY")) return editableHintFormatter(cell);
-          return readonlyFormatter(cell);
-        },
-      },
-      {
-        title: "REJECTION",
-        field: "REJECTION",
-        width: 100,
-        hozAlign: "center",
         editable: false,
         formatter: readonlyFormatter,
+        cssClass: "qf-cell-locked",
+        headerTooltip: "Auto: QUALITY − REJ/REW",
       },
       {
-        title: "REWORK",
+        title: "REJ/REW",
         field: "REWORK",
         width: 100,
         hozAlign: "center",
@@ -464,6 +543,7 @@
           if (canEditField(cell, "REWORK")) return editableHintFormatter(cell);
           return readonlyFormatter(cell);
         },
+        headerTooltip: "Editable rejection/rework qty for SAP",
       },
       {
         title: "QTU",
@@ -516,6 +596,28 @@
     ],
   });
 
+  // Mouse wheel up/down → horizontal scroll on panel; header stays sticky
+  function bindHorizontalWheelScroll() {
+    const panel = document.querySelector(".qualityfeeder-table-panel");
+    if (!panel || panel.dataset.qfWheelBound) return;
+    panel.dataset.qfWheelBound = "1";
+    panel.addEventListener(
+      "wheel",
+      function (e) {
+        if (e.deltaY === 0) return;
+        const canScrollX = panel.scrollWidth > panel.clientWidth + 1;
+        if (!canScrollX) return;
+        panel.scrollLeft += e.deltaY;
+        e.preventDefault();
+      },
+      { passive: false },
+    );
+  }
+
+  table.on("tableBuilt", bindHorizontalWheelScroll);
+  table.on("dataProcessed", bindHorizontalWheelScroll);
+  table.on("renderComplete", bindHorizontalWheelScroll);
+
   // Paint editable vs locked after render
   table.on("dataProcessed", function () {
     table.getRows().forEach(function (row) {
@@ -534,46 +636,57 @@
   function syncRejectionFromRework(row, reworkRaw, options) {
     const opts = options || {};
     const data = row.getData();
-    const total = parseInt(data.total_rejected, 10) || 0;
+    const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
+    const opRej = parseInt(data.OP_REJECTION || data.total_rejected, 10) || 0;
     let rework = parseInt(reworkRaw, 10);
     if (isNaN(rework) || rework < 0) rework = 0;
     let capped = false;
-    if (rework > total) {
-      rework = total;
+    const maxAllowed = quality > 0 ? quality : opRej;
+    if (rework > maxAllowed) {
+      rework = maxAllowed;
       capped = true;
     }
-    const rejection = String(Math.max(total - rework, 0));
-    data.REJECTION = rejection;
     if (opts.commit) {
       data.REWORK = String(rework);
     }
-    const rejCell = row.getCell("REJECTION");
-    if (rejCell) {
-      const rejEl = rejCell.getElement();
-      if (rejEl) {
-        const span = rejEl.querySelector(".qf-readonly");
-        if (span) span.textContent = rejection;
-        else rejEl.textContent = rejection;
+    // SAP rejection balance kept for approve payload (OP rej − REJ/REW when split)
+    const rejection = String(Math.max(opRej - rework, 0));
+    data.REJECTION = rejection;
+    const okQty = calcOkQty({
+      QUALITY: data.QUALITY,
+      wo_qty: data.wo_qty,
+      REWORK: String(rework),
+    });
+    data.OKQTY = okQty;
+
+    const okCell = row.getCell("OKQTY");
+    if (okCell) {
+      const okEl = okCell.getElement();
+      if (okEl) {
+        const span = okEl.querySelector(".qf-readonly");
+        if (span) span.textContent = okQty;
+        else okEl.textContent = okQty;
       }
     }
     return {
       rework: rework,
       rejection: rejection,
+      okQty: okQty,
       capped: capped,
-      total: total,
+      maxAllowed: maxAllowed,
     };
   }
 
-  function alertReworkOverflow(total) {
+  function alertReworkOverflow(maxAllowed) {
     if (typeof Swal === "undefined" || Swal.isVisible()) return;
     Swal.fire({
       icon: "error",
       title: "Invalid Input",
-      text: "REWORK cannot be greater than rejection qty (" + total + ")!",
+      text: "REJ/REW cannot be greater than " + maxAllowed + "!",
     });
   }
 
-  // Live-update REJECTION + immediate Swal while typing in REWORK
+  // Live-update OKQTY while typing REJ/REW
   table.on("cellEditing", function (cell) {
     if (cell.getField() !== "REWORK") return;
     setTimeout(function () {
@@ -585,9 +698,13 @@
       let overflowAlerted = false;
 
       const onLive = function () {
-        const total = parseInt(row.getData().total_rejected, 10) || 0;
+        const data = row.getData();
+        const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
+        const opRej =
+          parseInt(data.OP_REJECTION || data.total_rejected, 10) || 0;
+        const maxAllowed = quality > 0 ? quality : opRej;
         const typed = parseInt(input.value, 10);
-        const over = !isNaN(typed) && typed > total;
+        const over = !isNaN(typed) && typed > maxAllowed;
 
         const result = syncRejectionFromRework(row, input.value, {
           commit: false,
@@ -597,7 +714,7 @@
           input.value = String(result.rework);
           if (!overflowAlerted) {
             overflowAlerted = true;
-            alertReworkOverflow(total);
+            alertReworkOverflow(maxAllowed);
           }
         } else {
           overflowAlerted = false;
@@ -617,19 +734,21 @@
     const data = row.getData();
 
     if (field === "REWORK") {
+      const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
+      const opRej = parseInt(data.OP_REJECTION || data.total_rejected, 10) || 0;
+      const maxAllowed = quality > 0 ? quality : opRej;
       const raw = parseInt(cell.getValue(), 10);
-      const total = parseInt(data.total_rejected, 10) || 0;
-      const wasOver = !isNaN(raw) && raw > total;
+      const wasOver = !isNaN(raw) && raw > maxAllowed;
       const result = syncRejectionFromRework(row, cell.getValue(), {
         commit: true,
       });
-      // Only alert on commit if live handler did not already (e.g. spinner)
       if (wasOver && (typeof Swal === "undefined" || !Swal.isVisible())) {
-        alertReworkOverflow(result.total);
+        alertReworkOverflow(result.maxAllowed);
       }
       row.update({
         REWORK: String(result.rework),
         REJECTION: result.rejection,
+        OKQTY: result.okQty,
       });
     }
 
@@ -691,13 +810,21 @@
     const data = tabRow.getData();
     if (data.is_approved || data.status === "Approved") return;
 
-    const total = parseInt(data.total_rejected, 10) || 0;
+    const total = parseInt(data.total_rejected || data.OP_REJECTION, 10) || 0;
     let rework = parseInt(data.REWORK, 10) || 0;
-    if (rework > total) rework = total;
+    const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
+    const maxAllowed = quality > 0 ? quality : total;
+    if (rework > maxAllowed) rework = maxAllowed;
     const rejection = Math.max(total - rework, 0);
+    const okQty = calcOkQty({
+      QUALITY: data.QUALITY,
+      wo_qty: data.wo_qty,
+      REWORK: String(rework),
+    });
     tabRow.update({
       REWORK: String(rework),
       REJECTION: String(rejection),
+      OKQTY: okQty,
     });
     const latest = tabRow.getData();
 
@@ -756,7 +883,7 @@
 
     Swal.fire({
       title: "Are you sure?",
-      text: `QTU=${latest.QTU}. Rework=${latest.REWORK}, Rejection=${latest.REJECTION}. Post to SAP?`,
+      text: `QTU=${latest.QTU}. OKQTY=${latest.OKQTY}, REJ/REW=${latest.REWORK}. Post to SAP?`,
       icon: "question",
       showCancelButton: true,
       confirmButtonColor: "#3085d6",
@@ -767,30 +894,32 @@
       if (!result.isConfirmed) return;
 
       $("#loading").removeClass("d-none");
+      const qtuUpper = String(latest.QTU || "").toUpperCase();
+      const rejRewQty = latest.REWORK || "0";
       const postData = {
         work_order: latest.work_order || latest.WONO,
         plant: latest.sap_plant_code || latest.PLANT,
         machine_id: latest.machine_id,
         material: latest.material_code || latest.MATERIAL,
-        date: (latest.timestamp || "").substring(0, 10) || latest.DATE,
+        date: todaySapDate(),
         description: latest.machine_description || latest.MATERIAL_DESCRIPTION,
         rejected_count: latest.rejected_count,
-        total_rejected: latest.total_rejected,
+        total_rejected: latest.total_rejected || latest.OP_REJECTION,
         wo_qty: latest.wo_qty,
         partial_qty: latest.partial_qty,
         EMPNO: formatEmpno(latest.EMPNO || LOGIN_EMPNO),
-        PLANT: latest.PLANT,
+        PLANT: latest.PLANT || latest.sap_plant_code || "",
         LOCATION: latest.LOCATION || "",
         TYPE: latest.TYPE || "",
         PARTNO: latest.PARTNO,
-        MATERIAL: latest.MATERIAL,
+        MATERIAL: latest.MATERIAL || latest.material_code || "",
         WONO: latest.WONO,
-        DATE: latest.DATE,
+        DATE: todaySapDate(),
         MATERIAL_DESCRIPTION: latest.MATERIAL_DESCRIPTION,
         QUALITY: latest.QUALITY || "",
         OKQTY: latest.OKQTY,
-        REJECTION: latest.REJECTION,
-        REWORK: latest.REWORK,
+        REJECTION: qtuUpper === "REJECTION" ? rejRewQty : latest.REJECTION,
+        REWORK: rejRewQty,
         QTU: latest.QTU,
         DEF: latest.DEF || "",
         CAUSE: latest.CAUSE || "",

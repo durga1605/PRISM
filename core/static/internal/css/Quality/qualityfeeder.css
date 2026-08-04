@@ -1,4 +1,4 @@
-/* Quality Feeder — Tabulator layout */
+/* Quality Feeder — Tabulator layout (sticky header like DataTables scroll) */
 
 main.main-content:has(.qualityfeeder-root) {
   min-width: 0;
@@ -11,42 +11,92 @@ main.main-content:has(.qualityfeeder-root) {
   max-width: 100%;
 }
 
+/* Scroll container — header sticks inside this box */
 .qualityfeeder-table-panel {
   display: block;
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  overflow-x: auto;
+  max-height: 65vh;
+  overflow: auto;
+  border: 1px solid #dee2e6;
+  border-radius: 0.25rem;
+  background: #fff;
   -webkit-overflow-scrolling: touch;
 }
 
 #qualityFeederTable {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   height: auto !important;
   max-height: none !important;
+  overflow: visible !important;
 }
 
-/* Show all page rows — no inner vertical scrollbar */
+#qualityFeederTable.tabulator,
+#qualityFeederTable .tabulator-tableholder,
+#qualityFeederTable .tabulator-header,
+#qualityFeederTable .tabulator-header-contents {
+  overflow: visible !important;
+}
+
 #qualityFeederTable .tabulator-tableholder {
-  overflow-y: visible !important;
   max-height: none !important;
   height: auto !important;
+}
+
+/* Sticky headers — stay visible while scrolling panel */
+#qualityFeederTable .tabulator-header {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 20 !important;
+  background-color: #20356f !important;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.12);
+}
+
+#qualityFeederTable .tabulator-header .tabulator-header-contents,
+#qualityFeederTable .tabulator-header .tabulator-headers,
+#qualityFeederTable .tabulator-header .tabulator-col,
+#qualityFeederTable .tabulator-header .tabulator-col-content,
+#qualityFeederTable .tabulator-header .tabulator-col-title,
+#qualityFeederTable .tabulator-header .tabulator-col-title-holder {
+  background-color: #20356f !important;
+  color: #ffffff !important;
 }
 
 #qualityFeederTable .tabulator-header .tabulator-col {
-  background-color: #20356f !important;
-  color: #ffffff !important;
   font-weight: 600;
+  border-right: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+#qualityFeederTable .tabulator-header .tabulator-col-title {
+  white-space: nowrap !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  font-size: 0.8rem;
 }
 
 #qualityFeederTable .tabulator-cell {
   font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+#qualityFeederTable .tabulator-row {
+  background-color: #eef6fb;
+}
+
+#qualityFeederTable .tabulator-row.tabulator-row-even {
+  background-color: #f7fbfe;
+}
+
+#qualityFeederTable .tabulator-row:hover {
+  background-color: #e3f0f8 !important;
 }
 
 /* Readonly cells — muted, no edit affordance */
 #qualityFeederTable .qf-cell-locked,
 #qualityFeederTable .tabulator-cell.qf-cell-locked {
-  background-color: #f1f5f9 !important;
+  background-color: transparent !important;
   color: #475569;
 }
 
@@ -81,6 +131,30 @@ main.main-content:has(.qualityfeeder-root) {
   opacity: 0.85;
 }
 
+#qualityFeederTable .qf-lookup-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+
+#qualityFeederTable .qf-spinner {
+  width: 0.85rem;
+  height: 0.85rem;
+  border: 2px solid #cbd5e1;
+  border-top-color: #20356f;
+  border-radius: 50%;
+  animation: qf-spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes qf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 #qualityFeederTable .tabulator-editing input,
 #qualityFeederTable .tabulator-editing select {
   width: 100%;
@@ -89,4 +163,12 @@ main.main-content:has(.qualityfeeder-root) {
   font-size: 0.85rem;
   border: 1px solid #f59e0b;
   background: #fff;
+}
+
+#qualityFeederTable .tabulator-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 15;
+  border-top: 1px solid #cbd5e1;
+  background: #f1f5f9;
 }

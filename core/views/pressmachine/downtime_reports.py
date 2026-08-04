@@ -46,26 +46,31 @@ REASON_COLORS = [
 
 
 def _parse_date(value: str | None) -> date | None:
+    """Parse date string into date object."""
     return wu.parse_date(value)
 
 
 def _fmt_hm(mins: float) -> str:
+    """Format minutes as HH:MM."""
     total = max(0, int(round(mins or 0)))
     h, m = divmod(total, 60)
     return f"{h}h {m}m"
 
 
 def _fmt_hhmm(mins: float) -> str:
+    """Format minutes as HH:MM."""
     total = max(0, int(round(mins or 0)))
     h, m = divmod(total, 60)
     return f"{h:02d}:{m:02d}"
 
 
 def _fmt_hrs_decimal(mins: float) -> str:
+    """Format minutes as decimal hours."""
     return f"{(mins or 0) / 60.0:.2f} hrs"
 
 
 def _fmt_ts(value: Any) -> str:
+    """Format datetime as DD-MM-YY HH:MM:SS."""
     if not value:
         return "-"
     if isinstance(value, datetime):
@@ -79,6 +84,7 @@ def _fmt_ts(value: Any) -> str:
 
 
 def _reason_label(item: dict) -> str:
+    """Get reason label from item."""
     return (
         str(
             item.get("short_text")
@@ -91,6 +97,7 @@ def _reason_label(item: dict) -> str:
 
 
 def _get_filters(request) -> dict[str, Any]:
+    """Get filters from request."""
     today = wu.production_day()
     report = (request.GET.get("report") or "downtime_statics").strip()
     if report not in REPORT_KEYS:
@@ -131,6 +138,7 @@ def _get_filters(request) -> dict[str, Any]:
 
 
 def _base_dt(doc: dict, date_str: str) -> datetime:
+    """Get base datetime from document."""
     for key in ("createdat", "created_at", "createdAt", "timestamp"):
         val = doc.get(key)
         if isinstance(val, datetime):
@@ -147,6 +155,7 @@ def _base_dt(doc: dict, date_str: str) -> datetime:
 
 
 def _in_time_window(ts: datetime, from_time: str, to_time: str) -> bool:
+    """Check if timestamp is in time window."""
     try:
         fh, fm = map(int, from_time.split(":")[:2])
         th, tm = map(int, to_time.split(":")[:2])
@@ -161,7 +170,7 @@ def _in_time_window(ts: datetime, from_time: str, to_time: str) -> bool:
 
 
 def _load_events(db, f: dict) -> list[dict[str, Any]]:
-    """Flatten unplanned downtime documents into event rows."""
+    """Load events from database."""
     query: dict[str, Any] = {
         "date": {"$gte": f["from_date"], "$lte": f["to_date"]},
     }
@@ -254,6 +263,7 @@ def _load_events(db, f: dict) -> list[dict[str, Any]]:
 
 
 def _chart_statics(events: list[dict]) -> dict[str, Any]:
+    """Build statics chart."""
     by_reason: dict[str, float] = defaultdict(float)
     by_emp: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
 
@@ -311,6 +321,7 @@ def _chart_statics(events: list[dict]) -> dict[str, Any]:
 
 
 def _chart_single_day(events: list[dict]) -> dict[str, Any]:
+    """Build single day chart."""
     by_machine: dict[str, float] = defaultdict(float)
     for ev in events:
         by_machine[ev["machine"]] += ev["minutes"]
@@ -336,6 +347,7 @@ def _chart_single_day(events: list[dict]) -> dict[str, Any]:
 
 
 def _table_rows(events: list[dict]) -> dict[str, Any]:
+    """Build table rows."""
     headers = [
         "S.No",
         "Machine Name",
@@ -369,6 +381,7 @@ def _table_rows(events: list[dict]) -> dict[str, Any]:
 
 
 def _build_payload(db, f: dict) -> dict[str, Any]:
+    """Build payload."""
     events = _load_events(db, f)
     report = f["report"]
     title = REPORT_LABELS.get(report, report)
@@ -390,6 +403,7 @@ def _build_payload(db, f: dict) -> dict[str, Any]:
 
 @mongo_login_required
 def downtime_reports_page(request):
+    """Render the downtime reports page."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
@@ -408,6 +422,7 @@ def downtime_reports_page(request):
 @mongo_login_required
 @require_GET
 def downtime_reports_api_filters(request):
+    """API endpoint for downtime reports filters."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "No plant"}, status=401)
@@ -436,6 +451,7 @@ def downtime_reports_api_filters(request):
 @mongo_login_required
 @require_GET
 def downtime_reports_api_data(request):
+    """API endpoint for downtime reports data."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "No plant"}, status=401)
@@ -448,6 +464,7 @@ def downtime_reports_api_data(request):
 @mongo_login_required
 @require_GET
 def downtime_reports_api_export(request):
+    """API endpoint for downtime reports export."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "No plant"}, status=401)

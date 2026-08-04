@@ -27,6 +27,7 @@ STALE_MINUTES = 30
 
 
 def fmt_clock(secs: float) -> str:
+    """Format seconds as HH:MM."""
     total = max(0, int(round(secs or 0)))
     hours, rem = divmod(total, 3600)
     mins, _ = divmod(rem, 60)
@@ -34,10 +35,13 @@ def fmt_clock(secs: float) -> str:
 
 
 def fmt_ts(value: Any) -> str:
+    """Format datetime as DD-MM-YY HH:MM:SS."""
     if not value:
         return "—"
     if isinstance(value, datetime):
-        dt = value.replace(tzinfo=IST) if value.tzinfo is None else value.astimezone(IST)
+        dt = (
+            value.replace(tzinfo=IST) if value.tzinfo is None else value.astimezone(IST)
+        )
         return dt.strftime("%d-%m-%y %H:%M:%S")
     return str(value)[:19]
 
@@ -216,9 +220,7 @@ def build_payload(db, selected: date) -> dict[str, Any]:
         }
         machines.append(card)
 
-        shift_label = (
-            f"{shift_qty}/{shift_target}" if shift_target else str(shift_qty)
-        )
+        shift_label = f"{shift_qty}/{shift_target}" if shift_target else str(shift_qty)
         summary[status].append(
             {
                 "machine_name": name,
@@ -240,6 +242,7 @@ def build_payload(db, selected: date) -> dict[str, Any]:
 
 @mongo_login_required
 def machine_board_page(request):
+    """Render the machine board page."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
@@ -258,6 +261,7 @@ def machine_board_page(request):
 @mongo_login_required
 @require_GET
 def machine_board_api(request):
+    """API endpoint for machine board data."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "Session expired"}, status=401)
