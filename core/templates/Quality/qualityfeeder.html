@@ -14,20 +14,24 @@
             <h5 class="mb-0 fw-bolder text-center">Quality Feeder</h5>
         </div>
         <div class="card-body">
-            <form id="filterForm" class="row g-2 mb-3">
-                <div class="col-md-3">
+            <form id="filterForm" class="row g-2 mb-3 align-items-end">
+                <div class="col-md-2">
                     <label class="form-label" for="qf_start_date">Start Date</label>
                     <input type="date" id="qf_start_date" name="start_date" class="form-control form-control-sm" value="{{ start_date }}">
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label class="form-label" for="qf_end_date">End Date</label>
                     <input type="date" id="qf_end_date" name="end_date" class="form-control form-control-sm" value="{{ end_date }}">
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label class="form-label" for="qf_work_order">Work Order</label>
                     <input type="text" id="qf_work_order" name="work_order" class="form-control form-control-sm" placeholder="Work Order">
                 </div>
-                <div class="col-md-3 d-flex align-items-end gap-2">
+                <div class="col-md-2">
+                    <label class="form-label" for="qf_location">Storage Location</label>
+                    <input type="text" id="qf_location" name="location" class="form-control form-control-sm" placeholder="e.g. 0001" maxlength="10" autocomplete="off">
+                </div>
+                <div class="col-md-4 d-flex align-items-end gap-2">
                     <button type="button" id="filterBtn" class="btn btn-primary btn-sm">Filter</button>
                     <button type="button" id="clearBtn" class="btn btn-secondary btn-sm">Clear</button>
                 </div>

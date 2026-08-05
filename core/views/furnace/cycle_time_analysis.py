@@ -347,14 +347,6 @@ def furnace_cycle_data(request):
                 targets[_normalize_machine(mach)] = DEFAULT_TARGET_MIN
 
         docs = _fetch_month_docs(collection, start_dt, end_dt, machine_filter)
-        machines_seen = sorted(
-            {
-                _normalize_machine(d.get("scanned_machine"))
-                for d in docs
-                if _normalize_machine(d.get("scanned_machine"))
-            }
-            & set(plant_machines)
-        )
 
         for mach in plant_machines:
             targets.setdefault(mach, DEFAULT_TARGET_MIN)
@@ -362,9 +354,8 @@ def furnace_cycle_data(request):
         day_machine, total_minutes, total_cycles = _aggregate_cycles(docs, targets)
 
         if machine_filter == "ALL":
-            machines = [m for m in plant_machines if m in machines_seen] or list(
-                plant_machines
-            )
+            # Always show every plant furnace — empty cells if no data
+            machines = list(plant_machines)
         elif machine_filter in plant_machines:
             machines = [machine_filter]
         else:

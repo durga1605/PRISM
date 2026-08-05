@@ -10,32 +10,32 @@ def get_db_connection_machine(plant_code):
     """
     if plant_code == "002":
         print("im into COE (002) database")
-        uri = "mongodb://adminuser:securepassword123@192.168.54.93:27017/trace?authSource=admin"
+        uri = settings.COE_CONNECTION
         db_name = "Testdb"
 
     elif plant_code == "034":
         print("im into pongalur (034) database")
-        uri = "mongodb://pgruser:pgr2200@10.100.4.100:27017/?directConnection=true&serverSelectionTimeoutMS=2000&authSource=admin&appName=mongosh+2.5.6"
+        uri = settings.PGR_CONNECTION
         db_name = "pgr_trace"
 
     elif plant_code == "143":
         print("im into vallam (143) database")
-        uri = "mongodb://python_admin:LGBchnpythonPass2026@192.168.121.219:27017/LGB_DB?authSource=LGB_DB"
+        uri = settings.VLM_CONNECTION
         db_name = "trace"
 
     elif plant_code == "003":
         print("im into annur (003) database")
-        uri = "mongodb://python_admin:LGBpythonPass2026@10.100.2.100:27017/LGB_DB?authSource=LGB_DB"
+        uri = settings.ANNUR_CONNECTION
         db_name = "LGB_DB"
 
     elif plant_code == "004":
         print("im into vaiyampalayam (004) database")
-        uri = "mongodb://10.100.3.11:27017/serverSelectionTimeoutMS=5000"
+        uri = settings.VYM_CONNECTION
         db_name = "factory_db"
 
     elif plant_code == "123":
         print("im into ppalayam (123) database")
-        uri = "mongodb://OTAdmin:vGF44j%23%265K%266@10.100.6.100:27017/admin"
+        uri = settings.PPM_CONNECTION
         db_name = "trace"
 
     elif plant_code == "041":

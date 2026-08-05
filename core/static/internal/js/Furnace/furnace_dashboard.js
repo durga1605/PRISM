@@ -86,6 +86,49 @@ document.addEventListener("DOMContentLoaded", function () {
     setInterval(() => fetchData({ background: true }), REFRESH_INTERVAL);
   }
 
+  function syncMachineSelect(machines) {
+    const select = document.getElementById("machine_select");
+    if (!select || !machines.length) return;
+
+    const prev = select.value || currentMachine;
+    const ids = machines.map(function (m) {
+      return m.id;
+    });
+    const same =
+      select.options.length === machines.length &&
+      Array.from(select.options).every(function (opt, i) {
+        return opt.value === machines[i].id;
+      });
+    if (same) {
+      if (prev && ids.indexOf(prev) >= 0) select.value = prev;
+      return;
+    }
+
+    select.innerHTML = machines
+      .map(function (m) {
+        const selected = m.id === prev ? " selected" : "";
+        const label = m.label || m.id;
+        return (
+          '<option value="' +
+          String(m.id).replace(/"/g, "&quot;") +
+          '"' +
+          selected +
+          ">" +
+          label +
+          "</option>"
+        );
+      })
+      .join("");
+
+    if (prev && ids.indexOf(prev) >= 0) {
+      select.value = prev;
+      currentMachine = prev;
+    } else {
+      select.selectedIndex = 0;
+      currentMachine = select.value || currentMachine;
+    }
+  }
+
   function getIstYmd(offsetDays = 0) {
     const base = new Date(
       new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }),
@@ -277,6 +320,7 @@ document.addEventListener("DOMContentLoaded", function () {
       }
 
       clearFetchError();
+      syncMachineSelect(data.available_machines || []);
       updateShiftWindowLabel(data.date_filter || null);
       applyDashboardData(data, seq, uiSeq);
     } catch (error) {

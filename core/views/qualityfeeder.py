@@ -163,7 +163,7 @@ def apply_sap_core_defaults(sap, feeder_doc=None):
             or feeder_doc.get("plant")
             or ""
         ).strip()
-    if not sap.get("LOCATION"):
+    if not str(sap.get("LOCATION") or "").strip():
         sap["LOCATION"] = str(
             feeder_doc.get("LOCATION") or feeder_doc.get("location") or ""
         ).strip()
@@ -194,8 +194,16 @@ def add_ui_fields_to_rows(rows, session_empno):
             doc["ok_qty"] = doc.get("production_count", 0)
 
         total_rejected = safe_int(doc.get("rejected_count"))
-        rework = min(safe_int(doc.get("rework_count")), total_rejected)
-        rejection_balance = max(total_rejected - rework, 0)
+        # QA REJ/REW is independent of operator rejection
+        qa_qty = safe_int(
+            doc.get("REJREW")
+            if doc.get("REJREW") not in (None, "")
+            else (
+                doc.get("rejection_by_qa")
+                if doc.get("rejection_by_qa") not in (None, "")
+                else doc.get("rework_count")
+            )
+        )
 
         doc["total_rejected"] = total_rejected
         doc["login_empno"] = session_empno
@@ -219,7 +227,7 @@ def add_ui_fields_to_rows(rows, session_empno):
             sap_date = datetime.now().strftime("%d.%m.%Y")
 
         default_qtu = "OK"
-        if rework > 0:
+        if safe_int(doc.get("rework_count")) > 0:
             default_qtu = "REWORK"
         elif total_rejected > 0:
             default_qtu = "REJECTION"
@@ -275,7 +283,7 @@ def add_ui_fields_to_rows(rows, session_empno):
                 sap_fields.append(
                     {
                         "name": "REJECTION",
-                        "value": str(rejection_balance),
+                        "value": str(qa_qty),
                         "editable": False,
                         "is_qtu": False,
                         "is_rejection": True,
@@ -286,7 +294,7 @@ def add_ui_fields_to_rows(rows, session_empno):
                 sap_fields.append(
                     {
                         "name": "REWORK",
-                        "value": str(rework),
+                        "value": str(qa_qty),
                         "editable": not is_approved,
                         "is_qtu": False,
                         "is_rejection": False,
@@ -315,24 +323,27 @@ def read_sap_fields_from_post(request):
     qtu = (sap.get("QTU") or "").strip().upper()
     sap["QTU"] = qtu
 
+    # Operator rejection is display-only. QA REJ/REW is independent.
     total_rejected = safe_int(
         request.POST.get("total_rejected") or request.POST.get("rejected_count")
     )
-    rework = safe_int(request.POST.get("REWORK"))
-    if rework > total_rejected:
-        return None, "REWORK cannot be greater than total rejected qty"
-
-    rejection_qty = max(total_rejected - rework, 0)
-    posted_rej = request.POST.get("REJECTION")
-    if posted_rej is not None and str(posted_rej).strip():
-        rejection_qty = safe_int(posted_rej)
+    qa_qty = safe_int(request.POST.get("REWORK"))
+    quality = safe_int(sap.get("QUALITY") or request.POST.get("QUALITY"))
+    if quality > 0 and qa_qty > quality:
+        return None, "REJ/REW cannot be greater than quality (WO) qty"
 
     if qtu == "REWORK":
-        sap["REJREW"] = str(rework)
+        sap["REJREW"] = str(qa_qty)
+        rework = qa_qty
+        rejection_qty = 0
     elif qtu == "REJECTION":
-        sap["REJREW"] = str(rejection_qty)
+        sap["REJREW"] = str(qa_qty)
+        rework = 0
+        rejection_qty = qa_qty
     else:
         sap["REJREW"] = "0"
+        rework = 0
+        rejection_qty = 0
 
     missing = [n for n in SAP_REQUIRED if not sap.get(n)]
     if qtu not in QTU_CHOICES:
@@ -341,11 +352,8 @@ def read_sap_fields_from_post(request):
         for n in ("DEF", "CAUSE", "REASON"):
             if not sap.get(n):
                 missing.append(n)
-        if safe_int(sap.get("REJREW")) <= 0 and total_rejected > 0:
-            if qtu == "REWORK" and rework <= 0:
-                missing.append("REWORK")
-            if qtu == "REJECTION" and rejection_qty <= 0:
-                missing.append("REJECTION")
+        if qa_qty <= 0:
+            missing.append("REWORK")
     elif qtu == "OK":
         sap["DEF"] = sap["CAUSE"] = sap["REASON"] = ""
 
@@ -409,6 +417,16 @@ def sap_error_message(response, default="SAP call failed"):
         )
 
     return data[:400] if len(data) > 400 else data
+
+
+def tag_sap_message(message, fm=None):
+    """Prefix SAP text so UI can tell SAP vs Prism errors."""
+    msg = str(message or "").strip() or "Unknown SAP response"
+    if msg.upper().startswith("[SAP"):
+        return msg
+    if fm:
+        return f"[SAP · {fm}] {msg}"
+    return f"[SAP] {msg}"
 
 
 def _ensure_pyrfc_py3_compat():
@@ -1198,6 +1216,7 @@ def fetch_sap_quality_lookups(sap_context):
 
 def post_to_sap_quality_feeder_ot(sap_input):
     """Post QA row to ZBAPI_QUALITY_FEEDER_OT (CFLAG S on approval)."""
+    fm = _QUALITY_FEEDER_FM
     try:
         row = {name: (sap_input.get(name) or "") for name in SAP_QUALITY_ALL_FIELDS}
         if not row.get("CFLAG"):
@@ -1207,7 +1226,11 @@ def post_to_sap_quality_feeder_ot(sap_input):
         if not response or "data" not in response:
             return {
                 "status": False,
-                "message": sap_error_message(response, "No SAP response"),
+                "message": tag_sap_message(
+                    sap_error_message(response, "No SAP response"), fm
+                ),
+                "from_sap": True,
+                "sap_bapi": fm,
             }
 
         sap_data = response.get("data", {})
@@ -1223,10 +1246,66 @@ def post_to_sap_quality_feeder_ot(sap_input):
         if not sap_message:
             sap_message = "Unknown SAP response"
 
-        return {"status": sap_type == "S", "message": sap_message}
+        return {
+            "status": sap_type == "S",
+            "message": tag_sap_message(sap_message, fm),
+            "from_sap": True,
+            "sap_bapi": fm,
+        }
     except Exception as exc:
         logging.exception("SAP quality feeder posting crashed")
-        return {"status": False, "message": str(exc)}
+        return {
+            "status": False,
+            "message": tag_sap_message(str(exc), fm),
+            "from_sap": True,
+            "sap_bapi": fm,
+        }
+
+
+def _sap_sloc_from_item(item):
+    """Storage location from MATWORKCENTER / material row (SAP key variants)."""
+    if not isinstance(item, dict):
+        return ""
+    for key in (
+        "IP_SLOC",
+        "INP_LOC",
+        "LGORT",
+        "SLOC",
+        "STORAGE_LOCATION",
+        "LOCATION",
+        "OP_SLOC",
+    ):
+        val = str(item.get(key) or "").strip()
+        if val:
+            return val
+    return ""
+
+
+def _pick_material_record(material_list, machine_description=None, material_code=None):
+    """Pick best MATWORKCENTER row — prefer OP match, then material, then row with SLOC."""
+    rows = list(material_list or [])
+    if not rows:
+        return None
+
+    desc = (machine_description or "").strip()
+    if desc:
+        for row in rows:
+            if (row.get("OP_DESCRIPTION") or "").strip() == desc:
+                return row
+
+    mat = (material_code or "").strip()
+    if mat:
+        for row in rows:
+            if mat in {
+                str(row.get("MATERIAL") or "").strip(),
+                str(row.get("IP_MATERIAL") or "").strip(),
+            }:
+                return row
+
+    with_sloc = [row for row in rows if _sap_sloc_from_item(row)]
+    if with_sloc:
+        return with_sloc[0]
+    return rows[0]
 
 
 def fetch_process_details(work_order, sap_plant_code):
@@ -1275,7 +1354,7 @@ def fetch_process_details(work_order, sap_plant_code):
                 "WOQTY": item.get("WOQTY"),
                 "IP_MATERIAL": item.get("IP_MATERIAL", ""),
                 "IP_DESCRIPTION": item.get("IP_DESCRIPTION", ""),
-                "IP_SLOC": item.get("IP_SLOC", ""),
+                "IP_SLOC": _sap_sloc_from_item(item),
                 "ALT_BOM": item.get("ALT_BOM", ""),
                 "IP_STOCKQTY": item.get("IP_STOCKQTY", 0),
                 "LOT_QTY": item.get("LOT_QTY", 0),
@@ -1292,7 +1371,7 @@ def fetch_process_details(work_order, sap_plant_code):
                 "WOQTY": item.get("WOQTY"),
                 "IP_MATERIAL": item.get("IP_MATERIAL", ""),
                 "IP_DESCRIPTION": item.get("IP_DESCRIPTION", ""),
-                "IP_SLOC": item.get("IP_SLOC", ""),
+                "IP_SLOC": _sap_sloc_from_item(item),
                 "ALT_BOM": item.get("ALT_BOM", ""),
                 "IP_STOCKQTY": item.get("IP_STOCKQTY", 0),
                 "LOT_QTY": item.get("LOT_QTY", 0),
@@ -1324,10 +1403,14 @@ def post_to_sap_prodent_ot(
     rejected_count,
     ok_qty,
     material_record,
+    storage_location=None,
 ):
     """ZBAPI_PRODENT_OT — production entry (uses INPUT2 table, not flat params)."""
     try:
         material_record = material_record or {}
+        inp_loc = (
+            _sap_sloc_from_item(material_record) or str(storage_location or "").strip()
+        )
         now = datetime.now()
         payload = {
             "INPUT2": [
@@ -1340,7 +1423,7 @@ def post_to_sap_prodent_ot(
                     "WO_ORDER": work_order,
                     "RM_COIL_BATCH": "",
                     "INP_MAT": material_record.get("IP_MATERIAL") or "",
-                    "INP_LOC": material_record.get("IP_SLOC") or "",
+                    "INP_LOC": inp_loc,
                     "INP_BATCH": "",
                     "INP_STK_QTY": float(material_record.get("IP_STOCKQTY", 0) or 0),
                     "OP_MAT": material_record.get("MATERIAL") or "",
@@ -1356,10 +1439,21 @@ def post_to_sap_prodent_ot(
             ]
         }
 
-        logger.debug("ZBAPI_PRODENT_OT payload: %s", payload)
+        logger.info(
+            "ZBAPI_PRODENT_OT WO=%s INP_LOC=%r INP_MAT=%r",
+            work_order,
+            inp_loc,
+            material_record.get("IP_MATERIAL"),
+        )
         response = call_bapi("ZBAPI_PRODENT_OT", payload)
+        fm = "ZBAPI_PRODENT_OT"
         if not response or "data" not in response:
-            return {"status": False, "message": "No response from SAP"}
+            return {
+                "status": False,
+                "message": tag_sap_message("No response from SAP", fm),
+                "from_sap": True,
+                "sap_bapi": fm,
+            }
 
         sap_data = response.get("data", {})
         sap_return = sap_data.get("RETURN", {})
@@ -1373,10 +1467,20 @@ def post_to_sap_prodent_ot(
         if not sap_message:
             sap_message = "Unknown SAP response"
 
-        return {"status": sap_type == "S", "message": sap_message}
+        return {
+            "status": sap_type == "S",
+            "message": tag_sap_message(sap_message, fm),
+            "from_sap": True,
+            "sap_bapi": fm,
+        }
     except Exception as exc:
         logging.exception("SAP production posting crashed")
-        return {"status": False, "message": str(exc)}
+        return {
+            "status": False,
+            "message": tag_sap_message(str(exc), "ZBAPI_PRODENT_OT"),
+            "from_sap": True,
+            "sap_bapi": "ZBAPI_PRODENT_OT",
+        }
 
 
 # --- Views ---
@@ -1488,7 +1592,14 @@ def qualityfeeder_lookups(request):
     lookups, error = fetch_sap_quality_lookups(sap_context)
     if error:
         logger.warning("QF lookup returning error to UI: %s", error)
-        return JsonResponse({"error": error}, status=400)
+        return JsonResponse(
+            {
+                "error": tag_sap_message(error, _QUALITY_FEEDER_FM),
+                "from_sap": True,
+                "sap_bapi": _QUALITY_FEEDER_FM,
+            },
+            status=400,
+        )
     logger.info("QF lookup returning lookups to UI")
     return JsonResponse({"lookups": lookups})
 
@@ -1611,55 +1722,88 @@ def approve_workorder(request):
 
         sap_payload = {k: v for k, v in sap_input.items() if not str(k).startswith("_")}
 
+        # Step 0 — resolve storage location before any SAP write
+        _result, status, error_msg, _woqty, material_list = fetch_process_details(
+            work_order, sap_code
+        )
+        if not status or _result is None:
+            return JsonResponse(
+                {
+                    "error": tag_sap_message(
+                        error_msg or "SAP process fetch failed.",
+                        "ZPP_FM_MATWORKCENTER_DET",
+                    ),
+                    "from_sap": True,
+                    "sap_bapi": "ZPP_FM_MATWORKCENTER_DET",
+                },
+                status=400,
+            )
+
+        material_record = _pick_material_record(
+            material_list,
+            machine_description=machine_description,
+            material_code=material,
+        )
+        if not material_record:
+            return JsonResponse(
+                {"error": "Unable to retrieve matching SAP material details."},
+                status=400,
+            )
+
+        storage_location = (
+            str(sap_payload.get("LOCATION") or "").strip()
+            or _sap_sloc_from_item(material_record)
+            or str(
+                feeder_doc.get("LOCATION") or feeder_doc.get("location") or ""
+            ).strip()
+        )
+        if not storage_location:
+            logger.warning(
+                "No storage location for WO=%s plant=%s material=%s rows=%s",
+                work_order,
+                sap_code,
+                material,
+                [
+                    {
+                        "OP_DESCRIPTION": m.get("OP_DESCRIPTION"),
+                        "IP_MATERIAL": m.get("IP_MATERIAL"),
+                        "IP_SLOC": m.get("IP_SLOC"),
+                        "MATERIAL": m.get("MATERIAL"),
+                    }
+                    for m in (material_list or [])
+                ],
+            )
+            return JsonResponse(
+                {
+                    "error": (
+                        "Enter the Storage Location — SAP returned no IP_SLOC "
+                        "for this work order. Check stock location in SAP."
+                    )
+                },
+                status=400,
+            )
+
+        sap_payload["LOCATION"] = storage_location
+        if material_record.get("IP_SLOC") in (None, ""):
+            material_record = dict(material_record)
+            material_record["IP_SLOC"] = storage_location
+
         # Step 1 — quality disposition
         quality_result = post_to_sap_quality_feeder_ot(sap_payload)
         if not quality_result.get("status"):
             return JsonResponse(
                 {
                     "error": quality_result.get("message")
-                    or "Quality feeder SAP post failed."
+                    or tag_sap_message(
+                        "Quality feeder SAP post failed.", _QUALITY_FEEDER_FM
+                    ),
+                    "from_sap": True,
+                    "sap_bapi": quality_result.get("sap_bapi") or _QUALITY_FEEDER_FM,
                 },
                 status=400,
             )
 
         # Step 2 — production entry
-        _result, status, error_msg, _woqty, material_list = fetch_process_details(
-            work_order, sap_code
-        )
-        if not status or _result is None:
-            log_traceability(
-                request=request,
-                level=0,
-                message=f"Quality SAP OK but process fetch failed WO {work_order}: {error_msg}\n{traceback.format_exc()}",
-                plant_code=plant_code,
-            )
-            return JsonResponse(
-                {"error": error_msg or "SAP process fetch failed after quality post."},
-                status=400,
-            )
-
-        material_record = next(
-            (
-                m
-                for m in (material_list or [])
-                if (m.get("OP_DESCRIPTION") or "").strip() == machine_description
-            ),
-            None,
-        )
-        if not material_record and material_list:
-            material_record = material_list[0]
-        if not material_record:
-            log_traceability(
-                request=request,
-                level=0,
-                message=f"Quality SAP OK but no material record WO {work_order} / {machine_description}",
-                plant_code=plant_code,
-            )
-            return JsonResponse(
-                {"error": "Unable to retrieve matching SAP material details."},
-                status=400,
-            )
-
         prodent_result = post_to_sap_prodent_ot(
             sap_code=sap_code,
             work_order=work_order,
@@ -1668,6 +1812,7 @@ def approve_workorder(request):
             rejected_count=rejection_qty if qtu != "OK" else 0,
             ok_qty=ok_qty,
             material_record=material_record,
+            storage_location=storage_location,
         )
         if not prodent_result.get("status"):
             log_traceability(
@@ -1679,7 +1824,11 @@ def approve_workorder(request):
             return JsonResponse(
                 {
                     "error": prodent_result.get("message")
-                    or "Production entry SAP post failed."
+                    or tag_sap_message(
+                        "Production entry SAP post failed.", "ZBAPI_PRODENT_OT"
+                    ),
+                    "from_sap": True,
+                    "sap_bapi": prodent_result.get("sap_bapi") or "ZBAPI_PRODENT_OT",
                 },
                 status=400,
             )
@@ -1730,7 +1879,7 @@ def approve_workorder(request):
         sap_message = (
             prodent_result.get("message")
             or quality_result.get("message")
-            or "Work order approved and posted to SAP."
+            or tag_sap_message("Work order approved and posted to SAP.")
         )
         return JsonResponse(
             {
@@ -1738,6 +1887,7 @@ def approve_workorder(request):
                 "sap_message": sap_message,
                 "quality_message": quality_result.get("message"),
                 "prodent_message": prodent_result.get("message"),
+                "from_sap": True,
             }
         )
     except Exception as exc:

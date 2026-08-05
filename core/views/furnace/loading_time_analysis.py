@@ -388,19 +388,13 @@ def furnace_loading_data(request):
             return JsonResponse({"error": "Invalid month"}, status=400)
 
         docs = _fetch_month_docs(collection, start_dt, end_dt, machine_filter)
-        machines_in_month = sorted(
-            {
-                _normalize_machine(d.get("scanned_machine"))
-                for d in docs
-                if _normalize_machine(d.get("scanned_machine"))
-            }
-            & set(plant_machines)
-        )
-        # Keep plant order for heatmap rows even when month has sparse data
+        # Always show every plant furnace — empty / gray if no data this month
         if machine_filter == "ALL":
-            machines_in_month = [
-                m for m in plant_machines if m in machines_in_month
-            ] or [m for m in plant_machines]
+            machines_in_month = list(plant_machines)
+        elif machine_filter in plant_machines:
+            machines_in_month = [machine_filter]
+        else:
+            machines_in_month = []
         prior_by_machine = _fetch_prior_cycles(collection, machines_in_month, start_dt)
         by_machine = _group_cycles_by_machine(docs, prior_by_machine)
         day_machine, total_loading, month_cycle_count = _aggregate_day_machine(
@@ -411,7 +405,7 @@ def furnace_loading_data(request):
         if machine_filter != "ALL" and machine_filter not in machines:
             machines = (
                 [machine_filter]
-                if machine_filter in plant_machines and month_cycle_count
+                if machine_filter in plant_machines
                 else []
             )
 

@@ -47,6 +47,16 @@
     return dd + "." + mm + "." + yyyy;
   }
 
+  function getFilterLocation() {
+    return String($("#qf_location").val() || "").trim();
+  }
+
+  function resolveRowLocation(data) {
+    return (
+      getFilterLocation() || String((data && data.LOCATION) || "").trim() || ""
+    );
+  }
+
   function resolveLoginEmpno(trace) {
     // Prefer session login from meta / filter / row.login_empno — never operator_id
     const fromMeta = formatEmpno(LOGIN_EMPNO);
@@ -117,23 +127,18 @@
     if (!row.PLANT) row.PLANT = String(row.sap_plant_code || "");
     if (!row.MATERIAL) row.MATERIAL = String(row.material_code || "");
     if (!row.LOCATION)
-      row.LOCATION = String(trace.location || trace.LOCATION || "");
+      row.LOCATION = String(
+        getFilterLocation() || trace.location || trace.LOCATION || "",
+      );
     row.DATE = todaySapDate();
 
-    // Default REJ/REW = operator rejection so OKQTY starts as WO − rejected
+    // QA REJ/REW — independent of operator rejection; default 0
     let rejRew = parseInt(row.REWORK, 10);
     if (isNaN(rejRew) || rejRew < 0) rejRew = 0;
-    if (
-      rejRew === 0 &&
-      totalRejected > 0 &&
-      (row.QTU || "").toUpperCase() !== "OK"
-    ) {
-      rejRew = totalRejected;
-    }
     const quality = parseInt(row.QUALITY || row.wo_qty, 10) || 0;
-    if (rejRew > quality) rejRew = quality;
+    if (quality > 0 && rejRew > quality) rejRew = quality;
     row.REWORK = String(rejRew);
-    row.REJECTION = String(Math.max(totalRejected - rejRew, 0));
+    row.REJECTION = String(rejRew);
     row.OKQTY = calcOkQty(row);
 
     return row;
@@ -187,7 +192,7 @@
     return {
       EMPNO: formatEmpno(data.EMPNO || LOGIN_EMPNO),
       PLANT: data.PLANT || data.sap_plant_code || "",
-      LOCATION: data.LOCATION || "",
+      LOCATION: resolveRowLocation(data),
       TYPE: data.TYPE || "",
       PARTNO: data.PARTNO || "",
       MATERIAL: data.MATERIAL || data.material_code || "",
@@ -290,6 +295,8 @@
       ["DEF", "CAUSE", "REASON"].forEach(function (name) {
         if (!(data[name] || "").toString().trim()) missing.push(name);
       });
+      const rejRew = parseInt(data.REWORK, 10) || 0;
+      if (rejRew <= 0) missing.push("REWORK");
     }
     return Array.from(new Set(missing));
   }
@@ -543,7 +550,8 @@
           if (canEditField(cell, "REWORK")) return editableHintFormatter(cell);
           return readonlyFormatter(cell);
         },
-        headerTooltip: "Editable rejection/rework qty for SAP",
+        headerTooltip:
+          "Quality rejection/rework qty for SAP (not tied to OP REJ)",
       },
       {
         title: "QTU",
@@ -637,20 +645,20 @@
     const opts = options || {};
     const data = row.getData();
     const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
-    const opRej = parseInt(data.OP_REJECTION || data.total_rejected, 10) || 0;
     let rework = parseInt(reworkRaw, 10);
     if (isNaN(rework) || rework < 0) rework = 0;
     let capped = false;
-    const maxAllowed = quality > 0 ? quality : opRej;
-    if (rework > maxAllowed) {
+    // Cap only vs WO/quality qty — not vs operator rejection
+    const maxAllowed = quality > 0 ? quality : Number.MAX_SAFE_INTEGER;
+    if (quality > 0 && rework > maxAllowed) {
       rework = maxAllowed;
       capped = true;
     }
     if (opts.commit) {
       data.REWORK = String(rework);
     }
-    // SAP rejection balance kept for approve payload (OP rej − REJ/REW when split)
-    const rejection = String(Math.max(opRej - rework, 0));
+    // QA qty for SAP (not OP rej − QA)
+    const rejection = String(rework);
     data.REJECTION = rejection;
     const okQty = calcOkQty({
       QUALITY: data.QUALITY,
@@ -682,7 +690,7 @@
     Swal.fire({
       icon: "error",
       title: "Invalid Input",
-      text: "REJ/REW cannot be greater than " + maxAllowed + "!",
+      text: "REJ/REW cannot be greater than quality qty (" + maxAllowed + ")!",
     });
   }
 
@@ -700,11 +708,9 @@
       const onLive = function () {
         const data = row.getData();
         const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
-        const opRej =
-          parseInt(data.OP_REJECTION || data.total_rejected, 10) || 0;
-        const maxAllowed = quality > 0 ? quality : opRej;
+        const maxAllowed = quality > 0 ? quality : Number.MAX_SAFE_INTEGER;
         const typed = parseInt(input.value, 10);
-        const over = !isNaN(typed) && typed > maxAllowed;
+        const over = quality > 0 && !isNaN(typed) && typed > maxAllowed;
 
         const result = syncRejectionFromRework(row, input.value, {
           commit: false,
@@ -735,10 +741,9 @@
 
     if (field === "REWORK") {
       const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
-      const opRej = parseInt(data.OP_REJECTION || data.total_rejected, 10) || 0;
-      const maxAllowed = quality > 0 ? quality : opRej;
+      const maxAllowed = quality > 0 ? quality : Number.MAX_SAFE_INTEGER;
       const raw = parseInt(cell.getValue(), 10);
-      const wasOver = !isNaN(raw) && raw > maxAllowed;
+      const wasOver = quality > 0 && !isNaN(raw) && raw > maxAllowed;
       const result = syncRejectionFromRework(row, cell.getValue(), {
         commit: true,
       });
@@ -810,12 +815,9 @@
     const data = tabRow.getData();
     if (data.is_approved || data.status === "Approved") return;
 
-    const total = parseInt(data.total_rejected || data.OP_REJECTION, 10) || 0;
     let rework = parseInt(data.REWORK, 10) || 0;
     const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
-    const maxAllowed = quality > 0 ? quality : total;
-    if (rework > maxAllowed) rework = maxAllowed;
-    const rejection = Math.max(total - rework, 0);
+    if (quality > 0 && rework > quality) rework = quality;
     const okQty = calcOkQty({
       QUALITY: data.QUALITY,
       wo_qty: data.wo_qty,
@@ -823,7 +825,7 @@
     });
     tabRow.update({
       REWORK: String(rework),
-      REJECTION: String(rejection),
+      REJECTION: String(rework),
       OKQTY: okQty,
     });
     const latest = tabRow.getData();
@@ -881,6 +883,18 @@
       return;
     }
 
+    const location = resolveRowLocation(latest);
+    if (!location) {
+      Swal.fire({
+        icon: "error",
+        title: "Error",
+        text: "Enter the Storage Location (top filter bar).",
+      });
+      $("#qf_location").trigger("focus");
+      return;
+    }
+    tabRow.update({ LOCATION: location });
+
     Swal.fire({
       title: "Are you sure?",
       text: `QTU=${latest.QTU}. OKQTY=${latest.OKQTY}, REJ/REW=${latest.REWORK}. Post to SAP?`,
@@ -909,7 +923,7 @@
         partial_qty: latest.partial_qty,
         EMPNO: formatEmpno(latest.EMPNO || LOGIN_EMPNO),
         PLANT: latest.PLANT || latest.sap_plant_code || "",
-        LOCATION: latest.LOCATION || "",
+        LOCATION: location,
         TYPE: latest.TYPE || "",
         PARTNO: latest.PARTNO,
         MATERIAL: latest.MATERIAL || latest.material_code || "",
@@ -918,7 +932,7 @@
         MATERIAL_DESCRIPTION: latest.MATERIAL_DESCRIPTION,
         QUALITY: latest.QUALITY || "",
         OKQTY: latest.OKQTY,
-        REJECTION: qtuUpper === "REJECTION" ? rejRewQty : latest.REJECTION,
+        REJECTION: rejRewQty,
         REWORK: rejRewQty,
         QTU: latest.QTU,
         DEF: latest.DEF || "",
@@ -933,23 +947,24 @@
         data: postData,
         headers: { "X-CSRFToken": getCSRFToken() },
         success: function (response) {
+          const fromSap = !!(response && response.from_sap);
           Swal.fire({
             icon: "success",
-            title: "Success",
+            title: fromSap ? "SAP Success" : "Success",
             text: response.message || "Approval successful!",
-            timer: 2000,
+            timer: 2500,
             showConfirmButton: false,
           });
           tabRow.update({ status: "Approved", is_approved: true });
           setTimeout(loadFilter, 1500);
         },
         error: function (xhr) {
+          const res = (xhr && xhr.responseJSON) || {};
+          const fromSap = !!res.from_sap;
           Swal.fire({
             icon: "error",
-            title: "Error",
-            text:
-              (xhr.responseJSON && xhr.responseJSON.error) ||
-              "Error while approving.",
+            title: fromSap ? "SAP Error" : "Error",
+            text: res.error || "Error while approving.",
           });
         },
         complete: function () {
@@ -970,7 +985,9 @@
 
     $("#filterBtn").on("click", loadFilter);
     $("#clearBtn").on("click", function () {
+      const keptLocation = getFilterLocation();
       $("#filterForm")[0].reset();
+      $("#qf_location").val(keptLocation);
       loadFilter();
     });
   });
