@@ -1385,8 +1385,8 @@
     "semantic_hash": "e3f82c9c61557dda00769b581d4577b8"
   },
   "core/static/internal/js/Furnace/furnace_dashboard.js": {
-    "mtime": 1785913052.3072288,
-    "ast_hash": "691ac5371afdc6a166ad4f4ce5bf2503",
+    "mtime": 1785923084.3111095,
+    "ast_hash": "d9d54f3df80cf45651f7c1c7078a8abd",
     "semantic_hash": ""
   },
   "core/static/internal/js/Furnace/furnace_part_spec.js": {
@@ -1975,13 +1975,13 @@
     "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
   },
   "core/views/furnace/cycle_time_analysis.py": {
-    "mtime": 1785840353.2841163,
+    "mtime": 1785920820.3650115,
     "ast_hash": "b5eaa7e3552f0871c74f50e8ac86ceea",
     "semantic_hash": ""
   },
   "core/views/furnace/dashboard.py": {
-    "mtime": 1785916719.3541946,
-    "ast_hash": "20fa834479c93347f006ef008e063bef",
+    "mtime": 1785923069.9387574,
+    "ast_hash": "64a6ccbb1e52dc2fc38413f343f47c76",
     "semantic_hash": ""
   },
   "core/views/furnace/furnace_part_spec.py": {
@@ -1990,7 +1990,7 @@
     "semantic_hash": "daeed66733e92e22e2d14008dc14abde"
   },
   "core/views/furnace/furnace_report.py": {
-    "mtime": 1785833277.5520277,
+    "mtime": 1785920832.728535,
     "ast_hash": "abe07f64db71a2991fe8d553614c135e",
     "semantic_hash": ""
   },
@@ -2000,13 +2000,13 @@
     "semantic_hash": "d60e8676d12ed3513b38bd6631c60a48"
   },
   "core/views/furnace/furnace_trend_dashboard.py": {
-    "mtime": 1785239028.1124454,
-    "ast_hash": "baadfb79074ac108b6e610e85723deae",
+    "mtime": 1785920549.015232,
+    "ast_hash": "fd85a36b93b0f049413e83ee7465b662",
     "semantic_hash": ""
   },
   "core/views/furnace/loading_time_analysis.py": {
-    "mtime": 1785840119.92893,
-    "ast_hash": "671c38102cc63e8282e14dfcef9bded0",
+    "mtime": 1785920772.8422985,
+    "ast_hash": "3927aa7cd85eddbcb86c3a34956a7015",
     "semantic_hash": ""
   },
   "core/views/furnace/scada_rule_engine.py": {
@@ -2015,7 +2015,7 @@
     "semantic_hash": ""
   },
   "core/views/furnace/utilization_analysis.py": {
-    "mtime": 1785301075.2531824,
+    "mtime": 1785920765.8184412,
     "ast_hash": "346d7d8238eb18c1f79a842b64f35cd3",
     "semantic_hash": ""
   },
@@ -2045,7 +2045,7 @@
     "semantic_hash": ""
   },
   "core/views/mainviews.py": {
-    "mtime": 1785829205.0827172,
+    "mtime": 1785919464.004586,
     "ast_hash": "5b810dec79cb371b5fc8522893caeba9",
     "semantic_hash": ""
   },
@@ -2550,8 +2550,8 @@
     "semantic_hash": ""
   },
   "core/templates/Furnace/dashboard.html": {
-    "mtime": 1785472969.990589,
-    "ast_hash": "c277efee9c54177843087c430cc326c6",
+    "mtime": 1785923081.5426817,
+    "ast_hash": "b1659ba7fba156f59356d8f2a7c38a24",
     "semantic_hash": ""
   },
   "core/templates/Furnace/data_logger_report/report.html": {
@@ -6202,11 +6202,6 @@
   "core/csv_safe.py": {
     "mtime": 1785829094.375355,
     "ast_hash": "7f6b3ad9c5d2b2f3b84f41a1551adc1b",
-    "semantic_hash": ""
-  },
-  "_tmp_sqf_probe.py": {
-    "mtime": 1785916626.9861062,
-    "ast_hash": "c8a328bcac663e22a54d8a724ba00d37",
     "semantic_hash": ""
   }
 }

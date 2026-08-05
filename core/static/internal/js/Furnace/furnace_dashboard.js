@@ -279,10 +279,10 @@ document.addEventListener("DOMContentLoaded", function () {
     return workOrders
       .map((wo) => {
         if (wo && typeof wo === "object") {
-          const no = wo.workorder_no || wo.work_order || "";
-          const part = wo.part_no || wo.op_oldmaterial || "";
-          if (no && part) return `${no} - ${part}`;
-          return no || part || "";
+          const no = wo.workorder_no || wo.work_order || "-";
+          const part = wo.part_no || wo.op_oldmaterial || "-";
+          const qty = wo.wo_qty || wo.woqty || "-";
+          return `${no} - ${part} - ${qty}`;
         }
         return String(wo || "");
       })
@@ -487,6 +487,7 @@ document.addEventListener("DOMContentLoaded", function () {
     setText("batch_end_time", batch.end_time || "-");
     setText("batch_details", batch.batch_details || "-");
     setText("batch_work_orders", formatWorkOrders(batch.work_orders));
+    setText("batch_qty", batch.batch_qty || "-");
     setText(
       "batch_curr_temp",
       `${formatValue(

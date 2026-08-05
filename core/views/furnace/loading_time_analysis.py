@@ -403,11 +403,7 @@ def furnace_loading_data(request):
 
         machines = machines_in_month
         if machine_filter != "ALL" and machine_filter not in machines:
-            machines = (
-                [machine_filter]
-                if machine_filter in plant_machines
-                else []
-            )
+            machines = [machine_filter] if machine_filter in plant_machines else []
 
         dates = _active_date_span(day_machine, start_dt)
         rows = _build_detail_rows(dates, machines, day_machine)
