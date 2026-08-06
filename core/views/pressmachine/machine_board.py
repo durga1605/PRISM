@@ -1,7 +1,8 @@
-"""Press Machine Board — live machine status cards from work_order_entry."""
+"""Press Machine Board — live machine status cards from work_order_entry + PMS_unplanneddowntime."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -22,8 +23,29 @@ from core.views.pressmachine.wo_utils import (
 )
 
 IST = timezone(timedelta(hours=5, minutes=30))
+DT_COL = "PMS_unplanneddowntime"
 QUERY_MAX_TIME_MS = 25000
 STALE_MINUTES = 30
+
+
+def _load_unplanned_mins(db, date_str: str) -> dict[str, float]:
+    """Sum PMS_unplanneddowntime minutes; key by process_name / machine_name / machine_id."""
+    by_key: dict[str, float] = defaultdict(float)
+    for doc in db[DT_COL].find({"date": date_str}).max_time_ms(QUERY_MAX_TIME_MS):
+        mins = 0.0
+        for item in doc.get("unplanned_downtime") or []:
+            mins += num(item.get("minutes"))
+        if mins <= 0:
+            continue
+        keys = {
+            str(doc.get("process_name") or "").strip(),
+            str(doc.get("machine_name") or "").strip(),
+            str(doc.get("machine_id") or "").strip(),
+        }
+        keys.discard("")
+        for key in keys:
+            by_key[key] += mins
+    return by_key
 
 
 def fmt_clock(secs: float) -> str:
@@ -147,7 +169,11 @@ def build_payload(db, selected: date) -> dict[str, Any]:
 
     machine_names.sort(key=str.lower)
 
-    # Step 3 — one card per machine (zeros / Offline when no data for selected date)
+    # Step 3 — unplanned downtime from PMS_unplanneddowntime (minutes → seconds)
+    date_str = selected.strftime("%Y-%m-%d")
+    unplanned_mins = _load_unplanned_mins(db, date_str)
+
+    # Step 4 — one card per machine (zeros / Offline when no data for selected date)
     machines: list[dict[str, Any]] = []
     counts = {"Interlock": 0, "Running": 0, "Idle": 0, "Offline": 0}
     summary: dict[str, list] = {k: [] for k in counts}
@@ -158,7 +184,16 @@ def build_payload(db, selected: date) -> dict[str, Any]:
 
         run_s = to_seconds((row or {}).get("run_sum") or doc.get("running_duration"))
         idle_s = to_seconds((row or {}).get("idle_sum") or doc.get("idle_duration"))
-        down_s = to_seconds((row or {}).get("down_sum") or doc.get("downtime_duration"))
+        mid = str(doc.get("machine_id") or "").strip()
+        pms_mins = unplanned_mins.get(name, 0.0)
+        if pms_mins <= 0 and mid:
+            pms_mins = unplanned_mins.get(mid, 0.0)
+        if pms_mins > 0:
+            down_s = pms_mins * 60.0
+        else:
+            down_s = to_seconds(
+                (row or {}).get("down_sum") or doc.get("downtime_duration")
+            )
         strokes = int(num((row or {}).get("stroke_sum")))
         planned = int(num(doc.get("planned_qty") or doc.get("target_qty")))
         shift_target = int(num(doc.get("shift_target") or planned))

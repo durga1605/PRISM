@@ -30,8 +30,8 @@
     "semantic_hash": "5ec7aaf8a6c9cccaf9ec6e2ae07a02e0"
   },
   "core/Callbapi.py": {
-    "mtime": 1785906056.5662162,
-    "ast_hash": "87a86c288a0d38bf45c4125bc4ef2944",
+    "mtime": 1785991881.6356404,
+    "ast_hash": "aebe93d3a38c13503764dfffa10bee1f",
     "semantic_hash": ""
   },
   "core/__init__.py": {
@@ -1820,8 +1820,8 @@
     "semantic_hash": "e5c45bebe64130a2482ac1070c75a742"
   },
   "core/static/internal/js/pressmachine/daily_dashboard.js": {
-    "mtime": 1785749189.642227,
-    "ast_hash": "d264ba352054741d33dee41b6117bd9f",
+    "mtime": 1785992162.0558536,
+    "ast_hash": "7a891e5944d4edbf97aead7280c26069",
     "semantic_hash": ""
   },
   "core/static/internal/js/pressmachine/dashboard.js": {
@@ -1980,8 +1980,8 @@
     "semantic_hash": ""
   },
   "core/views/furnace/dashboard.py": {
-    "mtime": 1785923069.9387574,
-    "ast_hash": "64a6ccbb1e52dc2fc38413f343f47c76",
+    "mtime": 1785923999.264794,
+    "ast_hash": "38ea91f11e5704b9f91572cbe2773577",
     "semantic_hash": ""
   },
   "core/views/furnace/furnace_part_spec.py": {
@@ -2000,8 +2000,8 @@
     "semantic_hash": "d60e8676d12ed3513b38bd6631c60a48"
   },
   "core/views/furnace/furnace_trend_dashboard.py": {
-    "mtime": 1785920549.015232,
-    "ast_hash": "fd85a36b93b0f049413e83ee7465b662",
+    "mtime": 1785923477.439556,
+    "ast_hash": "494f137a4833b60613ac6d8d8fb3af3c",
     "semantic_hash": ""
   },
   "core/views/furnace/loading_time_analysis.py": {
@@ -2110,13 +2110,13 @@
     "semantic_hash": ""
   },
   "core/views/pressmachine/daily_dashboard.py": {
-    "mtime": 1785749195.0283988,
-    "ast_hash": "54ca136dc17ebcb3532ac058406f6f76",
+    "mtime": 1785991833.1824136,
+    "ast_hash": "098698eb390be3a8c4c327f2abab9b27",
     "semantic_hash": ""
   },
   "core/views/pressmachine/dashboard.py": {
-    "mtime": 1785827186.2443287,
-    "ast_hash": "a250b2ffe8c9dd8c9fbd8525d6866cdf",
+    "mtime": 1785991441.21249,
+    "ast_hash": "619c21b63a6bf6e8274f20c6b127b650",
     "semantic_hash": ""
   },
   "core/views/pressmachine/firststage.py": {
@@ -2125,14 +2125,14 @@
     "semantic_hash": "36811672a6b58ff1dde47a3320666d25"
   },
   "core/views/pressmachine/machine_board.py": {
-    "mtime": 1785821039.530866,
-    "ast_hash": "d0f2ca79fcc86fa20efca4d7c186c463",
+    "mtime": 1785991547.8439834,
+    "ast_hash": "b5e211a6735d75c896feccb39eb745a1",
     "semantic_hash": ""
   },
   "core/views/pressmachine/report_dashboard.py": {
-    "mtime": 1784611801.8667114,
-    "ast_hash": "ca6f704250b6f5c6a379a9b52c964eda",
-    "semantic_hash": "ca6f704250b6f5c6a379a9b52c964eda"
+    "mtime": 1785991494.4484725,
+    "ast_hash": "95df6b11c941a3867d9afa1beffb4ffa",
+    "semantic_hash": ""
   },
   "core/views/pressmachine/reports.py": {
     "mtime": 1785828673.7729938,
@@ -3130,8 +3130,8 @@
     "semantic_hash": ""
   },
   "core/templates/pressmachine/daily_dashboard.html": {
-    "mtime": 1785749191.7326741,
-    "ast_hash": "aaf1f4d0d294025d4b9357c5575821ae",
+    "mtime": 1785992153.0890553,
+    "ast_hash": "f164fa887aa950b43bb57a352104c920",
     "semantic_hash": ""
   },
   "core/templates/pressmachine/dashboard.html": {

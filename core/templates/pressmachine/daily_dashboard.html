@@ -78,7 +78,16 @@
         <h2>Production Report for Single Day (<span class="dd-date-label">{{ display_date }}</span>)</h2>
         <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
       </header>
-      <p class="dd-sub">Total Production Quantity (<span id="dd-stroke-day-total">—</span>)</p>
+      <p class="dd-sub">Total Production Quantity (<span id="dd-prod-day-total">—</span>)</p>
+      <div id="chart-prod-day" class="dd-chart dd-chart--bar"></div>
+    </article>
+
+    <article class="dd-card">
+      <header class="dd-card-h">
+        <h2>Strokes Per Day (<span class="dd-date-label">{{ display_date }}</span>)</h2>
+        <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
+      </header>
+      <p class="dd-sub">Total Strokes (<span id="dd-stroke-day-total">—</span>)</p>
       <div id="chart-stroke-day" class="dd-chart dd-chart--bar"></div>
     </article>
 

@@ -412,15 +412,24 @@ def _build_dashboard_payload(db, f: dict[str, Any], plant_code: str) -> dict[str
     )
     dt_rows = list(db[DT_COL].aggregate(_pipeline_unplanned(f), allowDiskUse=True))
 
-    # Unplanned by machine
-    unplanned_by_machine: dict[str, float] = {}
+    # Unplanned by machine — lookup aliases (machine_id + process_name)
+    unplanned_lookup: dict[str, float] = {}
+    unplanned_by_label: dict[str, float] = {}
     reason_mins = {r: 0.0 for r in REASON_BUCKETS}
     trend_by_date: dict[str, float] = {}
+    total_unplanned = 0.0
 
     for row in dt_rows:
-        mid = str(row.get("machine_id") or "Unknown")
+        mid = str(row.get("machine_id") or "").strip()
+        pname = str(row.get("process_name") or "").strip()
         mins = float(row.get("minutes") or 0)
-        unplanned_by_machine[mid] = unplanned_by_machine.get(mid, 0) + mins
+        if mins <= 0:
+            continue
+        total_unplanned += mins
+        label = pname or mid or "Unknown"
+        unplanned_by_label[label] = unplanned_by_label.get(label, 0) + mins
+        for key in {mid, pname} - {""}:
+            unplanned_lookup[key] = unplanned_lookup.get(key, 0) + mins
         bucket = _bucket_reason(row.get("short_text"), row.get("code_group"))
         reason_mins[bucket] = reason_mins.get(bucket, 0) + mins
         dkey = str(row.get("date") or f["date_str"])
@@ -479,22 +488,32 @@ def _build_dashboard_payload(db, f: dict[str, Any], plant_code: str) -> dict[str
         mid = str(row.get("_id") or "")
         if not mid:
             continue
+        process = str(row.get("process") or "").strip()
+        unp = round(
+            unplanned_lookup.get(mid, 0)
+            or (unplanned_lookup.get(process, 0) if process else 0),
+            1,
+        )
+        # Prefer PMS_unplanneddowntime minutes for machine downtime
+        if unp > 0:
+            down_m = unp * 60.0
+        else:
+            down_m = _to_seconds(row.get("downtime_duration"))
+
         latest = {
             "work_type": row.get("work_type"),
             "work_end_time": row.get("work_end_time"),
             "running_duration": row.get("latest_running"),
             "idle_duration": row.get("latest_idle"),
-            "downtime_duration": row.get("latest_down"),
+            "downtime_duration": down_m if unp > 0 else row.get("latest_down"),
         }
         status = _infer_status(latest)
         status_counts[status] = status_counts.get(status, 0) + 1
 
         run_m = _to_seconds(row.get("running_duration"))
         idle_m = _to_seconds(row.get("idle_duration"))
-        down_m = _to_seconds(row.get("downtime_duration"))
         strokes = int(row.get("stroke_count") or 0)
         rejects = int(row.get("rejected_count") or 0)
-        unp = round(unplanned_by_machine.get(mid, 0), 1)
         denom = run_m + idle_m + down_m
         eff = round((run_m / denom) * 100, 1) if denom > 0 else 0.0
 
@@ -536,7 +555,7 @@ def _build_dashboard_payload(db, f: dict[str, Any], plant_code: str) -> dict[str
     ranking.sort(key=lambda x: (-x["efficiency"], -x["stroke_count"]))
 
     active = len(summary)
-    total_unplanned = round(sum(unplanned_by_machine.values()), 1)
+    total_unplanned = round(total_unplanned, 1)
 
     kpis = {
         "active_machines": active,
@@ -610,8 +629,8 @@ def _build_dashboard_payload(db, f: dict[str, Any], plant_code: str) -> dict[str
             "data": [round(reason_mins.get(r, 0), 1) for r in REASON_BUCKETS],
         },
         "downtime_by_machine": {
-            "categories": list(unplanned_by_machine.keys()),
-            "data": [round(v, 1) for v in unplanned_by_machine.values()],
+            "categories": list(unplanned_by_label.keys()),
+            "data": [round(v, 1) for v in unplanned_by_label.values()],
         },
         "downtime_trend": downtime_trend,
         "recent_work_orders": recent,

@@ -142,6 +142,8 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
         )
         for item in doc.get("unplanned_downtime") or []:
             mins = num(item.get("minutes"))
+            if mins <= 0:
+                continue
             reason = (
                 item.get("short_text")
                 or item.get("code_group")
@@ -154,17 +156,18 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
             reason_by_day[day][reason] += mins
             all_reasons.add(reason)
 
-    # Prefer unplanned for downtime comparison when present
+    # Prefer PMS_unplanneddowntime for day downtime comparison
     for day, mins in unplanned_by_day.items():
         if mins > 0:
             down_by_day[day] = mins
 
-    # Fallback: WO downtime by operator_id when unplanned empty
+    # Fallback: WO downtime by operator when PMS empty
     if not emp_by_op:
         for row in wo_rows:
             op = str(row.get("operator_id") or "").strip() or "Unknown"
             emp_by_op[op] += to_seconds(row.get("downtime_duration")) / 60.0
 
+    # If no PMS days, keep WO down_by_day (already filled)
     prod_days = sorted(prod_by_day.keys(), reverse=True)
     prod_vals = [int(round(prod_by_day[d])) for d in prod_days]
     prod_total = sum(prod_vals)

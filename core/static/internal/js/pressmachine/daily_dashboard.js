@@ -221,16 +221,31 @@
     );
   }
 
-  function renderStrokeDay(data) {
-    document.getElementById("dd-stroke-day-total").textContent = Number(
-      data.total || 0,
-    ).toLocaleString();
-    renderBar("chart-stroke-day", "strokeDay", data.categories, data.values, {
+  function renderProductionDay(data) {
+    const totalEl = document.getElementById("dd-prod-day-total");
+    if (totalEl) {
+      totalEl.textContent = Number(data.total || 0).toLocaleString();
+    }
+    renderBar("chart-prod-day", "prodDay", data.categories, data.values, {
       seriesName: "Production",
       color: "#3b82f6",
       xTitle: "Machines",
       yTitle: "COUNT",
       emptyMsg: "No machines in work_order_entry",
+      minPointLength: 0,
+    });
+  }
+
+  function renderStrokeDay(data) {
+    document.getElementById("dd-stroke-day-total").textContent = Number(
+      data.total || 0,
+    ).toLocaleString();
+    renderBar("chart-stroke-day", "strokeDay", data.categories, data.values, {
+      seriesName: "Strokes",
+      color: "#0ea5e9",
+      xTitle: "Machines",
+      yTitle: "STROKES",
+      emptyMsg: "No stroke data in work_order_entry",
       minPointLength: 0,
     });
   }
@@ -476,7 +491,8 @@
     setDateLabels(data.date || meta.dataset.displayDate);
     renderActivity(data.activity || {});
     renderMachinePerf(data.machine_performance || {});
-    renderStrokeDay(data.stroke_day || {});
+    renderProductionDay(data.stroke_day || {});
+    renderStrokeDay(data.strokes_per_day || data.stroke_day || {});
     renderStrokeHour(data.stroke_per_hour || {});
     renderStrokeMinute(data.stroke_per_minute || {});
     renderMachineDowntime(data.machine_downtime || {});

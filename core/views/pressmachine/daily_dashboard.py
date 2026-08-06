@@ -12,9 +12,15 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (WO_COL, naive_bounds, num,
-                                              production_day, shift_window,
-                                              to_seconds, wo_time_match)
+from core.views.pressmachine.wo_utils import (
+    WO_COL,
+    naive_bounds,
+    num,
+    production_day,
+    shift_window,
+    to_seconds,
+    wo_time_match,
+)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DT_COL = "PMS_unplanneddowntime"
@@ -77,7 +83,12 @@ def _load_machine_registry(db) -> list[dict[str, Any]]:
                 }
             }
         },
-        {"$group": {"_id": "$machine_name"}},
+        {
+            "$group": {
+                "_id": "$machine_name",
+                "ids": {"$addToSet": "$machine_id"},
+            }
+        },
         {"$sort": {"_id": 1}},
     ]
     registry: list[dict[str, Any]] = []
@@ -87,11 +98,16 @@ def _load_machine_registry(db) -> list[dict[str, Any]]:
         if not name or name in seen:
             continue
         seen.add(name)
+        aliases = {name}
+        for raw_id in row.get("ids") or []:
+            mid = str(raw_id or "").strip()
+            if mid and mid not in ("-", "None"):
+                aliases.add(mid)
         registry.append(
             {
                 "key": name,
                 "label": name,
-                "aliases": {name},
+                "aliases": aliases,
             }
         )
     return registry
@@ -297,10 +313,22 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
     total_unplanned_mins = 0.0
 
     for doc in dt_docs:
-        mid_raw = str(doc.get("machine_id") or doc.get("process_name") or "—").strip()
         mid, _ = _match_machine_key(
-            {"machine_id": mid_raw, "machine_name": mid_raw}, registry
+            {
+                "machine_id": str(doc.get("machine_id") or "").strip(),
+                "machine_name": str(
+                    doc.get("process_name") or doc.get("machine_name") or ""
+                ).strip(),
+            },
+            registry,
         )
+        if not mid:
+            mid = str(
+                doc.get("process_name")
+                or doc.get("machine_name")
+                or doc.get("machine_id")
+                or "—"
+            ).strip()
         emp = str(
             doc.get("employee_name") or doc.get("operator_id") or "Unknown"
         ).strip()
@@ -318,8 +346,12 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
             dt_by_employee[emp][reason] += mins
             total_unplanned_mins += mins
 
-    # Prefer WO downtime seconds if unplanned empty
-    if total_unplanned_mins <= 0 and total_down > 0:
+    # Prefer PMS unplanned minutes for machine down; fallback WO seconds
+    if total_unplanned_mins > 0:
+        for m in machine_rows:
+            m["down"] = dt_by_machine.get(m["key"], 0.0) * 60.0
+        total_down = total_unplanned_mins * 60.0
+    elif total_down > 0:
         total_unplanned_mins = total_down / 60.0
 
     machine_items = machine_rows
@@ -373,7 +405,7 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
             },
         }
 
-    # Machine downtime bars (minutes) — all master machines
+    # Machine downtime bars (minutes) — PMS_unplanneddowntime
     mdt_cats = [m["label"] for m in machine_items]
     mdt_vals = []
     for m in machine_items:
@@ -449,6 +481,12 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
             ),
         },
         "machine_performance": perf,
+        # Machine-wise strokes for selected day (work_order_entry.stroke_count)
+        "strokes_per_day": {
+            "total": prod_total,
+            "categories": prod_cats,
+            "values": prod_vals,
+        },
         "stroke_day": {
             "total": prod_total,
             "categories": prod_cats,
