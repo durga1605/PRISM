@@ -12,20 +12,16 @@ from django.conf import settings
 from django.core.cache import cache
 from requests.auth import HTTPBasicAuth
 
-from core.mbd_cycle_utils import (
-    finalize_mbd_cycle_time,
-    mbd_aggregate_cycle_time_seconds,
-    mbd_station_index_from_tag,
-    mbd_value_to_seconds,
-)
+from core.mbd_cycle_utils import (finalize_mbd_cycle_time,
+                                  mbd_aggregate_cycle_time_seconds,
+                                  mbd_station_index_from_tag,
+                                  mbd_value_to_seconds)
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
-from core.views.machinedashboard import (
-    calculate_bulk_oee_metrics_day,
-    get_daily_planned_qty_map,
-    get_machine_data_map,
-    get_planned_actual_qty_map,
-)
+from core.views.machinedashboard import (calculate_bulk_oee_metrics_day,
+                                         get_daily_planned_qty_map,
+                                         get_machine_data_map,
+                                         get_planned_actual_qty_map)
 
 
 def get_8am_shift_window_wip(selected_date):
@@ -49,36 +45,33 @@ def get_8am_shift_window_wip(selected_date):
 
 
 def get_shift_from_ist_time(current_dt: datetime):
-    """Return shift name and business date for an IST datetime."""
+    """
+    Return shift name and business date for an IST datetime.
+
+    Shift 1: 08:00–16:30 (business date = calendar date)
+    Shift 2: 16:30–01:00 (after midnight still prior calendar business date)
+    Shift 3: 01:00–08:00 (business date = prior calendar day; day is 08:00–08:00)
+    """
     current_time = current_dt.time()
+    calendar_day = current_dt.date()
 
-    # Define shift timings
-    shift_1_start = dtime(7, 55)  # 8:00 AM
-    shift_1_end = dtime(16, 30)  # 4:30 PM
+    # Shift 1: 08:00 – 16:30
+    if dtime(8, 0) <= current_time < dtime(16, 30):
+        return "Shift 1", calendar_day
 
-    shift_2_start = dtime(16, 30)  # 4:30 PM
-    shift_2_end = dtime(00, 55)  # 1:00 AM
+    # Shift 2: 16:30 – 24:00
+    if current_time >= dtime(16, 30):
+        return "Shift 2", calendar_day
 
-    shift_3_start = dtime(23, 59)  # 1:00 AM
-    shift_3_end = dtime(7, 55)  # 8:00 AM
+    # Shift 2 tail: 00:00 – 01:00 (belongs to yesterday's Shift 2 / business day)
+    if current_time < dtime(1, 0):
+        return "Shift 2", calendar_day - timedelta(days=1)
 
-    # Check which shift
-    if shift_1_start <= current_time < shift_1_end:
-        return "Shift 1", current_dt.date()
+    # Shift 3: 01:00 – 08:00 (belongs to business day that started yesterday 08:00)
+    if dtime(1, 0) <= current_time < dtime(8, 0):
+        return "Shift 3", calendar_day - timedelta(days=1)
 
-    elif shift_2_start <= current_time < shift_2_end:
-        # For Shift 2, if time is after midnight, use next day's date
-        if current_time >= dtime(0, 0):  # After midnight (00:00)
-            next_day = current_dt.date() + timedelta(days=1)
-            return "Shift 2", next_day
-        else:
-            return "Shift 2", current_dt.date()
-
-    elif shift_3_start <= current_time < shift_3_end:
-        return "Shift 3", current_dt.date()
-
-    else:
-        return "Unknown", current_dt.date()
+    return "Unknown", calendar_day
 
 
 def calculate_bulk_oee_metrics(
@@ -560,12 +553,8 @@ def save_shiftwise_oee(self, shift=None):
     # If shift is provided, use it; otherwise auto-detect
     if shift:
         current_shift = shift
-        # Shift 2 save at 01:05 belongs to calendar day that started at 16:30
-        if (
-            shift == "Shift 2"
-            and now.time() >= dtime(0, 0)
-            and now.time() < dtime(7, 0)
-        ):
+        # Overnight saves (before 08:00) belong to previous business day (08:00–08:00)
+        if current_shift in ("Shift 2", "Shift 3") and now.time() < dtime(8, 0):
             today_date = (now - timedelta(days=1)).date()
         else:
             today_date = now.date()
@@ -583,9 +572,10 @@ def save_shiftwise_oee(self, shift=None):
         try:
             db = get_db_connection_machine(plant_code)
 
-            # Set shift start and end times based on the shift
+            # Exact shift windows (IST):
+            # Shift 1: 08:00–16:30 | Shift 2: 16:30–01:00 | Shift 3: 01:00–08:00
             if current_shift == "Shift 1":
-                start_ist = datetime.combine(today_date, dtime(7, 55, 0), tzinfo=ist)
+                start_ist = datetime.combine(today_date, dtime(8, 0, 0), tzinfo=ist)
                 end_ist = datetime.combine(today_date, dtime(16, 30, 0), tzinfo=ist)
                 start_date_obj = start_ist.astimezone(timezone.utc)
                 end_date_obj = end_ist.astimezone(timezone.utc)
@@ -594,15 +584,20 @@ def save_shiftwise_oee(self, shift=None):
             elif current_shift == "Shift 2":
                 start_ist = datetime.combine(today_date, dtime(16, 30, 0), tzinfo=ist)
                 end_ist = datetime.combine(
-                    today_date + timedelta(days=1), dtime(0, 55, 0), tzinfo=ist
+                    today_date + timedelta(days=1), dtime(1, 0, 0), tzinfo=ist
                 )
                 start_date_obj = start_ist.astimezone(timezone.utc)
                 end_date_obj = end_ist.astimezone(timezone.utc)
                 total_time_minutes = (end_ist - start_ist).total_seconds() / 60
 
             elif current_shift == "Shift 3":
-                start_ist = datetime.combine(today_date, dtime(1, 0, 0), tzinfo=ist)
-                end_ist = datetime.combine(today_date, dtime(7, 55, 0), tzinfo=ist)
+                # Early morning after business_date (e.g. business 21st → 01:00–08:00 on 22nd)
+                start_ist = datetime.combine(
+                    today_date + timedelta(days=1), dtime(1, 0, 0), tzinfo=ist
+                )
+                end_ist = datetime.combine(
+                    today_date + timedelta(days=1), dtime(8, 0, 0), tzinfo=ist
+                )
                 start_date_obj = start_ist.astimezone(timezone.utc)
                 end_date_obj = end_ist.astimezone(timezone.utc)
                 total_time_minutes = (end_ist - start_ist).total_seconds() / 60

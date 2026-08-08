@@ -163,41 +163,42 @@ CACHES = {
 }
 
 CRONJOBS = [
-    # Shift 1 - 4:25 PM IST -> 10:55 UTC
+    # Shift 1 - 4:25 PM IST (08:00–16:30 window) -> 10:55 UTC
     (
         "55 10 * * *",
         "django.core.management.call_command",
         ["save_shiftwise_oee", "--shift=Shift 1"],
     ),
-    # Shift 2 - 12:55 AM IST -> 7:25 PM UTC (previous evening)
+    # Shift 2 - 12:55 AM IST (16:30–01:00 window) -> 19:25 UTC (previous evening)
     (
         "25 19 * * *",
         "django.core.management.call_command",
         ["save_shiftwise_oee", "--shift=Shift 2"],
     ),
-    # Shift 3 - 7:55 AM IST -> 2:25 AM UTC
+    # Shift 3 - 7:55 AM IST (01:00–08:00 window) -> 2:25 UTC
     (
         "25 2 * * *",
         "django.core.management.call_command",
         ["save_shiftwise_oee", "--shift=Shift 3"],
     ),
-    # WIP Daily - 7:57 AM IST -> 2:27 AM UTC
+    # WIP Daily - 7:57 AM IST -> 2:27 UTC
     (
         "27 2 * * *",
         "django.core.management.call_command",
         ["save_wip_daily"],
     ),
-    # Daywise OEE Night - 7:55 AM IST -> 2:25 AM UTC
+    # Daywise OEE Day - 11:55 PM IST (08:00–23:55) -> 18:25 UTC
     (
-        "25 2 * * *",
-        "django.core.management.call_command",
-        ["save_daywise_oee_night"],
-    ),
-    # Daywise OEE - 11:55 AM IST -> 6:25 AM UTC
-    (
-        "25 6 * * *",
+        "25 18 * * *",
         "django.core.management.call_command",
         ["save_daywise_oee"],
+    ),
+    # Daywise OEE Night + Full - 7:56 AM IST (after Shift 3 at 7:55) -> 2:26 UTC
+    # Full merges day+night (or shiftwise 1+2+3); avoids Shift-3-only counters.
+    (
+        "26 2 * * *",
+        "django.core.management.call_command",
+        ["save_daywise_oee_night"],
     ),
     # Tool Calibration Due Soon - 6:00 AM IST -> 12:30 AM UTC
     (

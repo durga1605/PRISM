@@ -158,7 +158,11 @@
       (m.work_order || "—") +
       "</span></div>" +
       '<div class="mb-row"><i class="fas fa-layer-group"></i><span>' +
-      qtyLine(m.total_qty, m.total_target, "Total Quantity") +
+      qtyLine(m.total_qty, m.total_target, "Production Count") +
+      "</span></div>" +
+      '<div class="mb-row"><i class="fas fa-bolt"></i><span>' +
+      (Number(m.stroke_count) || 0) +
+      " - Stroke Count" +
       "</span></div>" +
       '<div class="mb-row"><i class="fas fa-tachometer-alt"></i><span>' +
       qtyLine(m.shift_qty, m.shift_target, "Shift Quantity") +

@@ -1,6 +1,7 @@
 """Celery tasks for OEE, WIP daily saves, and mail jobs."""
 
 import traceback
+from collections import defaultdict
 from datetime import date, datetime
 from datetime import time as dtime
 from datetime import timedelta
@@ -66,14 +67,14 @@ def get_daywise_segments(business_day):
     """
     All segments share the same business_date label (e.g. 21st):
     day:   08:00–23:55 on calendar business_day
-    night: 00:00–07:55 on calendar business_day+1 (still stored under business_day)
+    night: 00:00–08:00 on calendar business_day+1 (still stored under business_day)
     full:  08:00 business_day → 08:00 next day (via get_shift_window_8am_ist)
     """
     day_start = datetime.combine(business_day, dtime(8, 0), tzinfo=IST)
-    day_end = datetime.combine(business_day, dtime(23, 56), tzinfo=IST)
+    day_end = datetime.combine(business_day, dtime(23, 55), tzinfo=IST)
     next_day = business_day + timedelta(days=1)
     night_start = datetime.combine(next_day, dtime(0, 0), tzinfo=IST)
-    night_end = datetime.combine(next_day, dtime(7, 56), tzinfo=IST)
+    night_end = datetime.combine(next_day, dtime(8, 0), tzinfo=IST)
     return [
         {
             "segment": "day",
@@ -111,7 +112,6 @@ def merge_daywise_oee_records(records):
     Merge day + night segment rows into one daily row per machine for the report UI.
     Legacy rows without segment pass through unchanged.
     """
-    from collections import defaultdict
 
     legacy = []
     grouped = defaultdict(list)
@@ -233,29 +233,147 @@ def _save_daywise_full_summary(
     plan_date_str,
 ):
     """
-    One row per machine for full 08:00–08:00 IST (matches machine dashboard).
-    Used by OEE daily report instead of summing day+night segment counts.
+    One row per machine for full 08:00–08:00 IST.
+
+    Prefer merging day + night segments (avoids live counters that only hold
+    Shift 3 after morning reset). Fall back to direct 08:00–08:00 calc.
     """
     start_ist, end_ist, start_utc, end_utc = get_shift_window_8am_ist(business_day)
     total_minutes = int((end_ist - start_ist).total_seconds() / 60)
 
+    # --- Primary: merge day + night when both segments exist ---
+    handled = set()
+    for machine in all_machines:
+        day_doc = day_collection.find_one(
+            {
+                "machine": machine,
+                "business_date": plan_date_str,
+                "segment": "day",
+            }
+        )
+        night_doc = day_collection.find_one(
+            {
+                "machine": machine,
+                "business_date": plan_date_str,
+                "segment": "night",
+            }
+        )
+        # Need both halves of the 08:00–08:00 day; night-only ≈ Shift 3
+        if not (day_doc and night_doc):
+            continue
+
+        parts = [day_doc, night_doc]
+        total_parts = sum(int(p.get("total_parts") or 0) for p in parts)
+        downtime = sum(float(p.get("downtime") or 0) for p in parts)
+        planned_qty = max(int(p.get("planned") or 0) for p in parts)
+        if planned_qty <= 0:
+            planned_qty = int(daily_planned_map.get(machine) or 0)
+        runtime_minutes = sum(float(p.get("runtime_minutes") or 0) for p in parts)
+
+        def _wavg(field, _parts=parts, _runtime=runtime_minutes):
+            if _runtime <= 0:
+                best = max(
+                    _parts,
+                    key=lambda p: (
+                        int(p.get("total_parts") or 0),
+                        float(p.get(field) or 0),
+                    ),
+                )
+                return round(float(best.get(field) or 0), 2)
+            return round(
+                sum(
+                    float(p.get(field) or 0) * float(p.get("runtime_minutes") or 0)
+                    for p in _parts
+                )
+                / _runtime,
+                2,
+            )
+
+        availability = _wavg("availability")
+        performance = _wavg("performance")
+        quality = _wavg("quality")
+        overall_oee = round((availability * performance * quality) / 10000, 2)
+
+        day_doc_out = {
+            "machine": machine,
+            "date": business_date,
+            "business_date": plan_date_str,
+            "segment": DAYWISE_SEGMENT_FULL,
+            "availability": availability,
+            "performance": performance,
+            "quality": quality,
+            "overall_oee": overall_oee,
+            "total_parts": total_parts,
+            "planned": planned_qty,
+            "actual": total_parts,
+            "downtime": downtime,
+            "runtime_minutes": round(runtime_minutes, 2),
+            "cycle_time_minutes": day_doc.get("cycle_time_minutes"),
+            "cycle_time_seconds": day_doc.get("cycle_time_seconds"),
+            "data_source": "day+night",
+            "business_start": start_ist,
+            "business_end": end_ist,
+            "created_at": datetime.now(IST),
+        }
+        day_collection.update_one(
+            {
+                "machine": machine,
+                "business_date": plan_date_str,
+                "segment": DAYWISE_SEGMENT_FULL,
+            },
+            {"$set": day_doc_out},
+            upsert=True,
+        )
+        handled.add(machine)
+
+    if handled:
+        print(
+            f"_save_daywise_full_summary: merged day+night for "
+            f"{len(handled)} machines (plant {plant_code})"
+        )
+
+    remaining = [m for m in all_machines if m not in handled]
+    if not remaining:
+        return
+
+    # --- Fallback: shiftwise sum and/or direct 08:00–08:00 calc ---
     oee_results = calculate_bulk_oee_metrics_day(
         db=db,
-        machines=all_machines,
+        machines=remaining,
         start_date_obj=start_utc,
         end_date_obj=end_utc,
         total_time_minutes=total_minutes,
         trace_collection=trace_col,
         allow_api_fallback=True,
-        use_window_runtime=False,
+        use_window_runtime=True,
         plant_code=plant_code,
     )
+
+    # Prefer shiftwise sum (Shift 1+2+3) over live counters that may only hold Shift 3
+    shiftwise_by_machine = {}
+    shift_date_midnight = datetime.combine(business_day, dtime(0, 0), tzinfo=IST)
+    for sdoc in db["PMS_shiftwise_oee"].find(
+        {
+            "date": shift_date_midnight,
+            "shift": {"$in": ["Shift 1", "Shift 2", "Shift 3"]},
+            "machine": {"$in": remaining},
+        }
+    ):
+        m = sdoc.get("machine")
+        if not m:
+            continue
+        bucket = shiftwise_by_machine.setdefault(
+            m, {"total_parts": 0, "downtime": 0.0, "rows": []}
+        )
+        bucket["total_parts"] += int(sdoc.get("total_parts") or 0)
+        bucket["downtime"] += float(sdoc.get("downtime") or 0)
+        bucket["rows"].append(sdoc)
 
     total_by_machine = {r["machine"]: r.get("total_count", 0) for r in oee_results}
     pa_map = (
         get_planned_actual_qty_map(
             db,
-            all_machines,
+            remaining,
             start_utc,
             end_utc,
             plan_date_str,
@@ -279,15 +397,47 @@ def _save_daywise_full_summary(
         planned_qty = int(daily_planned_map.get(machine) or 0)
         if planned_qty <= 0:
             planned_qty = int(pa.get("planned") or 0)
-        actual_qty = int(result.get("total_count") or 0)
-        if actual_qty <= 0:
-            actual_qty = int(pa.get("actual") or 0)
+
+        sw = shiftwise_by_machine.get(machine)
+        if sw and sw["total_parts"] > 0:
+            actual_qty = sw["total_parts"]
+            downtime = sw["downtime"]
+            rows = sw["rows"]
+            sw_runtime = sum(float(r.get("total_parts") or 0) for r in rows) or 1.0
+
+            def _sw_wavg(field, _rows=rows, _rt=sw_runtime):
+                return round(
+                    sum(
+                        float(r.get(field) or 0) * float(r.get("total_parts") or 0)
+                        for r in _rows
+                    )
+                    / _rt,
+                    2,
+                )
+
+            availability = _sw_wavg("availability")
+            performance = _sw_wavg("performance")
+            quality = _sw_wavg("quality")
+            overall_oee = round((availability * performance * quality) / 10000, 2)
+            data_source = "shiftwise_sum"
+            runtime_minutes = round(result.get("runtime_minutes", 0), 2)
+        else:
+            actual_qty = int(result.get("total_count") or 0)
+            if actual_qty <= 0:
+                actual_qty = int(pa.get("actual") or 0)
+            downtime = result["unplanned_downtime"]
+            availability = result["availability"]
+            performance = result["performance"]
+            quality = result["quality"]
+            overall_oee = result["overall_oee"]
+            data_source = result.get("data_source", "No Data")
+            runtime_minutes = round(result.get("runtime_minutes", 0), 2)
 
         if (
             not result.get("has_data")
             and actual_qty == 0
             and planned_qty == 0
-            and not result.get("unplanned_downtime")
+            and not downtime
         ):
             continue
 
@@ -296,18 +446,18 @@ def _save_daywise_full_summary(
             "date": business_date,
             "business_date": plan_date_str,
             "segment": DAYWISE_SEGMENT_FULL,
-            "availability": result["availability"],
-            "performance": result["performance"],
-            "quality": result["quality"],
-            "overall_oee": result["overall_oee"],
+            "availability": availability,
+            "performance": performance,
+            "quality": quality,
+            "overall_oee": overall_oee,
             "total_parts": actual_qty,
             "planned": planned_qty,
             "actual": actual_qty,
-            "downtime": result["unplanned_downtime"],
-            "runtime_minutes": round(result.get("runtime_minutes", 0), 2),
+            "downtime": downtime,
+            "runtime_minutes": runtime_minutes,
             "cycle_time_minutes": result["cycle_time_minutes"],
             "cycle_time_seconds": result["cycle_time_seconds"],
-            "data_source": result.get("data_source", "No Data"),
+            "data_source": data_source,
             "business_start": start_ist,
             "business_end": end_ist,
             "created_at": datetime.now(IST),
@@ -328,8 +478,8 @@ def run_daywise_oee(segments=None, business_date_override=None):
     """
     Save daywise OEE per IST segment (stored separately; merged on report read).
       day:   08:00-23:55 — cron 23:55
-      night: 00:00-07:55 — cron 07:55
-      full:  08:00-08:00 — written for OEE daily report (matches machine dashboard)
+      night: 00:00-08:00 — cron 07:55
+      full:  08:00-08:00 — written after night (or day+night backfill)
     """
     if business_date_override is not None:
         ov = business_date_override
@@ -359,10 +509,13 @@ def run_daywise_oee(segments=None, business_date_override=None):
     business_date_label = get_daywise_date_label(business_day)
     all_segments = get_daywise_segments(business_day)
     segments_list = [s for s in all_segments if s["segment"] in segments_to_run]
+    # Full 08:00–08:00 only after night completes (or day+night backfill)
+    save_full = "night" in segments_to_run
 
     print(
         f"Daywise OEE business_day={business_day}, "
-        f"segments={[s['segment'] for s in segments_list]}"
+        f"segments={[s['segment'] for s in segments_list]}, "
+        f"save_full={save_full}"
     )
 
     for plant_code in settings.PLANT_CODES:
@@ -502,21 +655,22 @@ def run_daywise_oee(segments=None, business_date_override=None):
                         upsert=True,
                     )
 
-            # Full 08:00-08:00 row for OEE daily report (matches machine dashboard)
-            _save_daywise_full_summary(
-                db,
-                plant_code,
-                business_day,
-                all_machines,
-                business_date,
-                day_collection,
-                daily_planned_map,
-                trace_col,
-                plan_date_str,
-            )
-            print(
-                f"  ✔ Full-day summary (08:00–08:00 IST) saved for plant {plant_code}"
-            )
+            # Full 08:00-08:00 only after night (complete production day)
+            if save_full:
+                _save_daywise_full_summary(
+                    db,
+                    plant_code,
+                    business_day,
+                    all_machines,
+                    business_date,
+                    day_collection,
+                    daily_planned_map,
+                    trace_col,
+                    plan_date_str,
+                )
+                print(
+                    f"  ✔ Full-day summary (08:00–08:00 IST) saved for plant {plant_code}"
+                )
 
             print(
                 f"✔ Daywise OEE saved for plant {plant_code} "
@@ -530,21 +684,21 @@ def run_daywise_oee(segments=None, business_date_override=None):
 
 @shared_task(name="daywise_oee_day")
 def save_daywise_oee_day():
-    """Day segment + full 08:00-08:00 summary — schedule 23:55."""
+    """Day segment 08:00-23:55 IST — schedule 23:55. Full saved later with night."""
     run_daywise_oee(segments=["day"])
-    return "Daywise OEE (day segment + full summary) saved successfully"
+    return "Daywise OEE (day segment) saved successfully"
 
 
 @shared_task(name="daywise_oee_night")
 def save_daywise_oee_night():
-    """Night segment 00:00-07:55 IST — schedule 07:55."""
+    """Night segment 00:00-08:00 IST + full 08:00-08:00 — schedule 07:55."""
     run_daywise_oee(segments=["night"])
-    return "Daywise OEE (night segment) saved successfully"
+    return "Daywise OEE (night segment + full summary) saved successfully"
 
 
 @shared_task(name="daywise_oee")
 def save_daywise_oee():
-    """Save both segments (manual / backfill)."""
+    """Save both segments + full (manual / backfill)."""
     run_daywise_oee()
     return "Daywise OEE saved successfully"
 

@@ -282,7 +282,7 @@ document.addEventListener("DOMContentLoaded", function () {
           const no = wo.workorder_no || wo.work_order || "-";
           const part = wo.part_no || wo.op_oldmaterial || "-";
           const qty = wo.wo_qty || wo.woqty || "-";
-          return `${no} - ${part} - ${qty}`;
+          return `${no} / ${part} / ${qty}`;
         }
         return String(wo || "");
       })

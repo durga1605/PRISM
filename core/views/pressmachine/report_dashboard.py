@@ -98,6 +98,7 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
                 "timestamp": 1,
                 "work_start_time": 1,
                 "stroke_count": 1,
+                "work_order_count": 1,
                 "downtime_duration": 1,
                 "running_duration": 1,
                 "idle_duration": 1,
@@ -109,13 +110,15 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
     )
 
     prod_by_day: dict[str, float] = defaultdict(float)
+    stroke_by_day: dict[str, float] = defaultdict(float)
     down_by_day: dict[str, float] = defaultdict(float)  # minutes
 
     for row in wo_rows:
         day = _day_key(row.get("work_start_time") or row.get("timestamp"))
         if not day:
             continue
-        prod_by_day[day] += num(row.get("stroke_count"))
+        prod_by_day[day] += num(row.get("work_order_count"))
+        stroke_by_day[day] += num(row.get("stroke_count"))
         down_by_day[day] += to_seconds(row.get("downtime_duration")) / 60.0
 
     # Unplanned downtime collection (date field YYYY-MM-DD)
@@ -172,6 +175,10 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
     prod_vals = [int(round(prod_by_day[d])) for d in prod_days]
     prod_total = sum(prod_vals)
 
+    stroke_days = sorted(stroke_by_day.keys(), reverse=True)
+    stroke_vals = [int(round(stroke_by_day[d])) for d in stroke_days]
+    stroke_total = sum(stroke_vals)
+
     down_days = sorted(down_by_day.keys(), reverse=True)
     down_vals = [int(round(down_by_day[d])) for d in down_days]
     down_labels = [_fmt_hm_from_mins(v) for v in down_vals]
@@ -206,6 +213,11 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
             "total": prod_total,
             "categories": prod_days,
             "values": prod_vals,
+        },
+        "strokes_per_day": {
+            "total": stroke_total,
+            "categories": stroke_days,
+            "values": stroke_vals,
         },
         "downtime_comparison": {
             "total_label": down_total,

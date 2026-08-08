@@ -9,7 +9,7 @@ class Command(BaseCommand):
     """Save night (00:00–07:55 IST) OEE segment and full summary."""
 
     help = (
-        "Save night segment (00:00-07:55 IST) and full 08:00-08:00 summary for the report. "
+        "Save night segment (00:00-08:00 IST) and full 08:00-08:00 summary. "
         "Schedule at 07:55 IST."
     )
 

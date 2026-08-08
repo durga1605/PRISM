@@ -226,6 +226,7 @@ def add_ui_fields_to_rows(rows, session_empno):
         if not sap_date:
             sap_date = datetime.now().strftime("%d.%m.%Y")
 
+        doc["DATE"] = sap_date
         default_qtu = "OK"
         if safe_int(doc.get("rework_count")) > 0:
             default_qtu = "REWORK"
@@ -251,8 +252,12 @@ def add_ui_fields_to_rows(rows, session_empno):
                 value = str(safe_int(doc.get("wo_qty") or doc.get("work_order_count")))
                 editable = False
             elif sap_name == "DATE":
-                value = sap_today_date_str()
+                value = doc.get("DATE") or sap_today_date_str()
                 editable = False
+            elif sap_name == "LOCATION":
+                # Default location to 2000 regardless of DB value; still editable when not approved
+                value = "2000"
+                editable = not is_approved
             elif sap_name == "WONO" and not value:
                 value = str(doc.get("work_order") or "")
                 editable = not is_approved
@@ -319,6 +324,7 @@ def read_sap_fields_from_post(request):
     if not sap.get("CFLAG"):
         sap["CFLAG"] = "S"
     apply_sap_core_defaults(sap)
+    sap["DATE"] = sap_today_date_str()
 
     qtu = (sap.get("QTU") or "").strip().upper()
     sap["QTU"] = qtu
@@ -1721,6 +1727,10 @@ def approve_workorder(request):
             )
 
         sap_payload = {k: v for k, v in sap_input.items() if not str(k).startswith("_")}
+        # Ensure SAP gets today's date and CFLAG='S' for posting
+        sap_payload["DATE"] = sap_today_date_str()
+        sap_payload["CFLAG"] = (sap_payload.get("CFLAG") or "").strip() or "S"
+        logger.info("Quality feeder approve sap_payload: %s", sap_payload)
 
         # Step 0 — resolve storage location before any SAP write
         _result, status, error_msg, _woqty, material_list = fetch_process_details(
@@ -1790,6 +1800,7 @@ def approve_workorder(request):
 
         # Step 1 — quality disposition
         quality_result = post_to_sap_quality_feeder_ot(sap_payload)
+        logger.info("Quality feeder SAP result: %s", quality_result)
         if not quality_result.get("status"):
             return JsonResponse(
                 {
@@ -1814,6 +1825,7 @@ def approve_workorder(request):
             material_record=material_record,
             storage_location=storage_location,
         )
+        logger.info("PRODENT result: %s", prodent_result)
         if not prodent_result.get("status"):
             log_traceability(
                 request=request,

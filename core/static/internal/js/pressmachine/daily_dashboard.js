@@ -227,11 +227,11 @@
       totalEl.textContent = Number(data.total || 0).toLocaleString();
     }
     renderBar("chart-prod-day", "prodDay", data.categories, data.values, {
-      seriesName: "Production",
+      seriesName: "Production Count",
       color: "#3b82f6",
       xTitle: "Machines",
-      yTitle: "COUNT",
-      emptyMsg: "No machines in work_order_entry",
+      yTitle: "PRODUCTION COUNT",
+      emptyMsg: "No work_order_count in work_order_entry",
       minPointLength: 0,
     });
   }
@@ -241,11 +241,11 @@
       data.total || 0,
     ).toLocaleString();
     renderBar("chart-stroke-day", "strokeDay", data.categories, data.values, {
-      seriesName: "Strokes",
+      seriesName: "Stroke Count",
       color: "#0ea5e9",
       xTitle: "Machines",
-      yTitle: "STROKES",
-      emptyMsg: "No stroke data in work_order_entry",
+      yTitle: "STROKE COUNT",
+      emptyMsg: "No stroke_count in work_order_entry",
       minPointLength: 0,
     });
   }
@@ -258,7 +258,7 @@
       seriesName: "Stroke Count",
       color: "#3b82f6",
       xTitle: "HOURS",
-      yTitle: "COUNT",
+      yTitle: "STROKE COUNT",
       emptyMsg: "No hourly stroke data",
       minPointLength: 0,
     });
@@ -277,11 +277,20 @@
         seriesName: "SPM",
         color: "#3b82f6",
         xTitle: "Machines",
-        yTitle: "SPM",
-        emptyMsg: "No machines registered",
+        yTitle: "SPM (strokes / run min)",
+        emptyMsg: "No run time / stroke data",
         minPointLength: 0,
         labelFormatter: function () {
           return this.y > 0 ? this.y : "0";
+        },
+        tooltip: {
+          pointFormatter: function () {
+            return (
+              "<b>" +
+              this.y +
+              " SPM</b><br/><span style='font-size:11px'>stroke_count ÷ running minutes</span>"
+            );
+          },
         },
       },
     );
@@ -492,7 +501,7 @@
     renderActivity(data.activity || {});
     renderMachinePerf(data.machine_performance || {});
     renderProductionDay(data.stroke_day || {});
-    renderStrokeDay(data.strokes_per_day || data.stroke_day || {});
+    renderStrokeDay(data.strokes_per_day || {});
     renderStrokeHour(data.stroke_per_hour || {});
     renderStrokeMinute(data.stroke_per_minute || {});
     renderMachineDowntime(data.machine_downtime || {});

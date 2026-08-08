@@ -134,11 +134,23 @@
       data.categories,
       data.values,
       {
-        seriesName: "Production",
-        yTitle: "Total Quantity",
-        emptyMsg: "No production data",
+        seriesName: "Production Count",
+        yTitle: "PRODUCTION COUNT",
+        emptyMsg: "No work_order_count data",
       },
     );
+  }
+
+  function renderStrokes(data) {
+    const totalEl = document.getElementById("rd-stroke-total");
+    if (totalEl) {
+      totalEl.textContent = Number(data.total || 0).toLocaleString();
+    }
+    renderBar("chart-rd-strokes", "strokes", data.categories, data.values, {
+      seriesName: "Stroke Count",
+      yTitle: "STROKE COUNT",
+      emptyMsg: "No stroke_count data",
+    });
   }
 
   function renderDowntime(data) {
@@ -267,6 +279,7 @@
   function apply(data) {
     setRangeLabels(data.range_label || "");
     renderProduction(data.production || {});
+    renderStrokes(data.strokes_per_day || {});
     renderDowntime(data.downtime_comparison || {});
     renderEmployee(data.downtime_employee || {});
     renderReason(data.downtime_reason || {});

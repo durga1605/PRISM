@@ -9,9 +9,9 @@ class Command(BaseCommand):
     """Save day and optional night OEE segments for a business day."""
 
     help = (
-        "Save daywise OEE: day segment (08:00-23:55) and full 08:00-08:00 summary "
-        "for the daily report (matches machine dashboard). "
-        "With --date, also saves the night segment for a complete business day."
+        "Save daywise OEE day segment (08:00-23:55). "
+        "With --date, also saves night + full for a complete business day. "
+        "Cron at 23:55 IST saves day only; full is written by night job at 07:55."
     )
 
     def add_arguments(self, parser):

@@ -12,15 +12,9 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (
-    WO_COL,
-    naive_bounds,
-    num,
-    production_day,
-    shift_window,
-    to_seconds,
-    wo_time_match,
-)
+from core.views.pressmachine.wo_utils import (WO_COL, naive_bounds, num,
+                                              production_day, shift_window,
+                                              to_seconds, wo_time_match)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DT_COL = "PMS_unplanneddowntime"
@@ -150,6 +144,7 @@ def build_payload(db, selected: date) -> dict[str, Any]:
                 "_id": "$machine_name",
                 "doc": {"$first": "$$ROOT"},
                 "stroke_sum": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
+                "prod_sum": {"$sum": {"$ifNull": ["$work_order_count", 0]}},
                 "run_sum": {"$sum": {"$ifNull": ["$running_duration", 0]}},
                 "idle_sum": {"$sum": {"$ifNull": ["$idle_duration", 0]}},
                 "down_sum": {"$sum": {"$ifNull": ["$downtime_duration", 0]}},
@@ -195,9 +190,10 @@ def build_payload(db, selected: date) -> dict[str, Any]:
                 (row or {}).get("down_sum") or doc.get("downtime_duration")
             )
         strokes = int(num((row or {}).get("stroke_sum")))
+        production = int(num((row or {}).get("prod_sum")))
         planned = int(num(doc.get("planned_qty") or doc.get("target_qty")))
         shift_target = int(num(doc.get("shift_target") or planned))
-        shift_qty = int(num(doc.get("shift_qty") or strokes))
+        shift_qty = int(num(doc.get("shift_qty") or production))
 
         status_doc = {
             **doc,
@@ -237,7 +233,8 @@ def build_payload(db, selected: date) -> dict[str, Any]:
             "operator_display": operator_display,
             "part_number": part_no,
             "work_order": work_order,
-            "total_qty": strokes,
+            "total_qty": production,
+            "stroke_count": strokes,
             "total_target": planned,
             "shift_qty": shift_qty,
             "shift_target": shift_target,

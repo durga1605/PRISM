@@ -78,7 +78,7 @@
         <h2>Production Report for Single Day (<span class="dd-date-label">{{ display_date }}</span>)</h2>
         <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
       </header>
-      <p class="dd-sub">Total Production Quantity (<span id="dd-prod-day-total">—</span>)</p>
+      <p class="dd-sub">Total Production Count (<span id="dd-prod-day-total">—</span>)</p>
       <div id="chart-prod-day" class="dd-chart dd-chart--bar"></div>
     </article>
 
@@ -102,10 +102,12 @@
 
     <article class="dd-card">
       <header class="dd-card-h">
-        <h2>Stroke per Minute (<span class="dd-date-label">{{ display_date }}</span>)</h2>
+        <h2>Stroke per Minute — SPM (<span class="dd-date-label">{{ display_date }}</span>)</h2>
         <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
       </header>
-      <p class="dd-sub">Average SPM (<span id="dd-stroke-minute-total">—</span>)</p>
+      <p class="dd-sub">
+        SPM = Strokes ÷ Run Minutes · Avg SPM (<span id="dd-stroke-minute-total">—</span>)
+      </p>
       <div id="chart-stroke-minute" class="dd-chart dd-chart--bar"></div>
     </article>
 

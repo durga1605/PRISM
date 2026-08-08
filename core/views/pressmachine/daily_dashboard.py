@@ -187,6 +187,7 @@ def _machine_chart_rows(
                 "key": item["key"],
                 "label": item["label"],
                 "strokes": int(bucket.get("strokes") or 0),
+                "production": int(bucket.get("production") or 0),
                 "run": float(bucket.get("run") or 0),
                 "idle": float(bucket.get("idle") or 0),
                 "down": float(bucket.get("down") or 0),
@@ -207,6 +208,7 @@ def _machine_chart_rows(
                 "key": bucket.get("key", ""),
                 "label": bucket["label"],
                 "strokes": int(bucket.get("strokes") or 0),
+                "production": int(bucket.get("production") or 0),
                 "run": float(bucket.get("run") or 0),
                 "idle": float(bucket.get("idle") or 0),
                 "down": float(bucket.get("down") or 0),
@@ -236,6 +238,7 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
                 "operator_id": 1,
                 "work_order": 1,
                 "stroke_count": 1,
+                "work_order_count": 1,
                 "running_duration": 1,
                 "idle_duration": 1,
                 "downtime_duration": 1,
@@ -264,6 +267,7 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
                 "key": mid,
                 "label": label,
                 "strokes": 0,
+                "production": 0,
                 "run": 0.0,
                 "idle": 0.0,
                 "down": 0.0,
@@ -274,10 +278,12 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
         if label and label != "—":
             bucket["label"] = label
         strokes = int(num(row.get("stroke_count")))
+        production = int(num(row.get("work_order_count")))
         run_s = to_seconds(row.get("running_duration"))
         idle_s = to_seconds(row.get("idle_duration"))
         down_s = to_seconds(row.get("downtime_duration"))
         bucket["strokes"] += strokes
+        bucket["production"] += production
         bucket["run"] += run_s
         bucket["idle"] += idle_s
         bucket["down"] += down_s
@@ -355,20 +361,24 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
         total_unplanned_mins = total_down / 60.0
 
     machine_items = machine_rows
-    prod_cats = [m["label"] for m in machine_items]
-    prod_vals = [m["strokes"] for m in machine_items]
+    machine_cats = [m["label"] for m in machine_items]
+    prod_vals = [m["production"] for m in machine_items]
     prod_total = sum(prod_vals)
+    stroke_vals = [m["strokes"] for m in machine_items]
+    stroke_total = sum(stroke_vals)
 
     hour_cats, hour_vals = _build_hourly_stroke_buckets(wo_rows, start, end)
     hour_total = sum(hour_vals)
 
-    spm_cats = prod_cats[:]
+    # SPM = stroke_count / running minutes (machine-wise)
+    spm_cats = machine_cats[:]
     spm_vals = []
     for m in machine_items:
         run_min = m["run"] / 60.0 if m["run"] > 0 else 0.0
         spm = round(m["strokes"] / run_min, 2) if run_min > 0 else 0.0
         spm_vals.append(spm)
-    spm_avg = round(sum(spm_vals) / len(spm_vals), 2) if spm_vals else 0.0
+    total_run_min = total_run / 60.0 if total_run > 0 else 0.0
+    spm_avg = round(stroke_total / total_run_min, 2) if total_run_min > 0 else 0.0
 
     # Single-machine performance: machine with most activity, else first registered
     ranked = sorted(
@@ -481,16 +491,16 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
             ),
         },
         "machine_performance": perf,
-        # Machine-wise strokes for selected day (work_order_entry.stroke_count)
-        "strokes_per_day": {
-            "total": prod_total,
-            "categories": prod_cats,
-            "values": prod_vals,
-        },
+        # Production = work_order_count; Strokes = stroke_count (work_order_entry)
         "stroke_day": {
             "total": prod_total,
-            "categories": prod_cats,
+            "categories": machine_cats,
             "values": prod_vals,
+        },
+        "strokes_per_day": {
+            "total": stroke_total,
+            "categories": machine_cats,
+            "values": stroke_vals,
         },
         "stroke_per_hour": {
             "total": hour_total,
@@ -501,6 +511,8 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
             "total": spm_avg,
             "categories": spm_cats,
             "values": spm_vals,
+            "formula": "SPM = stroke_count ÷ running minutes",
+            "subtitle": "Strokes per minute of run time",
         },
         "machine_downtime": {
             "total_label": mdt_total,

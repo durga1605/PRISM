@@ -22,7 +22,7 @@
   const ALWAYS_EDITABLE_WHEN_OPEN = new Set([
     "EMPNO",
     "LOCATION",
-    "TYPE",
+    // "TYPE",
     "DEF",
     "CAUSE",
     "REASON",
@@ -126,11 +126,15 @@
     if (!row.QUALITY) row.QUALITY = String(row.wo_qty || "");
     if (!row.PLANT) row.PLANT = String(row.sap_plant_code || "");
     if (!row.MATERIAL) row.MATERIAL = String(row.material_code || "");
-    if (!row.LOCATION)
-      row.LOCATION = String(
-        getFilterLocation() || trace.location || trace.LOCATION || "",
-      );
-    row.DATE = todaySapDate();
+    // Default LOCATION to 2000 (filter can override). Field remains editable.
+    row.LOCATION = String(
+      getFilterLocation() || trace.location || trace.LOCATION || "",
+    ).trim();
+    if (!row.LOCATION) row.LOCATION = "2000";
+    row.DATE = String(
+      row.DATE || trace.DATE || trace.date || trace.timestamp || "",
+    ).trim();
+    if (!row.DATE) row.DATE = todaySapDate();
 
     // QA REJ/REW — independent of operator rejection; default 0
     let rejRew = parseInt(row.REWORK, 10);
@@ -391,7 +395,6 @@
       field === "PARTNO" ||
       field === "MATERIAL" ||
       field === "WONO" ||
-      field === "DATE" ||
       field === "MATERIAL_DESCRIPTION"
     ) {
       // Only highlight if canEditField would allow
@@ -491,12 +494,11 @@
       },
       makeTextCol("EMPNO", "EMPNO", 90),
       // makeTextCol("PLANT", "PLANT", 80),
-      // makeTextCol("LOCATION", "LOCATION", 100),
-      // makeTextCol("TYPE", "TYPE", 100),
+      makeTextCol("LOCATION", "LOCATION", 100),
       makeTextCol("PARTNO", "PARTNO", 110),
       // makeTextCol("MATERIAL", "MATERIAL", 130),
       makeTextCol("WONO", "WONO", 120),
-      // makeTextCol("DATE", "DATE", 100),
+      makeTextCol("DATE", "DATE", 100),
       makeTextCol("MATERIAL_DESCRIPTION", "MATERIAL_DESCRIPTION", 180),
       {
         title: "QUALITY",

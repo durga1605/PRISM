@@ -55,11 +55,6 @@
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'internal/js/csrf.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/js/tabulator.js' %}"></script>
-<div id="qualityfeeder-meta"
-     class="d-none"
-     data-url-filter="{% url 'qualityfeeder_filter' %}"
-     data-url-approve="{% url 'approve_workorder' %}"
-     data-url-lookups="{% url 'qualityfeeder_lookups' %}"
-     data-login-empno="{{ login_empno|default:request.session.employee_code|default:'' }}"></div>
+<div id="qualityfeeder-meta" class="d-none" data-url-filter="{% url 'qualityfeeder_filter' %}" data-url-approve="{% url 'approve_workorder' %}" data-url-lookups="{% url 'qualityfeeder_lookups' %}" data-login-empno="{{ login_empno|default:request.session.employee_code|default:'' }}"></div>
 <script src="{% static 'internal/js/Quality/qualityfeeder.js' %}"></script>
 {% endblock page_scripts %}
