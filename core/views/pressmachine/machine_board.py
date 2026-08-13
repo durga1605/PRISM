@@ -12,9 +12,15 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (WO_COL, naive_bounds, num,
-                                              production_day, shift_window,
-                                              to_seconds, wo_time_match)
+from core.views.pressmachine.wo_utils import (
+    WO_COL,
+    naive_bounds,
+    num,
+    production_day,
+    shift_window,
+    to_seconds,
+    wo_time_match,
+)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DT_COL = "PMS_unplanneddowntime"
@@ -22,10 +28,24 @@ QUERY_MAX_TIME_MS = 25000
 STALE_MINUTES = 30
 
 
-def _load_unplanned_mins(db, date_str: str) -> dict[str, float]:
+def _parse_machine(value: str | None) -> str:
+    raw = str(value or "").strip()
+    if raw.lower() in ("", "all", "none", "-"):
+        return ""
+    return raw
+
+
+def _load_unplanned_mins(db, date_str: str, machine: str = "") -> dict[str, float]:
     """Sum PMS_unplanneddowntime minutes; key by process_name / machine_name / machine_id."""
     by_key: dict[str, float] = defaultdict(float)
-    for doc in db[DT_COL].find({"date": date_str}).max_time_ms(QUERY_MAX_TIME_MS):
+    query: dict[str, Any] = {"date": date_str}
+    if machine:
+        query["$or"] = [
+            {"process_name": machine},
+            {"machine_name": machine},
+            {"machine_id": machine},
+        ]
+    for doc in db[DT_COL].find(query).max_time_ms(QUERY_MAX_TIME_MS):
         mins = 0.0
         for item in doc.get("unplanned_downtime") or []:
             mins += num(item.get("minutes"))
@@ -107,12 +127,24 @@ def infer_status(doc: dict | None, now: datetime) -> str:
     return "Offline"
 
 
-def build_payload(db, selected: date) -> dict[str, Any]:
+def build_payload(db, selected: date, machine: str = "") -> dict[str, Any]:
     """Build board JSON: all machines from work_order_entry, with today's WO data merged in."""
     now = datetime.now(IST)
     start, end = shift_window(selected, "ALL")
     start_n, end_n = naive_bounds(start, end)
     match = wo_time_match(start_n, end_n)
+    if machine:
+        match = {
+            "$and": [
+                match,
+                {
+                    "$or": [
+                        {"machine_name": machine},
+                        {"machine_id": machine},
+                    ]
+                },
+            ]
+        }
 
     # Step 1 — master machine list (unique machine_name in work_order_entry)
     machine_names: list[str] = []
@@ -163,10 +195,13 @@ def build_payload(db, selected: date) -> dict[str, Any]:
             machine_names.append(name)
 
     machine_names.sort(key=str.lower)
+    machine_options = machine_names[:]
+    if machine:
+        machine_names = [n for n in machine_names if n == machine]
 
     # Step 3 — unplanned downtime from PMS_unplanneddowntime (minutes → seconds)
     date_str = selected.strftime("%Y-%m-%d")
-    unplanned_mins = _load_unplanned_mins(db, date_str)
+    unplanned_mins = _load_unplanned_mins(db, date_str, machine)
 
     # Step 4 — one card per machine (zeros / Offline when no data for selected date)
     machines: list[dict[str, Any]] = []
@@ -268,6 +303,8 @@ def build_payload(db, selected: date) -> dict[str, Any]:
         "counts": counts,
         "summary": summary,
         "machines": machines,
+        "machine_options": machine_options,
+        "selected_machine": machine,
         "total": len(machines),
     }
 
@@ -307,9 +344,11 @@ def machine_board_api(request):
     else:
         selected = production_day()
 
+    machine = _parse_machine(request.GET.get("machine"))
+
     try:
         db = get_db_connection_machine(plant_code)
-        payload = build_payload(db, selected)
+        payload = build_payload(db, selected, machine)
         payload["plant_code"] = plant_code
         return JsonResponse(payload)
     except Exception as exc:

@@ -9,8 +9,30 @@
 
   const API = meta.dataset.apiUrl;
   const dateInput = document.getElementById("dd-date");
+  const machineSel = document.getElementById("dd-machine");
   const errorEl = document.getElementById("dd-error");
   const charts = {};
+
+  let cachedMachineOptions = [];
+
+  function fillMachineSelect(options, selected) {
+    if (!machineSel) return;
+    const incoming = (options || []).filter(Boolean);
+    if (incoming.length >= cachedMachineOptions.length) {
+      cachedMachineOptions = incoming;
+    }
+    const list = cachedMachineOptions.length ? cachedMachineOptions : incoming;
+    const cur =
+      selected != null && selected !== undefined ? selected : machineSel.value;
+    machineSel.innerHTML = '<option value="">All</option>';
+    list.forEach(function (v) {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = v;
+      if (v === cur) o.selected = true;
+      machineSel.appendChild(o);
+    });
+  }
 
   const HC = {
     chart: { backgroundColor: "transparent", style: { fontFamily: "inherit" } },
@@ -197,7 +219,11 @@
         plotOptions: {
           column: {
             color: options.color || "#3b82f6",
-            borderRadius: 2,
+            borderRadius: 3,
+            borderWidth: 0,
+            pointPadding: 0.06,
+            groupPadding: 0.1,
+            maxPointWidth: 46,
             minPointLength:
               options.minPointLength == null ? 3 : options.minPointLength,
             dataLabels: {
@@ -400,7 +426,16 @@
           },
         },
         legend: { align: "center", verticalAlign: "bottom" },
-        plotOptions: { column: { stacking: "normal", borderWidth: 0 } },
+        plotOptions: {
+          column: {
+            stacking: "normal",
+            borderWidth: 0,
+            borderRadius: 2,
+            pointPadding: 0.06,
+            groupPadding: 0.1,
+            maxPointWidth: 46,
+          },
+        },
         series: series,
         tooltip: {
           shared: true,
@@ -448,7 +483,16 @@
           verticalAlign: "bottom",
           itemStyle: { fontSize: "10px" },
         },
-        plotOptions: { column: { stacking: "normal", borderWidth: 0 } },
+        plotOptions: {
+          column: {
+            stacking: "normal",
+            borderWidth: 0,
+            borderRadius: 2,
+            pointPadding: 0.06,
+            groupPadding: 0.1,
+            maxPointWidth: 46,
+          },
+        },
         series: series,
         tooltip: {
           shared: true,
@@ -498,6 +542,14 @@
 
   function apply(data) {
     setDateLabels(data.date || meta.dataset.displayDate);
+    const machineOpts =
+      (data.machine_options && data.machine_options.length
+        ? data.machine_options
+        : null) ||
+      (data.stroke_day && data.stroke_day.categories) ||
+      (data.strokes_per_day && data.strokes_per_day.categories) ||
+      [];
+    fillMachineSelect(machineOpts, data.selected_machine);
     renderActivity(data.activity || {});
     renderMachinePerf(data.machine_performance || {});
     renderProductionDay(data.stroke_day || {});
@@ -512,8 +564,11 @@
 
   function load() {
     const date = dateInput.value || meta.dataset.defaultDate;
+    const machine = machineSel && machineSel.value ? machineSel.value : "";
     showError("");
-    fetch(API + "?date=" + encodeURIComponent(date), {
+    let url = API + "?date=" + encodeURIComponent(date);
+    if (machine) url += "&machine=" + encodeURIComponent(machine);
+    fetch(url, {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
     })
@@ -535,5 +590,6 @@
 
   document.getElementById("dd-refresh").addEventListener("click", load);
   dateInput.addEventListener("change", load);
+  if (machineSel) machineSel.addEventListener("change", load);
   load();
 })();

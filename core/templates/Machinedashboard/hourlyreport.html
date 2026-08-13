@@ -1,0 +1,65 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Dashboard/machinedashboard.css' %}">
+<link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator_bootstrap5.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="container-fluid content-inner py-3">
+    <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+    <h3 class="text-center mb-3">HOURLY MACHINE REPORT</h3>
+
+    <div id="filterForm" class="row g-2 align-items-end mb-3">
+        <div class="col-md-3">
+            <label for="from_dt" class="form-label mb-0">From (IST)</label>
+            <input type="datetime-local" name="from" id="from_dt" class="form-control form-control-sm" value="{{ default_start }}">
+        </div>
+        <div class="col-md-3">
+            <label for="to_dt" class="form-label mb-0">To (IST)</label>
+            <input type="datetime-local" name="to" id="to_dt" class="form-control form-control-sm" value="{{ default_end }}">
+        </div>
+        <div class="col-md-3">
+            <label for="machine_sel" class="form-label mb-0">Machine</label>
+            <select id="machine_sel" class="form-select form-select-sm" name="machine">
+                <option value="" selected>All machines</option>
+                {% for m in machines %}
+                <option value="{{ m }}">{{ m }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-auto d-flex gap-2">
+            <button type="button" id="loadBtn" class="btn btn-primary btn-sm">Load Report</button>
+            <button type="button" id="clearBtn" class="btn btn-outline-secondary btn-sm">Clear</button>
+        </div>
+        <div class="col-md-auto ms-auto">
+            <button type="button" id="generateExcel" class="btn btn-sm btn-success">
+                <i class="fa fa-file-excel-o" aria-hidden="true"></i> Excel
+            </button>
+            <button type="button" id="generatePdf" class="btn btn-sm btn-danger">
+                <i class="fa fa-file-pdf-o" aria-hidden="true"></i> PDF
+            </button>
+        </div>
+    </div>
+
+    <div id="loading" class="d-none text-center fw-bold mb-2">Loading...</div>
+    <div id="hourly_error" class="alert alert-danger d-none mb-2" role="alert"></div>
+
+    <div class="table-responsive">
+        <div id="hourlyTable" class="table-responsive"></div>
+    </div>
+</div>
+
+<div id="hourly-meta" class="d-none" data-url-hourly="{% url 'hourly_report_api' %}" data-url-page="{% url 'hourly_report_page' %}" data-default-machine="" hidden></div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/js/tabulator.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-tabulator.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
+<script src="{% static 'internal/js/Dashboard/hourlyreport.js' %}"></script>
+{% endblock %}

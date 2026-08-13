@@ -7,6 +7,8 @@ document.addEventListener("DOMContentLoaded", function () {
   const DEFAULT_PLANT = meta?.dataset.plantCode || "";
   const DEFAULT_MACHINE = meta?.dataset.defaultMachine || "SQF1";
   const DEFAULT_DATE = meta?.dataset.defaultDate || "";
+  const DEFAULT_TIME_FROM = meta?.dataset.defaultTimeFrom || "08:00";
+  const DEFAULT_TIME_TO = meta?.dataset.defaultTimeTo || "";
 
   const $form = document.getElementById("filter-form");
   const $charts = document.getElementById("charts-container");
@@ -25,6 +27,13 @@ document.addEventListener("DOMContentLoaded", function () {
   let initialLoadDone = false;
   let activeController = null;
 
+  const SHIFT_TIMES = {
+    A: { from: "08:00", to: "16:00" },
+    B: { from: "16:00", to: "00:00" },
+    C: { from: "00:00", to: "08:00" },
+    FULL: { from: "08:00", to: "08:00" },
+  };
+
   const CHART_THEME = {
     bg: "transparent",
     text: "#94a3b8",
@@ -37,36 +46,112 @@ document.addEventListener("DOMContentLoaded", function () {
     { key: "agit", fallbackTitle: "Agitator Speed", unit: "RPM" },
     { key: "oil_temp", fallbackTitle: "Oil Temperature", unit: "°C" },
     { key: "rpm", fallbackTitle: "Furnace RPM", unit: "RPM" },
+    { key: "alarms", fallbackTitle: "Alarm Status", unit: "" },
     // { key: "oil_level", fallbackTitle: "Oil Level", unit: "%" },
     // { key: "gas_pressure", fallbackTitle: "Gas Pressure", unit: "mbar" },
     // { key: "intake_air", fallbackTitle: "Intake Air Temp", unit: "°C" },
     // { key: "stack_temp", fallbackTitle: "Stack Temp", unit: "°C" },
     // { key: "diff_pressure", fallbackTitle: "Differential Pressure", unit: "Pa" },
-    { key: "alarms", fallbackTitle: "Alarm Status", unit: "" },
     // { key: "power", fallbackTitle: "Power Consumption", unit: "kW" },
   ];
+
+  /** True when selected date is strictly before today (IST). */
+  function isHistoricalDate() {
+    const dateVal = document.getElementById("date")?.value || "";
+    if (!dateVal) return false;
+    const todayIst = new Date().toLocaleDateString("en-CA", {
+      timeZone: "Asia/Kolkata",
+    });
+    return dateVal < todayIst;
+  }
+
+  function skeletonHTML() {
+    const bars = Array.from(
+      { length: 10 },
+      (_, i) => `<span style="--i:${i}"></span>`,
+    ).join("");
+    return `
+      <div class="chart-skeleton">
+        <div class="chart-skeleton-bars">${bars}</div>
+        <span class="chart-skeleton-label">Loading…</span>
+      </div>`;
+  }
 
   function init() {
     if (DEFAULT_DATE) {
       const dateEl = document.getElementById("date");
       if (dateEl && !dateEl.value) dateEl.value = DEFAULT_DATE;
     }
+    const fromEl = document.getElementById("time_from");
+    const toEl = document.getElementById("time_to");
+    if (fromEl && !fromEl.value) fromEl.value = DEFAULT_TIME_FROM;
+    if (toEl && !toEl.value) toEl.value = DEFAULT_TIME_TO || nowTimeIst();
 
     $form?.addEventListener("submit", (e) => {
       e.preventDefault();
-      fetchData({ showLoading: true });
+      ensureChartShells(true);
+      fetchData({ showLoading: false });
     });
 
-    ["plant", "machine", "date", "shift"].forEach((id) => {
+    ["plant", "machine", "date", "time_from", "time_to"].forEach((id) => {
       document.getElementById(id)?.addEventListener("change", () => {
-        fetchData({ showLoading: true });
+        if (refreshTimer) {
+          clearInterval(refreshTimer);
+          refreshTimer = null;
+        }
+        ensureChartShells(true);
+        fetchData({ showLoading: false });
       });
+    });
+
+    // Shift preset → fill From/To times, then reload.
+    document.getElementById("shift")?.addEventListener("change", () => {
+      applyShiftTimes();
+      if (refreshTimer) {
+        clearInterval(refreshTimer);
+        refreshTimer = null;
+      }
+      ensureChartShells(true);
+      fetchData({ showLoading: false });
     });
 
     $autoRefresh?.addEventListener("change", setupAutoRefresh);
     startClock();
-    ensureChartShells();
-    fetchData({ showLoading: true });
+    ensureChartShells(true);
+    fetchData({ showLoading: false });
+  }
+
+  function nowTimeIst() {
+    return new Date().toLocaleTimeString("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour12: false,
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  function applyShiftTimes() {
+    const shift = document.getElementById("shift")?.value || "A";
+    const times = SHIFT_TIMES[shift] || SHIFT_TIMES.A;
+    const fromEl = document.getElementById("time_from");
+    const toEl = document.getElementById("time_to");
+    if (fromEl) fromEl.value = times.from;
+    if (toEl) {
+      const todayIst = new Date().toLocaleDateString("en-CA", {
+        timeZone: "Asia/Kolkata",
+      });
+      const dateVal = document.getElementById("date")?.value || "";
+      // Today + shift end in future → clip To to now.
+      if (
+        dateVal === todayIst &&
+        times.to !== "00:00" &&
+        times.to > nowTimeIst()
+      ) {
+        toEl.value = nowTimeIst();
+      } else {
+        toEl.value = times.to;
+      }
+    }
   }
 
   function setupAutoRefresh() {
@@ -74,7 +159,7 @@ document.addEventListener("DOMContentLoaded", function () {
       clearInterval(refreshTimer);
       refreshTimer = null;
     }
-    if (!$autoRefresh?.checked || !initialLoadDone) {
+    if (!$autoRefresh?.checked || !initialLoadDone || isHistoricalDate()) {
       return;
     }
     refreshTimer = setInterval(
@@ -101,12 +186,22 @@ document.addEventListener("DOMContentLoaded", function () {
       document.getElementById("machine")?.value || DEFAULT_MACHINE;
     const date = document.getElementById("date")?.value || "";
     const shift = document.getElementById("shift")?.value || "A";
+    const timeFrom = document.getElementById("time_from")?.value || "";
+    const timeTo = document.getElementById("time_to")?.value || "";
     const params = new URLSearchParams();
     if (plant) params.set("plant_code", plant);
     params.set("machine", machine);
+
+    const todayIst = new Date().toLocaleDateString("en-CA", {
+      timeZone: "Asia/Kolkata",
+    });
+
     if (date) {
       params.set("date", date);
       params.set("shift", shift);
+      if (timeFrom) params.set("time_from", timeFrom);
+      if (timeTo) params.set("time_to", timeTo);
+      if (date === todayIst) params.set("today_shift", "1");
     } else {
       params.set("today_shift", "1");
     }
@@ -141,27 +236,45 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   async function fetchData(options = {}) {
-    const { showLoading = false, background = false } = options;
+    const { background = false } = options;
     const seq = ++dataSeq;
 
     if (activeController) {
       activeController.abort();
     }
-    activeController = new AbortController();
+    const controller = new AbortController();
+    activeController = controller;
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
 
-    if (showLoading) setLoading(true);
+    // Show header spinner for non-background fetches.
+    if (!background) setLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}?${queryParams()}`, {
+      const reqUrl = `${API_URL}?${queryParams()}`;
+      if (typeof console !== "undefined" && console.debug) {
+        console.debug("Furnace trend fetch:", reqUrl);
+      }
+
+      const response = await fetch(reqUrl, {
         credentials: "same-origin",
-        signal: activeController.signal,
+        signal: controller.signal,
+        cache: "no-store",
       });
       const data = await response.json();
 
       if (seq !== dataSeq) return;
 
       if (!response.ok || data.error) {
-        if (!background) showError(data.error || "Unable to load trend data");
+        if (!background) {
+          showError(data.error || "Unable to load trend data");
+          // Replace skeletons with error state so user doesn't see stale loaders.
+          CHART_LAYOUT.forEach((cfg) => {
+            const el = document.getElementById(`chart-${cfg.key}`);
+            if (el && el.querySelector(".chart-skeleton")) {
+              el.innerHTML = '<p class="chart-empty">No data</p>';
+            }
+          });
+        }
         return;
       }
 
@@ -171,23 +284,50 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!initialLoadDone) {
         initialLoadDone = true;
         setupAutoRefresh();
+      } else {
+        setupAutoRefresh();
       }
     } catch (err) {
-      if (err.name === "AbortError") return;
+      if (err.name === "AbortError") {
+        if (!background && seq === dataSeq) {
+          showError("Request timed out — try Apply again");
+          CHART_LAYOUT.forEach((cfg) => {
+            const el = document.getElementById(`chart-${cfg.key}`);
+            if (el && el.querySelector(".chart-skeleton")) {
+              el.innerHTML = '<p class="chart-empty">No data</p>';
+            }
+          });
+        }
+        return;
+      }
       if (seq !== dataSeq) return;
-      if (!background) showError(err.message || "Network error");
+      if (!background) {
+        showError(err.message || "Network error");
+        CHART_LAYOUT.forEach((cfg) => {
+          const el = document.getElementById(`chart-${cfg.key}`);
+          if (el && el.querySelector(".chart-skeleton")) {
+            el.innerHTML = '<p class="chart-empty">No data</p>';
+          }
+        });
+      }
     } finally {
-      if (showLoading) setLoading(false);
+      clearTimeout(timeoutId);
+      if (!background) setLoading(false);
     }
   }
 
-  function ensureChartShells() {
+  /**
+   * Build or rebuild chart card shells.
+   * withSkeleton=true → show animated skeleton while data loads.
+   * withSkeleton=false → keep existing chart body intact (used by background refresh).
+   */
+  function ensureChartShells(withSkeleton = false) {
     if (!$charts) return;
     $charts.innerHTML = CHART_LAYOUT.map(
       (cfg) => `
         <div class="chart-card" id="card-${cfg.key}">
           <div class="chart-card-title">${cfg.fallbackTitle}${cfg.unit ? ` (${cfg.unit})` : ""}</div>
-          <div class="chart-card-body" id="chart-${cfg.key}"></div>
+          <div class="chart-card-body" id="chart-${cfg.key}">${withSkeleton ? skeletonHTML() : ""}</div>
         </div>
       `,
     ).join("");
@@ -201,7 +341,7 @@ document.addEventListener("DOMContentLoaded", function () {
     return map;
   }
 
-  function baseOptions(title) {
+  function baseOptions() {
     return {
       chart: {
         type: "line",
@@ -266,7 +406,14 @@ document.addEventListener("DOMContentLoaded", function () {
         return;
       }
 
+      // Clear skeleton / old chart before drawing new one.
       container.innerHTML = "";
+      if (chartInstances[layout.key]) {
+        try {
+          chartInstances[layout.key].destroy();
+        } catch (_) {}
+        delete chartInstances[layout.key];
+      }
 
       const isAlarm = layout.key === "alarms";
       const series = chartData.series.map((s) => ({

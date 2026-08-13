@@ -12,15 +12,9 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (
-    WO_COL,
-    naive_bounds,
-    num,
-    production_day,
-    shift_window,
-    to_seconds,
-    wo_time_match,
-)
+from core.views.pressmachine.wo_utils import (WO_COL, naive_bounds, num,
+                                              production_day, shift_window,
+                                              to_seconds, wo_time_match)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DT_COL = "PMS_unplanneddowntime"
@@ -70,6 +64,13 @@ def _fmt_hm_from_mins(mins: float) -> str:
 def _mins_label(mins: int) -> str:
     hours, rem = divmod(max(0, int(mins)), 60)
     return f"{hours:02d} hrs {rem:02d} mins"
+
+
+def _parse_machine(value: str | None) -> str:
+    raw = str(value or "").strip()
+    if raw.lower() in ("", "all", "none", "-"):
+        return ""
+    return raw
 
 
 def _load_machine_registry(db) -> list[dict[str, Any]]:
@@ -137,6 +138,32 @@ def _match_machine_key(
     if not key:
         return "", "—"
     return key, mname or mid
+
+
+def _filter_registry(
+    registry: list[dict[str, Any]], machine: str
+) -> list[dict[str, Any]]:
+    """Keep registry rows that match selected machine_name / alias."""
+    if not machine:
+        return registry
+    matched = [
+        item
+        for item in registry
+        if item["key"] == machine or machine in (item.get("aliases") or set())
+    ]
+    if matched:
+        return matched
+    return [{"key": machine, "label": machine, "aliases": {machine}}]
+
+
+def _alias_list(registry: list[dict[str, Any]], machine: str) -> list[str]:
+    names = {machine} if machine else set()
+    for item in registry:
+        names.update(item.get("aliases") or [])
+        names.add(item.get("key") or "")
+        names.add(item.get("label") or "")
+    names.discard("")
+    return list(names)
 
 
 def _hour_bucket_label(hour: int) -> str:
@@ -219,7 +246,7 @@ def _machine_chart_rows(
     return rows
 
 
-def _build_payload(db, selected: date) -> dict[str, Any]:
+def _build_payload(db, selected: date, machine: str = "") -> dict[str, Any]:
     start, end = shift_window(selected, "ALL")
     start_n, end_n = naive_bounds(start, end)
     date_str = selected.strftime("%Y-%m-%d")
@@ -227,6 +254,21 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
     match = wo_time_match(start_n, end_n)
 
     registry = _load_machine_registry(db)
+    machine_options = [item["label"] for item in registry]
+    registry = _filter_registry(registry, machine)
+    if machine:
+        aliases = _alias_list(registry, machine)
+        match = {
+            "$and": [
+                match,
+                {
+                    "$or": [
+                        {"machine_name": {"$in": aliases}},
+                        {"machine_id": {"$in": aliases}},
+                    ]
+                },
+            ]
+        }
 
     wo_rows = list(
         db[WO_COL]
@@ -301,6 +343,12 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
         registry = _registry_from_wo(by_machine)
 
     machine_rows = _machine_chart_rows(registry, by_machine)
+    if not machine_options:
+        machine_options = [
+            m["label"]
+            for m in machine_rows
+            if str(m.get("label") or "").strip() not in ("", "—")
+        ]
     for m in machine_rows:
         if not m["has_wo"]:
             machines_no_wo.add(m["key"])
@@ -310,7 +358,15 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
     total_unique = len(registry) if registry else len(machine_rows)
 
     # Unplanned downtime for the day
-    dt_docs = list(db[DT_COL].find({"date": date_str}).max_time_ms(QUERY_MAX_TIME_MS))
+    dt_query: dict[str, Any] = {"date": date_str}
+    if machine:
+        aliases = _alias_list(registry, machine)
+        dt_query["$or"] = [
+            {"process_name": {"$in": aliases}},
+            {"machine_name": {"$in": aliases}},
+            {"machine_id": {"$in": aliases}},
+        ]
+    dt_docs = list(db[DT_COL].find(dt_query).max_time_ms(QUERY_MAX_TIME_MS))
     dt_by_machine: dict[str, float] = defaultdict(float)
     dt_by_reason: dict[str, float] = defaultdict(float)
     dt_by_employee: dict[str, dict[str, float]] = defaultdict(
@@ -521,7 +577,7 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
             "labels": mdt_labels,
         },
         "per_day_machine": {
-            "subtitle": "All Machine",
+            "subtitle": machine if machine else "All Machine",
             "categories": pdm_cats,
             "series": [
                 {
@@ -555,6 +611,8 @@ def _build_payload(db, selected: date) -> dict[str, Any]:
             "values_minutes": reason_vals,
             "labels": reason_labels,
         },
+        "machine_options": machine_options,
+        "selected_machine": machine,
     }
 
 
@@ -585,9 +643,10 @@ def daily_dashboard_api(request):
         return JsonResponse({"error": "Session expired"}, status=401)
 
     selected = _parse_date(request.GET.get("date"))
+    machine = _parse_machine(request.GET.get("machine"))
     try:
         db = get_db_connection_machine(plant_code)
-        payload = _build_payload(db, selected)
+        payload = _build_payload(db, selected, machine)
         payload["plant_code"] = plant_code
         return JsonResponse(payload)
     except Exception as exc:

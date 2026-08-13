@@ -984,8 +984,9 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
             .max_time_ms(max_time_ms)
         )
 
-    # 1. Use _id range query as primary method (extremely fast due to index)
-    # This avoids heavy sorts on non-indexed timestamp fields.
+    # 1. _id range + exact topic $in (indexed, fast). Skip regex tag scans
+    #    when topic path already returned data — those regexes were stacking
+    #    25s timeouts and freezing the trend dashboard for a minute+.
     try:
         oid_start = ObjectId.from_datetime(
             range_start.astimezone(timezone.utc).replace(tzinfo=None)
@@ -993,45 +994,54 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
         oid_end = ObjectId.from_datetime(
             range_end.astimezone(timezone.utc).replace(tzinfo=None)
         )
+        id_bounds = {"_id": {"$gte": oid_start, "$lt": oid_end}}
+        topics = list(_machine_topics(machine_id))
 
-        topic_query = _machine_topic_query(machine_id)
-
-        # Build queries that use the _id range to bound the scan
-        id_range_queries = []
-        if topic_query:
-            id_range_queries.append(
-                {
-                    "$and": [
-                        topic_query,
-                        {"_id": {"$gte": oid_start, "$lt": oid_end}},
-                        _value_present_clause(),
-                    ]
-                }
-            )
-
-        for tag_query in _machine_tag_queries(machine_id):
-            id_range_queries.append(
-                {
-                    "$and": [
-                        tag_query,
-                        {"_id": {"$gte": oid_start, "$lt": oid_end}},
-                        _value_present_clause(),
-                    ]
-                }
-            )
-
-        for query in id_range_queries:
+        if topics:
             try:
-                # Sort by _id descending to get most recent docs in range first
-                _extend(_fetch(query, "_id"))
-                if len(docs) >= limit:
-                    break
+                _extend(
+                    _fetch(
+                        {
+                            "$and": [
+                                {"topic": {"$in": topics}},
+                                id_bounds,
+                                _value_present_clause(),
+                            ]
+                        },
+                        "_id",
+                    )
+                )
             except Exception:
                 log_traceability(
                     level=0,
-                    message=f"Error discovering SQF machines from id range queries: {traceback.format_exc()}",
+                    message=f"Error in topic+_id range query: {traceback.format_exc()}",
                     plant_code=plant_code,
                 )
+
+        # Tag regex fallback only when topic path empty (legacy / no topic).
+        if not docs:
+            for tag_query in _machine_tag_queries(machine_id):
+                try:
+                    _extend(
+                        _fetch(
+                            {
+                                "$and": [
+                                    tag_query,
+                                    id_bounds,
+                                    _value_present_clause(),
+                                ]
+                            },
+                            "_id",
+                        )
+                    )
+                    if docs:
+                        break
+                except Exception:
+                    log_traceability(
+                        level=0,
+                        message=f"Error discovering SQF machines from id range queries: {traceback.format_exc()}",
+                        plant_code=plant_code,
+                    )
     except Exception:
         log_traceability(
             level=0,
@@ -1039,12 +1049,53 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
             plant_code=plant_code,
         )
 
-    # 2. Fallback to recent docs if _id range didn't yield enough docs
-    # This avoids slow $or time-clause scans that cause MaxTimeExpired.
-    if len(docs) < limit:
+    # 2. Timestamp-field range — only when _id path empty (MQTT buffer skew).
+    if not docs:
+        try:
+            ts_range = _time_range_or_clause(range_start, range_end)
+            topics = list(_machine_topics(machine_id))
+            ts_queries = []
+            if topics:
+                ts_queries.append(
+                    {
+                        "$and": [
+                            {"topic": {"$in": topics}},
+                            ts_range,
+                            _value_present_clause(),
+                        ]
+                    }
+                )
+            # One prefix regex only — avoid stacking 4× slow sorts.
+            for tag_query in _machine_tag_queries(machine_id)[:1]:
+                ts_queries.append(
+                    {"$and": [tag_query, ts_range, _value_present_clause()]}
+                )
+            for query in ts_queries:
+                try:
+                    _extend(_fetch(query, "_id"))
+                    if docs:
+                        break
+                except Exception:
+                    log_traceability(
+                        level=0,
+                        message=f"Error in timestamp-range query: {traceback.format_exc()}",
+                        plant_code=plant_code,
+                    )
+        except Exception:
+            log_traceability(
+                level=0,
+                message=f"Error building timestamp-range queries: {traceback.format_exc()}",
+                plant_code=plant_code,
+            )
+
+    # 3. Last-resort recent scan — only when both Mongo paths empty.
+    if not docs:
         try:
             for doc in _scan_machine_docs(
-                collection, machine_id, limit=limit, max_time_ms=max_time_ms
+                collection,
+                machine_id,
+                limit=min(limit, 2500),
+                max_time_ms=min(max_time_ms, 8000),
             ):
                 if _doc_in_time_range(doc, range_start, range_end):
                     oid = doc.get("_id")
@@ -1057,25 +1108,6 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
             log_traceability(
                 level=0,
                 message=f"Error discovering SQF machines from recent docs: {traceback.format_exc()}",
-                plant_code=plant_code,
-            )
-
-    # 3. Final fallback: scan recent docs
-    if len(docs) < limit:
-        fallback_limit = min(limit, 80000)
-        try:
-            for doc in _scan_machine_docs(
-                collection, machine_id, limit=fallback_limit, max_time_ms=max_time_ms
-            ):
-                if _doc_in_time_range(doc, range_start, range_end):
-                    oid = doc.get("_id")
-                    if oid not in seen_ids:
-                        seen_ids.add(oid)
-                        docs.append(doc)
-        except Exception:
-            log_traceability(
-                level=0,
-                message=f"Error discovering SQF machines from fallback docs: {traceback.format_exc()}",
                 plant_code=plant_code,
             )
 
@@ -1310,11 +1342,7 @@ def furnace_dashboard(request):
             machine_ids = cache.get(cache_key)
 
             if machine_ids is None:
-                db = get_db_connection_machine(plant_code)
-                machine_ids = _discover_sqf_machines(db, plant_code=plant_code)
-
-                # Cache for 1 hour
-                cache.set(cache_key, machine_ids, timeout=3600)
+                machine_ids = get_cached_sqf_machine_ids(plant_code)
 
             requested = _normalize_machine_id(request.GET.get("machine"))
             default_machine = (
@@ -2111,6 +2139,11 @@ def get_cached_sqf_machine_ids(plant_code, max_time_ms=8000):
         return ["SQF1"]
     cache_key = f"sqf_machine_list_v7_{plant_code}"
     machine_ids = cache.get(cache_key)
+    if machine_ids is None:
+        legacy_key = f"sqf_machine_list_{plant_code}"
+        machine_ids = cache.get(legacy_key)
+        if machine_ids is not None:
+            cache.set(cache_key, machine_ids, timeout=3600)
     if machine_ids is None:
         db = get_db_connection_machine(plant_code)
         machine_ids = _discover_sqf_machines(

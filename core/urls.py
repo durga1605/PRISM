@@ -16,6 +16,7 @@ from core.views import (
     finalassembly,
     heattreatment,
     home,
+    hourlyreport,
     machinecost,
     machinedashboard,
     mainviews,
@@ -103,6 +104,16 @@ Dashboard_OEEproject = [
         "machine_dashboard/",
         machinedashboard.machine_dashboard,
         name="machine_dashboard",
+    ),
+    path(
+        "machine_dashboard/hourly-report/",
+        hourlyreport.hourly_report_page,
+        name="hourly_report_page",
+    ),
+    path(
+        "machine_dashboard/api/hourly-report/",
+        hourlyreport.hourly_report_api,
+        name="hourly_report_api",
     ),
     path(
         "furnace/trend-dashboard/",

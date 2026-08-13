@@ -16,6 +16,12 @@
         <span>Date</span>
         <input type="date" id="dd-date" class="form-control form-control-sm" value="{{ default_date }}">
       </label>
+      <label class="dd-date-field">
+        <span>Machine</span>
+        <select id="dd-machine" class="form-select form-select-sm">
+          <option value="">All</option>
+        </select>
+      </label>
       <button type="button" id="dd-refresh" class="btn btn-sm btn-outline-primary">Refresh</button>
       <button type="button" class="btn btn-sm btn-primary dd-settings" id="dd-settings">
         <i class="fas fa-cog"></i> Dashboard Settings
@@ -153,5 +159,5 @@
 {% block page_scripts %}
 <script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
 <script src="{% static 'assets/plugin/js/highcharts/exporting.js' %}"></script>
-<script src="{% static 'internal/js/pressmachine/daily_dashboard.js' %}"></script>
+<script src="{% static 'internal/js/pressmachine/daily_dashboard.js' %}?v=3"></script>
 {% endblock %}

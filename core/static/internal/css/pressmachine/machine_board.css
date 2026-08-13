@@ -52,6 +52,10 @@
   color: var(--mb-muted);
 }
 
+.mb-field select {
+  min-width: 10rem;
+}
+
 .mb-error {
   background: #fef2f2;
   color: #b91c1c;
@@ -75,10 +79,21 @@
   min-height: 105px;
 }
 
-.mb-sum--interlock { background: var(--mb-interlock); }
-.mb-sum--running { background: var(--mb-running); }
-.mb-sum--idle { background: var(--mb-idle); }
-.mb-sum--offline { background: var(--mb-offline); }
+.mb-sum--interlock {
+  background: var(--mb-interlock);
+}
+
+.mb-sum--running {
+  background: var(--mb-running);
+}
+
+.mb-sum--idle {
+  background: var(--mb-idle);
+}
+
+.mb-sum--offline {
+  background: var(--mb-offline);
+}
 
 .mb-sum-head {
   display: flex;
@@ -201,10 +216,21 @@
   text-transform: uppercase;
 }
 
-.mb-card--Interlock .mb-card-header { background: var(--mb-interlock-head); }
-.mb-card--Running .mb-card-header { background: var(--mb-running-head); }
-.mb-card--Idle .mb-card-header { background: var(--mb-idle-head); }
-.mb-card--Offline .mb-card-header { background: var(--mb-offline-head); }
+.mb-card--Interlock .mb-card-header {
+  background: var(--mb-interlock-head);
+}
+
+.mb-card--Running .mb-card-header {
+  background: var(--mb-running-head);
+}
+
+.mb-card--Idle .mb-card-header {
+  background: var(--mb-idle-head);
+}
+
+.mb-card--Offline .mb-card-header {
+  background: var(--mb-offline-head);
+}
 
 .mb-wifi {
   font-size: 0.82rem;
@@ -237,10 +263,21 @@
   background: #fafafa;
 }
 
-.mb-card--Interlock .mb-card-body { background: #fff5f5; }
-.mb-card--Running .mb-card-body { background: #f0fdf4; }
-.mb-card--Idle .mb-card-body { background: #fffbeb; }
-.mb-card--Offline .mb-card-body { background: #eff6ff; }
+.mb-card--Interlock .mb-card-body {
+  background: #fff5f5;
+}
+
+.mb-card--Running .mb-card-body {
+  background: #f0fdf4;
+}
+
+.mb-card--Idle .mb-card-body {
+  background: #fffbeb;
+}
+
+.mb-card--Offline .mb-card-body {
+  background: #eff6ff;
+}
 
 .mb-rows {
   display: grid;
@@ -276,9 +313,17 @@
   border-radius: 3px;
 }
 
-.mb-row--run i { color: #16a34a; }
-.mb-row--idle i { color: #ca8a04; }
-.mb-row--down i { color: #dc2626; }
+.mb-row--run i {
+  color: #16a34a;
+}
+
+.mb-row--idle i {
+  color: #ca8a04;
+}
+
+.mb-row--down i {
+  color: #dc2626;
+}
 
 .mb-donut {
   width: 88px;

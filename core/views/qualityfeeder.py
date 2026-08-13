@@ -425,6 +425,22 @@ def sap_error_message(response, default="SAP call failed"):
     return data[:400] if len(data) > 400 else data
 
 
+def _sap_return_message(process_data):
+    """Extract first error from SAP RETURN table if present."""
+    ret = process_data.get("RETURN")
+    if isinstance(ret, list):
+        for item in ret:
+            if isinstance(item, dict) and (item.get("TYPE") or "").upper() in (
+                "E",
+                "A",
+                "X",
+            ):
+                return item.get("MESSAGE") or item.get("TEXT") or str(item)
+    if isinstance(ret, dict) and (ret.get("TYPE") or "").upper() in ("E", "A", "X"):
+        return ret.get("MESSAGE") or ret.get("TEXT") or str(ret)
+    return None
+
+
 def tag_sap_message(message, fm=None):
     """Prefix SAP text so UI can tell SAP vs Prism errors."""
     msg = str(message or "").strip() or "Unknown SAP response"
@@ -1314,91 +1330,131 @@ def _pick_material_record(material_list, machine_description=None, material_code
     return rows[0]
 
 
+def _build_fallback_material_record(material, feeder_doc, sap_payload):
+    """Build minimal material_record from feeder doc when SAP BAPI returns no rows."""
+    if not material:
+        return None
+    ip_sloc = str(
+        (feeder_doc or {}).get("LOCATION")
+        or (feeder_doc or {}).get("location")
+        or (sap_payload or {}).get("LOCATION")
+        or ""
+    ).strip()
+    if not ip_sloc:
+        ip_sloc = "2000"
+    return {
+        "MATERIAL": material,
+        "OP_MATERIAL": material,
+        "IP_MATERIAL": material,
+        "IP_DESCRIPTION": str(
+            (feeder_doc or {}).get("machine_description") or material or ""
+        ).strip(),
+        "IP_SLOC": ip_sloc,
+        "IP_STOCKQTY": 0,
+        "LOT_QTY": 0,
+        "ALT_BOM": "",
+    }
+
+
 def fetch_process_details(work_order, sap_plant_code):
     """ZPP_FM_MATWORKCENTER_DET — material / routing for PRODENT post."""
-    try:
-        bapi_response = call_bapi(
-            "ZPP_FM_MATWORKCENTER_DET",
-            {"LV_WONO": work_order, "PLANT": str(sap_plant_code), "LV_FLAG": "Q"},
-        )
-        if not isinstance(bapi_response, dict):
-            return None, False, "Invalid response from BAPI", 0, []
+    wo_candidates = [work_order]
+    padded = work_order.zfill(12)
+    if padded != work_order:
+        wo_candidates.append(padded)
 
-        process_data = bapi_response.get("data", {})
-        if not isinstance(process_data, dict):
-            return None, False, str(process_data), 0, []
-
-        rows = process_data.get("IT_WOSTK_DET", [])
-        if not rows:
-            return (
-                None,
-                False,
-                "Work order not found or already completed in SAP.",
-                0,
-                [],
-            )
-
-        woqty = 0
+    last_error = None
+    for wo in wo_candidates:
         try:
-            first_qty = next(
-                (
-                    item.get("IP_STOCKQTY")
-                    for item in rows
-                    if item.get("IP_STOCKQTY") not in (None, "")
-                ),
-                0,
+            bapi_response = call_bapi(
+                "ZPP_FM_MATWORKCENTER_DET",
+                {"LV_WONO": wo, "PLANT": str(sap_plant_code), "LV_FLAG": "Q"},
             )
-            woqty = float(first_qty or 0)
-        except Exception:
+            if not isinstance(bapi_response, dict):
+                last_error = "Invalid response from BAPI"
+                continue
+
+            process_data = bapi_response.get("data", {})
+            if not isinstance(process_data, dict):
+                last_error = str(process_data)
+                continue
+
+            rows = process_data.get("IT_WOSTK_DET", [])
+            if not rows:
+                sap_msg = _sap_return_message(process_data)
+                last_error = (
+                    sap_msg or "Work order not found or already completed in SAP."
+                )
+                continue
+
             woqty = 0
+            try:
+                first_qty = next(
+                    (
+                        item.get("IP_STOCKQTY")
+                        for item in rows
+                        if item.get("IP_STOCKQTY") not in (None, "")
+                    ),
+                    0,
+                )
+                woqty = float(first_qty or 0)
+            except Exception:
+                woqty = 0
 
-        material_plant_list = [
-            {
-                "MATERIAL": item.get("OP_MATERIAL"),
-                "PLANT": item.get("PLANT"),
-                "OP_DESCRIPTION": item.get("OP_DESCRIPTION"),
-                "WOQTY": item.get("WOQTY"),
-                "IP_MATERIAL": item.get("IP_MATERIAL", ""),
-                "IP_DESCRIPTION": item.get("IP_DESCRIPTION", ""),
-                "IP_SLOC": _sap_sloc_from_item(item),
-                "ALT_BOM": item.get("ALT_BOM", ""),
-                "IP_STOCKQTY": item.get("IP_STOCKQTY", 0),
-                "LOT_QTY": item.get("LOT_QTY", 0),
-            }
-            for item in rows
-        ]
+            material_plant_list = [
+                {
+                    "MATERIAL": item.get("OP_MATERIAL"),
+                    "PLANT": item.get("PLANT"),
+                    "OP_DESCRIPTION": item.get("OP_DESCRIPTION"),
+                    "WOQTY": item.get("WOQTY"),
+                    "IP_MATERIAL": item.get("IP_MATERIAL", ""),
+                    "IP_DESCRIPTION": item.get("IP_DESCRIPTION", ""),
+                    "IP_SLOC": _sap_sloc_from_item(item),
+                    "ALT_BOM": item.get("ALT_BOM", ""),
+                    "IP_STOCKQTY": item.get("IP_STOCKQTY", 0),
+                    "LOT_QTY": item.get("LOT_QTY", 0),
+                }
+                for item in rows
+            ]
 
-        process_result = [
-            {
-                "MATERIAL": item.get("OP_MATERIAL"),
-                "WORK_CENTER": item.get("IDNRK"),
-                "PLANT": item.get("PLANT"),
-                "OP_DESCRIPTION": item.get("OP_DESCRIPTION", ""),
-                "WOQTY": item.get("WOQTY"),
-                "IP_MATERIAL": item.get("IP_MATERIAL", ""),
-                "IP_DESCRIPTION": item.get("IP_DESCRIPTION", ""),
-                "IP_SLOC": _sap_sloc_from_item(item),
-                "ALT_BOM": item.get("ALT_BOM", ""),
-                "IP_STOCKQTY": item.get("IP_STOCKQTY", 0),
-                "LOT_QTY": item.get("LOT_QTY", 0),
-                "OP_OLDMATERIAL": item.get("OP_OLDMATERIAL", ""),
-            }
-            for item in rows
-        ]
-        return (
-            process_result,
-            bapi_response.get("status", "unknown"),
-            None,
-            woqty,
-            material_plant_list,
-        )
+            process_result = [
+                {
+                    "MATERIAL": item.get("OP_MATERIAL"),
+                    "WORK_CENTER": item.get("IDNRK"),
+                    "PLANT": item.get("PLANT"),
+                    "OP_DESCRIPTION": item.get("OP_DESCRIPTION", ""),
+                    "WOQTY": item.get("WOQTY"),
+                    "IP_MATERIAL": item.get("IP_MATERIAL", ""),
+                    "IP_DESCRIPTION": item.get("IP_DESCRIPTION", ""),
+                    "IP_SLOC": _sap_sloc_from_item(item),
+                    "ALT_BOM": item.get("ALT_BOM", ""),
+                    "IP_STOCKQTY": item.get("IP_STOCKQTY", 0),
+                    "LOT_QTY": item.get("LOT_QTY", 0),
+                    "OP_OLDMATERIAL": item.get("OP_OLDMATERIAL", ""),
+                }
+                for item in rows
+            ]
+            return (
+                process_result,
+                bapi_response.get("status", "unknown"),
+                None,
+                woqty,
+                material_plant_list,
+            )
+        except ValueError:
+            logger.exception("Value error during BAPI fetch.")
+            last_error = "Invalid value encountered."
+        except Exception as exc:
+            logger.error("Error fetching process details for WO %s: %s", wo, exc)
+            last_error = str(exc)
 
-    except ValueError:
-        logger.exception("Value error during BAPI fetch.")
-        return None, False, "Invalid value encountered.", 0, []
-    except Exception as exc:
-        logger.error("Error fetching process details for WO %s: %s", work_order, exc)
-        return None, False, str(exc), 0, []
+    return (
+        None,
+        False,
+        last_error or "Work order not found or already completed in SAP.",
+        0,
+        [],
+    )
 
 
 def post_to_sap_prodent_ot(
@@ -1737,28 +1793,45 @@ def approve_workorder(request):
             work_order, sap_code
         )
         if not status or _result is None:
-            return JsonResponse(
-                {
-                    "error": tag_sap_message(
-                        error_msg or "SAP process fetch failed.",
-                        "ZPP_FM_MATWORKCENTER_DET",
-                    ),
-                    "from_sap": True,
-                    "sap_bapi": "ZPP_FM_MATWORKCENTER_DET",
-                },
-                status=400,
+            logger.warning(
+                "ZPP_FM_MATWORKCENTER_DET failed for WO=%s plant=%s: %s",
+                work_order,
+                sap_code,
+                error_msg,
             )
-
-        material_record = _pick_material_record(
-            material_list,
-            machine_description=machine_description,
-            material_code=material,
-        )
-        if not material_record:
-            return JsonResponse(
-                {"error": "Unable to retrieve matching SAP material details."},
-                status=400,
+            material_record = _build_fallback_material_record(
+                material, feeder_doc, sap_payload
             )
+            if not material_record:
+                return JsonResponse(
+                    {
+                        "error": tag_sap_message(
+                            error_msg or "SAP process fetch failed.",
+                            "ZPP_FM_MATWORKCENTER_DET",
+                        ),
+                        "from_sap": True,
+                        "sap_bapi": "ZPP_FM_MATWORKCENTER_DET",
+                    },
+                    status=400,
+                )
+            material_list = [material_record]
+            log_traceability(
+                request=request,
+                level=1,
+                message=f"Approving WO {work_order} without SAP material details: {error_msg}",
+                plant_code=plant_code,
+            )
+        else:
+            material_record = _pick_material_record(
+                material_list,
+                machine_description=machine_description,
+                material_code=material,
+            )
+            if not material_record:
+                return JsonResponse(
+                    {"error": "Unable to retrieve matching SAP material details."},
+                    status=400,
+                )
 
         storage_location = (
             str(sap_payload.get("LOCATION") or "").strip()

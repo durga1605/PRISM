@@ -34,20 +34,22 @@
         <table id="firststage-table" class="table table-bordered table-striped align-middle">
             <thead class="table-dark">
                 <tr>
-                    <th>Ref ID</th>
-                    <th>Operator ID</th>
-                    <th>Process</th>
-                    <th>Machine ID</th>
-                    <th>Machine Name</th>
-                    <th>Work Order</th>
-                    <th>Planned Qty</th>
-                    <th>WO Count</th>
-                    <th>Rejected</th>
-                    <th>Stroke Count</th>
-                    <th>Work Type</th>
-                    <th>Work Start</th>
-                    <th>Work End</th>
-                    <th>Duration (s)</th>
+                    <th>Ent Type</th>
+                    <th>Stage</th>
+                    <th>Plant</th>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>WO Order</th>
+                    <th>RM Coil Batch</th>
+                    <th>Inp Mat</th>
+                    <th>Inp Batch</th>
+                    <th>OP Mat</th>
+                    <th>Tool Code</th>
+                    <th>Work Center</th>
+                    <th>EmpNo</th>
+                    <th>Prod Qty</th>
+                    <th>Wo Qty</th>
+                    <th>Rej Qty</th>
                     <th>Flag</th>
                     <th>Action</th>
                 </tr>
@@ -55,21 +57,23 @@
             <tbody>
                 {% for wo in work_orders %}
                 <tr data-reference-id="{{ wo.reference_id }}">
-                    <td>{{ wo.reference_id }}</td>
-                    <td>{{ wo.operator_id }}</td>
-                    <td>{{ wo.process_name }}</td>
-                    <td>{{ wo.machine_id }}</td>
-                    <td>{{ wo.machine_name }}</td>
-                    <td>{{ wo.work_order }}</td>
-                    <td>{{ wo.planned_qty }}</td>
-                    <td>{{ wo.work_order_count }}</td>
-                    <td>{{ wo.rejected_count }}</td>
-                    <td>{{ wo.stroke_count }}</td>
-                    <td>{{ wo.work_type }}</td>
-                    <td>{{ wo.work_start_time }}</td>
-                    <td>{{ wo.work_end_time }}</td>
-                    <td>{{ wo.work_duration }}</td>
-                    <td class="wo-flag">{{ wo.flag }}</td>
+                    <td>{{ wo.sap.ENT_TYPE }}</td>
+                    <td>{{ wo.sap.STAGE }}</td>
+                    <td>{{ wo.sap.PLANT }}</td>
+                    <td>{{ wo.sap.DATE }}</td>
+                    <td>{{ wo.sap.TIME }}</td>
+                    <td>{{ wo.sap.WO_ORDER }}</td>
+                    <td>{{ wo.sap.RM_COIL_BATCH }}</td>
+                    <td>{{ wo.sap.INP_MAT }}</td>
+                    <td>{{ wo.sap.INP_BATCH }}</td>
+                    <td>{{ wo.sap.OP_MAT }}</td>
+                    <td>{{ wo.sap.TOOL_CODE }}</td>
+                    <td>{{ wo.sap.WORK_CENTER }}</td>
+                    <td>{{ wo.sap.EMPNO }}</td>
+                    <td>{{ wo.sap.PROD_QTY }}</td>
+                    <td>{{ wo.sap.LOT_QTY }}</td>
+                    <td>{{ wo.sap.REJ_QTY }}</td>
+                    <td>{{ wo.sap.FLAG }}</td>
                     <td>
                         {% if wo.flag == 1 %}
                         <span class="badge bg-success">Approved</span>
@@ -80,7 +84,7 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="16" class="text-center">No work order entry data available.</td>
+                    <td colspan="18" class="text-center">No work order entry data available.</td>
                 </tr>
                 {% endfor %}
             </tbody>

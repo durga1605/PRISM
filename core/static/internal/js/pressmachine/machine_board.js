@@ -9,11 +9,27 @@
 
   const API = meta.dataset.apiUrl;
   const dateInput = document.getElementById("mb-date");
+  const machineSel = document.getElementById("mb-machine");
   const searchInput = document.getElementById("mb-search");
   const errorEl = document.getElementById("mb-error");
   const grid = document.getElementById("mb-grid");
   let allMachines = [];
   const charts = {};
+
+  function fillMachineSelect(options, selected) {
+    if (!machineSel) return;
+    const cur =
+      selected != null && selected !== undefined ? selected : machineSel.value;
+    machineSel.innerHTML = '<option value="">All</option>';
+    (options || []).forEach(function (v) {
+      if (!v) return;
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = v;
+      if (v === cur) o.selected = true;
+      machineSel.appendChild(o);
+    });
+  }
 
   function showError(msg) {
     if (!msg) {
@@ -218,6 +234,13 @@
 
   function apply(data) {
     document.getElementById("mb-date-label").textContent = data.date || "—";
+    fillMachineSelect(
+      data.machine_options ||
+        (data.machines || []).map(function (m) {
+          return m.machine_name;
+        }),
+      data.selected_machine,
+    );
     allMachines = data.machines || [];
     renderSummary(data.counts || {}, data.summary || {});
     renderGrid();
@@ -225,8 +248,11 @@
 
   function load() {
     const date = dateInput.value || meta.dataset.defaultDate;
+    const machine = machineSel && machineSel.value ? machineSel.value : "";
     showError("");
-    fetch(API + "?date=" + encodeURIComponent(date), {
+    let url = API + "?date=" + encodeURIComponent(date);
+    if (machine) url += "&machine=" + encodeURIComponent(machine);
+    fetch(url, {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
     })
@@ -248,6 +274,7 @@
 
   document.getElementById("mb-refresh").addEventListener("click", load);
   dateInput.addEventListener("change", load);
+  if (machineSel) machineSel.addEventListener("change", load);
   searchInput.addEventListener("input", renderGrid);
   document.querySelectorAll('input[name="mb-status"]').forEach(function (el) {
     el.addEventListener("change", renderGrid);

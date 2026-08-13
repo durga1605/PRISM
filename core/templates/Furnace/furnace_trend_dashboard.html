@@ -6,7 +6,7 @@
 {% endblock %}
 
 {% block body %}
-<div id="furnace-trend-meta" data-api-url="{% url 'furnace_trend_dashboard_data' %}" data-plant-code="{{ default_plant_code }}" data-default-machine="{{ default_machine }}" data-default-date="{{ default_date }}"></div>
+<div id="furnace-trend-meta" data-api-url="{% url 'furnace_trend_dashboard_data' %}" data-plant-code="{{ default_plant_code }}" data-default-machine="{{ default_machine }}" data-default-date="{{ default_date }}" data-default-time-from="{{ default_time_from }}" data-default-time-to="{{ default_time_to }}"></div>
 
 <div class="trend-dashboard">
     <header class="trend-header">
@@ -34,6 +34,16 @@
             <div class="filter-group">
                 <label for="date">Date</label>
                 <input type="date" id="date" class="form-control form-control-sm" name="date" value="{{ default_date }}">
+            </div>
+
+            <div class="filter-group">
+                <label for="time_from">From (IST)</label>
+                <input type="time" id="time_from" class="form-control form-control-sm" name="time_from" value="{{ default_time_from }}">
+            </div>
+
+            <div class="filter-group">
+                <label for="time_to">To (IST)</label>
+                <input type="time" id="time_to" class="form-control form-control-sm" name="time_to" value="{{ default_time_to }}">
             </div>
 
             <div class="filter-group">

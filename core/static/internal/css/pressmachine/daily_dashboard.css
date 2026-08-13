@@ -48,7 +48,8 @@
   color: var(--dd-muted);
 }
 
-.dd-date-field input {
+.dd-date-field input,
+.dd-date-field select {
   min-width: 9.5rem;
 }
 
@@ -99,15 +100,28 @@
 }
 
 .dd-filter {
-  border: none;
-  background: transparent;
-  color: var(--dd-muted);
-  padding: 0.2rem 0.35rem;
+  width: 2rem;
+  height: 2rem;
+  border: 2px solid #64748b;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--dd-text);
+  padding: 0;
   cursor: pointer;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.dd-filter i {
+  font-size: 0.72rem;
+  font-weight: 700;
 }
 
 .dd-filter:hover {
   color: var(--dd-accent);
+  border-color: var(--dd-accent);
 }
 
 .dd-sub {
@@ -126,7 +140,7 @@
   min-height: 260px;
 }
 
-/* KPI cards — reference layout: icon left, bold value, label below */
+/* KPI cards — icon top-left, big centered value, thick label */
 .dd-kpi-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -135,53 +149,63 @@
 }
 
 .dd-kpi {
+  position: relative;
   display: flex;
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 0.75rem;
-  border-radius: 10px;
-  padding: 0.85rem 0.9rem;
-  min-height: 88px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  padding: 1.15rem 0.7rem 0.85rem;
+  min-height: 124px;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 0.08);
 }
 
 .dd-kpi-icon {
-  width: 2.5rem;
-  height: 2.5rem;
+  position: absolute;
+  top: 0.65rem;
+  left: 0.65rem;
+  width: 2.35rem;
+  height: 2.35rem;
   border-radius: 999px;
   display: grid;
   place-items: center;
-  background: rgb(255 255 255 / 0.65);
-  font-size: 1rem;
+  background: rgb(0 0 0 / 0.16);
+  color: #fff;
+  font-size: 1.05rem;
   flex-shrink: 0;
 }
 
 .dd-kpi-text {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
+  align-items: center;
+  text-align: center;
+  gap: 0.35rem;
   min-width: 0;
-  flex: 1;
+  width: 100%;
+  padding-top: 0.35rem;
 }
 
 .dd-kpi-text strong {
-  font-size: 1.35rem;
-  font-weight: 700;
-  line-height: 1.15;
+  font-size: 1.85rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
 }
 
 .dd-kpi-text span {
-  font-size: 0.78rem;
-  line-height: 1.25;
-  font-weight: 500;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  font-weight: 800;
 }
 
 .dd-kpi-detail {
   display: block;
-  margin-top: 0.25rem;
-  font-size: 0.68rem;
-  line-height: 1.35;
-  opacity: 0.92;
-  font-weight: 500;
+  margin-top: 0.1rem;
+  font-size: 0.62rem;
+  line-height: 1.3;
+  opacity: 0.85;
+  font-weight: 600;
 }
 
 .dd-kpi--wide {

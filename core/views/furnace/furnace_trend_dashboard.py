@@ -1,9 +1,11 @@
 """Furnace Trend Analysis Dashboard — SQF multi-chart grid for selected furnace."""
 
+import hashlib
 import traceback
 from collections import defaultdict
 from datetime import datetime, time, timedelta, timezone
 
+from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
@@ -11,31 +13,48 @@ from django.views.decorators.http import require_GET
 from core.mongo_connection import get_db_connection_machine
 from core.plants import PLANT_NAMES, get_plant_display
 from core.utility.log import log_traceability
-from core.views.furnace.dashboard import (FURNACE_CANONICAL_SUFFIX,
-                                          TREND_DOWNSAMPLE_MAX,
-                                          _bare_tag_suffixes,
-                                          _canonical_tag_name, _doc_chart_ms,
-                                          _downsample_points,
-                                          _extract_latest_from_scan,
-                                          _flatten_tag_variants, _format_dt,
-                                          _furnace_metric_tag_variants,
-                                          _get_sqf_collection,
-                                          _legacy_tag_prefix,
-                                          _machine_display_label,
-                                          _machine_tag_variants,
-                                          _machine_topics,
-                                          _normalize_machine_id,
-                                          _record_from_doc,
-                                          _record_numeric_value,
-                                          _scan_limit_for_range,
-                                          _scan_machine_docs,
-                                          _scan_machine_docs_in_range,
-                                          _topic_matches_machine,
-                                          get_plant_sqf_options,
-                                          resolve_furnace_tags)
+from core.views.furnace.dashboard import (
+    FURNACE_CANONICAL_SUFFIX,
+    TREND_DOWNSAMPLE_MAX,
+    _bare_tag_suffixes,
+    _canonical_tag_name,
+    _doc_chart_ms,
+    _downsample_points,
+    _extract_latest_from_scan,
+    _flatten_tag_variants,
+    _format_dt,
+    _furnace_metric_tag_variants,
+    _get_sqf_collection,
+    _legacy_tag_prefix,
+    _machine_display_label,
+    _machine_tag_variants,
+    _machine_topics,
+    _normalize_machine_id,
+    _record_from_doc,
+    _record_numeric_value,
+    _scan_machine_docs,
+    _scan_machine_docs_in_range,
+    _topic_matches_machine,
+    get_plant_code,
+    get_plant_sqf_options,
+    resolve_furnace_tags,
+)
 from core.views.mainviews import mongo_login_required, resolve_plant_code
 
 IST = timezone(timedelta(hours=5, minutes=30))
+
+# Max docs for trend charts. 400 pts/chart × ~10 tags — 2500 raw enough.
+_TREND_SCAN_LIMIT = 2500
+
+# Cache TTL (seconds). Past shifts frozen → long. Today live → short.
+_CACHE_TTL_PAST = 1800  # 30 min
+_CACHE_TTL_TODAY = 45  # 45 s
+
+
+def _trend_cache_key(plant_code, machine_id, range_start, range_end):
+    raw = f"ftd|{plant_code}|{machine_id}|{range_start}|{range_end}"
+    return "ftd_" + hashlib.md5(raw.encode()).hexdigest()
+
 
 SHIFT_LABELS = {
     "A": "A — 08:00 to 16:00",
@@ -65,35 +84,58 @@ def _parse_date_param(value):
         return None
 
 
+def _parse_time_param(value):
+    """Parse HH:MM or HH:MM:SS → time, else None."""
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    for fmt in ("%H:%M:%S", "%H:%M"):
+        try:
+            return datetime.strptime(raw, fmt).time()
+        except ValueError:
+            continue
+    return None
+
+
+def _shift_times(shift_code):
+    """Return (start_time, end_time) for a shift letter. end may be next day."""
+    shift_code = (shift_code or "A").upper()
+    if shift_code == "B":
+        return time(16, 0, 0), time(0, 0, 0)
+    if shift_code == "C":
+        return time(0, 0, 0), time(8, 0, 0)
+    if shift_code == "FULL":
+        return time(8, 0, 0), time(8, 0, 0)
+    return time(8, 0, 0), time(16, 0, 0)
+
+
+def _range_from_date_times(selected_date, start_t, end_t):
+    """IST window from calendar date + from/to times (overnight OK)."""
+    if not selected_date or start_t is None or end_t is None:
+        return None, None
+
+    range_start = datetime.combine(selected_date, start_t, tzinfo=IST)
+    range_end = datetime.combine(selected_date, end_t, tzinfo=IST)
+    # Overnight / full-day: end <= start → roll end to next day
+    if range_end <= range_start:
+        range_end += timedelta(days=1)
+
+    now_ist = datetime.now(IST)
+    if selected_date >= now_ist.date():
+        range_end = min(range_end, now_ist)
+    if range_start >= range_end:
+        return None, None
+    return range_start, range_end
+
+
 def _shift_range_from_date_shift(selected_date, shift_code):
     """IST window for one calendar date + shift letter."""
     if not selected_date:
         return None, None
-
-    shift_code = (shift_code or "A").upper()
-    if shift_code == "FULL":
-        range_start = datetime.combine(selected_date, time(8, 0, 0), tzinfo=IST)
-        range_end = range_start + timedelta(days=1)
-    elif shift_code == "A":
-        range_start = datetime.combine(selected_date, time(8, 0, 0), tzinfo=IST)
-        range_end = datetime.combine(selected_date, time(16, 0, 0), tzinfo=IST)
-    elif shift_code == "B":
-        range_start = datetime.combine(selected_date, time(16, 0, 0), tzinfo=IST)
-        range_end = datetime.combine(
-            selected_date + timedelta(days=1), time(0, 0, 0), tzinfo=IST
-        )
-    elif shift_code == "C":
-        range_start = datetime.combine(selected_date, time(0, 0, 0), tzinfo=IST)
-        range_end = datetime.combine(selected_date, time(8, 0, 0), tzinfo=IST)
-    else:
-        range_start = datetime.combine(selected_date, time(8, 0, 0), tzinfo=IST)
-        range_end = datetime.combine(selected_date, time(16, 0, 0), tzinfo=IST)
-
-    now_ist = datetime.now(IST)
-    range_end = min(range_end, now_ist)
-    if range_start >= range_end:
-        return None, None
-    return range_start, range_end
+    start_t, end_t = _shift_times(shift_code)
+    return _range_from_date_times(selected_date, start_t, end_t)
 
 
 def _live_hour_range():
@@ -105,6 +147,16 @@ def _live_hour_range():
 def _resolve_trend_window(request):
     selected_date = _parse_date_param(request.GET.get("date"))
     shift_code = (request.GET.get("shift") or "A").strip().upper()
+    time_from = _parse_time_param(
+        request.GET.get("time_from") or request.GET.get("from_time")
+    )
+    time_to = _parse_time_param(
+        request.GET.get("time_to") or request.GET.get("to_time")
+    )
+
+    # Date + explicit times win over shift presets.
+    if selected_date and time_from is not None and time_to is not None:
+        return _range_from_date_times(selected_date, time_from, time_to)
 
     if selected_date:
         return _shift_range_from_date_shift(selected_date, shift_code)
@@ -404,17 +456,24 @@ def _build_chart_grid(
 @require_GET
 def furnace_trend_dashboard_page(request):
     """Render SQF trend grid dashboard."""
-    session_plant = (request.session.get("plant_code") or "").strip()
+    # Resolve plant code from request (GET or session) so page respects
+    # explicit `plant_code` query params and matches other dashboards.
+    session_plant = (get_plant_code(request) or "").strip()
     session_name = (request.session.get("plant_name") or "").strip()
 
     furnace_options = [{"id": "SQF1", "label": "SQF-1"}]
     default_machine = "SQF1"
 
+    # Respect explicit machine query parameter when building options
+    requested = _normalize_machine_id(request.GET.get("machine"))
+
     if session_plant:
         try:
-            opts = get_plant_sqf_options(session_plant)
+            opts = get_plant_sqf_options(session_plant, selected=requested)
             if opts:
-                furnace_options = [{"id": o["id"], "label": o["label"]} for o in opts]
+                # Pass full option dicts so templates or client can access
+                # metadata like `selected` if needed.
+                furnace_options = opts
                 default_machine = next(
                     (o["id"] for o in opts if o.get("selected")),
                     opts[0]["id"],
@@ -423,10 +482,6 @@ def furnace_trend_dashboard_page(request):
             log_traceability(
                 f"Error discovering SQF machines: {traceback.format_exc()}"
             )
-
-    requested = _normalize_machine_id(request.GET.get("machine"))
-    if any(opt["id"] == requested for opt in furnace_options):
-        default_machine = requested
 
     plant_options = []
     if session_plant:
@@ -440,7 +495,10 @@ def furnace_trend_dashboard_page(request):
         if code != session_plant:
             plant_options.append({"code": code, "name": name})
 
-    today_ist = datetime.now(IST).date().isoformat()
+    today_ist = datetime.now(IST)
+    default_date = today_ist.date().isoformat()
+    default_time_from = "08:00"
+    default_time_to = today_ist.strftime("%H:%M")
 
     return render(
         request,
@@ -450,7 +508,9 @@ def furnace_trend_dashboard_page(request):
             "default_plant_code": session_plant,
             "furnace_options": furnace_options,
             "default_machine": default_machine,
-            "default_date": today_ist,
+            "default_date": default_date,
+            "default_time_from": default_time_from,
+            "default_time_to": default_time_to,
             "shift_options": [
                 {"code": code, "label": label} for code, label in SHIFT_LABELS.items()
             ],
@@ -462,6 +522,15 @@ def furnace_trend_dashboard_page(request):
 @require_GET
 def furnace_trend_dashboard_data(request):
     """GET trend grid data for one SQF furnace."""
+    try:
+        log_traceability(
+            request=request,
+            message=f"furnace_trend_dashboard_data called with GET={dict(request.GET)}",
+            level=1,
+        )
+    except Exception:
+        pass
+
     plant_code = resolve_plant_code(
         (request.GET.get("plant_code") or request.GET.get("plant") or "").strip()
     )
@@ -471,9 +540,20 @@ def furnace_trend_dashboard_data(request):
         return JsonResponse({"error": "Plant is required."}, status=400)
 
     machine_id = _normalize_machine_id(request.GET.get("machine", "SQF1"))
-    range_start, range_end = _resolve_trend_window(request)
 
     try:
+        range_start, range_end = _resolve_trend_window(request)
+
+        # Past shifts immutable → long cache. Today live → short.
+        now_ist = datetime.now(IST)
+        is_past = range_end is not None and range_end.date() < now_ist.date()
+        cache_ttl = _CACHE_TTL_PAST if is_past else _CACHE_TTL_TODAY
+        cache_key = _trend_cache_key(plant_code, machine_id, range_start, range_end)
+
+        cached = cache.get(cache_key)
+        if cached:
+            return JsonResponse(cached, safe=False)
+
         db = get_db_connection_machine(plant_code)
         sqf_data = _get_sqf_collection(db)
         machine_topics = _machine_topics(machine_id)
@@ -506,16 +586,18 @@ def furnace_trend_dashboard_data(request):
             canonical_tags.extend([canonical, alarm])
 
         if range_start and range_end:
-            scan_limit = _scan_limit_for_range(range_start, range_end)
             trend_docs = _scan_machine_docs_in_range(
                 sqf_data,
                 machine_id,
                 range_start,
                 range_end,
-                limit=scan_limit,
+                limit=_TREND_SCAN_LIMIT,
+                max_time_ms=8000,  # hard cap — avoid 1+ min hangs
             )
         else:
-            trend_docs = _scan_machine_docs(sqf_data, machine_id)
+            trend_docs = _scan_machine_docs(
+                sqf_data, machine_id, limit=2000, max_time_ms=8000
+            )
 
         records = _extract_latest_from_scan(
             trend_docs,
@@ -558,17 +640,32 @@ def furnace_trend_dashboard_data(request):
             tag_lookup,
         )
 
-        return JsonResponse(
-            {
-                "machine_id": machine_id,
-                "machine_label": _machine_display_label(machine_id),
-                "last_update": _format_dt(range_end),
-                "window": {
-                    "start": _format_dt(range_start),
-                    "end": _format_dt(range_end),
-                },
-                "charts": charts,
-            }
-        )
+        if not charts:
+            try:
+                log_traceability(
+                    request=request,
+                    message=(
+                        f"No charts for machine={machine_id} plant={plant_code} "
+                        f"window={range_start}..{range_end} docs={len(trend_docs)}"
+                    ),
+                    level=0,
+                    plant_code=plant_code,
+                )
+            except Exception:
+                pass
+
+        payload = {
+            "machine_id": machine_id,
+            "machine_label": _machine_display_label(machine_id),
+            "last_update": _format_dt(range_end),
+            "window": {
+                "start": _format_dt(range_start),
+                "end": _format_dt(range_end),
+            },
+            "charts": charts,
+        }
+        cache.set(cache_key, payload, cache_ttl)
+        return JsonResponse(payload)
+
     except Exception as exc:
         return JsonResponse({"error": str(exc)}, status=500)
