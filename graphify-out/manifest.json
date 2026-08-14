@@ -10,13 +10,13 @@
     "semantic_hash": "92224211ae9cdcb1066af667c51094fb"
   },
   "PMS/celery.py": {
-    "mtime": 1784293099.1092005,
-    "ast_hash": "e9179af8c43f158e5da214a7d415330b",
-    "semantic_hash": "e9179af8c43f158e5da214a7d415330b"
+    "mtime": 1786612638.2319884,
+    "ast_hash": "e3f21ff22f0a553c7b32aed3c4039dd9",
+    "semantic_hash": ""
   },
   "PMS/settings.py": {
-    "mtime": 1786184474.8662324,
-    "ast_hash": "df5595f80d51cb1c3e0ac1759f480b50",
+    "mtime": 1786614580.1478405,
+    "ast_hash": "c9fd489d2675532eb7e644dc9fe97224",
     "semantic_hash": ""
   },
   "PMS/urls.py": {
@@ -30,7 +30,7 @@
     "semantic_hash": "5ec7aaf8a6c9cccaf9ec6e2ae07a02e0"
   },
   "core/Callbapi.py": {
-    "mtime": 1786535253.0770576,
+    "mtime": 1786615366.3348222,
     "ast_hash": "87a86c288a0d38bf45c4125bc4ef2944",
     "semantic_hash": ""
   },
@@ -1400,8 +1400,8 @@
     "semantic_hash": "26199012d6cd499972be25bccec50021"
   },
   "core/static/internal/js/Furnace/furnace_trend_dashboard.js": {
-    "mtime": 1786593209.3869245,
-    "ast_hash": "253fc8f9969b3da761d701d171dc04c9",
+    "mtime": 1786609320.751302,
+    "ast_hash": "297d82aa4ec83b97f9470147338d8eb8",
     "semantic_hash": ""
   },
   "core/static/internal/js/Furnace/loading_time_analysis.js": {
@@ -1860,8 +1860,8 @@
     "semantic_hash": "35b48eb991f383702f153452506e07b2"
   },
   "core/tasks.py": {
-    "mtime": 1786184498.4598794,
-    "ast_hash": "70cf0440e54cd2e61b7fd3a10404c36e",
+    "mtime": 1786604333.4845662,
+    "ast_hash": "af3567913e2bce7e803c27a79837609e",
     "semantic_hash": ""
   },
   "core/templates/Prepacking/prepacking_list.py": {
@@ -2000,8 +2000,8 @@
     "semantic_hash": "d60e8676d12ed3513b38bd6631c60a48"
   },
   "core/views/furnace/furnace_trend_dashboard.py": {
-    "mtime": 1786593206.9066598,
-    "ast_hash": "d7446798865a7256057e5c80bfd22021",
+    "mtime": 1786609319.7764728,
+    "ast_hash": "a7d246cf94066b7ab1e3e14449f34a8b",
     "semantic_hash": ""
   },
   "core/views/furnace/loading_time_analysis.py": {
@@ -2120,8 +2120,8 @@
     "semantic_hash": ""
   },
   "core/views/pressmachine/firststage.py": {
-    "mtime": 1786600640.0691845,
-    "ast_hash": "5e8562019052b35b1eac5e2fcc954453",
+    "mtime": 1786601758.5519536,
+    "ast_hash": "856eb84d7ffcb3650a91d96e9c15e12a",
     "semantic_hash": ""
   },
   "core/views/pressmachine/machine_board.py": {
@@ -2575,8 +2575,8 @@
     "semantic_hash": ""
   },
   "core/templates/Furnace/furnace_trend_dashboard.html": {
-    "mtime": 1786593832.8382838,
-    "ast_hash": "9ee18c37e8340fc2a466b960604bce43",
+    "mtime": 1786609440.4176328,
+    "ast_hash": "f470ab5e77a1f5e3279c6f15b57952e2",
     "semantic_hash": ""
   },
   "core/templates/Furnace/loading_time_analysis.html": {
@@ -3140,8 +3140,8 @@
     "semantic_hash": ""
   },
   "core/templates/pressmachine/firststageentry.html": {
-    "mtime": 1784116837.3234944,
-    "ast_hash": "d905f7137db801e7c36b84aece576e9a",
+    "mtime": 1786601840.3895755,
+    "ast_hash": "adc126f36ac94e0f5d9f435211764cc8",
     "semantic_hash": ""
   },
   "core/templates/pressmachine/machine_board.html": {
@@ -6205,8 +6205,8 @@
     "semantic_hash": ""
   },
   "core/static/internal/js/Dashboard/hourlyreport.js": {
-    "mtime": 1786593898.0615253,
-    "ast_hash": "2297baa4a47b04bf4fcafa40ce40ae3f",
+    "mtime": 1786607020.0494673,
+    "ast_hash": "29a57ccf5d97cbd10929d1d1538e8d68",
     "semantic_hash": ""
   },
   "core/views/__init__.py": {
@@ -6215,13 +6215,23 @@
     "semantic_hash": ""
   },
   "core/views/hourlyreport.py": {
-    "mtime": 1786593902.7390122,
-    "ast_hash": "d0f7ab798b691d1a17721d3796135e49",
+    "mtime": 1786616188.6006882,
+    "ast_hash": "b94b166fa4122cc8e0717830234b47e0",
     "semantic_hash": ""
   },
   "core/templates/Machinedashboard/hourlyreport.html": {
     "mtime": 1786593395.7856586,
     "ast_hash": "906145a0571fe77d7953a3595ec090b5",
+    "semantic_hash": ""
+  },
+  "core/management/commands/collect_mtlink_data.py": {
+    "mtime": 1786613797.837181,
+    "ast_hash": "69c69be93df48db68e0b192461391220",
+    "semantic_hash": ""
+  },
+  "core/mtlink_collector.py": {
+    "mtime": 1786614802.3866825,
+    "ast_hash": "33f257464ab329b60ee05d79b314a0cc",
     "semantic_hash": ""
   }
 }

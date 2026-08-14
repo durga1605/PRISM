@@ -43,8 +43,10 @@ from core.views.mainviews import mongo_login_required, resolve_plant_code
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
-# Max docs for trend charts. 400 pts/chart × ~10 tags — 2500 raw enough.
-_TREND_SCAN_LIMIT = 2500
+# Max docs for trend charts. Sliced across window so 08:00–13:40 is covered
+# (single newest-N scan was only returning ~last hour).
+_TREND_SCAN_LIMIT = 9000
+_TREND_SCAN_SLICES = 6
 
 # Cache TTL (seconds). Past shifts frozen → long. Today live → short.
 _CACHE_TTL_PAST = 1800  # 30 min
@@ -52,7 +54,7 @@ _CACHE_TTL_TODAY = 45  # 45 s
 
 
 def _trend_cache_key(plant_code, machine_id, range_start, range_end):
-    raw = f"ftd|{plant_code}|{machine_id}|{range_start}|{range_end}"
+    raw = f"ftd|v2|{plant_code}|{machine_id}|{range_start}|{range_end}"
     return "ftd_" + hashlib.md5(raw.encode()).hexdigest()
 
 
@@ -169,6 +171,70 @@ def _resolve_trend_window(request):
         return range_start, now_ist
 
     return _live_hour_range()
+
+
+def _scan_trend_docs_across_window(
+    collection,
+    machine_id,
+    range_start,
+    range_end,
+    total_limit=_TREND_SCAN_LIMIT,
+    slices=_TREND_SCAN_SLICES,
+    max_time_ms=10000,
+):
+    """
+    Sample Mongo docs across the full filter window.
+    Newest-only limit was clipping charts to the last ~hour (e.g. 12:45–13:40).
+    """
+    if not range_start or not range_end or range_end <= range_start:
+        return []
+
+    duration = (range_end - range_start).total_seconds()
+    n = max(2, int(slices))
+    # Short windows: one scan is enough
+    if duration <= 3600:
+        return _scan_machine_docs_in_range(
+            collection,
+            machine_id,
+            range_start,
+            range_end,
+            limit=min(total_limit, 4000),
+            max_time_ms=max_time_ms,
+        )
+
+    per_slice = max(400, total_limit // n)
+    slice_ms = max(2500, max_time_ms // n + 1500)
+    seen = set()
+    docs = []
+
+    for i in range(n):
+        t0 = range_start + timedelta(seconds=duration * i / n)
+        t1 = range_start + timedelta(seconds=duration * (i + 1) / n)
+        if t1 <= t0:
+            continue
+        try:
+            batch = _scan_machine_docs_in_range(
+                collection,
+                machine_id,
+                t0,
+                t1,
+                limit=per_slice,
+                max_time_ms=slice_ms,
+            )
+        except Exception:
+            log_traceability(
+                f"Trend slice scan failed {t0}..{t1}: {traceback.format_exc()}"
+            )
+            continue
+        for doc in batch or []:
+            oid = doc.get("_id")
+            if oid in seen:
+                continue
+            seen.add(oid)
+            docs.append(doc)
+            if len(docs) >= total_limit:
+                return docs
+    return docs
 
 
 def _build_trend_point_cache(  # pylint: disable=too-many-arguments
@@ -586,13 +652,14 @@ def furnace_trend_dashboard_data(request):
             canonical_tags.extend([canonical, alarm])
 
         if range_start and range_end:
-            trend_docs = _scan_machine_docs_in_range(
+            trend_docs = _scan_trend_docs_across_window(
                 sqf_data,
                 machine_id,
                 range_start,
                 range_end,
-                limit=_TREND_SCAN_LIMIT,
-                max_time_ms=8000,  # hard cap — avoid 1+ min hangs
+                total_limit=_TREND_SCAN_LIMIT,
+                slices=_TREND_SCAN_SLICES,
+                max_time_ms=12000,
             )
         else:
             trend_docs = _scan_machine_docs(
@@ -661,6 +728,8 @@ def furnace_trend_dashboard_data(request):
             "window": {
                 "start": _format_dt(range_start),
                 "end": _format_dt(range_end),
+                "start_ms": int(range_start.timestamp() * 1000),
+                "end_ms": int(range_end.timestamp() * 1000),
             },
             "charts": charts,
         }

@@ -106,26 +106,30 @@ def _count_counter_values(values):
     return max(0, total_count)
 
 
-def _hour_key_for_log(log, ist):
-    dt = _event_datetime_for_log(log)
+def _iso_z(dt):
     if dt is None:
         return None
-    dt_ist = dt.astimezone(ist)
-    return dt_ist.strftime("%Y-%m-%d %H:00")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    return dt.isoformat().replace("+00:00", "Z")
 
 
 def _fetch_api_logs_for_machine(machine, start_utc, end_utc, timeout=None):
-    api_url = f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartsNum_path1_{machine}/logs"
-    api_url2 = f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartCounter_{machine}/logs"
+    """Fetch PartsNum + PartCounter (both). Match machinedashboard behaviour."""
+    urls = [
+        f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartsNum_path1_{machine}/logs",
+        f"{settings.MTLINK_API_BASE_URL}/{machine}/monitorings/PartCounter_{machine}/logs",
+    ]
     req_timeout = timeout or getattr(settings, "MTLINK_API_TIMEOUT", 10)
-
     params = {
-        "start": start_utc.isoformat().replace("+00:00", "Z"),
-        "end": end_utc.isoformat().replace("+00:00", "Z"),
+        "start": _iso_z(start_utc),
+        "end": _iso_z(end_utc),
     }
 
     logs_all = []
-    for url in (api_url, api_url2):
+    for url in urls:
         try:
             response = requests.get(
                 url,
@@ -139,11 +143,8 @@ def _fetch_api_logs_for_machine(machine, start_utc, end_utc, timeout=None):
             response.raise_for_status()
             logs_json = response.json()
             logs = logs_json if isinstance(logs_json, list) else []
-            if not logs:
-                continue
-            logs_all.extend(logs)
-            # First URL with data is enough — skip 2nd slow call.
-            break
+            if logs:
+                logs_all.extend(logs)
         except Exception:
             log_traceability(
                 f"Hourly report API error for {machine} at {url}: {traceback.format_exc()}"
@@ -164,47 +165,66 @@ def _hour_key_in_range(hour_key, min_hour, end_ist):
     return hour_start < end_ist
 
 
+def _part_count_for_window(logs, window_start_ist, window_end_ist, ist):
+    """
+    Same rules as machinedashboard.calculate_mtlink_shift_part_count:
+    skip value 0, counter resets, UTC→IST overlap.
+    """
+    if not logs:
+        return 0
+    rows = []
+    for log in logs:
+        if not _log_overlaps_local_window(log, window_start_ist, window_end_ist, ist):
+            continue
+        ts_dt = _event_datetime_for_log(log)
+        if not ts_dt:
+            continue
+        v = _parse_part_value(log.get("value"))
+        if v is None or v == 0:
+            continue
+        rows.append((ts_dt.isoformat(), v))
+    if not rows:
+        return 0
+    rows.sort(key=lambda x: x[0])
+    return _count_counter_values([v for _, v in rows])
+
+
+def _hourly_counts_from_logs(logs, start_utc, end_utc, ist):
+    """Split logs into IST hour buckets → part counts."""
+    if not logs:
+        return {}
+    start_ist = start_utc.astimezone(ist)
+    end_ist = end_utc.astimezone(ist)
+    hour_start = start_ist.replace(minute=0, second=0, microsecond=0)
+    counts = {}
+    cur = hour_start
+    for _ in range(48):
+        if cur >= end_ist:
+            break
+        nxt = cur + timedelta(hours=1)
+        window_end = min(nxt, end_ist)
+        n = _part_count_for_window(logs, cur, window_end, ist)
+        if n:
+            counts[cur.strftime("%Y-%m-%d %H:00")] = n
+        cur = nxt
+    return counts
+
+
 def _build_hourly_counts(machine, start_utc, end_utc, ist, timeout=None):
     try:
         logs = _fetch_api_logs_for_machine(machine, start_utc, end_utc, timeout=timeout)
-        if not logs:
-            return {}
-
-        hour_map = {}
-        for log in logs:
-            hour = _hour_key_for_log(log, ist)
-            if not hour:
-                continue
-            hour_map.setdefault(hour, [])
-            hour_map[hour].append(log)
-
-        start_ist = start_utc.astimezone(ist)
-        end_ist = end_utc.astimezone(ist)
-        min_hour = start_ist.strftime("%Y-%m-%d %H:00")
-
-        counts = {}
-        for hour, hour_logs in hour_map.items():
-            if not _hour_key_in_range(hour, min_hour, end_ist):
-                continue
-            values = []
-            for log in hour_logs:
-                if _log_overlaps_local_window(log, start_utc, end_utc, ist):
-                    v = _parse_part_value(log.get("value"))
-                    if v is not None:
-                        values.append(v)
-            counts[hour] = _count_counter_values(values)
-        return counts
+        return _hourly_counts_from_logs(logs, start_utc, end_utc, ist)
     except Exception:
         logger.exception("Hourly count build failed for %s", machine)
         return {}
 
 
-def _get_hourly_data_api(machines, start_utc, end_utc, ist, overall_timeout=22):
-    """Fetch MT-Link logs (UTC) → hour buckets in IST. Hard overall deadline."""
+def _get_hourly_data_api(machines, start_utc, end_utc, ist, overall_timeout=40):
+    """Live MT-Link for listed machines. Collect whatever finishes in budget."""
     if not machines:
         return {}
-    max_workers = min(10, max(1, len(machines)))
-    api_timeout = min(6, int(getattr(settings, "MTLINK_API_TIMEOUT", 10)))
+    max_workers = min(12, max(1, len(machines)))
+    api_timeout = min(8, int(getattr(settings, "MTLINK_API_TIMEOUT", 10)))
     machine_hour_map = {m: {} for m in machines}
     deadline = time_mod.monotonic() + overall_timeout
 
@@ -224,8 +244,6 @@ def _get_hourly_data_api(machines, start_utc, end_utc, ist, overall_timeout=22):
         while pending:
             remaining = deadline - time_mod.monotonic()
             if remaining <= 0:
-                for fut in pending:
-                    fut.cancel()
                 break
             done, pending = wait(
                 pending, timeout=min(remaining, 2.0), return_when=FIRST_COMPLETED
@@ -235,10 +253,20 @@ def _get_hourly_data_api(machines, start_utc, end_utc, ist, overall_timeout=22):
             for fut in done:
                 machine = futures[fut]
                 try:
-                    machine_hour_map[machine] = fut.result(timeout=0)
+                    machine_hour_map[machine] = fut.result(timeout=0) or {}
                 except Exception:
                     logger.exception("Hourly count fetch failed for %s", machine)
                     machine_hour_map[machine] = {}
+        # Drain any already-finished after deadline without waiting on hung ones
+        for fut in list(pending):
+            if fut.done():
+                machine = futures[fut]
+                try:
+                    machine_hour_map[machine] = fut.result(timeout=0) or {}
+                except Exception:
+                    machine_hour_map[machine] = {}
+            else:
+                fut.cancel()
     return machine_hour_map
 
 
@@ -250,7 +278,6 @@ def _hour_spine(start_utc, end_utc, ist):
     now_ist = datetime.now(ist)
     start_ist = start_utc.astimezone(ist).replace(minute=0, second=0, microsecond=0)
     end_ist = end_utc.astimezone(ist)
-    # Never show hours after "now"
     cutoff = min(end_ist, now_ist)
     last_included = cutoff.replace(minute=0, second=0, microsecond=0)
 
@@ -266,81 +293,283 @@ def _hour_spine(start_utc, end_utc, ist):
     return hours
 
 
-def _merge_hour_maps(primary, secondary):
-    """Keep primary; fill empty hours from secondary (no double-count)."""
-    out = dict(primary or {})
-    for hour, val in (secondary or {}).items():
-        if hour not in out or not out[hour]:
-            out[hour] = val
+def _map_has_counts(hour_map):
+    return bool(hour_map) and any(v for v in hour_map.values())
+
+
+def _merge_hour_maps(*maps):
+    """Merge sources left→right; later non-zero wins (prefer Mbd over API)."""
+    out = {}
+    for mp in maps:
+        for hour, val in (mp or {}).items():
+            try:
+                n = int(val or 0)
+            except (TypeError, ValueError):
+                n = 0
+            if n <= 0:
+                continue
+            out[hour] = n
     return out
 
 
-def _get_hourly_from_mongo(machines, start_utc, end_utc, ist, db):
+def _norm_machine_key(name):
+    return (name or "").strip().upper()
+
+
+def _normalize_machine_code(value):
+    text = str(value or "").strip().upper()
+    return "".join(ch for ch in text if ch.isalnum())
+
+
+def _build_alias_map(db, machines):
+    """Map source / machine_name / machine_id variants → canonical PMS name."""
+    alias = {}
+    for m in machines:
+        alias[m] = m
+        alias[_norm_machine_key(m)] = m
+        alias[_normalize_machine_code(m)] = m
+    try:
+        for doc in db["PMS_machine_info"].find(
+            {"machine_name": {"$in": list(machines)}},
+            {"machine_name": 1, "machine_id": 1, "cell_id": 1},
+        ):
+            canon = doc.get("machine_name")
+            if not canon:
+                continue
+            for field in ("machine_name", "machine_id", "cell_id"):
+                val = doc.get(field)
+                if not val:
+                    continue
+                alias[str(val)] = canon
+                alias[_norm_machine_key(val)] = canon
+                alias[_normalize_machine_code(val)] = canon
+    except Exception:
+        logger.debug("alias map build failed", exc_info=True)
+    return alias
+
+
+def _source_names_for_query(alias, machines):
+    """All name variants to query in Mbd/machine_data for PMS machines."""
+    names = set(machines)
+    for key, canon in alias.items():
+        if canon in machines and key:
+            names.add(key)
+    return list(names)
+
+
+def _canon_machine(alias, raw):
+    if not raw:
+        return None
+    if raw in alias:
+        return alias[raw]
+    return alias.get(_norm_machine_key(raw)) or alias.get(_normalize_machine_code(raw))
+
+
+def _as_ist_wall(value, ist):
+    """
+    Mbd / machine_data timestamps treated as IST wall clocks.
+    Do NOT convert UTC→IST (that shifted hours and hid rows).
+    """
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        raw = str(value).strip()
+        if not raw:
+            return None
+        try:
+            cleaned = raw.replace("Z", "").split("+")[0].split(".")[0]
+            dt = datetime.fromisoformat(cleaned[:19])
+        except (TypeError, ValueError):
+            return None
+    return datetime(
+        dt.year,
+        dt.month,
+        dt.day,
+        dt.hour,
+        dt.minute,
+        dt.second,
+        dt.microsecond,
+        tzinfo=ist,
+    )
+
+
+def _mongo_ts_query(start_ist, end_ist, start_utc, end_utc):
+    """Match IST-wall and BSON-UTC timestamp storage styles."""
+    start_naive = start_ist.replace(tzinfo=None)
+    end_naive = end_ist.replace(tzinfo=None)
+    return {
+        "$or": [
+            {"timestamp": {"$gte": start_ist, "$lt": end_ist}},
+            {"timestamp": {"$gte": start_naive, "$lt": end_naive}},
+            {"timestamp": {"$gte": start_utc, "$lt": end_utc}},
+        ]
+    }
+
+
+def _get_hourly_from_mbd(machines, start_utc, end_utc, ist, db, alias):
+    """
+    Mbd counts per IST hour (latest reading in hour):
+    - tag OK PART COUNT / TOTAL PART COUNT → `value`
+    - structured docs → ok_part_count / total_part_count
+    """
     start_ist = start_utc.astimezone(ist)
     end_ist = end_utc.astimezone(ist)
     min_hour = start_ist.strftime("%Y-%m-%d %H:00")
-    machine_set = set(machines)
     result = {m: {} for m in machines}
     events = {m: [] for m in machines}
+    names = _source_names_for_query(alias, machines)
+    ts_q = _mongo_ts_query(start_ist, end_ist, start_utc, end_utc)
+    part_tags = ["OK PART COUNT", "TOTAL PART COUNT"]
 
-    def _ingest(docs, m_field, ts_field, val_field):
-        for doc in docs:
-            m = doc.get(m_field)
-            if m not in machine_set:
-                continue
-            ts = doc.get(ts_field)
-            val = doc.get(val_field)
-            if ts is None or val is None:
-                continue
-            dt = _parse_api_datetime(ts) if not isinstance(ts, datetime) else ts
-            if dt is None:
-                continue
-            try:
-                events[m].append((_ensure_aware(dt), int(val)))
-            except (TypeError, ValueError):
-                pass
+    def _add(raw_name, ts, val):
+        m = _canon_machine(alias, raw_name)
+        if not m or m not in events:
+            return
+        dt = _as_ist_wall(ts, ist)
+        if dt is None or dt < start_ist or dt >= end_ist:
+            return
+        try:
+            v = int(val)
+        except (TypeError, ValueError):
+            return
+        if v < 0:
+            return
+        events[m].append((dt, v))
 
-    # Mbd collection
     try:
-        _ingest(
+        for doc in (
             db["Mbd"]
             .find(
                 {
-                    "source": {"$in": list(machine_set)},
-                    "timestamp": {"$gte": start_utc, "$lt": end_utc},
-                    "tag": "TOTAL PART COUNT",
+                    "$and": [
+                        ts_q,
+                        {
+                            "$or": [
+                                {
+                                    "tag": {"$in": part_tags},
+                                    "source": {"$in": names},
+                                },
+                                {
+                                    "tag": {"$in": part_tags},
+                                    "machine_name": {"$in": names},
+                                },
+                                {
+                                    "machine_name": {"$in": names},
+                                    "total_part_count": {"$ne": None},
+                                },
+                                {
+                                    "machine_name": {"$in": names},
+                                    "ok_part_count": {"$ne": None},
+                                },
+                            ]
+                        },
+                    ]
                 },
-                {"source": 1, "timestamp": 1, "value": 1},
+                {
+                    "source": 1,
+                    "machine_name": 1,
+                    "timestamp": 1,
+                    "value": 1,
+                    "tag": 1,
+                    "total_part_count": 1,
+                    "ok_part_count": 1,
+                },
             )
             .sort("timestamp", 1)
-            .limit(80000)
-            .max_time_ms(10000),
-            "source",
-            "timestamp",
-            "value",
-        )
+            .limit(150000)
+            .max_time_ms(15000)
+        ):
+            name = doc.get("source") or doc.get("machine_name")
+            tag = (doc.get("tag") or "").strip().upper()
+            if tag in ("OK PART COUNT", "TOTAL PART COUNT"):
+                val = doc.get("value")
+            else:
+                val = doc.get("ok_part_count")
+                if val is None:
+                    val = doc.get("total_part_count")
+            _add(name, doc.get("timestamp"), val)
     except Exception:
         logger.debug("Mbd hourly query failed", exc_info=True)
 
-    # machine_data collection
+    for m in machines:
+        evts = events[m]
+        if not evts:
+            continue
+        evts.sort(key=lambda x: x[0])
+        hour_last = {}
+        for dt, val in evts:
+            hk = dt.strftime("%Y-%m-%d %H:00")
+            if not _hour_key_in_range(hk, min_hour, end_ist):
+                continue
+            hour_last[hk] = val
+        for hk, val in hour_last.items():
+            if val:
+                result[m][hk] = val
+    return result
+
+
+def _get_hourly_from_machine_data(machines, start_utc, end_utc, ist, db, alias):
+    """
+    machine_data per IST hour (latest in hour).
+    Prefer ok_part_count, else total_part_count, else part_count.
+    """
+    start_ist = start_utc.astimezone(ist)
+    end_ist = end_utc.astimezone(ist)
+    min_hour = start_ist.strftime("%Y-%m-%d %H:00")
+    result = {m: {} for m in machines}
+    events = {m: [] for m in machines}
+    names = _source_names_for_query(alias, machines)
+    ts_q = _mongo_ts_query(start_ist, end_ist, start_utc, end_utc)
+
     try:
-        _ingest(
+        for doc in (
             db["machine_data"]
             .find(
                 {
-                    "machine_name": {"$in": list(machine_set)},
-                    "timestamp": {"$gte": start_utc, "$lt": end_utc},
-                    "total_part_count": {"$ne": None},
+                    "$and": [
+                        ts_q,
+                        {"machine_name": {"$in": names}},
+                        {
+                            "$or": [
+                                {"ok_part_count": {"$ne": None}},
+                                {"total_part_count": {"$ne": None}},
+                                {"part_count": {"$ne": None}},
+                            ]
+                        },
+                    ]
                 },
-                {"machine_name": 1, "timestamp": 1, "total_part_count": 1},
+                {
+                    "machine_name": 1,
+                    "timestamp": 1,
+                    "ok_part_count": 1,
+                    "total_part_count": 1,
+                    "part_count": 1,
+                },
             )
             .sort("timestamp", 1)
-            .limit(80000)
-            .max_time_ms(10000),
-            "machine_name",
-            "timestamp",
-            "total_part_count",
-        )
+            .limit(100000)
+            .max_time_ms(15000)
+        ):
+            m = _canon_machine(alias, doc.get("machine_name"))
+            if not m or m not in events:
+                continue
+            dt = _as_ist_wall(doc.get("timestamp"), ist)
+            if dt is None or dt < start_ist or dt >= end_ist:
+                continue
+            val = doc.get("ok_part_count")
+            if val is None:
+                val = doc.get("total_part_count")
+            if val is None:
+                val = doc.get("part_count")
+            try:
+                v = int(val)
+            except (TypeError, ValueError):
+                continue
+            if v < 0:
+                continue
+            events[m].append((dt, v))
     except Exception:
         logger.debug("machine_data hourly query failed", exc_info=True)
 
@@ -349,30 +578,125 @@ def _get_hourly_from_mongo(machines, start_utc, end_utc, ist, db):
         if not evts:
             continue
         evts.sort(key=lambda x: x[0])
-        hour_map = {}
+        hour_last = {}
         for dt, val in evts:
-            dt_ist = dt.astimezone(ist)
-            hk = dt_ist.strftime("%Y-%m-%d %H:00")
+            hk = dt.strftime("%Y-%m-%d %H:00")
             if not _hour_key_in_range(hk, min_hour, end_ist):
                 continue
-            hour_map.setdefault(hk, [])
-            hour_map[hk].append(val)
-        for hk, vals in hour_map.items():
-            result[m][hk] = _count_counter_values(vals)
+            hour_last[hk] = val
+        for hk, val in hour_last.items():
+            if val:
+                result[m][hk] = val
+    return result
 
+
+def _get_hourly_from_api_sources(machines, start_utc, end_utc, ist, db):
+    """
+    API path: cached mtlink_data first, then live MT-Link for still-empty.
+    API times are UTC → hour buckets in IST.
+    """
+    result = {m: {} for m in machines}
+    if not machines:
+        return result
+
+    # 1) mtlink_data (collected API events)
+    mtlink_result = _get_hourly_from_mtlink_data(machines, start_utc, end_utc, ist, db)
+    for m in machines:
+        result[m] = dict(mtlink_result.get(m) or {})
+
+    # 2) Live API for machines still without counts
+    missing = [m for m in machines if not _map_has_counts(result.get(m))]
+    if missing:
+        # Single machine: more time. All: short parallel burst.
+        budget = 45 if len(machines) == 1 else min(55, 10 + len(missing) * 2)
+        api_result = _get_hourly_data_api(
+            missing, start_utc, end_utc, ist, overall_timeout=budget
+        )
+        for m in missing:
+            if _map_has_counts(api_result.get(m)):
+                result[m] = api_result[m]
+    return result
+
+
+def _get_hourly_from_mtlink_data(machines, start_utc, end_utc, ist, db):
+    """mtlink_data: try IST + legacy UTC string windows; bucket hours in IST."""
+    result = {m: {} for m in machines}
+    machine_set = set(machines)
+    start_ist = start_utc.astimezone(ist).isoformat()
+    end_ist = end_utc.astimezone(ist).isoformat()
+    start_iso_utc = (
+        start_utc.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    )
+    end_iso_utc = end_utc.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    logs_by_machine = {m: [] for m in machines}
+
+    try:
+        cursor = (
+            db["mtlink_data"]
+            .find(
+                {
+                    "machine": {"$in": list(machine_set)},
+                    "$or": [
+                        {
+                            "start": {"$lt": end_ist},
+                            "$or": [
+                                {"end": None},
+                                {"end": {"$exists": False}},
+                                {"end": {"$gte": start_ist}},
+                            ],
+                        },
+                        {
+                            "start": {"$lt": end_iso_utc},
+                            "$or": [
+                                {"end": None},
+                                {"end": {"$exists": False}},
+                                {"end": {"$gte": start_iso_utc}},
+                            ],
+                        },
+                    ],
+                },
+                {"machine": 1, "start": 1, "end": 1, "value": 1},
+            )
+            .limit(100000)
+            .max_time_ms(10000)
+        )
+        for doc in cursor:
+            m = doc.get("machine")
+            if m not in machine_set:
+                continue
+            logs_by_machine[m].append(
+                {
+                    "start": doc.get("start"),
+                    "end": doc.get("end"),
+                    "value": doc.get("value"),
+                    "timestamp": doc.get("end") or doc.get("start"),
+                }
+            )
+    except Exception:
+        logger.debug("mtlink_data hourly query failed", exc_info=True)
+        return result
+
+    for m in machines:
+        result[m] = _hourly_counts_from_logs(
+            logs_by_machine[m], start_utc, end_utc, ist
+        )
     return result
 
 
 def _get_hourly_data(machines, start_utc, end_utc, db, ist):
-    # Clip end to now — no future hours / smaller API window
+    """
+    Columns = every machine in PMS_machine_info (zeros if no data).
+    Counts from Mbd + machine_data + API, hour-wise IST.
+    """
     now_utc = datetime.now(timezone.utc)
     if end_utc > now_utc:
         end_utc = now_utc
     if start_utc >= end_utc:
         return [], [], machines
 
+    pms_machines = list(machines)
     cache_key = (
-        f"hourly:v3:{','.join(sorted(machines))}:"
+        f"hourly:v8:{','.join(sorted(pms_machines))}:"
         f"{start_utc.isoformat()}:{end_utc.isoformat()}"
     )
     try:
@@ -382,38 +706,53 @@ def _get_hourly_data(machines, start_utc, end_utc, db, ist):
     except Exception:
         pass
 
-    # 1) Mongo: Mbd + machine_data (IST buckets from stored timestamps)
-    mongo_result = _get_hourly_from_mongo(machines, start_utc, end_utc, ist, db)
+    alias = _build_alias_map(db, pms_machines)
 
-    # 2) MT-Link API (UTC logs → IST hours) for machines missing mongo data
-    missing = [m for m in machines if not mongo_result.get(m)]
-    api_result = {}
-    if missing:
-        # Budget: single machine more time; all machines short parallel burst
-        budget = 28 if len(machines) == 1 else 20
-        api_result = _get_hourly_data_api(
-            missing, start_utc, end_utc, ist, overall_timeout=budget
-        )
+    # Always: Mbd + machine_data for all PMS machines
+    mbd_result = _get_hourly_from_mbd(pms_machines, start_utc, end_utc, ist, db, alias)
+    md_result = _get_hourly_from_machine_data(
+        pms_machines, start_utc, end_utc, ist, db, alias
+    )
+
+    # API only for machines still empty after mongo
+    need_api = [
+        m
+        for m in pms_machines
+        if not _map_has_counts(mbd_result.get(m))
+        and not _map_has_counts(md_result.get(m))
+    ]
+    if len(pms_machines) == 1 and pms_machines[0] not in need_api:
+        need_api = list(pms_machines)
+
+    api_result = (
+        _get_hourly_from_api_sources(need_api, start_utc, end_utc, ist, db)
+        if need_api
+        else {}
+    )
 
     machine_hour_map = {}
-    for m in machines:
+    for m in pms_machines:
+        # Priority: Mbd > machine_data > API
         machine_hour_map[m] = _merge_hour_maps(
-            mongo_result.get(m, {}), api_result.get(m, {})
+            api_result.get(m),
+            md_result.get(m),
+            mbd_result.get(m),
         )
 
+    # Always show ALL PMS machines (0 if no source has data)
+    machines_out = pms_machines
     all_hours = _hour_spine(start_utc, end_utc, ist)
 
     rows = []
     for hour in all_hours:
         row = {"hour": hour}
-        for machine in machines:
+        for machine in machines_out:
             row[machine] = machine_hour_map.get(machine, {}).get(hour, 0)
         rows.append(row)
 
-    result = (rows, all_hours, machines)
+    result = (rows, all_hours, machines_out)
     try:
-        # Short TTL when window ends "now" (live day)
-        ttl = 45 if abs((end_utc - now_utc).total_seconds()) < 120 else 120
+        ttl = 30 if abs((end_utc - now_utc).total_seconds()) < 120 else 90
         cache.set(cache_key, result, timeout=ttl)
     except Exception:
         pass
@@ -421,6 +760,7 @@ def _get_hourly_data(machines, start_utc, end_utc, db, ist):
 
 
 def _get_machines(db):
+    """Machine columns come only from PMS_machine_info."""
     try:
         names = [
             m

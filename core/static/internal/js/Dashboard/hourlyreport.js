@@ -111,7 +111,7 @@
     const params = new URLSearchParams({ from: fromVal, to: toVal });
     if (machineVal) params.set("machine", machineVal);
 
-    const cacheKey = `hourly:${fromVal}:${toVal}:${machineVal || "ALL"}`;
+    const cacheKey = `hourly:v8:${fromVal}:${toVal}:${machineVal || "ALL"}`;
     if (loadCache && loadCache.key === cacheKey) {
       table.setColumns(loadCache.columns);
       table.setData(loadCache.rows);
@@ -123,8 +123,8 @@
     if (activeController) activeController.abort();
     const controller = new AbortController();
     activeController = controller;
-    // All machines uses Mongo (fast). Single machine may hit MT-Link.
-    const timeoutMs = machineVal ? 45000 : 35000;
+    // All machines may hit live MT-Link for empty ones — allow up to ~60s
+    const timeoutMs = machineVal ? 50000 : 70000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     const headers = {};

@@ -84,6 +84,25 @@
         <span id="connection_status" class="connection-status connection-status--ok">● Connected</span>
     </footer>
 </div>
+
+{# Fullscreen expand modal — one chart at filter window #}
+<div class="modal fade" id="chartExpandModal" tabindex="-1" aria-labelledby="chartExpandTitle" aria-hidden="true">
+    <div class="modal-dialog modal-fullscreen">
+        <div class="modal-content chart-expand-modal-content">
+            <div class="modal-header chart-expand-modal-header">
+                <div>
+                    <h5 class="modal-title" id="chartExpandTitle">Chart</h5>
+                    <div class="chart-expand-subtitle" id="chartExpandSubtitle"></div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body chart-expand-modal-body">
+                <div id="chart_expand_loading" class="chart-expand-loading d-none">Loading…</div>
+                <div id="chart_expand_container" class="chart-expand-container"></div>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block page_scripts %}

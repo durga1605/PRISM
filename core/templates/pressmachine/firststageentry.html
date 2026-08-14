@@ -42,7 +42,9 @@
                     <th>WO Order</th>
                     <th>RM Coil Batch</th>
                     <th>Inp Mat</th>
+                    <th>Inp Prod Loc</th>
                     <th>Inp Batch</th>
+                    <th>Inp Mat Stock</th>
                     <th>OP Mat</th>
                     <th>Tool Code</th>
                     <th>Work Center</th>
@@ -65,7 +67,21 @@
                     <td>{{ wo.sap.WO_ORDER }}</td>
                     <td>{{ wo.sap.RM_COIL_BATCH }}</td>
                     <td>{{ wo.sap.INP_MAT }}</td>
+                    <td class="inp-prodloc-cell">
+                        {% if wo.flag == 1 %}
+                        {{ wo.inp_prodloc|default:"—" }}
+                        {% else %}
+                        <input type="text" class="form-control form-control-sm inp-prodloc" name="inp_prodloc" value="{{ wo.inp_prodloc }}" placeholder="Enter loc" {% if wo.has_inp_prodloc %}title="From first_stage_quality" {% endif %}>
+                        {% endif %}
+                    </td>
                     <td>{{ wo.sap.INP_BATCH }}</td>
+                    <td class="inp-mat-stock-cell">
+                        {% if wo.flag == 1 %}
+                        {{ wo.inp_mat_stock|default:"—" }}
+                        {% else %}
+                        <input type="number" class="form-control form-control-sm inp-mat-stock" name="inp_mat_stock" value="{{ wo.inp_mat_stock }}" placeholder="Enter stock" min="0" step="any" {% if wo.has_inp_mat_stock %}title="From first_stage_quality" {% endif %}>
+                        {% endif %}
+                    </td>
                     <td>{{ wo.sap.OP_MAT }}</td>
                     <td>{{ wo.sap.TOOL_CODE }}</td>
                     <td>{{ wo.sap.WORK_CENTER }}</td>
@@ -73,7 +89,7 @@
                     <td>{{ wo.sap.PROD_QTY }}</td>
                     <td>{{ wo.sap.LOT_QTY }}</td>
                     <td>{{ wo.sap.REJ_QTY }}</td>
-                    <td>{{ wo.sap.FLAG }}</td>
+                    <td class="wo-flag">{{ wo.sap.FLAG }}</td>
                     <td>
                         {% if wo.flag == 1 %}
                         <span class="badge bg-success">Approved</span>
@@ -84,7 +100,7 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="18" class="text-center">No work order entry data available.</td>
+                    <td colspan="20" class="text-center">No work order entry data available.</td>
                 </tr>
                 {% endfor %}
             </tbody>
