@@ -101,7 +101,7 @@
         legend: { enabled: false },
         plotOptions: {
           column: {
-            color: options.color || "#7dd3fc",
+            color: options.color || "#0ea5e9",
             borderRadius: 2,
             dataLabels: {
               enabled: true,

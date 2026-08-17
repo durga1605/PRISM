@@ -1,0 +1,146 @@
+<div class="dd-page">
+  <header class="dd-header">
+    <h1 class="dd-title">Daily Dashboard</h1>
+    <div class="dd-header-actions">
+      <label class="dd-date-field">
+        <span>Date</span>
+        <input type="date" id="dd-date" class="form-control form-control" value="{{ default_date }}">
+      </label>
+      <label class="dd-date-field">
+        <span>Machine</span>
+        <select id="dd-machine" class="form-select form-select-">
+          <option value="">All</option>
+        </select>
+      </label>
+      <button type="button" id="dd-refresh" class="btn btn-sm btn-outline-primary">Refresh</button>
+      <button type="button" class="btn btn-sm btn-primary dd-settings" id="dd-settings">
+        <i class="fas fa-cog"></i> Dashboard Settings
+      </button>
+    </div>
+  </header>
+
+  <div id="dd-error" class="dd-error d-none" role="alert"></div>
+
+  <div class="dd-grid">
+    <article class="dd-card">
+      <header class="dd-card-h">
+        <h2>Daily Activity Report (<span class="dd-date-label">{{ display_date }}</span>)</h2>
+        <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
+      </header>
+      <div class="dd-kpi-grid" id="dd-activity-kpis">
+        <div class="dd-kpi dd-kpi--green dd-kpi--wide" data-kpi="total_machines">
+          <div class="dd-kpi-icon"><i class="fas fa-cogs"></i></div>
+          <div class="dd-kpi-text">
+            <strong>—</strong>
+            <span>Total Machines</span>
+            <small class="dd-kpi-detail" id="dd-total-machines-detail"></small>
+          </div>
+        </div>
+        <div class="dd-kpi dd-kpi--orange" data-kpi="missed_checkins">
+          <div class="dd-kpi-icon"><i class="fas fa-clipboard-list"></i></div>
+          <div class="dd-kpi-text"><strong>—</strong><span>Missed Employee Check-Ins</span></div>
+        </div>
+        <div class="dd-kpi dd-kpi--purple" data-kpi="no_workorder">
+          <div class="dd-kpi-icon"><i class="fas fa-user-cog"></i></div>
+          <div class="dd-kpi-text"><strong>—</strong><span>No Workorder Entry</span></div>
+        </div>
+        <div class="dd-kpi dd-kpi--lavender" data-kpi="run_time">
+          <div class="dd-kpi-icon"><i class="fas fa-running"></i></div>
+          <div class="dd-kpi-text"><strong>—</strong><span>Run Time</span></div>
+        </div>
+        <div class="dd-kpi dd-kpi--mint" data-kpi="idle_time">
+          <div class="dd-kpi-icon"><i class="fas fa-stopwatch"></i></div>
+          <div class="dd-kpi-text"><strong>—</strong><span>Idle Time</span></div>
+        </div>
+        <div class="dd-kpi dd-kpi--peach" data-kpi="downtime">
+          <div class="dd-kpi-icon"><i class="fas fa-tachometer-alt"></i></div>
+          <div class="dd-kpi-text"><strong>—</strong><span>Downtime Duration</span></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="dd-card">
+      <header class="dd-card-h">
+        <h2>Single Machine performance (<span class="dd-date-label">{{ display_date }}</span>)</h2>
+        <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
+      </header>
+      <p class="dd-sub" id="dd-perf-machine">—</p>
+      <div id="chart-machine-perf" class="dd-chart"></div>
+      <div class="dd-legend" id="dd-perf-legend"></div>
+    </article>
+
+    <article class="dd-card">
+      <header class="dd-card-h">
+        <h2>Production Report for Single Day (<span class="dd-date-label">{{ display_date }}</span>)</h2>
+        <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
+      </header>
+      <p class="dd-sub">Total Production Count (<span id="dd-prod-day-total">—</span>)</p>
+      <div id="chart-prod-day" class="dd-chart dd-chart--bar"></div>
+    </article>
+
+    <article class="dd-card">
+      <header class="dd-card-h">
+        <h2>Strokes Per Day (<span class="dd-date-label">{{ display_date }}</span>)</h2>
+        <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
+      </header>
+      <p class="dd-sub">Total Strokes (<span id="dd-stroke-day-total">—</span>)</p>
+      <div id="chart-stroke-day" class="dd-chart dd-chart--bar"></div>
+    </article>
+
+    <article class="dd-card">
+      <header class="dd-card-h">
+        <h2>Machine Stroke Report by Hour (<span class="dd-date-label">{{ display_date }}</span>)</h2>
+        <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
+      </header>
+      <p class="dd-sub">Total Stroke (<span id="dd-stroke-hour-total">—</span>)</p>
+      <div id="chart-stroke-hour" class="dd-chart dd-chart--bar"></div>
+    </article>
+
+    <article class="dd-card">
+      <header class="dd-card-h">
+        <h2>Stroke per Minute — SPM (<span class="dd-date-label">{{ display_date }}</span>)</h2>
+        <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
+      </header>
+      <p class="dd-sub">
+        SPM = Strokes ÷ Run Minutes · Avg SPM (<span id="dd-stroke-minute-total">—</span>)
+      </p>
+      <div id="chart-stroke-minute" class="dd-chart dd-chart--bar"></div>
+    </article>
+
+    <article class="dd-card">
+      <header class="dd-card-h">
+        <h2>Singleday Machine Downtime Reports (<span class="dd-date-label">{{ display_date }}</span>)</h2>
+        <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
+      </header>
+      <p class="dd-sub">Total Duration (<span id="dd-mdt-total">—</span>)</p>
+      <div id="chart-machine-dt" class="dd-chart dd-chart--bar"></div>
+    </article>
+
+    <article class="dd-card">
+      <header class="dd-card-h">
+        <h2>Per Day Machine Report (<span class="dd-date-label">{{ display_date }}</span>)</h2>
+        <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
+      </header>
+      <p class="dd-sub" id="dd-pdm-sub">All Machine</p>
+      <div id="chart-per-day-machine" class="dd-chart dd-chart--bar"></div>
+    </article>
+
+    <article class="dd-card">
+      <header class="dd-card-h">
+        <h2>Downtime Employee Report (<span class="dd-date-label">{{ display_date }}</span>)</h2>
+        <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
+      </header>
+      <p class="dd-sub">Total Duration (<span id="dd-emp-total">—</span>)</p>
+      <div id="chart-dt-employee" class="dd-chart dd-chart--bar"></div>
+    </article>
+
+    <article class="dd-card">
+      <header class="dd-card-h">
+        <h2>DownTime Reason Report (<span class="dd-date-label">{{ display_date }}</span>)</h2>
+        <button type="button" class="dd-filter" title="Filter"><i class="fas fa-filter"></i></button>
+      </header>
+      <p class="dd-sub">Total Duration (<span id="dd-reason-total">—</span>)</p>
+      <div id="chart-dt-reason" class="dd-chart dd-chart--bar"></div>
+    </article>
+  </div>
+</div>

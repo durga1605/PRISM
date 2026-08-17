@@ -254,7 +254,7 @@
     }
     renderBar("chart-prod-day", "prodDay", data.categories, data.values, {
       seriesName: "Production Count",
-      color: "#3b82f6",
+      color: "#0ea5e9",
       xTitle: "Machines",
       yTitle: "PRODUCTION COUNT",
       emptyMsg: "No work_order_count in work_order_entry",
@@ -282,7 +282,7 @@
     ).toLocaleString();
     renderBar("chart-stroke-hour", "strokeHour", data.categories, data.values, {
       seriesName: "Stroke Count",
-      color: "#3b82f6",
+      color: "#0ea5e9",
       xTitle: "HOURS",
       yTitle: "STROKE COUNT",
       emptyMsg: "No hourly stroke data",
@@ -301,7 +301,7 @@
       data.values,
       {
         seriesName: "SPM",
-        color: "#3b82f6",
+        color: "#0ea5e9",
         xTitle: "Machines",
         yTitle: "SPM (strokes / run min)",
         emptyMsg: "No run time / stroke data",
@@ -333,7 +333,7 @@
       data.values_minutes,
       {
         seriesName: "Downtime",
-        color: "#3b82f6",
+        color: "#0ea5e9",
         xTitle: "Machines",
         yTitle: "Duration (Hrs:min)",
         emptyMsg: "No machines registered",
@@ -519,7 +519,7 @@
       data.values_minutes,
       {
         seriesName: "Duration",
-        color: "#3b82f6",
+        color: "#0ea5e9",
         xTitle: "Work Orders",
         yTitle: "Duration (Hrs:min)",
         height: 300,

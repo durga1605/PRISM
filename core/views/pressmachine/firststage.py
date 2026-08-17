@@ -23,6 +23,32 @@ SAP_STAGE = "FIRST STAGE"
 SAP_FLAG = "S"
 FIRST_STAGE_QUALITY = "first_stage_quality"
 WORK_ORDER_ENTRY = "work_order_entry"
+# Table columns → SAP INPUT2 (no DB keys)
+TABLE_SAP_FIELDS = (
+    ("ENT_TYPE", "Ent Type"),
+    ("STAGE", "Stage"),
+    ("PLANT", "Plant"),
+    ("DATE", "Date"),
+    ("TIME", "Time"),
+    ("WO_ORDER", "WO Order"),
+    ("RM_COIL_BATCH", "RM Coil Batch"),
+    ("INP_MAT", "Inp Mat"),
+    ("INP_LOC", "Inp Prod Loc"),
+    ("INP_BATCH", "Inp Batch"),
+    ("INP_STK_QTY", "Inp Mat Stock"),
+    ("OP_MAT", "OP Mat"),
+    ("ALT_BOM", "Alt Bom"),
+    ("TOOL_CODE", "Tool Code"),
+    ("WORK_CENTER", "Work Center"),
+    ("EMPNO", "EmpNo"),
+    ("PROD_QTY", "Prod Qty"),
+    ("LOT_QTY", "Wo Qty"),
+    ("REJ_QTY", "Rej Qty"),
+    ("FLAG", "Flag"),
+)
+TABLE_SAP_KEYS = tuple(key for key, _ in TABLE_SAP_FIELDS)
+NUMERIC_TABLE_SAP_KEYS = frozenset({"INP_STK_QTY", "PROD_QTY", "LOT_QTY", "REJ_QTY"})
+OPTIONAL_TABLE_SAP_KEYS = frozenset({"ALT_BOM"})
 
 
 def _today_str():
@@ -83,19 +109,52 @@ def _sap_plant_code(db, session_plant):
     return _txt(session_plant)
 
 
-def _manual_fields(quality_doc=None, inp_prodloc="", inp_mat_stock=""):
-    """Resolve editable INP_LOC / INP_STK_QTY from POST or first_stage_quality."""
+def _pick_field(*sources):
+    """First non-null/non-empty value among dicts/keys or raw values."""
+    for item in sources:
+        if isinstance(item, tuple) and len(item) == 2:
+            doc, key = item
+            if not isinstance(doc, dict):
+                continue
+            raw = doc.get(key)
+        else:
+            raw = item
+        if raw is None:
+            continue
+        text = _txt(raw)
+        if text != "":
+            return text
+    return ""
+
+
+def _manual_fields(
+    wo_doc=None, quality_doc=None, inp_prodloc="", inp_mat_stock="", alt_bom=""
+):
+    """Resolve manual fields from POST, first_stage_quality, or WO doc."""
+    wo_doc = wo_doc or {}
     quality_doc = quality_doc or {}
-    loc = _txt(inp_prodloc) or _txt(
-        quality_doc.get("inp_prodloc") or quality_doc.get("INP_LOC")
+    loc = _pick_field(
+        inp_prodloc,
+        (quality_doc, "inp_prodloc"),
+        (quality_doc, "INP_LOC"),
+        (wo_doc, "inp_prodloc"),
+        (wo_doc, "INP_LOC"),
     )
-    stk = _txt(inp_mat_stock)
-    if not stk:
-        raw = quality_doc.get("inp_mat_stock")
-        if raw in (None, ""):
-            raw = quality_doc.get("INP_STK_QTY")
-        stk = _txt(raw)
-    return loc, stk
+    stk = _pick_field(
+        inp_mat_stock,
+        (quality_doc, "inp_mat_stock"),
+        (quality_doc, "INP_STK_QTY"),
+        (wo_doc, "inp_mat_stock"),
+        (wo_doc, "INP_STK_QTY"),
+    )
+    bom = _pick_field(
+        alt_bom,
+        (quality_doc, "alt_bom"),
+        (quality_doc, "ALT_BOM"),
+        (wo_doc, "alt_bom"),
+        (wo_doc, "ALT_BOM"),
+    )
+    return loc, stk, bom
 
 
 def _stk_qty(value):
@@ -109,13 +168,12 @@ def _stk_qty(value):
         return None
 
 
-def _build_prodent_row(doc, sap_plant, inp_prodloc="", inp_mat_stock=""):
+def _build_prodent_row(doc, sap_plant, inp_prodloc="", inp_mat_stock="", alt_bom=""):
     """Map work_order_entry → ZBAPI_PRODENT_OT INPUT2 row."""
     sap_date, sap_time = _sap_date_time(doc.get("timestamp"))
     coil_code = _txt(doc.get("coil_code"))
-    stk = _stk_qty(inp_mat_stock)
-    if stk is None:
-        stk = 0
+    stk_text = _txt(inp_mat_stock)
+    stk = _stk_qty(inp_mat_stock) if stk_text else None
     return {
         "ENT_TYPE": SAP_ENT_TYPE,
         "STAGE": SAP_STAGE,
@@ -129,7 +187,7 @@ def _build_prodent_row(doc, sap_plant, inp_prodloc="", inp_mat_stock=""):
         "INP_BATCH": coil_code,
         "INP_STK_QTY": stk,
         "OP_MAT": _txt(doc.get("material")),
-        "ALT_BOM": "",
+        "ALT_BOM": _txt(alt_bom),
         "TOOL_CODE": _txt(doc.get("tool_code")),
         "WORK_CENTER": _txt(doc.get("machine_id")),
         "EMPNO": _txt(doc.get("operator_id")),
@@ -138,6 +196,51 @@ def _build_prodent_row(doc, sap_plant, inp_prodloc="", inp_mat_stock=""):
         "REJ_QTY": _qty(doc.get("rejected_count")),
         "FLAG": SAP_FLAG,
     }
+
+
+def _sap_post_row(row):
+    """Table SAP fields only — reference_id stays DB-only."""
+    return {key: row.get(key) for key in TABLE_SAP_KEYS}
+
+
+def _table_field_missing(key, value):
+    if key in NUMERIC_TABLE_SAP_KEYS:
+        return value is None or value == ""
+    return _txt(value) == ""
+
+
+def _validate_table_sap_row(row):
+    """All table columns must be present before SAP post."""
+    missing = [
+        label
+        for key, label in TABLE_SAP_FIELDS
+        if key not in OPTIONAL_TABLE_SAP_KEYS
+        and _table_field_missing(key, row.get(key))
+    ]
+    if missing:
+        return False, "Missing required fields: " + ", ".join(missing)
+    return True, None
+
+
+def _find_work_order_entry(collection, reference_id="", work_order="", work_center=""):
+    """Find WO row by reference_id, else WO + work center."""
+    ref_text = _txt(reference_id)
+    if ref_text:
+        try:
+            doc = collection.find_one({"reference_id": int(ref_text)})
+            if doc:
+                return doc
+        except (TypeError, ValueError):
+            pass
+
+    wo = _txt(work_order)
+    wc = _txt(work_center)
+    if wo and wc:
+        return collection.find_one(
+            {"work_order": wo, "machine_id": wc},
+            sort=[("timestamp", -1)],
+        )
+    return None
 
 
 def _quality_lookup(db, reference_ids):
@@ -175,15 +278,24 @@ def _save_first_stage_quality(db, wo_doc, sap_row, approved_by=""):
         "timestamp": wo_doc.get("timestamp"),
         "inp_prodloc": _txt(sap_row.get("INP_LOC")),
         "inp_mat_stock": sap_row.get("INP_STK_QTY"),
-        "sap": sap_row,
+        "alt_bom": _txt(sap_row.get("ALT_BOM")),
+        "sap": _sap_post_row(sap_row),
         "flag": 1,
         "approved": True,
         "approved_by": approved_by,
         "approved_at": now,
         "updated_at": now,
     }
+    if ref_id is not None:
+        quality_filter = {"reference_id": ref_id}
+    else:
+        quality_filter = {
+            "work_order": _txt(wo_doc.get("work_order")),
+            "machine_id": _txt(wo_doc.get("machine_id")),
+            "timestamp": wo_doc.get("timestamp"),
+        }
     db[FIRST_STAGE_QUALITY].update_one(
-        {"reference_id": ref_id},
+        quality_filter,
         {"$set": payload, "$setOnInsert": {"created_at": now}},
         upsert=True,
     )
@@ -198,16 +310,17 @@ def _tag_sap(message):
 
 def _post_prodent_ot(row):
     """Post one first-stage production row to ZBAPI_PRODENT_OT."""
-    payload = {"INPUT2": [row]}
+    sap_row = _sap_post_row(row)
+    payload = {"INPUT2": [sap_row]}
     logger.info(
         "%s WO=%s STAGE=%s PLANT=%s INP_LOC=%r INP_STK_QTY=%r FLAG=%s",
         SAP_PRODENT_FM,
-        row.get("WO_ORDER"),
-        row.get("STAGE"),
-        row.get("PLANT"),
-        row.get("INP_LOC"),
-        row.get("INP_STK_QTY"),
-        row.get("FLAG"),
+        sap_row.get("WO_ORDER"),
+        sap_row.get("STAGE"),
+        sap_row.get("PLANT"),
+        sap_row.get("INP_LOC"),
+        sap_row.get("INP_STK_QTY"),
+        sap_row.get("FLAG"),
     )
     response = call_bapi(SAP_PRODENT_FM, payload)
     if not response:
@@ -262,16 +375,16 @@ def first_stage_entry(request):
     records = []
     for doc in raw_docs:
         quality = quality_map.get(doc.get("reference_id")) or {}
-        loc, stk = _manual_fields(quality)
-        sap_row = _build_prodent_row(doc, sap_plant, loc, stk)
-        # Keep string form for input value (empty → blank box)
+        loc, stk, bom = _manual_fields(wo_doc=doc, quality_doc=quality)
+        sap_row = _build_prodent_row(doc, sap_plant, loc, stk, bom)
         sap_row["INP_LOC"] = loc
-        sap_row["INP_STK_QTY_DISPLAY"] = stk
         doc["sap"] = sap_row
         doc["inp_prodloc"] = loc
         doc["inp_mat_stock"] = stk
-        doc["has_inp_prodloc"] = bool(loc)
-        doc["has_inp_mat_stock"] = bool(stk)
+        doc["alt_bom"] = bom
+        doc["has_inp_prodloc"] = loc != ""
+        doc["has_inp_mat_stock"] = stk != ""
+        doc["has_alt_bom"] = bom != ""
         doc["id"] = str(doc.pop("_id"))
         records.append(doc)
 
@@ -293,9 +406,14 @@ def first_stage_approve(request):
     if request.method != "POST":
         return JsonResponse({"error": "Invalid request method"}, status=405)
 
-    reference_id = request.POST.get("reference_id")
-    if not reference_id:
-        return JsonResponse({"error": "Missing reference_id"}, status=400)
+    reference_id = (request.POST.get("reference_id") or "").strip()
+    work_order = (request.POST.get("work_order") or "").strip()
+    work_center = (request.POST.get("work_center") or "").strip()
+    if not reference_id and not (work_order and work_center):
+        return JsonResponse(
+            {"error": "Missing work order details for approval."},
+            status=400,
+        )
 
     plant_code = request.session.get("plant_code")
     if not plant_code:
@@ -304,16 +422,13 @@ def first_stage_approve(request):
             status=400,
         )
 
-    try:
-        ref_id = int(reference_id)
-    except (TypeError, ValueError):
-        return JsonResponse({"error": "Invalid reference_id"}, status=400)
-
     db = get_db_connection_machine(plant_code)
     collection = db[WORK_ORDER_ENTRY]
-    doc = collection.find_one({"reference_id": ref_id})
+    doc = _find_work_order_entry(collection, reference_id, work_order, work_center)
     if not doc:
         return JsonResponse({"error": "Record not found"}, status=404)
+
+    ref_id = doc.get("reference_id")
 
     if doc.get("flag") == 1 or doc.get("approved"):
         return JsonResponse({"error": "This entry is already approved."}, status=400)
@@ -324,25 +439,34 @@ def first_stage_approve(request):
             {"error": "SAP plant not found for this login."}, status=400
         )
 
-    quality = db[FIRST_STAGE_QUALITY].find_one({"reference_id": ref_id}) or {}
-    loc, stk = _manual_fields(
-        quality,
+    quality = {}
+    if ref_id is not None:
+        quality = db[FIRST_STAGE_QUALITY].find_one({"reference_id": ref_id}) or {}
+    elif doc.get("work_order") and doc.get("machine_id"):
+        quality = (
+            db[FIRST_STAGE_QUALITY].find_one(
+                {
+                    "work_order": _txt(doc.get("work_order")),
+                    "machine_id": _txt(doc.get("machine_id")),
+                },
+                sort=[("timestamp", -1)],
+            )
+            or {}
+        )
+    loc, stk, bom = _manual_fields(
+        wo_doc=doc,
+        quality_doc=quality,
         inp_prodloc=request.POST.get("inp_prodloc"),
         inp_mat_stock=request.POST.get("inp_mat_stock"),
+        alt_bom=request.POST.get("alt_bom"),
     )
-    if not loc:
-        return JsonResponse({"error": "Inp Prod Loc is required."}, status=400)
-    if not stk:
-        return JsonResponse({"error": "Inp Mat Stock is required."}, status=400)
-    if _stk_qty(stk) is None:
+    if _stk_qty(stk) is None and stk:
         return JsonResponse({"error": "Inp Mat Stock must be a number."}, status=400)
 
-    row = _build_prodent_row(doc, sap_plant, loc, stk)
-    if not row.get("WO_ORDER") or not row.get("WORK_CENTER"):
-        return JsonResponse(
-            {"error": "Missing work_order or machine_id on this record."},
-            status=400,
-        )
+    row = _build_prodent_row(doc, sap_plant, loc, stk, bom)
+    ok, err = _validate_table_sap_row(row)
+    if not ok:
+        return JsonResponse({"error": err}, status=400)
 
     try:
         sap_result = _post_prodent_ot(row)
@@ -376,17 +500,31 @@ def first_stage_approve(request):
     )
     _save_first_stage_quality(db, doc, row, approved_by=approved_by)
 
+    wo_filter = (
+        {"reference_id": ref_id}
+        if ref_id is not None
+        else {
+            "work_order": _txt(doc.get("work_order")),
+            "machine_id": _txt(doc.get("machine_id")),
+            "timestamp": doc.get("timestamp"),
+        }
+    )
     collection.update_one(
-        {"reference_id": ref_id},
+        wo_filter,
         {"$set": {"flag": 1, "approved": True, "sap_flag": SAP_FLAG}},
     )
 
-    log_event(request, 1, f"First stage entry approved: reference_id={ref_id}")
+    log_event(
+        request,
+        1,
+        f"First stage entry approved: WO={doc.get('work_order')} ref={ref_id}",
+    )
     return JsonResponse(
         {
             "success": True,
             "reference_id": ref_id,
             "inp_prodloc": loc,
             "inp_mat_stock": stk,
+            "alt_bom": bom,
         }
     )

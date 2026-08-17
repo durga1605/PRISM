@@ -46,6 +46,7 @@
                     <th>Inp Batch</th>
                     <th>Inp Mat Stock</th>
                     <th>OP Mat</th>
+                    <th>Alt Bom</th>
                     <th>Tool Code</th>
                     <th>Work Center</th>
                     <th>EmpNo</th>
@@ -58,7 +59,7 @@
             </thead>
             <tbody>
                 {% for wo in work_orders %}
-                <tr data-reference-id="{{ wo.reference_id }}">
+                <tr data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.work_order }}" data-work-center="{{ wo.machine_id }}">
                     <td>{{ wo.sap.ENT_TYPE }}</td>
                     <td>{{ wo.sap.STAGE }}</td>
                     <td>{{ wo.sap.PLANT }}</td>
@@ -68,21 +69,31 @@
                     <td>{{ wo.sap.RM_COIL_BATCH }}</td>
                     <td>{{ wo.sap.INP_MAT }}</td>
                     <td class="inp-prodloc-cell">
-                        {% if wo.flag == 1 %}
-                        {{ wo.inp_prodloc|default:"—" }}
+                        {% if wo.has_inp_prodloc %}
+                        <span class="inp-prodloc-value">{{ wo.inp_prodloc }}</span>
+                        <input type="hidden" class="inp-prodloc" name="inp_prodloc" value="{{ wo.inp_prodloc }}">
                         {% else %}
-                        <input type="text" class="form-control form-control-sm inp-prodloc" name="inp_prodloc" value="{{ wo.inp_prodloc }}" placeholder="Enter loc" {% if wo.has_inp_prodloc %}title="From first_stage_quality" {% endif %}>
+                        <input type="text" class="form-control form-control-sm inp-prodloc" name="inp_prodloc" value="" placeholder="Enter loc">
                         {% endif %}
                     </td>
                     <td>{{ wo.sap.INP_BATCH }}</td>
                     <td class="inp-mat-stock-cell">
-                        {% if wo.flag == 1 %}
-                        {{ wo.inp_mat_stock|default:"—" }}
+                        {% if wo.has_inp_mat_stock %}
+                        <span class="inp-mat-stock-value">{{ wo.inp_mat_stock }}</span>
+                        <input type="hidden" class="inp-mat-stock" name="inp_mat_stock" value="{{ wo.inp_mat_stock }}">
                         {% else %}
-                        <input type="number" class="form-control form-control-sm inp-mat-stock" name="inp_mat_stock" value="{{ wo.inp_mat_stock }}" placeholder="Enter stock" min="0" step="any" {% if wo.has_inp_mat_stock %}title="From first_stage_quality" {% endif %}>
+                        <input type="number" class="form-control form-control-sm inp-mat-stock" name="inp_mat_stock" value="" placeholder="Enter stock" min="0" step="any">
                         {% endif %}
                     </td>
                     <td>{{ wo.sap.OP_MAT }}</td>
+                    <td class="alt-bom-cell">
+                        {% if wo.has_alt_bom %}
+                        <span class="alt-bom-value">{{ wo.alt_bom }}</span>
+                        <input type="hidden" class="alt-bom" name="alt_bom" value="{{ wo.alt_bom }}">
+                        {% else %}
+                        <input type="text" class="form-control form-control-sm alt-bom" name="alt_bom" value="" placeholder="Enter alt bom">
+                        {% endif %}
+                    </td>
                     <td>{{ wo.sap.TOOL_CODE }}</td>
                     <td>{{ wo.sap.WORK_CENTER }}</td>
                     <td>{{ wo.sap.EMPNO }}</td>
@@ -94,13 +105,13 @@
                         {% if wo.flag == 1 %}
                         <span class="badge bg-success">Approved</span>
                         {% else %}
-                        <button type="button" class="btn btn-sm btn-primary wo-approve-btn" data-reference-id="{{ wo.reference_id }}">Approve</button>
+                        <button type="button" class="btn btn-sm btn-primary wo-approve-btn" data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.work_order }}" data-work-center="{{ wo.machine_id }}">Approve</button>
                         {% endif %}
                     </td>
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="20" class="text-center">No work order entry data available.</td>
+                    <td colspan="21" class="text-center">No work order entry data available.</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -111,5 +122,5 @@
 <script src="{% static 'internal/js/csrf.js' %}"></script>
 <script src="{% static 'assets/js/jquerydatatable/jquery.dataTables.min.js' %}"></script>
 <script src="{% static 'assets/js/jquerydatatable/dataTables.bootstrap5.min.js' %}"></script>
-<script src="{% static 'internal/js/pressmachine/firststageentry.js' %}"></script>
+<script src="{% static 'internal/js/pressmachine/firststageentry.js' %}?v=20250814c"></script>
 {% endblock %}

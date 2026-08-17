@@ -1,5 +1,6 @@
 """Press Machine Dashboard views package."""
 
+from core.views.pressmachine.combined_dashboard import combined_dashboard_page
 from core.views.pressmachine.daily_dashboard import (
     daily_dashboard_api,
     daily_dashboard_page,
@@ -31,6 +32,7 @@ from core.views.pressmachine.downtime_reports import (
 )
 
 __all__ = [
+    "combined_dashboard_page",
     "daily_dashboard_api",
     "daily_dashboard_page",
     "machine_board_api",

@@ -24,7 +24,7 @@ DATA_STALE_HOURS = 48
 IST = timezone(timedelta(hours=5, minutes=30))
 SHIFT_START_HOUR = 8
 
-_TOPIC_SQF_RE = re.compile(r"factory/opcua/SQF[-_]?(\d+)", re.I)
+_TOPIC_SQF_RE = re.compile(r"SQF[-_]?(\d+)", re.I)
 _TAG_SQF_RE = re.compile(r"^SQF(\d+)_", re.I)
 _SCANNED_SQF_RE = re.compile(r"^SQF[-_]?(\d+)", re.I)
 
@@ -152,16 +152,18 @@ def _sqf_number_from_scanned_name(name):
 
 def _discover_sqf_machines(db, max_time_ms=8000, plant_code=None):
     """
-    Discover SQF furnace numbers present in this plant's MongoDB.
-    Uses sqf_data topics/names and heat_treatment scanned_machine values.
+    Discover SQF furnace numbers from distinct `topic` values in `sqf_data`
+    for this plant's database.
     """
     numbers = set()
-    sqf_col = _get_sqf_collection(db, plant_code=plant_code)
+    if "sqf_data" not in set(db.list_collection_names()):
+        return ["SQF1"]
+    sqf_col = db["sqf_data"]
 
     try:
         topics = sqf_col.distinct(
             "topic",
-            {"topic": {"$regex": r"factory/opcua/SQF", "$options": "i"}},
+            {"topic": {"$regex": r"SQF", "$options": "i"}},
             maxTimeMS=max_time_ms,
         )
         for topic in topics:
@@ -171,42 +173,7 @@ def _discover_sqf_machines(db, max_time_ms=8000, plant_code=None):
     except Exception:
         log_traceability(
             level=0,
-            message=f"Error discovering SQF machines from topics: {traceback.format_exc()}",
-            plant_code=plant_code,
-        )
-
-    try:
-        for doc in _scan_recent_docs(sqf_col, limit=8000, max_time_ms=max_time_ms):
-            n = _sqf_number_from_topic(doc.get("topic"))
-            if n:
-                numbers.add(n)
-            record = _record_from_doc(doc)
-            if record:
-                n = _sqf_number_from_tag(record.get("name"))
-                if n:
-                    numbers.add(n)
-    except Exception:
-        log_traceability(
-            level=0,
-            message=f"Error discovering SQF machines from recent docs: {traceback.format_exc()}",
-            plant_code=plant_code,
-        )
-
-    try:
-        if "heat_treatment" in set(db.list_collection_names()):
-            scanned = db["heat_treatment"].distinct(
-                "scanned_machine",
-                {"scanned_machine": {"$regex": r"^SQF", "$options": "i"}},
-                maxTimeMS=max_time_ms,
-            )
-            for name in scanned:
-                n = _sqf_number_from_scanned_name(name)
-                if n:
-                    numbers.add(n)
-    except Exception:
-        log_traceability(
-            level=0,
-            message=f"Error discovering SQF machines from heat_treatment: {traceback.format_exc()}",
+            message=f"Error discovering SQF machines from sqf_data topics: {traceback.format_exc()}",
             plant_code=plant_code,
         )
 
@@ -1336,13 +1303,7 @@ def furnace_dashboard(request):
 
     if plant_code:
         try:
-            cache_key = f"sqf_machine_list_{plant_code}"
-
-            # Get machine list from cache
-            machine_ids = cache.get(cache_key)
-
-            if machine_ids is None:
-                machine_ids = get_cached_sqf_machine_ids(plant_code)
+            machine_ids = get_cached_sqf_machine_ids(plant_code)
 
             requested = _normalize_machine_id(request.GET.get("machine"))
             default_machine = (
@@ -1738,12 +1699,14 @@ def charge_analysis(request):
     """Render furnace charge analysis page."""
     plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
     default_month = _current_month_key_ist()
+    sqf_machines = get_plant_sqf_options(plant_code) if plant_code else []
     return render(
         request,
         "Furnace/charge_analysis.html",
         {
             "plant_code": plant_code,
             "default_month": default_month,
+            "sqf_machines": sqf_machines,
         },
     )
 
@@ -2137,13 +2100,8 @@ def get_cached_sqf_machine_ids(plant_code, max_time_ms=8000):
     """Cached plant SQF ids (SQF1, SQF2, …) — shared by all furnace dashboards."""
     if not plant_code:
         return ["SQF1"]
-    cache_key = f"sqf_machine_list_v7_{plant_code}"
+    cache_key = f"sqf_machine_list_v9_{plant_code}"
     machine_ids = cache.get(cache_key)
-    if machine_ids is None:
-        legacy_key = f"sqf_machine_list_{plant_code}"
-        machine_ids = cache.get(legacy_key)
-        if machine_ids is not None:
-            cache.set(cache_key, machine_ids, timeout=3600)
     if machine_ids is None:
         db = get_db_connection_machine(plant_code)
         machine_ids = _discover_sqf_machines(

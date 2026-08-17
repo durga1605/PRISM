@@ -66,6 +66,9 @@ from core.views.module_settings import (
     module_settings_page,
     module_settings_toggle,
 )
+from core.views.pressmachine import (
+    combined_dashboard as pressmachine_combined_dashboard,
+)
 from core.views.pressmachine import daily_dashboard as pressmachine_daily_dashboard
 from core.views.pressmachine import dashboard as pressmachine_dashboard
 from core.views.pressmachine import downtime_reports as pressmachine_downtime_reports
@@ -853,8 +856,14 @@ Dashboard_OEEproject = [
         name="press_machine_dashboard",
     ),
     path(
+        "pressmachine/dashboards/",
+        pressmachine_combined_dashboard.combined_dashboard_page,
+        name="pressmachine_combined_dashboard",
+    ),
+    path(
         "pressmachine/daily-dashboard/",
-        pressmachine_daily_dashboard.daily_dashboard_page,
+        pressmachine_combined_dashboard.combined_dashboard_page,
+        {"tab": "daily"},
         name="daily_dashboard",
     ),
     path(
@@ -864,7 +873,8 @@ Dashboard_OEEproject = [
     ),
     path(
         "pressmachine/report-dashboard/",
-        pressmachine_report_dashboard.report_dashboard_page,
+        pressmachine_combined_dashboard.combined_dashboard_page,
+        {"tab": "report"},
         name="report_dashboard",
     ),
     path(
@@ -874,7 +884,8 @@ Dashboard_OEEproject = [
     ),
     path(
         "pressmachine/machine-dashboard/",
-        pressmachine_machine_board.machine_board_page,
+        pressmachine_combined_dashboard.combined_dashboard_page,
+        {"tab": "machine"},
         name="press_machine_board",
     ),
     path(

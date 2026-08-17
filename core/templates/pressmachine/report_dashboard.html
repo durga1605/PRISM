@@ -7,72 +7,7 @@
 
 {% block body %}
 <div id="rd-meta" data-api-url="{% url 'report_dashboard_api' %}" data-default-from="{{ default_from }}" data-default-to="{{ default_to }}" hidden></div>
-
-<div class="rd-page">
-  <header class="rd-header">
-    <h1 class="rd-title">Report Dashboard</h1>
-    <div class="rd-header-actions">
-      <label class="rd-date-field">
-        <span>From</span>
-        <input type="date" id="rd-from" class="form-control form-control-sm" value="{{ default_from }}">
-      </label>
-      <label class="rd-date-field">
-        <span>To</span>
-        <input type="date" id="rd-to" class="form-control form-control-sm" value="{{ default_to }}">
-      </label>
-      <button type="button" id="rd-refresh" class="btn btn-sm btn-outline-primary">Refresh</button>
-    </div>
-  </header>
-
-  <div id="rd-error" class="rd-error d-none" role="alert"></div>
-
-  <div class="rd-stack">
-    <article class="rd-card">
-      <header class="rd-card-h">
-        <h2>Production Report (<span class="rd-range">{{ range_label }}</span>)</h2>
-        <button type="button" class="rd-filter" title="Filter"><i class="fas fa-filter"></i></button>
-      </header>
-      <p class="rd-sub">Total Production Count (<span id="rd-prod-total">—</span>)</p>
-      <div id="chart-rd-production" class="rd-chart"></div>
-    </article>
-
-    <article class="rd-card">
-      <header class="rd-card-h">
-        <h2>Strokes Per Day (<span class="rd-range">{{ range_label }}</span>)</h2>
-        <button type="button" class="rd-filter" title="Filter"><i class="fas fa-filter"></i></button>
-      </header>
-      <p class="rd-sub">Total Strokes (<span id="rd-stroke-total">—</span>)</p>
-      <div id="chart-rd-strokes" class="rd-chart"></div>
-    </article>
-
-    <article class="rd-card">
-      <header class="rd-card-h">
-        <h2>Downtime Comparison Report (<span class="rd-range">{{ range_label }}</span>)</h2>
-        <button type="button" class="rd-filter" title="Filter"><i class="fas fa-filter"></i></button>
-      </header>
-      <p class="rd-sub">Total Duration (<span id="rd-dt-total">—</span>)</p>
-      <div id="chart-rd-downtime" class="rd-chart"></div>
-    </article>
-
-    <article class="rd-card">
-      <header class="rd-card-h">
-        <h2>Downtime Employee-wise (<span class="rd-range">{{ range_label }}</span>)</h2>
-        <button type="button" class="rd-filter" title="Filter"><i class="fas fa-filter"></i></button>
-      </header>
-      <p class="rd-sub">Total Duration (<span id="rd-emp-total">—</span>)</p>
-      <div id="chart-rd-employee" class="rd-chart"></div>
-    </article>
-
-    <article class="rd-card">
-      <header class="rd-card-h">
-        <h2>Downtime Reason Report (<span class="rd-range">{{ range_label }}</span>)</h2>
-        <button type="button" class="rd-filter" title="Filter"><i class="fas fa-filter"></i></button>
-      </header>
-      <p class="rd-sub">Total Duration (<span id="rd-reason-total">—</span>)</p>
-      <div id="chart-rd-reason" class="rd-chart rd-chart--tall"></div>
-    </article>
-  </div>
-</div>
+{% include 'pressmachine/partials/report_dashboard_content.html' %}
 {% endblock %}
 
 {% block page_scripts %}
