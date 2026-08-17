@@ -1410,8 +1410,8 @@
     "semantic_hash": ""
   },
   "core/static/internal/js/Furnace/utilization_analysis.js": {
-    "mtime": 1785239284.3011625,
-    "ast_hash": "6bfee7bce58599b42379f75d80f9c1a5",
+    "mtime": 1786947533.9159963,
+    "ast_hash": "0d03742282c00be3885ed549792af0a4",
     "semantic_hash": ""
   },
   "core/static/internal/js/Heattreatment/addheattreatment.js": {
@@ -1980,8 +1980,8 @@
     "semantic_hash": ""
   },
   "core/views/furnace/dashboard.py": {
-    "mtime": 1786706668.5773313,
-    "ast_hash": "0e0bc12a87dcd3f79ad063804da2ae9f",
+    "mtime": 1786947096.053969,
+    "ast_hash": "02b801d9deea6a60cbc93b036f4c48ce",
     "semantic_hash": ""
   },
   "core/views/furnace/furnace_part_spec.py": {
@@ -2015,8 +2015,8 @@
     "semantic_hash": ""
   },
   "core/views/furnace/utilization_analysis.py": {
-    "mtime": 1785920765.8184412,
-    "ast_hash": "346d7d8238eb18c1f79a842b64f35cd3",
+    "mtime": 1786947478.234997,
+    "ast_hash": "4fcc70ea6bbffdcc444a2668b2597434",
     "semantic_hash": ""
   },
   "core/views/furnace/utilization_calculator.py": {
@@ -6180,17 +6180,17 @@
     "semantic_hash": ""
   },
   "core/static/internal/js/pressmachine/downtime_reports.js": {
-    "mtime": 1786943229.6597443,
+    "mtime": 1786943710.0766554,
     "ast_hash": "3b30671de1604e6a39e30249dccf4f3b",
     "semantic_hash": ""
   },
   "core/views/pressmachine/downtime_reports.py": {
-    "mtime": 1786942877.547981,
-    "ast_hash": "ab23f029c1209c6e029d99eb9dc355ff",
+    "mtime": 1786944938.5284188,
+    "ast_hash": "f44829d550b7d74e898153bd478cccaa",
     "semantic_hash": ""
   },
   "core/templates/pressmachine/downtime_reports.html": {
-    "mtime": 1786943037.3969345,
+    "mtime": 1786943717.4057152,
     "ast_hash": "b926acee3b0aebc0882d0abee69090ad",
     "semantic_hash": ""
   },

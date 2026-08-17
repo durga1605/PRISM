@@ -10,6 +10,12 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
+from core.oee_report_source import (
+    apply_fanuc_machine_filter,
+    fetch_live_daily_records,
+    machines_by_oee_source,
+    merge_and_cap,
+)
 
 ist = ZoneInfo("Asia/Kolkata")
 MAX_REPORT_DAYS = 31
@@ -39,12 +45,7 @@ def _default_yesterday_str():
 
 
 def _normalize_filter_dates(start_date, end_date):
-    """Default Yesterday Str."""
-    # If user picks today for both ends, show yesterday's business day.
-    today_str = datetime.now(ist).strftime("%Y-%m-%d")
-    if start_date == today_str and end_date == today_str:
-        yesterday_str = _default_yesterday_str()
-        return yesterday_str, yesterday_str
+    """Keep the dates the user picked (including today, 08:00 → now)."""
     return start_date, end_date
 
 
@@ -147,6 +148,21 @@ def _fetch_oee_records(machine_report, query):
     return [_serialize_record(r) for r in records], truncated
 
 
+def _combined_daily_results(
+    db, machine_report, query, start_date, end_date, plant_code, selected_machine
+):
+    """Fanuc rows from daily_oee_report + live 08:00–08:00 MBD / FOCAS rows."""
+    fanuc_machines, live_machines = machines_by_oee_source(db, selected_machine)
+    rows = []
+    if apply_fanuc_machine_filter(query, fanuc_machines, selected_machine):
+        fanuc_rows, _truncated = _fetch_oee_records(machine_report, query)
+        rows.extend(fanuc_rows)
+    rows.extend(
+        fetch_live_daily_records(db, live_machines, start_date, end_date, plant_code)
+    )
+    return merge_and_cap(rows, MAX_ROWS)
+
+
 def oeedailyreport(request):
     """OEE Daily Report — filtered by business `date`, capped row count."""
     plant_code = request.session.get("plant_code")
@@ -180,13 +196,21 @@ def oeedailyreport(request):
             query = _date_range_query(start_date, end_date)
 
         if selected_machine:
-            query["machine"] = selected_machine.strip()
+            selected_machine = selected_machine.strip()
         if selected_shift:
             query["shift"] = selected_shift
 
         if request.headers.get("x-requested-with") == "XMLHttpRequest":
             try:
-                oee_results, truncated = _fetch_oee_records(machine_report, query)
+                oee_results, truncated = _combined_daily_results(
+                    db,
+                    machine_report,
+                    query,
+                    start_date,
+                    end_date,
+                    plant_code,
+                    selected_machine,
+                )
             except Exception as exc:
                 return JsonResponse({"error": str(exc)}, status=500)
             payload = {"oee_results": oee_results}
@@ -196,7 +220,16 @@ def oeedailyreport(request):
             return JsonResponse(payload)
     else:
         query = _date_range_query(start_date, end_date)
-        oee_results, truncated = _fetch_oee_records(machine_report, query)
+
+    oee_results, truncated = _combined_daily_results(
+        db,
+        machine_report,
+        query,
+        start_date,
+        end_date,
+        plant_code,
+        selected_machine,
+    )
 
     return render(
         request,

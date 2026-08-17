@@ -17,6 +17,8 @@
                     <th>Status</th>
                     <th>Installation Date</th>
                     <th>Last Maintenance Date</th>
+                    <th>Category</th>
+                    <th>Action</th>
                 </tr>
             </thead>
             <tbody>
@@ -29,6 +31,12 @@
                     <td>{{ machine.status }}</td>
                     <td>{{ machine.installation_date|date:"Y-m-d" }}</td>
                     <td>{{ machine.last_maintenance_date|date:"Y-m-d" }}</td>
+                    <td class="category-cell">{{ machine.category|default:"-" }}</td>
+                    <td>
+                        <button type="button" class="btn btn-sm btn-primary btn-edit-category" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" data-category="{{ machine.category|default:'' }}" data-bs-toggle="modal" data-bs-target="#categoryModal">
+                            Edit
+                        </button>
+                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -36,6 +44,39 @@
     </div>
 </div>
 
-<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
-<script src="{% static 'internal/js/Machine/machinelist.js' %}"></script>
+<!-- Category Edit Modal -->
+<div class="modal fade" id="categoryModal" tabindex="-1" aria-labelledby="categoryModalLabel" aria-modal="true" role="dialog">
+    <div class="modal-dialog modal-sm">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="categoryModalLabel">Edit Category</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-1 text-muted small">Machine: <strong id="modalMachineId"></strong></p>
+                <label for="categorySelect" class="form-label mt-2">Category</label>
+                <select id="categorySelect" class="form-select">
+                    <option value="">-- Select --</option>
+                    <option value="fanuc">fanuc</option>
+                    <option value="mbd">mbd</option>
+                    <option value="fanuc_focas">fanuc_focas</option>
+                </select>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="saveCategoryBtn">Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 {% endblock body %}
+
+{% block page_scripts %}
+<script>
+    window.machineCategoryUrl = "{% url 'edit_machine_category' %}";
+    window.machineCategoryCsrf = "{{ csrf_token }}";
+</script>
+<script src="{% static 'internal/js/Machine/machinelist.js' %}?v=2"></script>
+<script src="{% static 'internal/js/Machine/machinelist_edit.js' %}?v=2"></script>
+{% endblock page_scripts %}

@@ -10,11 +10,24 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
+from core.oee_report_source import (apply_fanuc_machine_filter,
+                                    fetch_live_shift_records,
+                                    machines_by_oee_source, merge_and_cap)
 
 ist = ZoneInfo("Asia/Kolkata")
 MAX_REPORT_DAYS = 31
 MAX_ROWS = 5000
-SHIFT_OPTIONS = ["Shift 1", "Shift 2", "Shift 3"]
+
+# Business day D (08:00 IST → next 08:00):
+# Shift 1: D 08:00 AM – D 04:30 PM
+# Shift 2: D 04:30 PM – (D+1) 01:00 AM
+# Shift 3: (D+1) 01:00 AM – (D+1) 08:00 AM
+SHIFT_OPTIONS = [
+    ("Shift 1", "Shift 1 (08:00 AM – 04:30 PM)"),
+    ("Shift 2", "Shift 2 (04:30 PM – 01:00 AM)"),
+    ("Shift 3", "Shift 3 (01:00 AM – 08:00 AM)"),
+]
+SHIFT_IDS = [item[0] for item in SHIFT_OPTIONS]
 
 OEE_PROJECTION = {
     "_id": 0,
@@ -105,6 +118,35 @@ def _fetch_oee_records(machine_report, query):
     return [_serialize_record(r) for r in records], truncated
 
 
+def _combined_shift_results(
+    db,
+    machine_report,
+    query,
+    start_date,
+    end_date,
+    plant_code,
+    selected_machine,
+    selected_shift,
+):
+    """Fanuc rows from PMS_shiftwise_oee + live MBD / FOCAS shift rows."""
+    fanuc_machines, live_machines = machines_by_oee_source(db, selected_machine)
+    rows = []
+    if apply_fanuc_machine_filter(query, fanuc_machines, selected_machine):
+        fanuc_rows, _truncated = _fetch_oee_records(machine_report, query)
+        rows.extend(fanuc_rows)
+    rows.extend(
+        fetch_live_shift_records(
+            db,
+            live_machines,
+            start_date,
+            end_date,
+            plant_code,
+            selected_shift=selected_shift,
+        )
+    )
+    return merge_and_cap(rows, MAX_ROWS, include_shift=True)
+
+
 def oeereport(request):
     """OEE Shiftwise Report — same layout/query pattern as daily report."""
     plant_code = request.session.get("plant_code")
@@ -129,6 +171,8 @@ def oeereport(request):
         end_date = request.POST.get("end_date") or end_date
         selected_machine = (request.POST.get("machine") or "").strip() or None
         selected_shift = (request.POST.get("shift") or "").strip() or None
+        if selected_shift and selected_shift not in SHIFT_IDS:
+            selected_shift = None
 
         try:
             query.update(_date_range_query(start_date, end_date))
@@ -146,7 +190,16 @@ def oeereport(request):
 
         if request.headers.get("x-requested-with") == "XMLHttpRequest":
             try:
-                oee_results, truncated = _fetch_oee_records(machine_report, query)
+                oee_results, truncated = _combined_shift_results(
+                    db,
+                    machine_report,
+                    query,
+                    start_date,
+                    end_date,
+                    plant_code,
+                    selected_machine,
+                    selected_shift,
+                )
             except Exception as exc:
                 return JsonResponse({"error": str(exc)}, status=500)
             payload = {"oee_results": oee_results}
@@ -156,7 +209,17 @@ def oeereport(request):
             return JsonResponse(payload)
     else:
         query = _date_range_query(start_date, end_date)
-        oee_results, truncated = _fetch_oee_records(machine_report, query)
+
+    oee_results, truncated = _combined_shift_results(
+        db,
+        machine_report,
+        query,
+        start_date,
+        end_date,
+        plant_code,
+        selected_machine,
+        selected_shift,
+    )
 
     return render(
         request,

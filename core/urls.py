@@ -4,6 +4,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import path
 
+from core.oee_report_source import oee_report_source as oee_report_source_view
 from core.views import (
     addmachine,
     asspack,
@@ -183,6 +184,12 @@ Dashboard_OEEproject = [
     path("policy/", dailyplan.policy, name="policy"),
     path("add_machine/", addmachine.add_machine, name="add_machine"),
     path("machinelist/", addmachine.Machinelist, name="machinelist"),
+    path(
+        "edit-machine-category/",
+        addmachine.edit_machine_category,
+        name="edit_machine_category",
+    ),
+    path("edit-machine/", addmachine.edit_machine, name="edit_machine"),
     path(
         "update-plan-status/", dailyplan.update_plan_status, name="update_plan_status"
     ),
@@ -392,6 +399,11 @@ Dashboard_OEEproject = [
     ),
     path("oeereport/", oeereport.oeereport, name="oeereport"),
     path("oeedailyreport/", oeedailyreport.oeedailyreport, name="oeedailyreport"),
+    path(
+        "oee_report_source/",
+        oee_report_source_view,
+        name="oee_report_source",
+    ),
     path("dbnotconned/", mainviews.Dbnotconned, name="dbnotconned"),
     path("reportdashboard/", reportdashboard.reportdashboard, name="reportdashboard"),
     path(

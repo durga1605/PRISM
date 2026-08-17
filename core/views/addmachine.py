@@ -2,6 +2,8 @@
 
 from datetime import datetime
 
+from bson import ObjectId
+from bson.errors import InvalidId
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
@@ -106,8 +108,149 @@ def Machinelist(request):
     db = get_db_connection_machine(plant_code)
     machine_collection = db["PMS_machine_info"]
     machines = list(machine_collection.find({}))
+    for machine in machines:
+        machine["id"] = str(machine.get("_id", ""))
 
     return render(request, "Machine/machinelist.html", {"machine": machines})
+
+
+def _serial_match_values(serial_number):
+    """Build serial values that may appear in Mongo (str / int / float)."""
+    values = [serial_number]
+    try:
+        as_float = float(serial_number)
+        values.append(as_float)
+        if as_float.is_integer():
+            values.append(int(as_float))
+    except (ValueError, TypeError):
+        pass
+    return values
+
+
+@mongo_login_required
+def edit_machine_category(request):
+    """Save category for a machine by _id or serial_number."""
+    if request.method != "POST":
+        return JsonResponse({"status": "error", "message": "POST only"}, status=405)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse(
+            {"status": "error", "message": "Session expired"}, status=400
+        )
+
+    machine_oid = request.POST.get("machine_id", "").strip()
+    serial_number = request.POST.get("serial_number", "").strip()
+    category = request.POST.get("category", "").strip()
+
+    VALID_CATEGORIES = {"fanuc", "mbd", "fanuc_focas"}
+    if category not in VALID_CATEGORIES:
+        return JsonResponse(
+            {"status": "error", "message": "Invalid category"}, status=400
+        )
+
+    if not machine_oid and not serial_number:
+        return JsonResponse(
+            {"status": "error", "message": "Machine ID is missing"}, status=400
+        )
+
+    db = get_db_connection_machine(plant_code)
+    machine_collection = db["PMS_machine_info"]
+    result = None
+
+    if machine_oid:
+        try:
+            result = machine_collection.update_one(
+                {"_id": ObjectId(machine_oid)},
+                {"$set": {"category": category}},
+            )
+        except InvalidId:
+            result = None
+
+    if (result is None or result.matched_count == 0) and serial_number:
+        serial_values = _serial_match_values(serial_number)
+        result = machine_collection.update_one(
+            {
+                "$or": [
+                    {"serial_number": {"$in": serial_values}},
+                    {"machine_id": {"$in": serial_values}},
+                ]
+            },
+            {"$set": {"category": category}},
+        )
+
+    if result is None or result.matched_count == 0:
+        return JsonResponse(
+            {
+                "status": "error",
+                "message": f"Machine '{serial_number or machine_oid}' not found",
+            },
+            status=404,
+        )
+
+    return JsonResponse(
+        {
+            "status": "success",
+            "message": "Category saved",
+            "category": category,
+        }
+    )
+
+
+@mongo_login_required
+def edit_machine(request):
+    """Save all editable fields for a machine by serial_number."""
+    if request.method != "POST":
+        return JsonResponse({"status": "error", "message": "POST only"}, status=405)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse(
+            {"status": "error", "message": "Session expired"}, status=400
+        )
+
+    serial_number = request.POST.get("serial_number", "").strip()
+    if not serial_number:
+        return JsonResponse(
+            {"status": "error", "message": "Serial number required"}, status=400
+        )
+
+    updates = {}
+    for field in ["machine_name", "machine_type", "status", "category"]:
+        value = request.POST.get(field)
+        if value is not None and value != "":
+            updates[field] = value
+
+    for field in ["installation_date", "last_maintenance_date"]:
+        value = request.POST.get(field, "").strip()
+        if value:
+            try:
+                updates[field] = datetime.strptime(value, "%Y-%m-%d")
+            except ValueError:
+                return JsonResponse(
+                    {"status": "error", "message": f"Invalid date format for {field}"},
+                    status=400,
+                )
+
+    if not updates:
+        return JsonResponse(
+            {"status": "error", "message": "No fields to update"}, status=400
+        )
+
+    db = get_db_connection_machine(plant_code)
+    machine_collection = db["PMS_machine_info"]
+
+    result = machine_collection.update_one(
+        {"serial_number": serial_number},
+        {"$set": updates},
+    )
+
+    if result.matched_count == 0:
+        return JsonResponse(
+            {"status": "error", "message": "Machine not found"}, status=404
+        )
+
+    return JsonResponse({"status": "success", "message": "Machine updated"})
 
 
 @mongo_login_required
