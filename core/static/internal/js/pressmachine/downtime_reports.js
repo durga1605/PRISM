@@ -517,11 +517,19 @@
         pageLength: 10,
         lengthMenu: [10, 25, 50],
         ordering: true,
-        scrollX: true,
+        searching: false,
+        autoWidth: false,
+        scrollX: false,
+        order: [],
+        columnDefs: [{ className: "text-center", targets: "_all" }],
         language: {
           emptyTable: "No data found.",
           info: "_START_ - _END_ of _TOTAL_",
           lengthMenu: "_MENU_ / page",
+        },
+        drawCallback: function () {
+          var api = this.api();
+          if (api && api.columns) api.columns.adjust();
         },
       });
     }
@@ -560,10 +568,10 @@
       });
   }
 
-  document.querySelectorAll("#dtTabs .nav-link").forEach(function (btn) {
+  document.querySelectorAll("#dtTabs .dt-tab").forEach(function (btn) {
     btn.addEventListener("click", function () {
       currentReport = btn.getAttribute("data-report");
-      document.querySelectorAll("#dtTabs .nav-link").forEach(function (b) {
+      document.querySelectorAll("#dtTabs .dt-tab").forEach(function (b) {
         b.classList.remove("active");
       });
       btn.classList.add("active");
@@ -592,7 +600,7 @@
     document.getElementById("dt-from-time").value = "00:00";
     document.getElementById("dt-to-time").value = "23:59";
     currentReport = "downtime_statics";
-    document.querySelectorAll("#dtTabs .nav-link").forEach(function (b) {
+    document.querySelectorAll("#dtTabs .dt-tab").forEach(function (b) {
       b.classList.toggle(
         "active",
         b.getAttribute("data-report") === "downtime_statics",
@@ -601,8 +609,13 @@
     loadFilters().then(loadReport);
   });
 
-  document.getElementById("dt-download").addEventListener("click", function () {
-    window.location.href = exportUrl + "?" + qs(filterParams());
+  document.querySelectorAll(".dt-excel").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var source = btn.getAttribute("data-source") || "";
+      var params = filterParams();
+      if (source) params.source = source;
+      window.location.href = exportUrl + "?" + qs(params);
+    });
   });
 
   document.querySelectorAll(".dt-page-prev").forEach(function (btn) {

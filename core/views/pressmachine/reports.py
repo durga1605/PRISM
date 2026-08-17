@@ -12,13 +12,15 @@ from typing import Any, Callable
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
 
-from core.csv_safe import write_csv
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
 from core.views.pressmachine import wo_utils as wu
 
 REPORT_KEYS = (
+    "production",
     "production_single_day",
     "production_part_stroke",
     "production_part_date",
@@ -36,6 +38,7 @@ REPORT_KEYS = (
 )
 
 REPORT_LABELS = {
+    "production": "Production Report",
     "production_single_day": "Single Day Production Quantity",
     "production_part_stroke": "Part Wise Stroke",
     "production_part_date": "Part Qty Date Wise",
@@ -67,7 +70,7 @@ PRODUCTION_CHART_KEYS = frozenset(
 
 def _get_filters(request) -> dict[str, Any]:
     today = wu.production_day()
-    report = (request.GET.get("report") or "production_single_day").strip()
+    report = (request.GET.get("report") or "production").strip()
     if report not in REPORT_KEYS:
         report = "production_single_day"
 
@@ -132,21 +135,18 @@ def _agg(col, pipeline: list[dict]) -> list[dict]:
 
 
 def _prod_expr() -> dict:
-    return {
-        "$ifNull": [
-            "$work_order_count",
-            {"$ifNull": ["$stroke_count", 0]},
-        ]
-    }
+    """Production qty = work_order_count."""
+    return {"$ifNull": ["$work_order_count", 0]}
 
 
 def _planned_expr() -> dict:
-    return {
-        "$ifNull": [
-            "$planned_qty",
-            {"$ifNull": ["$work_order_qty", 0]},
-        ]
-    }
+    """Planned qty = planned_qty."""
+    return {"$ifNull": ["$planned_qty", 0]}
+
+
+def _part_expr() -> dict:
+    """Part name = old_material (fallback process_name)."""
+    return {"$ifNull": ["$old_material", {"$ifNull": ["$process_name", "-"]}]}
 
 
 def _emp_name_expr() -> dict:
@@ -156,6 +156,22 @@ def _emp_name_expr() -> dict:
             {"$ifNull": ["$operator_name", "$operator_id"]},
         ]
     }
+
+
+def _emp_code_expr() -> dict:
+    return {"$ifNull": ["$employee_code", "$operator_id"]}
+
+
+def _emp_display(name: Any, code: Any = None) -> str:
+    """Prefer employee name; if missing, show code. Never both."""
+    blank = {"", "-", "None", "null", "NONE"}
+    n = str(name or "").strip()
+    c = str(code or "").strip()
+    if n and n not in blank:
+        return n
+    if c and c not in blank:
+        return c
+    return "-"
 
 
 def _fmt_hms(secs: float) -> str:
@@ -256,7 +272,7 @@ def _rows_production_single_day(col, f: dict) -> tuple[list[str], list[list]]:
                 key.get("date") or "-",
                 key.get("machine") or "-",
                 key.get("work") or "-",
-                key.get("employee") or "-",
+                _emp_display(key.get("employee")),
                 int(wu.num(doc.get("planned"))),
                 int(prod),
                 wu.dash_or_num(doc.get("rejected")),
@@ -554,7 +570,7 @@ def _rows_cycle(col, f: dict) -> tuple[list[str], list[list]]:
                 int(wu.num(doc.get("strokes"))),
                 _fmt_hms(cycle_s),
                 _fmt_hms(non_val),
-                doc.get("employee") or "-",
+                _emp_display(doc.get("employee"), None),
             ]
         )
     return headers, rows
@@ -577,7 +593,7 @@ def _rows_work(col, f: dict) -> tuple[list[str], list[list]]:
                 "work_code": {"$ifNull": ["$work_order_code", "$reference_id"]},
                 "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
                 "employee": _emp_name_expr(),
-                "employee_code": {"$ifNull": ["$employee_code", "$operator_id"]},
+                "employee_code": _emp_code_expr(),
                 "work_status": 1,
                 "status": 1,
                 "work_type": 1,
@@ -597,7 +613,6 @@ def _rows_work(col, f: dict) -> tuple[list[str], list[list]]:
         "Workorder Name",
         "Machine Name",
         "Employee Name",
-        "Employee Code",
         "Work Status",
         "Start Time",
         "End Time",
@@ -620,8 +635,7 @@ def _rows_work(col, f: dict) -> tuple[list[str], list[list]]:
                 doc.get("date") or "-",
                 _work_display(doc.get("work"), doc.get("work_code")),
                 doc.get("machine") or "-",
-                doc.get("employee") or "-",
-                doc.get("employee_code") or "-",
+                _emp_display(doc.get("employee"), doc.get("employee_code")),
                 st,
                 _fmt_dt(doc.get("work_start_time")),
                 _fmt_dt(doc.get("work_end_time")),
@@ -814,25 +828,27 @@ def _rows_workflow(col, f: dict) -> tuple[list[str], list[list]]:
             doc.get("work_order"),
             doc.get("work_order_code") or doc.get("reference_id"),
         )
-        emp = (
-            doc.get("employee_name")
-            or doc.get("operator_name")
-            or doc.get("operator_id")
-            or "-"
+        emp = _emp_display(
+            doc.get("employee_name") or doc.get("operator_name"),
+            doc.get("operator_id") or doc.get("employee_code"),
         )
 
         # Setting columns
         set_start = doc.get("setting_start") or doc.get("setup_start_time")
         set_end = doc.get("setting_end") or doc.get("setup_end_time")
         set_dur_raw = doc.get("setting_duration")
-        setter = doc.get("setter_name") or doc.get("setup_operator")
+        setter = _emp_display(
+            doc.get("setter_name") or doc.get("setup_operator"),
+            None,
+        )
         if is_setup:
             set_start = set_start or doc.get("work_start_time")
             set_end = set_end or doc.get("work_end_time")
             set_dur_raw = (
                 set_dur_raw or doc.get("work_duration") or doc.get("running_duration")
             )
-            setter = setter or emp
+            if setter == "-":
+                setter = emp
         set_s = wu.to_seconds(set_dur_raw)
 
         # Cycle duration (production run time)
@@ -872,7 +888,7 @@ def _rows_workflow(col, f: dict) -> tuple[list[str], list[list]]:
                 _fmt_hms(set_s) if set_s > 0 else "-",
                 setter or "-",
                 _fmt_hms(qc_s) if qc_s > 0 else "-",
-                str(qc_name).strip() if qc_name else "-",
+                _emp_display(qc_name, None),
                 _fmt_hms(cycle_s) if cycle_s > 0 else "-",
                 exp_txt,
                 status,
@@ -989,7 +1005,7 @@ def _rows_insights(col, f: dict) -> tuple[list[str], list[list]]:
                 "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
                 "machine_number": {"$ifNull": ["$machine_number", "$machine_id"]},
                 "employee": _emp_name_expr(),
-                "employee_code": {"$ifNull": ["$employee_code", "$operator_id"]},
+                "employee_code": _emp_code_expr(),
                 "planned": _planned_expr(),
                 "production": _prod_expr(),
                 "reworked": {"$ifNull": ["$reworked_count", 0]},
@@ -1036,7 +1052,6 @@ def _rows_insights(col, f: dict) -> tuple[list[str], list[list]]:
         "Rejected Quantity",
         "Added Quantity",
         "Work Order Code",
-        "Employee Code",
         "Machine Number",
         "Power Consumed (kWh)",
         "Total Duration (HH:MM)",
@@ -1054,7 +1069,7 @@ def _rows_insights(col, f: dict) -> tuple[list[str], list[list]]:
                 idx,
                 doc.get("work") or "-",
                 doc.get("machine") or "-",
-                doc.get("employee") or "-",
+                _emp_display(doc.get("employee"), doc.get("employee_code")),
                 int(wu.num(doc.get("planned"))),
                 _fmt_dt(doc.get("work_start_time")),
                 int(wu.num(doc.get("production"))),
@@ -1068,7 +1083,6 @@ def _rows_insights(col, f: dict) -> tuple[list[str], list[list]]:
                 wu.dash_or_num(doc.get("rejected")),
                 wu.dash_or_num(doc.get("added")),
                 doc.get("work_code") or "-",
-                doc.get("employee_code") or "-",
                 doc.get("machine_number") or "-",
                 round(energy, 2) if energy else "-",
                 _fmt_hhmm(total_s),
@@ -1081,7 +1095,7 @@ def _rows_comparative(col, f: dict) -> tuple[list[str], list[list]]:
     # Grouping keys are identical across comparison1 modes (machine/work/operator)
     group_id: dict[str, Any] = {
         "employee": _emp_name_expr(),
-        "employee_code": {"$ifNull": ["$employee_code", "$operator_id"]},
+        "employee_code": _emp_code_expr(),
         "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
         "machine_number": {"$ifNull": ["$machine_number", "$machine_id"]},
         "work": "$work_order",
@@ -1114,7 +1128,6 @@ def _rows_comparative(col, f: dict) -> tuple[list[str], list[list]]:
     headers = [
         "S.No",
         "Employee Name",
-        "Employee Code",
         "Total Loss Duration (HH:MM)",
         "Machine Name",
         "Machine Number",
@@ -1134,8 +1147,7 @@ def _rows_comparative(col, f: dict) -> tuple[list[str], list[list]]:
         rows.append(
             [
                 idx,
-                key.get("employee") or "-",
-                key.get("employee_code") or "-",
+                _emp_display(key.get("employee"), key.get("employee_code")),
                 loss,
                 key.get("machine") or "-",
                 key.get("machine_number") or "-",
@@ -1166,6 +1178,31 @@ def _all_machine_names(col) -> list[str]:
             seen.add(name)
             names.append(name)
     return names
+
+
+def _employee_filter_options(col, match: dict) -> list[dict[str, str]]:
+    """Dropdown: name if present, else operator code. Value stays operator_id."""
+    pipeline = [
+        {"$match": match},
+        {
+            "$group": {
+                "_id": "$operator_id",
+                "name": {"$first": "$employee_name"},
+                "op_name": {"$first": "$operator_name"},
+                "code": {"$first": _emp_code_expr()},
+            }
+        },
+        {"$sort": {"_id": 1}},
+        {"$limit": 500},
+    ]
+    options: list[dict[str, str]] = []
+    for doc in _agg(col, pipeline):
+        emp_id = str(doc.get("_id") or "").strip()
+        if not emp_id:
+            continue
+        label = _emp_display(doc.get("name") or doc.get("op_name"), emp_id)
+        options.append({"id": emp_id, "label": label})
+    return options
 
 
 def _part_label(part: str, code: str) -> str:
@@ -1238,10 +1275,10 @@ def _build_production_chart(col, f: dict) -> dict[str, Any]:
             {
                 "$group": {
                     "_id": {
-                        "part": {"$ifNull": ["$process_name", "default"]},
+                        "part": _part_expr(),
                         "code": {
                             "$ifNull": [
-                                "$part_number",
+                                "$material",
                                 {"$ifNull": ["$work_order", ""]},
                             ]
                         },
@@ -1254,7 +1291,7 @@ def _build_production_chart(col, f: dict) -> dict[str, Any]:
         ]
         for row in _agg(col, pipeline):
             key = row.get("_id") or {}
-            chart["categories"].append(_part_label(key.get("part"), key.get("code")))
+            chart["categories"].append(str(key.get("part") or "default"))
             chart["values"].append(int(wu.num(row.get("strokes"))))
         chart["total"] = sum(chart["values"])
         return chart
@@ -1403,6 +1440,7 @@ def _build_production_chart(col, f: dict) -> dict[str, Any]:
 
 
 _BUILDERS: dict[str, Callable] = {
+    "production": _rows_production_single_day,
     "production_single_day": _rows_production_single_day,
     "production_part_stroke": _rows_production_part_stroke,
     "production_part_date": _rows_production_part_date,
@@ -1506,8 +1544,17 @@ def press_reports_api_filters(request):
         }
     )
     work_orders = sorted(str(v) for v in col.distinct("work_order", match) if v)
-    employees = sorted(str(v) for v in col.distinct("operator_id", match) if v)
-    processes = sorted(str(v) for v in col.distinct("process_name", match) if v)
+    employees = _employee_filter_options(col, match)
+    processes = sorted(
+        {
+            str(v)
+            for v in (
+                list(col.distinct("old_material", match))
+                + list(col.distinct("process_name", match))
+            )
+            if v
+        }
+    )
     return JsonResponse(
         {
             "machines": machines,
@@ -1534,16 +1581,68 @@ def press_reports_api_data(request):
 @mongo_login_required
 @require_GET
 def press_reports_api_export(request):
-    """CSV download for selected press report."""
+    """Excel download for selected press report (table or chart data)."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "No plant"}, status=401)
     db = get_db_connection_machine(plant_code)
     f = _get_filters(request)
     headers, rows, title = _build_report(_col(db), f)
-    buf = io.StringIO()
-    write_csv(buf, headers, rows)
-    safe = title.replace(" ", "_").lower()
-    response = HttpResponse(buf.getvalue(), content_type="text/csv")
-    response["Content-Disposition"] = f'attachment; filename="press_{safe}.csv"'
+    if f["report"] in PRODUCTION_CHART_KEYS:
+        chart = _build_production_chart(_col(db), f)
+        headers, rows = _chart_to_rows(chart)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = (title or "Report")[:31]
+    header_fill = PatternFill("solid", fgColor="1F4E79")
+    header_font = Font(color="FFFFFF", bold=True)
+    center = Alignment(horizontal="center", vertical="center")
+    for col, heading in enumerate(headers, start=1):
+        cell = ws.cell(row=1, column=col, value=heading)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = center
+    for row_idx, row in enumerate(rows, start=2):
+        for col_idx, value in enumerate(row, start=1):
+            cell = ws.cell(row=row_idx, column=col_idx, value=value)
+            cell.alignment = center
+    for col in ws.columns:
+        max_len = max(len(str(cell.value or "")) for cell in col)
+        ws.column_dimensions[col[0].column_letter].width = min(max_len + 2, 40)
+
+    stream = io.BytesIO()
+    wb.save(stream)
+    stream.seek(0)
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in title)[:60]
+    filename = f"press_{safe or 'report'}.xlsx"
+    response = HttpResponse(
+        stream.getvalue(),
+        content_type=(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
+
+
+def _chart_to_rows(chart: dict[str, Any]) -> tuple[list[str], list[list]]:
+    """Flatten Highcharts payload into Excel rows."""
+    cats = chart.get("categories") or []
+    values = chart.get("values") or []
+    planned = chart.get("planned_values")
+    x_title = chart.get("x_title") or "Category"
+    y_title = chart.get("y_title") or "Value"
+    if planned and len(planned) == len(cats):
+        headers = ["S.No", x_title, "Planned", y_title]
+        rows = []
+        for i, cat in enumerate(cats, start=1):
+            val = values[i - 1] if i - 1 < len(values) else 0
+            rows.append([i, cat, planned[i - 1], val])
+        return headers, rows
+    headers = ["S.No", x_title, y_title]
+    rows = []
+    for i, cat in enumerate(cats, start=1):
+        val = values[i - 1] if i - 1 < len(values) else 0
+        rows.append([i, cat, val])
+    return headers, rows

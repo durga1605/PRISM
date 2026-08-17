@@ -15,94 +15,87 @@
     <span id="dt-status" class="dt-status">Ready</span>
   </div>
 
-  <ul class="nav nav-tabs dt-tabs mb-3" id="dtTabs" role="tablist">
-    <li class="nav-item">
-      <button class="nav-link active" type="button" data-report="downtime_statics">DownTime Statics</button>
-    </li>
-    <li class="nav-item">
-      <button class="nav-link" type="button" data-report="downtime_report">DownTime Report</button>
-    </li>
-    <li class="nav-item">
-      <button class="nav-link" type="button" data-report="downtime_single_day">Single Day DownTime Report</button>
-    </li>
-    <li class="nav-item">
-      <button class="nav-link" type="button" data-report="downtime_hour_basic">DownTime Hour Basic</button>
-    </li>
-  </ul>
+  <nav class="dt-tab-nav" aria-label="Downtime report tabs">
+    <ul class="dt-tabs" id="dtTabs">
+      <li><button type="button" class="dt-tab active" data-report="downtime_statics">Downtime Statics</button></li>
+      <li><button type="button" class="dt-tab" data-report="downtime_report">Downtime Report</button></li>
+      <li><button type="button" class="dt-tab" data-report="downtime_single_day">Single Day Downtime Report</button></li>
+      <li><button type="button" class="dt-tab" data-report="downtime_hour_basic">Down Time Hour Basic</button></li>
+    </ul>
+  </nav>
 
-  <div class="card dt-filter-card shadow-sm mb-3">
-    <div class="card-body">
-      <form id="dt-filters" class="row g-2 align-items-end" autocomplete="off">
-        <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="range single_date">
-          <label class="form-label" for="dt-from">From Date</label>
-          <input type="date" id="dt-from" class="form-control form-control-sm" value="{{ default_from_date }}">
-        </div>
-        <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="range">
-          <label class="form-label" for="dt-to">To Date</label>
-          <input type="date" id="dt-to" class="form-control form-control-sm" value="{{ default_to_date }}">
-        </div>
-        <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="shift_group">
-          <label class="form-label" for="dt-shift-group">Select a Shift Group</label>
-          <select id="dt-shift-group" class="form-select form-select-sm">
-            <option value="Default">Default</option>
-          </select>
-        </div>
-        <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="shift">
-          <label class="form-label" for="dt-shift">Select a Shift</label>
-          <select id="dt-shift" class="form-select form-select-sm">
-            <option value="ALL">All Shifts</option>
-            <option value="1">Shift 1</option>
-            <option value="2">Shift 2</option>
-            <option value="3">Shift 3</option>
-          </select>
-        </div>
-        <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="reason">
-          <label class="form-label" for="dt-reason">Select a Reason</label>
-          <select id="dt-reason" class="form-select form-select-sm">
-            <option value="">Select Reason</option>
-          </select>
-        </div>
-        <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="machine">
-          <label class="form-label" for="dt-machine">Select a Machine</label>
-          <select id="dt-machine" class="form-select form-select-sm">
-            <option value="">Select machine</option>
-          </select>
-        </div>
-        <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="employee">
-          <label class="form-label" for="dt-employee">Select a Employee</label>
-          <select id="dt-employee" class="form-select form-select-sm">
-            <option value="">Select employee</option>
-          </select>
-        </div>
-        <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="work_order">
-          <label class="form-label" for="dt-wo">Select a Work Order</label>
-          <select id="dt-wo" class="form-select form-select-sm">
-            <option value="">Select work order</option>
-          </select>
-        </div>
-        <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="hour_time">
-          <label class="form-label" for="dt-from-time">From Time</label>
-          <input type="time" id="dt-from-time" class="form-control form-control-sm" value="00:00">
-        </div>
-        <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="hour_time">
-          <label class="form-label" for="dt-to-time">To Time</label>
-          <input type="time" id="dt-to-time" class="form-control form-control-sm" value="23:59">
-        </div>
-        <div class="col-12 d-flex flex-wrap gap-2 mt-2 justify-content-between">
-          <button type="button" id="dt-reset" class="btn btn-outline-secondary btn-sm">Reset</button>
-          <button type="button" id="dt-download" class="btn btn-primary btn-sm">Download</button>
-        </div>
-      </form>
-    </div>
+  <div class="dt-filter-card mb-3">
+    <form id="dt-filters" class="row g-2 align-items-end" autocomplete="off">
+      <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="range single_date">
+        <label class="form-label" for="dt-from">From Date</label>
+        <input type="date" id="dt-from" class="form-control form-control-sm" value="{{ default_from_date }}">
+      </div>
+      <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="range">
+        <label class="form-label" for="dt-to">To Date</label>
+        <input type="date" id="dt-to" class="form-control form-control-sm" value="{{ default_to_date }}">
+      </div>
+      <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="shift_group">
+        <label class="form-label" for="dt-shift-group">Select a Shift Group</label>
+        <select id="dt-shift-group" class="form-select form-select-sm">
+          <option value="Default">Default</option>
+        </select>
+      </div>
+      <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="shift">
+        <label class="form-label" for="dt-shift">Select a Shift</label>
+        <select id="dt-shift" class="form-select form-select-sm">
+          <option value="ALL">All Shifts</option>
+          <option value="1">Shift 1</option>
+          <option value="2">Shift 2</option>
+          <option value="3">Shift 3</option>
+        </select>
+      </div>
+      <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="reason">
+        <label class="form-label" for="dt-reason">Select a Reason</label>
+        <select id="dt-reason" class="form-select form-select-sm">
+          <option value="">Select Reason</option>
+        </select>
+      </div>
+      <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="machine">
+        <label class="form-label" for="dt-machine">Select a Machine</label>
+        <select id="dt-machine" class="form-select form-select-sm">
+          <option value="">Select machine</option>
+        </select>
+      </div>
+      <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="employee">
+        <label class="form-label" for="dt-employee">Select a Employee</label>
+        <select id="dt-employee" class="form-select form-select-sm">
+          <option value="">Select employee</option>
+        </select>
+      </div>
+      <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="work_order">
+        <label class="form-label" for="dt-wo">Select a Work Order</label>
+        <select id="dt-wo" class="form-select form-select-sm">
+          <option value="">Select work order</option>
+        </select>
+      </div>
+      <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="hour_time">
+        <label class="form-label" for="dt-from-time">From Time</label>
+        <input type="time" id="dt-from-time" class="form-control form-control-sm" value="00:00">
+      </div>
+      <div class="col-lg-2 col-md-4 col-sm-6 dt-f" data-show="hour_time">
+        <label class="form-label" for="dt-to-time">To Time</label>
+        <input type="time" id="dt-to-time" class="form-control form-control-sm" value="23:59">
+      </div>
+      <div class="col-12 mt-2">
+        <button type="button" id="dt-reset" class="btn btn-reset">Reset</button>
+      </div>
+    </form>
   </div>
 
   <div id="dt-error" class="alert alert-danger d-none" role="alert"></div>
 
-  <!-- Statics: two charts -->
   <div id="dt-statics-panel" class="d-none">
     <div class="card shadow-sm mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <p class="dt-chart-title mb-0">Total Duration (<span id="dt-statics-total">—</span>)</p>
+        <button type="button" class="btn btn-primary btn-sm dt-excel" data-source="reason">Download Excel</button>
+      </div>
       <div class="card-body">
-        <p class="dt-chart-title text-center">Total Duration (<span id="dt-statics-total">—</span>)</p>
         <div id="chart-dt-reason" class="dt-chart"></div>
         <div class="d-flex justify-content-end align-items-center gap-2 mt-2">
           <span id="dt-reason-page-info" class="text-muted small"></span>
@@ -118,8 +111,11 @@
       </div>
     </div>
     <div class="card shadow-sm mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <p class="dt-chart-title mb-0">Total Duration (<span id="dt-emp-total">—</span>)</p>
+        <button type="button" class="btn btn-primary btn-sm dt-excel" data-source="employee">Download Excel</button>
+      </div>
       <div class="card-body">
-        <p class="dt-chart-title text-center">Total Duration (<span id="dt-emp-total">—</span>)</p>
         <div id="chart-dt-employee" class="dt-chart dt-chart--tall"></div>
         <div class="d-flex justify-content-end align-items-center gap-2 mt-2">
           <span id="dt-emp-page-info" class="text-muted small"></span>
@@ -135,10 +131,12 @@
     </div>
   </div>
 
-  <!-- Single day chart -->
   <div id="dt-chart-panel" class="card shadow-sm mb-3 d-none">
+    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <p class="dt-chart-title mb-0">Total Duration(<span id="dt-day-total">—</span>)</p>
+      <button type="button" class="btn btn-primary btn-sm dt-excel" data-source="day">Download Excel</button>
+    </div>
     <div class="card-body">
-      <p class="dt-chart-title text-center">Total Duration(<span id="dt-day-total">—</span>)</p>
       <div id="chart-dt-single-day" class="dt-chart"></div>
       <div class="d-flex justify-content-end align-items-center gap-2 mt-2">
         <span id="dt-day-page-info" class="text-muted small"></span>
@@ -153,15 +151,17 @@
     </div>
   </div>
 
-  <!-- Table reports -->
   <div class="card shadow-sm d-none" id="dt-table-card">
-    <div class="card-header d-flex justify-content-between align-items-center">
+    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
       <strong id="dt-table-title">Report</strong>
-      <span id="dt-count" class="text-muted small">0 rows</span>
+      <div class="d-flex align-items-center gap-2">
+        <span id="dt-count" class="text-muted small">0 rows</span>
+        <button type="button" class="btn btn-primary btn-sm dt-excel" data-source="table">Download Excel</button>
+      </div>
     </div>
-    <div class="card-body">
-      <div class="table-responsive">
-        <table class="table table-sm table-striped table-bordered w-100" id="dt-table">
+    <div class="card-body dt-dt-body">
+      <div class="table-responsive dt-table-wrap">
+        <table class="table table-bordered w-100" id="dt-table">
           <thead></thead>
           <tbody></tbody>
         </table>

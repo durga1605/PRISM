@@ -1,4 +1,4 @@
-/* DownTime Reports */
+/* DownTime Reports — same table/tab style as Production Reports */
 
 .dt-page {
   padding-bottom: 2rem;
@@ -9,58 +9,92 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 1rem;
-  margin-bottom: 1rem;
+  margin-bottom: 0.35rem;
   flex-wrap: wrap;
 }
 
 .dt-title {
   margin: 0;
   font-size: 1.35rem;
-  font-weight: 600;
+  font-weight: 700;
+  color: #1e293b;
 }
 
 .dt-status {
-  padding: 0.25rem 0.75rem;
-  border-radius: 999px;
-  background: #e8f5e9;
-  color: #2e7d32;
-  font-size: 0.8rem;
-  font-weight: 600;
+  font-size: 0.75rem;
+  color: #64748b;
 }
 
 .dt-status--err {
-  background: #ffebee;
   color: #c62828;
 }
 
+.dt-tab-nav {
+  margin: 0.5rem 0 1rem;
+}
+
 .dt-tabs {
+  display: flex;
   flex-wrap: wrap;
-  border-bottom: 1px solid #dee2e6;
+  list-style: none;
+  margin: 0;
+  padding: 0.35rem 0;
+  gap: 0.15rem 0.1rem;
+  border-bottom: 1px solid #e2e8f0;
 }
 
-.dt-tabs .nav-link {
-  font-size: 0.85rem;
-  color: #343a40;
-  border: none;
+.dt-tabs li {
+  margin: 0;
+}
+
+.dt-tab {
+  appearance: none;
+  background: none;
+  border: 0;
   border-bottom: 2px solid transparent;
-  background: transparent;
+  color: #475569;
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 0.45rem 0.7rem;
+  margin-bottom: -1px;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
-.dt-tabs .nav-link:hover {
-  color: #0d6efd;
+.dt-tab:hover {
+  color: #0f172a;
 }
 
-.dt-tabs .nav-link.active {
-  color: #0d6efd;
-  border-bottom-color: #0d6efd;
+.dt-tab.active {
+  color: #0f172a;
   font-weight: 600;
-  background: transparent;
+  border-bottom-color: #2563eb;
 }
 
 .dt-filter-card .form-label {
   font-size: 0.75rem;
-  color: #6c757d;
+  color: #64748b;
   margin-bottom: 0.2rem;
+}
+
+.dt-filter-card .form-control,
+.dt-filter-card .form-select {
+  border-color: #cbd5e1;
+  border-radius: 6px;
+  min-height: 2.15rem;
+}
+
+.btn-reset {
+  background: #e5e7eb;
+  border: 1px solid #d1d5db;
+  color: #334155;
+  font-size: 0.8rem;
+  padding: 0.28rem 0.85rem;
+  border-radius: 6px;
+}
+
+.btn-reset:hover {
+  background: #d1d5db;
 }
 
 .dt-chart {
@@ -75,29 +109,147 @@
 .dt-chart-title {
   font-weight: 600;
   font-size: 0.95rem;
-  margin-bottom: 0.5rem;
 }
 
 .dt-empty {
-  padding: 2rem;
+  padding: 2.5rem 1rem;
   text-align: center;
-  color: #6c757d;
+  color: #94a3b8;
 }
 
 .dt-empty-chart {
   padding: 3rem;
   text-align: center;
-  color: #6c757d;
+  color: #94a3b8;
 }
 
+.dt-dt-body {
+  padding: 0.5rem 0.75rem 1rem;
+}
+
+.dt-table-wrap {
+  overflow-x: auto;
+  width: 100%;
+}
+
+.dt-page .dataTables_wrapper {
+  width: 100%;
+}
+
+.dt-page table.dataTable,
+#dt-table {
+  width: 100% !important;
+  margin: 0 !important;
+  table-layout: auto;
+  border-collapse: collapse !important;
+  color: #1e293b;
+}
+
+.dt-page table.dataTable thead th,
+.dt-page table.dataTable tbody td,
+.dt-page table.dataTable tfoot td,
+.dt-page table.dataTable thead th.dt-center,
+.dt-page table.dataTable tbody td.dt-center,
+.dt-page table.dataTable thead th.dt-left,
+.dt-page table.dataTable tbody td.dt-left,
+.dt-page table.dataTable thead th.dt-right,
+.dt-page table.dataTable tbody td.dt-right,
+.dt-page table.dataTable thead th.dt-type-numeric,
+.dt-page table.dataTable tbody td.dt-type-numeric,
+.dt-page table.dataTable thead th.text-center,
+.dt-page table.dataTable tbody td.text-center,
+#dt-table thead th,
+#dt-table tbody td {
+  text-align: center !important;
+  vertical-align: middle !important;
+}
+
+.dt-page table.dataTable thead th,
 #dt-table thead th {
-  background: #0d6efd !important;
-  color: #fff !important;
+  background: #eef2f6 !important;
+  color: #1e3a5f !important;
+  font-weight: 700;
   font-size: 0.8rem;
   white-space: nowrap;
+  padding: 0.75rem 1rem !important;
+  border: 1px solid #d4dde8 !important;
 }
 
-#dt-table td {
-  font-size: 0.82rem;
+.dt-page table.dataTable thead .sorting,
+.dt-page table.dataTable thead .sorting_asc,
+.dt-page table.dataTable thead .sorting_desc {
+  padding-left: 1rem !important;
+  padding-right: 1rem !important;
+  background-image: none !important;
+}
+
+.dt-page table.dataTable thead .sorting:before,
+.dt-page table.dataTable thead .sorting:after,
+.dt-page table.dataTable thead .sorting_asc:before,
+.dt-page table.dataTable thead .sorting_asc:after,
+.dt-page table.dataTable thead .sorting_desc:before,
+.dt-page table.dataTable thead .sorting_desc:after {
+  right: 6px !important;
+  left: auto !important;
+  opacity: 0.35;
+}
+
+.dt-page table.dataTable tbody td,
+#dt-table tbody td {
   white-space: nowrap;
+  font-size: 0.82rem;
+  padding: 0.7rem 1rem !important;
+  border: 1px solid #e2e8f0 !important;
+  color: #1e293b;
+}
+
+.dt-page table.dataTable tbody tr:nth-child(even) td,
+#dt-table tbody tr:nth-child(even) td {
+  background-color: #f7f9fc !important;
+}
+
+.dt-page table.dataTable tbody tr:nth-child(odd) td,
+#dt-table tbody tr:nth-child(odd) td {
+  background-color: #fff !important;
+}
+
+.dt-page table.dataTable tbody tr:hover td,
+#dt-table tbody tr:hover td {
+  background-color: #eef2f7 !important;
+  color: #0f172a !important;
+  box-shadow: none !important;
+}
+
+.dt-page .dataTables_wrapper .dataTables_length,
+.dt-page .dataTables_wrapper .dataTables_info,
+.dt-page .dataTables_wrapper .dataTables_paginate {
+  font-size: 0.85rem;
+  color: #475569;
+  margin: 0.65rem 0 0.25rem;
+}
+
+.dt-page .dataTables_wrapper .dataTables_filter {
+  display: none;
+}
+
+.dt-page .dataTables_wrapper .dataTables_paginate {
+  float: right;
+}
+
+.dt-page .dataTables_wrapper .dataTables_paginate .paginate_button {
+  color: #334155 !important;
+}
+
+.dt-page .dataTables_wrapper .dataTables_paginate .paginate_button:hover {
+  background: #e2e8f0 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.dt-page .dataTables_wrapper .dataTables_paginate .paginate_button.current,
+.dt-page .dataTables_wrapper .dataTables_paginate .paginate_button.current:hover {
+  background: #334155 !important;
+  border-color: #334155 !important;
+  border-radius: 999px;
+  color: #fff !important;
 }

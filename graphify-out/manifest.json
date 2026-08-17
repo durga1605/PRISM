@@ -1850,8 +1850,8 @@
     "semantic_hash": ""
   },
   "core/static/internal/js/pressmachine/reports.js": {
-    "mtime": 1785750569.4995637,
-    "ast_hash": "6c249bc506a2f45d6580b5e5fe16f73b",
+    "mtime": 1786942208.0973585,
+    "ast_hash": "8e35de65b8c1216ba4094572a9b6145f",
     "semantic_hash": ""
   },
   "core/static/mapimage/leaflet.js": {
@@ -1860,8 +1860,8 @@
     "semantic_hash": "35b48eb991f383702f153452506e07b2"
   },
   "core/tasks.py": {
-    "mtime": 1786621670.6202378,
-    "ast_hash": "d6eebc055c3e7cb63695865335fd2f3f",
+    "mtime": 1786942974.4193323,
+    "ast_hash": "af3567913e2bce7e803c27a79837609e",
     "semantic_hash": ""
   },
   "core/templates/Prepacking/prepacking_list.py": {
@@ -1980,7 +1980,7 @@
     "semantic_hash": ""
   },
   "core/views/furnace/dashboard.py": {
-    "mtime": 1786705987.863179,
+    "mtime": 1786706668.5773313,
     "ast_hash": "0e0bc12a87dcd3f79ad063804da2ae9f",
     "semantic_hash": ""
   },
@@ -2135,14 +2135,14 @@
     "semantic_hash": ""
   },
   "core/views/pressmachine/reports.py": {
-    "mtime": 1785828673.7729938,
-    "ast_hash": "df31ae729f4ab622ddace557549ed326",
+    "mtime": 1786942215.9107673,
+    "ast_hash": "ad7d5d8c37e42ac625477c9fff262173",
     "semantic_hash": ""
   },
   "core/views/pressmachine/wo_utils.py": {
-    "mtime": 1784611790.5613391,
-    "ast_hash": "3dcc42340ebc2f65e4c0c64b22172fdc",
-    "semantic_hash": "3dcc42340ebc2f65e4c0c64b22172fdc"
+    "mtime": 1786941361.0339906,
+    "ast_hash": "33fba367d4ca0af97fa0a1f55268545d",
+    "semantic_hash": ""
   },
   "core/views/project.py": {
     "mtime": 1784294490.6387665,
@@ -3160,8 +3160,8 @@
     "semantic_hash": ""
   },
   "core/templates/pressmachine/reports.html": {
-    "mtime": 1785750566.91456,
-    "ast_hash": "0c7e65a4d98d6bfdcf8aeb9ce1e5e1ae",
+    "mtime": 1786942204.5377772,
+    "ast_hash": "21db9955decd21c88501480f140e3d0b",
     "semantic_hash": ""
   },
   "requirements.txt": {
@@ -6180,18 +6180,18 @@
     "semantic_hash": ""
   },
   "core/static/internal/js/pressmachine/downtime_reports.js": {
-    "mtime": 1785751223.8259006,
-    "ast_hash": "7778075fd7780eaf6286712290fa2795",
+    "mtime": 1786943229.6597443,
+    "ast_hash": "3b30671de1604e6a39e30249dccf4f3b",
     "semantic_hash": ""
   },
   "core/views/pressmachine/downtime_reports.py": {
-    "mtime": 1785826549.446584,
-    "ast_hash": "4904cc0fcae88b8be37755e490aa71a8",
+    "mtime": 1786942877.547981,
+    "ast_hash": "ab23f029c1209c6e029d99eb9dc355ff",
     "semantic_hash": ""
   },
   "core/templates/pressmachine/downtime_reports.html": {
-    "mtime": 1785754512.3853514,
-    "ast_hash": "21f348a0cfdad47028ca02c35e197681",
+    "mtime": 1786943037.3969345,
+    "ast_hash": "b926acee3b0aebc0882d0abee69090ad",
     "semantic_hash": ""
   },
   "core/templates/pressmachine/export_pdf.html": {

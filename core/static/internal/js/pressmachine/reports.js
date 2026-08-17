@@ -13,7 +13,7 @@
   var defaultFrom = meta.getAttribute("data-default-from");
   var defaultTo = meta.getAttribute("data-default-to");
 
-  var currentReport = "production_single_day";
+  var currentReport = "production";
   var currentMain = "production";
   var dataTable = null;
   var lastHeaders = [];
@@ -27,7 +27,6 @@
   var emptyEl = document.getElementById("pr-empty");
   var titleEl = document.getElementById("pr-table-title");
   var countEl = document.getElementById("pr-count");
-  var subTabs = document.getElementById("prSubTabs");
   var columnsSel = document.getElementById("pr-columns");
   var tableCard = document.getElementById("pr-table-card");
   var chartCard = document.getElementById("pr-chart-card");
@@ -100,7 +99,7 @@
   };
 
   var TOTAL_COLS = {
-    production_single_day: {
+    production: {
       planned: 5,
       production: 6,
       verified: 9,
@@ -208,16 +207,21 @@
     sel.appendChild(all);
     (values || []).forEach(function (v) {
       var opt = document.createElement("option");
-      opt.value = v;
-      opt.textContent = v;
-      if (v === prev) opt.selected = true;
+      if (v && typeof v === "object") {
+        opt.value = v.id || v.value || "";
+        opt.textContent = v.label || v.id || "";
+      } else {
+        opt.value = v;
+        opt.textContent = v;
+      }
+      if (opt.value === prev) opt.selected = true;
       sel.appendChild(opt);
     });
   }
 
   function applyFilterVisibility() {
     var show;
-    if (currentMain === "production" && isChartReport()) {
+    if (isChartReport()) {
       show =
         PROD_FILTER_MAP[currentReport] || PROD_FILTER_MAP.production_single_day;
     } else {
@@ -338,7 +342,7 @@
   }
 
   function visibleColumnIndexes(headers) {
-    if (currentMain !== "insights" || !columnsSel) {
+    if (currentReport !== "insights" || !columnsSel) {
       return headers.map(function (_, i) {
         return i;
       });
@@ -383,7 +387,7 @@
   function renderTable(headers, rows) {
     destroyTable();
     lastHeaders = headers || [];
-    if (currentMain === "insights") {
+    if (currentReport === "insights") {
       syncColumnPicker(lastHeaders);
     }
     var visible = visibleColumnIndexes(lastHeaders);
@@ -439,13 +443,19 @@
         pageLength: 10,
         lengthMenu: [10, 25, 50, 100],
         ordering: true,
-        searching: true,
-        scrollX: true,
+        searching: false,
         autoWidth: false,
+        scrollX: false,
+        order: [],
+        columnDefs: [{ className: "text-center", targets: "_all" }],
         language: {
           emptyTable: "No data found.",
           info: "_START_ - _END_ of _TOTAL_",
           lengthMenu: "_MENU_ / page",
+        },
+        drawCallback: function () {
+          var api = this.api();
+          if (api && api.columns) api.columns.adjust();
         },
       });
     }
@@ -628,30 +638,22 @@
       });
   }
 
-  function setMainTab(main, report) {
-    currentMain = main;
-    document.querySelectorAll("#prMainTabs .nav-link").forEach(function (btn) {
-      btn.classList.toggle("active", btn.getAttribute("data-main") === main);
+  function setReport(kind, main, report) {
+    currentMain = main || "production";
+    currentReport = report;
+    document.querySelectorAll(".pr-tab").forEach(function (btn) {
+      btn.classList.toggle(
+        "active",
+        btn.getAttribute("data-report") === currentReport,
+      );
     });
-    var isProd = main === "production";
-    subTabs.classList.toggle("d-none", !isProd);
-    if (isProd) {
-      currentReport = report || "production_single_day";
-      document.querySelectorAll("#prSubTabs .nav-link").forEach(function (btn) {
-        btn.classList.toggle(
-          "active",
-          btn.getAttribute("data-report") === currentReport,
-        );
-      });
-    } else {
-      currentReport = report;
-    }
     applyFilterVisibility();
   }
 
-  document.querySelectorAll("#prMainTabs .nav-link").forEach(function (btn) {
+  document.querySelectorAll(".pr-tab").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      setMainTab(
+      setReport(
+        btn.getAttribute("data-kind"),
         btn.getAttribute("data-main"),
         btn.getAttribute("data-report"),
       );
@@ -659,22 +661,17 @@
     });
   });
 
-  document.querySelectorAll("#prSubTabs .nav-link").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      currentReport = btn.getAttribute("data-report");
-      document.querySelectorAll("#prSubTabs .nav-link").forEach(function (b) {
-        b.classList.remove("active");
-      });
-      btn.classList.add("active");
-      applyFilterVisibility();
-      loadReport();
-    });
-  });
-
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     chartPage = 1;
     loadFilters().then(loadReport);
+  });
+
+  form.querySelectorAll("input, select").forEach(function (el) {
+    el.addEventListener("change", function () {
+      chartPage = 1;
+      loadFilters().then(loadReport);
+    });
   });
 
   document.getElementById("pr-reset").addEventListener("click", function () {
@@ -692,13 +689,18 @@
     document.getElementById("pr-handling").value = "with";
     document.getElementById("pr-cmp1").value = "Operator";
     document.getElementById("pr-cmp2").value = "Loss";
-    setMainTab("production", "production_single_day");
+    setReport("table", "production", "production");
     loadFilters().then(loadReport);
   });
 
-  document.getElementById("pr-download").addEventListener("click", function () {
+  function downloadExcel() {
     window.location.href = exportUrl + "?" + qs(filterParams());
-  });
+  }
+
+  var tableDl = document.getElementById("pr-table-download");
+  var chartDl = document.getElementById("pr-chart-download");
+  if (tableDl) tableDl.addEventListener("click", downloadExcel);
+  if (chartDl) chartDl.addEventListener("click", downloadExcel);
 
   chartPrevBtn.addEventListener("click", function () {
     chartPage -= 1;
@@ -715,6 +717,6 @@
     drawChart(chartData);
   });
 
-  setMainTab("production", "production_single_day");
+  setReport("table", "production", "production");
   loadFilters().then(loadReport);
 })();

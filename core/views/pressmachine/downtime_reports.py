@@ -10,8 +10,9 @@ from typing import Any
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
 
-from core.csv_safe import write_csv
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
 from core.views.pressmachine import wo_utils as wu
@@ -199,7 +200,7 @@ def _load_events(db, f: dict) -> list[dict[str, Any]]:
             or doc.get("machine_id")
             or "-"
         ).strip()
-        emp = str(doc.get("employee_name") or doc.get("operator_id") or "-").strip()
+        emp = str(doc.get("operator_id") or doc.get("employee_code") or "-").strip()
         wo = str(doc.get("work_order") or "-").strip()
         date_str = str(doc.get("date") or "")
 
@@ -351,8 +352,8 @@ def _table_rows(events: list[dict]) -> dict[str, Any]:
     headers = [
         "S.No",
         "Machine Name",
-        "Work Name",
-        "Employee Name",
+        "Work Order No",
+        "Employee No",
         "Downtime Reason",
         "Start Time",
         "End Time",
@@ -461,10 +462,45 @@ def downtime_reports_api_data(request):
     return JsonResponse(_build_payload(db, f))
 
 
+def _excel_file(headers: list[str], rows: list[list], title: str) -> HttpResponse:
+    """Build an .xlsx download response."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = (title or "Report")[:31]
+    header_fill = PatternFill("solid", fgColor="1F4E79")
+    header_font = Font(color="FFFFFF", bold=True)
+    center = Alignment(horizontal="center", vertical="center")
+    for col, heading in enumerate(headers, start=1):
+        cell = ws.cell(row=1, column=col, value=heading)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = center
+    for row_idx, row in enumerate(rows, start=2):
+        for col_idx, value in enumerate(row, start=1):
+            cell = ws.cell(row=row_idx, column=col_idx, value=value)
+            cell.alignment = center
+    for col in ws.columns:
+        max_len = max(len(str(cell.value or "")) for cell in col)
+        ws.column_dimensions[col[0].column_letter].width = min(max_len + 2, 40)
+    stream = io.BytesIO()
+    wb.save(stream)
+    stream.seek(0)
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in title)[:60]
+    filename = f"downtime_{safe or 'report'}.xlsx"
+    response = HttpResponse(
+        stream.getvalue(),
+        content_type=(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+    )
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
 @mongo_login_required
 @require_GET
 def downtime_reports_api_export(request):
-    """API endpoint for downtime reports export."""
+    """Excel download for the active downtime chart or table."""
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return JsonResponse({"error": "No plant"}, status=401)
@@ -472,27 +508,43 @@ def downtime_reports_api_export(request):
     db = get_db_connection_machine(plant_code)
     f = _get_filters(request)
     payload = _build_payload(db, f)
+    source = (request.GET.get("source") or "").strip().lower()
+    title = payload.get("title") or "Downtime"
+
     headers = payload.get("headers") or []
     rows = payload.get("rows") or []
 
-    if not headers and payload.get("view") == "statics":
-        rc = payload.get("reason_chart") or {}
-        headers = ["Reason", "Duration (minutes)"]
-        rows = [
-            [rc["categories"][i], rc["values"][i]]
-            for i in range(len(rc.get("categories") or []))
-        ]
-    elif not headers and payload.get("view") == "chart":
+    if payload.get("view") == "statics":
+        if source == "employee":
+            emp_chart = payload.get("employee_chart") or {}
+            cats = emp_chart.get("categories") or []
+            series = emp_chart.get("series") or []
+            headers = ["S.No", "Employee No", "Downtime Reason", "Duration (minutes)"]
+            rows = []
+            n = 1
+            for i, emp in enumerate(cats):
+                for ser in series:
+                    mins = ser.get("data") or [0] * len(cats)
+                    val = mins[i] if i < len(mins) else 0
+                    if not val:
+                        continue
+                    rows.append([n, emp, ser.get("name") or "-", val])
+                    n += 1
+            title = "DownTime Statics Employee"
+        else:
+            rc = payload.get("reason_chart") or {}
+            headers = ["S.No", "Reason", "Duration (minutes)"]
+            rows = [
+                [i + 1, rc["categories"][i], rc["values"][i]]
+                for i in range(len(rc.get("categories") or []))
+            ]
+            title = "DownTime Statics Reason"
+    elif payload.get("view") == "chart":
         ch = payload.get("chart") or {}
-        headers = ["Machine", "Duration (minutes)"]
+        headers = ["S.No", "Machine", "Duration (minutes)"]
         rows = [
-            [ch["categories"][i], ch["values"][i]]
+            [i + 1, ch["categories"][i], ch["values"][i]]
             for i in range(len(ch.get("categories") or []))
         ]
 
-    buf = io.StringIO()
-    write_csv(buf, headers, rows)
-    safe = payload.get("title", "downtime").replace(" ", "_").lower()
-    response = HttpResponse(buf.getvalue(), content_type="text/csv")
-    response["Content-Disposition"] = f'attachment; filename="downtime_{safe}.csv"'
-    return response
+    return _excel_file(headers, rows, title)

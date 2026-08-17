@@ -196,7 +196,14 @@ def build_wo_match(filters: dict[str, Any]) -> dict[str, Any]:
     if filters.get("employee"):
         and_parts.append({"operator_id": filters["employee"]})
     if filters.get("process"):
-        and_parts.append({"process_name": filters["process"]})
+        and_parts.append(
+            {
+                "$or": [
+                    {"old_material": filters["process"]},
+                    {"process_name": filters["process"]},
+                ]
+            }
+        )
     return {"$and": and_parts} if len(and_parts) > 1 else and_parts[0]
 
 

@@ -12,61 +12,31 @@
 <div class="container-fluid content-inner pr-page mt-5">
   <div class="pr-header">
     <h3 class="pr-title">Production Reports</h3>
-    <span id="pr-status" class="pr-status">Ready</span>
   </div>
 
-  <ul class="nav nav-tabs pr-main-tabs" id="prMainTabs" role="tablist">
-    <li class="nav-item" role="presentation">
-      <button class="nav-link active" type="button" data-main="production" data-report="production_single_day">Production Report</button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" type="button" data-main="cycle" data-report="cycle">Cycle Report</button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" type="button" data-main="work" data-report="work">Work Report</button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" type="button" data-main="workorder_plan" data-report="workorder_plan">Workorder Plan Report</button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" type="button" data-main="workflow" data-report="workflow">Work Flow Report</button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" type="button" data-main="performance" data-report="performance">Work Performance Report</button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" type="button" data-main="consumption" data-report="consumption">Work Consumption Report</button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" type="button" data-main="insights" data-report="insights">Production Insights Report</button>
-    </li>
-    <li class="nav-item" role="presentation">
-      <button class="nav-link" type="button" data-main="comparative" data-report="comparative">Comparative Analysis</button>
-    </li>
-  </ul>
+  <nav class="pr-tab-nav" aria-label="Report tabs">
+    <ul class="pr-tabs pr-tabs--tables" id="prTableTabs">
+      <li><button type="button" class="pr-tab active" data-kind="table" data-main="production" data-report="production">Production Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="table" data-main="cycle" data-report="cycle">Cycle Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="table" data-main="work" data-report="work">Work Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="table" data-main="workorder_plan" data-report="workorder_plan">Workorder Plan Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="table" data-main="workflow" data-report="workflow">Work Flow Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="table" data-main="performance" data-report="performance">Work Performance Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="table" data-main="consumption" data-report="consumption">Work Consumption Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="table" data-main="insights" data-report="insights">Production Insights Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="table" data-main="comparative" data-report="comparative">Comparative Analysis</button></li>
+    </ul>
+    <ul class="pr-tabs pr-tabs--charts" id="prChartTabs">
+      <li><button type="button" class="pr-tab" data-kind="chart" data-main="production" data-report="production_single_day">Single Day Production Quantity Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="chart" data-main="production" data-report="production_part_stroke">Part Wise Stroke Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="chart" data-main="production" data-report="production_part_date">Part Qty Date Wise Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="chart" data-main="production" data-report="production_machine_part">Machine Part Wise Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="chart" data-main="production" data-report="production_part_spm">Part SPM Report</button></li>
+      <li><button type="button" class="pr-tab" data-kind="chart" data-main="production" data-report="production_hour_stroke">Part Qty Hour Wise Stroke</button></li>
+    </ul>
+  </nav>
 
-  <ul class="nav nav-pills pr-sub-tabs mb-3" id="prSubTabs" role="tablist">
-    <li class="nav-item">
-      <button class="nav-link active" type="button" data-report="production_single_day">Single Day Production Quantity Report</button>
-    </li>
-    <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_part_stroke">Part Wise Stroke Report</button>
-    </li>
-    <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_part_date">Part Qty Date Wise Report</button>
-    </li>
-    <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_machine_part">Machine Part Wise Report</button>
-    </li>
-    <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_part_spm">Part SPM Report</button>
-    </li>
-    <li class="nav-item">
-      <button class="nav-link" type="button" data-report="production_hour_stroke">Part Qty Hour Wise Stroke</button>
-    </li>
-  </ul>
-
-  <div class="card pr-filter-card shadow-sm mb-3">
+  <div class="pr-filter-card mb-3">
     <div class="card-body">
       <form id="pr-filters" class="row g-2 align-items-end" autocomplete="off">
         <div class="col-lg-2 col-md-4 col-sm-6 pr-f" data-show="cycle">
@@ -185,15 +155,12 @@
         <div class="col-12 pr-f d-none" data-show="insights">
           <label class="form-label" for="pr-columns">Select Columns</label>
           <select id="pr-columns" class="form-select form-select-sm" multiple size="4"></select>
-          <div class="form-text">Hold Ctrl/Cmd to toggle columns. Table updates on Reportview.</div>
+          <div class="form-text">Hold Ctrl/Cmd to toggle columns. Table updates on change.</div>
         </div>
 
-        <div class="col-12 d-flex flex-wrap gap-2 mt-2 justify-content-between">
-          <button type="button" id="pr-reset" class="btn btn-outline-secondary btn-sm">Reset</button>
-          <div class="d-flex gap-2">
-            <button type="button" id="pr-download" class="btn btn-primary btn-sm">Download</button>
-            <button type="submit" id="pr-view" class="btn btn-success btn-sm">Reportview</button>
-          </div>
+        <div class="col-12 d-flex flex-wrap gap-2 mt-2 align-items-center">
+          <button type="button" id="pr-reset" class="btn btn-reset">Reset</button>
+          <span id="pr-status" class="pr-status">Ready</span>
         </div>
       </form>
     </div>
@@ -204,7 +171,10 @@
   <div class="card shadow-sm d-none" id="pr-chart-card">
     <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
       <strong id="pr-chart-title">Report</strong>
-      <div class="pr-chart-totals" id="pr-chart-totals"></div>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <div class="pr-chart-totals" id="pr-chart-totals"></div>
+        <button type="button" id="pr-chart-download" class="btn btn-primary btn-sm">Download Excel</button>
+      </div>
     </div>
     <div class="card-body">
       <p class="pr-chart-sub mb-2" id="pr-chart-sub"></p>
@@ -227,11 +197,14 @@
   <div class="card shadow-sm" id="pr-table-card">
     <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
       <strong id="pr-table-title">Report</strong>
-      <span id="pr-count" class="text-muted small">0 rows</span>
+      <div class="d-flex align-items-center gap-2">
+        <span id="pr-count" class="text-muted small">0 rows</span>
+        <button type="button" id="pr-table-download" class="btn btn-primary btn-sm">Download Excel</button>
+      </div>
     </div>
     <div class="card-body pr-dt-body">
       <div class="table-responsive pr-table-wrap">
-        <table class="table table-sm table-striped table-bordered w-100" id="pr-table">
+        <table class="table table-bordered w-100" id="pr-table">
           <thead>
             <tr>
               <th></th>
