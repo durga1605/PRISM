@@ -12,9 +12,16 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (WO_COL, naive_bounds, num,
-                                              production_day, shift_window,
-                                              to_seconds, wo_time_match)
+from core.views.pressmachine.wo_utils import (
+    WO_COL,
+    naive_bounds,
+    num,
+    production_day,
+    shift_window,
+    to_seconds,
+    wo_time_match,
+    get_shift_options,
+)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DT_COL = "PMS_unplanneddowntime"
@@ -246,8 +253,10 @@ def _machine_chart_rows(
     return rows
 
 
-def _build_payload(db, selected: date, machine: str = "") -> dict[str, Any]:
-    start, end = shift_window(selected, "ALL")
+def _build_payload(
+    db, selected: date, machine: str = "", plant_code: str = ""
+) -> dict[str, Any]:
+    start, end = shift_window(selected, "ALL", plant_code=plant_code)
     start_n, end_n = naive_bounds(start, end)
     date_str = selected.strftime("%Y-%m-%d")
     display = selected.strftime("%d-%m-%Y")
@@ -644,10 +653,12 @@ def daily_dashboard_api(request):
 
     selected = _parse_date(request.GET.get("date"))
     machine = _parse_machine(request.GET.get("machine"))
+    plant_code = (request.session.get("plant_code") or "").strip()
     try:
         db = get_db_connection_machine(plant_code)
-        payload = _build_payload(db, selected, machine)
+        payload = _build_payload(db, selected, machine, plant_code=plant_code)
         payload["plant_code"] = plant_code
+        payload["shift_options"] = get_shift_options(plant_code)
         return JsonResponse(payload)
     except Exception as exc:
         return JsonResponse({"error": str(exc)}, status=500)

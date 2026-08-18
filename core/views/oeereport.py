@@ -135,9 +135,20 @@ def _combined_shift_results(
 ):
     """Fanuc rows from PMS_shiftwise_oee + live MBD / FOCAS shift rows."""
     fanuc_machines, live_machines = machines_by_oee_source(db, selected_machine)
+    if selected_machine:
+        if fanuc_machines:
+            category, data_source = "FANUC", "PMS_shiftwise_oee"
+        elif live_machines:
+            category, data_source = "other", "Mbd/machine_data"
+        else:
+            category, data_source = "unknown", "none"
+    else:
+        category, data_source = "mixed", "PMS_shiftwise_oee+Mbd/machine_data"
     log_traceability(
-        f"OEE Shiftwise Report: date_range={start_date} to {end_date}, selected_machine={selected_machine}, "
-        f"selected_shift={selected_shift}, fanuc_machines={fanuc_machines}, live_machines={live_machines}",
+        f"OEE Shiftwise Report: date_range={start_date} to {end_date}, "
+        f"selected_machine={selected_machine}, selected_shift={selected_shift}, "
+        f"category={category}, data_source={data_source}, "
+        f"fanuc_machines={fanuc_machines}, live_machines={live_machines}",
         level=1,
         request=request,
         plant_code=plant_code,
@@ -158,7 +169,9 @@ def _combined_shift_results(
     )
     rows.extend(live_rows)
     log_traceability(
-        f"OEE Shiftwise Report result: fanuc_records={fanuc_count}, live_records={len(live_rows)}, total={len(rows)}",
+        f"OEE Shiftwise Report result: category={category}, data_source={data_source}, "
+        f"machine_id={selected_machine}, date_range={start_date} to {end_date}, "
+        f"fanuc_records={fanuc_count}, live_records={len(live_rows)}, total={len(rows)}",
         level=1,
         request=request,
         plant_code=plant_code,

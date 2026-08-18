@@ -15,6 +15,7 @@ from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
 from core.views.machinedashboard import (
     _clamp_oee_pct,
+    calculate_bulk_oee_metrics_day,
     get_daily_planned_qty_map,
     get_unplanned_downtime_map,
 )
@@ -89,51 +90,96 @@ def shift_windows_utc(business_day):
     ]
 
 
+def _identity_values(doc):
+    """machine_name / machine_id / serial_number used to match a filter."""
+    values = []
+    for field in ("machine_name", "machine_id", "serial_number"):
+        raw = doc.get(field)
+        if raw is None or raw == "":
+            continue
+        text = str(raw).strip()
+        if text:
+            values.append(text)
+    return values
+
+
+def _matches_selected(doc, selected):
+    if not selected:
+        return True
+    want = selected.strip().upper()
+    return any(val.upper() == want for val in _identity_values(doc))
+
+
 def machines_by_oee_source(db, selected_machine=None):
     """
-    Split PMS_machine_info into Fanuc (stored OEE collections) vs
-    MBD / Fanuc FOCAS (live from Mbd + machine_data).
+    Split PMS_machine_info by category:
+    FANUC → daily_oee_report / PMS_shiftwise_oee
+    any other (mbd, fanuc_focas, blank) → Mbd + machine_data
     """
     selected = (selected_machine or "").strip()
     by_name = {}
 
     for doc in db["PMS_machine_info"].find(
-        {}, {"machine_name": 1, "category": 1, "_id": 0}
+        {},
+        {
+            "machine_name": 1,
+            "machine_id": 1,
+            "serial_number": 1,
+            "category": 1,
+            "_id": 0,
+        },
     ):
         name = str(doc.get("machine_name") or "").strip()
         if not name:
             continue
-        if selected and name != selected:
+        if not _matches_selected(doc, selected):
             continue
         category = _norm_category(doc.get("category"))
         if category in FANUC_CATEGORIES:
             by_name[name] = "fanuc"
-        elif category in LIVE_CATEGORIES or not category:
-            by_name[name] = "live"
         else:
             by_name[name] = "live"
 
     fanuc_machines = sorted(name for name, src in by_name.items() if src == "fanuc")
     live_machines = sorted(name for name, src in by_name.items() if src == "live")
-
-    if selected and not fanuc_machines and not live_machines:
-        live_machines = [selected]
-
     return fanuc_machines, live_machines
 
 
 def apply_fanuc_machine_filter(query, fanuc_machines, selected_machine=None):
-    """Restrict stored-collection query to Fanuc machines only."""
-    selected = (selected_machine or "").strip()
-    if selected:
-        if selected in fanuc_machines:
-            query["machine"] = selected
-            return True
+    """Restrict stored-collection query to Fanuc machines only (canonical names)."""
+    if not fanuc_machines:
         return False
-    if fanuc_machines:
-        query["machine"] = {"$in": fanuc_machines}
+    if (selected_machine or "").strip():
+        query["machine"] = (
+            fanuc_machines[0]
+            if len(fanuc_machines) == 1
+            else {"$in": list(fanuc_machines)}
+        )
         return True
-    return False
+    query["machine"] = {"$in": list(fanuc_machines)}
+    return True
+
+
+def _machine_query_clause(machines):
+    """Push machine names into Mongo (machine_name or source)."""
+    names = []
+    seen = set()
+    for machine in machines or []:
+        text = str(machine or "").strip()
+        if not text:
+            continue
+        for variant in (text, text.upper(), text.lower()):
+            if variant not in seen:
+                seen.add(variant)
+                names.append(variant)
+    if not names:
+        return None
+    return {
+        "$or": [
+            {"machine_name": {"$in": names}},
+            {"source": {"$in": names}},
+        ]
+    }
 
 
 def _collection(db, wanted):
@@ -231,13 +277,20 @@ def count_each_cycle_map(db, machines, start_ist, end_ist, plant_code=None):
     total_part_count or tag value as a quantity (14 is still 1 count).
     Cycle time = average of machine_cycle_time or cycle_start→cycle_stop.
     """
+    if not machines:
+        return {}
+
     allow_names = set(machines or [])
     alias_to_canon = {}
     for name in allow_names:
         alias_to_canon[name] = name
         alias_to_canon[str(name).strip().upper()] = name
 
-    match = {"$and": [_timestamp_match(start_ist, end_ist), _cycle_doc_filter()]}
+    clauses = [_timestamp_match(start_ist, end_ist), _cycle_doc_filter()]
+    machine_clause = _machine_query_clause(machines)
+    if machine_clause:
+        clauses.append(machine_clause)
+    match = {"$and": clauses}
 
     grouped = defaultdict(lambda: {"part_count": 0, "cycle_sum": 0, "cycle_n": 0})
     projection = {
@@ -364,43 +417,111 @@ def _oee_rows_from_counts(
     return rows
 
 
-def fetch_live_daily_records(db, machines, start_date, end_date, plant_code):
-    """One 08:00–08:00 row per MBD / Fanuc FOCAS machine per business day."""
+def _trace_collection_for_plant(plant_code):
+    return "work_order_entry" if plant_code == "034" else "PCB_Trace"
+
+
+def _daily_rows_from_bulk_oee(oee_results, business_day_start_ist, planned_map=None):
+    """Map dashboard daywise OEE rows into daily report response shape."""
+    planned_map = planned_map or {}
+    date_label = business_day_start_ist.strftime("%Y-%m-%d")
+    date_iso = business_day_start_ist.isoformat()
     rows = []
+    for result in oee_results or []:
+        actual = int(result.get("total_count") or 0)
+        has_data = result.get("has_data", actual > 0)
+        if not has_data and actual <= 0:
+            continue
+        rows.append(
+            {
+                "machine": result["machine"],
+                "availability": result.get("availability", 0),
+                "performance": result.get("performance", 0),
+                "quality": result.get("quality", 0),
+                "overall_oee": result.get("overall_oee", 0),
+                "downtime": result.get("unplanned_downtime", 0),
+                "planned": int(planned_map.get(result["machine"]) or 0),
+                "actual": actual,
+                "total_count": actual,
+                "shift": None,
+                "created_at": date_iso,
+                "date": date_label,
+            }
+        )
+    return rows
+
+
+def fetch_live_daily_records(db, machines, start_date, end_date, plant_code):
+    """
+    One 08:00–08:00 IST row per non-FANUC machine per business day.
+
+    Example: filter date 2026-08-17 → window 17 Aug 08:00 IST to 18 Aug 08:00 IST.
+    Uses the same Mbd / machine_data logic as calculate_bulk_oee_metrics_day.
+    """
+    if not machines:
+        log_traceability(
+            f"Non-FANUC OEE Daily skipped: no live machines, "
+            f"date_range={start_date} to {end_date}",
+            plant_code=plant_code,
+        )
+        return []
+    rows = []
+    trace_col = _trace_collection_for_plant(plant_code)
     for business_day in iter_report_dates(start_date, end_date):
         start_utc, end_utc, start_ist, end_ist = business_day_window_utc(business_day)
+        next_day = business_day + timedelta(days=1)
         plan_date = business_day.strftime("%Y-%m-%d")
+        window_label = (
+            f"{plan_date} 08:00 IST → {next_day.strftime('%Y-%m-%d')} 08:00 IST"
+        )
+        total_minutes = int((end_ist - start_ist).total_seconds() / 60)
         try:
             planned_map = get_daily_planned_qty_map(
                 db, machines or [], plan_date, plant_code=plant_code
             )
-            cycle_map = count_each_cycle_map(
-                db, machines, start_ist, end_ist, plant_code=plant_code
+            oee_results = calculate_bulk_oee_metrics_day(
+                db=db,
+                machines=machines,
+                start_date_obj=start_utc,
+                end_date_obj=end_utc,
+                total_time_minutes=total_minutes,
+                trace_collection=trace_col,
+                allow_api_fallback=True,
+                use_window_runtime=True,
+                plant_code=plant_code,
             )
-            rows.extend(
-                _oee_rows_from_counts(
-                    db,
-                    cycle_map,
-                    start_utc,
-                    end_utc,
-                    start_ist.isoformat(),
-                    plant_code,
-                    planned_map=planned_map,
-                )
+            day_rows = _daily_rows_from_bulk_oee(oee_results, start_ist, planned_map)
+            rows.extend(day_rows)
+            log_traceability(
+                f"Non-FANUC OEE Daily window={window_label}, machines={machines}, "
+                f"records={len(day_rows)}",
+                plant_code=plant_code,
             )
         except Exception as exc:
             log_traceability(
-                f"Live daily OEE failed for {plan_date}: {exc}",
+                f"Live daily OEE failed for {plan_date} ({window_label}): {exc}",
                 plant_code=plant_code,
             )
             continue
+    log_traceability(
+        f"Non-FANUC OEE Daily: source=Mbd/machine_data, machines={machines}, "
+        f"date_range={start_date} to {end_date}, records={len(rows)}",
+        plant_code=plant_code,
+    )
     return rows
 
 
 def fetch_live_shift_records(
     db, machines, start_date, end_date, plant_code, selected_shift=None
 ):
-    """Shiftwise OEE from Mbd + machine_data for MBD / Fanuc FOCAS machines."""
+    """Shiftwise OEE from Mbd + machine_data for non-FANUC machines."""
+    if not machines:
+        log_traceability(
+            f"Non-FANUC OEE Shift skipped: no live machines, "
+            f"date_range={start_date} to {end_date}",
+            plant_code=plant_code,
+        )
+        return []
     rows = []
     for business_day in iter_report_dates(start_date, end_date):
         date_label = business_day.strftime("%Y-%m-%d")
@@ -440,7 +561,25 @@ def _fmt_report_date(value):
         return value.strftime("%Y-%m-%d")
     if isinstance(value, date):
         return value.strftime("%Y-%m-%d")
+    if isinstance(value, str) and len(value) >= 10:
+        return value[:10]
     return value
+
+
+def dedupe_daily_rows(rows):
+    """Keep first row per date + machine (Fanuc rows should be listed first)."""
+    seen = set()
+    out = []
+    for row in rows:
+        key = (
+            _fmt_report_date(row.get("date") or row.get("created_at")),
+            row.get("machine"),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+    return out
 
 
 def merge_and_cap(rows, max_rows, include_shift=False):

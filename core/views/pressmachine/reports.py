@@ -69,12 +69,12 @@ PRODUCTION_CHART_KEYS = frozenset(
 
 
 def _get_filters(request) -> dict[str, Any]:
-    today = wu.production_day()
+    plant_code = (request.session.get("plant_code") or "").strip()
+    today = wu.production_day(plant_code=plant_code)
     report = (request.GET.get("report") or "production").strip()
     if report not in REPORT_KEYS:
         report = "production_single_day"
 
-    # Cycle report uses single date → same production-day window
     if report == "cycle":
         day = wu.parse_date(request.GET.get("date")) or today
         from_date = to_date = day
@@ -93,7 +93,7 @@ def _get_filters(request) -> dict[str, Any]:
     handling = (request.GET.get("handling") or "with").strip().lower()
     comparison1 = (request.GET.get("comparison1") or "Operator").strip()
     comparison2 = (request.GET.get("comparison2") or "Loss").strip()
-    start, end = wu.date_range_bounds(from_date, to_date, shift)
+    start, end = wu.date_range_bounds(from_date, to_date, shift, plant_code=plant_code)
     start_n, end_n = wu.naive_bounds(start, end)
     return {
         "from_date": from_date.strftime("%Y-%m-%d"),
@@ -114,6 +114,7 @@ def _get_filters(request) -> dict[str, Any]:
         "end": end,
         "start_n": start_n,
         "end_n": end_n,
+        "plant_code": plant_code,
     }
 
 
@@ -1555,12 +1556,14 @@ def press_reports_api_filters(request):
             if v
         }
     )
+    shift_options = wu.get_shift_options(plant_code)
     return JsonResponse(
         {
             "machines": machines,
             "work_orders": work_orders,
             "employees": employees,
             "processes": processes,
+            "shift_options": shift_options,
         }
     )
 

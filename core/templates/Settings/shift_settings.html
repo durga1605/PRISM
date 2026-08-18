@@ -1,0 +1,79 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Settings/shift_settings.css' %}">
+{% endblock %}
+
+{% block body %}
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+<div class="container-fluid content-inner mt-2 py-0 shift-settings-page" id="shiftSettingsApp" data-api-list="{% url 'shift_settings_list' %}" data-api-save="{% url 'shift_settings_save' %}" data-api-delete="{% url 'shift_settings_delete' %}" data-shifts='{{ shifts_json }}' data-plant-code="{{ plant_code }}">
+
+    <!-- Header row -->
+    <div class="row mb-3">
+        <div class="col-12 d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div>
+                <h4 class="mb-0 fw-semibold">Shift</h4>
+                <p class="text-muted small mb-0 mt-1">
+                    Settings &rsaquo; Shift
+                </p>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                {% if plant_code %}
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2">
+                    {{ plant_name }} &middot; {{ plant_code }}
+                </span>
+                {% endif %}
+                <button class="btn btn-primary btn-sm" id="btnAddShiftTop" type="button">
+                    <i class="fa fa-plus me-1"></i> Add Shift
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Alert area -->
+    <div id="shiftAlert" class="d-none"></div>
+
+    <!-- Shift cards grid -->
+    <div class="row g-3" id="shiftCardsContainer">
+        <!-- Cards rendered by JS -->
+    </div>
+
+    <!-- Bottom actions -->
+    <div class="row mt-3">
+        <div class="col-12 d-flex justify-content-center gap-2 flex-wrap">
+            <button class="btn btn-outline-primary" id="btnAddShiftBottom" type="button">
+                <i class="fa fa-plus me-1"></i> Add Shift +
+            </button>
+            <button class="btn btn-success px-4" id="btnSaveShifts" type="button">
+                <i class="fa fa-save me-1"></i> Save
+            </button>
+        </div>
+    </div>
+
+</div>
+
+<!-- Delete confirmation modal -->
+<div class="modal fade" id="deleteShiftModal" tabindex="-1" aria-labelledby="deleteShiftModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="deleteShiftModalLabel">Delete Shift</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                Delete shift <strong id="deleteShiftNameDisplay"></strong>? This cannot be undone.
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                <button class="btn btn-danger btn-sm" id="btnConfirmDelete">Delete</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'internal/js/Settings/shift_settings.js' %}"></script>
+{% endblock %}

@@ -18,6 +18,7 @@ from core.utility.log import log_traceability
 from core.views.mainviews import mongo_login_required
 from core.views.pressmachine.wo_utils import production_day
 from core.views.pressmachine.wo_utils import shift_window as _shared_shift_window
+from core.views.pressmachine.wo_utils import get_shift_options
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -105,9 +106,14 @@ def _fmt_minutes(mins: float) -> str:
     return f"{h}h {rem:02d}m"
 
 
-def _shift_window(selected: date, shift: str) -> tuple[datetime, datetime]:
-    """IST shift windows — ALL = production day 08:00 → next 08:00."""
-    return _shared_shift_window(selected, shift)
+def _shift_window(
+    selected: date,
+    shift: str,
+    *,
+    plant_code: str | None = None,
+) -> tuple[datetime, datetime]:
+    """IST shift windows — ALL = full production day from DB shifts."""
+    return _shared_shift_window(selected, shift, plant_code=plant_code)
 
 
 def _naive_bounds(start: datetime, end: datetime) -> tuple[datetime, datetime]:
@@ -117,12 +123,13 @@ def _naive_bounds(start: datetime, end: datetime) -> tuple[datetime, datetime]:
 
 def _get_filters(request) -> dict[str, Any]:
     selected = _parse_date(request.GET.get("date")) or production_day()
+    plant_code = (request.session.get("plant_code") or "").strip()
     shift = (request.GET.get("shift") or "ALL").strip()
     machine = (request.GET.get("machine") or "").strip()
     process = (request.GET.get("process") or "").strip()
     work_order = (request.GET.get("work_order") or "").strip()
     search = (request.GET.get("search") or "").strip()
-    start, end = _shift_window(selected, shift)
+    start, end = _shift_window(selected, shift, plant_code=plant_code)
     start_n, end_n = _naive_bounds(start, end)
     return {
         "date": selected.strftime("%Y-%m-%d"),
@@ -815,12 +822,14 @@ def press_machine_api_filters(request):
         machines = sorted([m for m in (opts.get("machines") or []) if m])
         processes = sorted([p for p in (opts.get("processes") or []) if p])
         work_orders = sorted([w for w in (opts.get("work_orders") or []) if w])[:200]
+        shift_options = get_shift_options(plant_code)
         return JsonResponse(
             {
                 "ok": True,
                 "machines": machines,
                 "processes": processes,
                 "work_orders": work_orders,
+                "shift_options": shift_options,
             }
         )
     except Exception as exc:

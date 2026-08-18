@@ -48,7 +48,7 @@ TABLE_SAP_FIELDS = (
 )
 TABLE_SAP_KEYS = tuple(key for key, _ in TABLE_SAP_FIELDS)
 NUMERIC_TABLE_SAP_KEYS = frozenset({"INP_STK_QTY", "PROD_QTY", "LOT_QTY", "REJ_QTY"})
-OPTIONAL_TABLE_SAP_KEYS = frozenset({"ALT_BOM"})
+OPTIONAL_TABLE_SAP_KEYS = frozenset({"ALT_BOM", "REJ_QTY"})
 
 
 def _today_str():
@@ -98,6 +98,24 @@ def _qty(value):
     if value is None or value == "":
         return "0"
     return str(value)
+
+
+def _sap_rej_qty(value):
+    """Blank rejection qty when zero; send actual count when > 0."""
+    text = _txt(value)
+    if not text:
+        return ""
+    try:
+        if float(text) == 0:
+            return ""
+    except (TypeError, ValueError):
+        pass
+    return text
+
+
+def _sap_empno(value):
+    """Send only last 6 digits of employee number to SAP."""
+    return _txt(value)[-6:]
 
 
 def _sap_plant_code(db, session_plant):
@@ -190,17 +208,19 @@ def _build_prodent_row(doc, sap_plant, inp_prodloc="", inp_mat_stock="", alt_bom
         "ALT_BOM": _txt(alt_bom),
         "TOOL_CODE": _txt(doc.get("tool_code")),
         "WORK_CENTER": _txt(doc.get("machine_id")),
-        "EMPNO": _txt(doc.get("operator_id")),
+        "EMPNO": _sap_empno(doc.get("operator_id")),
         "PROD_QTY": _qty(doc.get("work_order_count")),
         "LOT_QTY": _qty(doc.get("planned_qty")),
-        "REJ_QTY": _qty(doc.get("rejected_count")),
+        "REJ_QTY": _sap_rej_qty(doc.get("rejected_count")),
         "FLAG": SAP_FLAG,
     }
 
 
 def _sap_post_row(row):
     """Table SAP fields only — reference_id stays DB-only."""
-    return {key: row.get(key) for key in TABLE_SAP_KEYS}
+    out = {key: row.get(key) for key in TABLE_SAP_KEYS}
+    out["REJ_QTY"] = _sap_rej_qty(out.get("REJ_QTY"))
+    return out
 
 
 def _table_field_missing(key, value):
@@ -310,23 +330,18 @@ def _tag_sap(message):
 
 def _post_prodent_ot(row):
     """Post one first-stage production row to ZBAPI_PRODENT_OT."""
+
+    print("hiiiiiiiiiiiiii")
     sap_row = _sap_post_row(row)
     payload = {"INPUT2": [sap_row]}
-    logger.info(
-        "%s WO=%s STAGE=%s PLANT=%s INP_LOC=%r INP_STK_QTY=%r FLAG=%s",
-        SAP_PRODENT_FM,
-        sap_row.get("WO_ORDER"),
-        sap_row.get("STAGE"),
-        sap_row.get("PLANT"),
-        sap_row.get("INP_LOC"),
-        sap_row.get("INP_STK_QTY"),
-        sap_row.get("FLAG"),
-    )
+    print("SAP PAYLOAD →", payload)
     response = call_bapi(SAP_PRODENT_FM, payload)
     if not response:
         return {"status": False, "message": _tag_sap("No response from SAP")}
 
     sap_data = response.get("data")
+    print("SAP DATA →", sap_data)
+
     if not response.get("status") or not isinstance(sap_data, dict):
         return {
             "status": False,
@@ -387,6 +402,12 @@ def first_stage_entry(request):
         doc["has_alt_bom"] = bom != ""
         doc["id"] = str(doc.pop("_id"))
         records.append(doc)
+
+    pending = [
+        row for row in records if row.get("flag") != 1 and not row.get("approved")
+    ]
+    approved = [row for row in records if row.get("flag") == 1 or row.get("approved")]
+    records = pending + approved
 
     return render(
         request,
@@ -526,5 +547,6 @@ def first_stage_approve(request):
             "inp_prodloc": loc,
             "inp_mat_stock": stk,
             "alt_bom": bom,
+            "message": sap_result.get("message") or _tag_sap("Approved"),
         }
     )

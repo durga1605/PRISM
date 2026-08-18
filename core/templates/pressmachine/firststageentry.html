@@ -34,6 +34,7 @@
         <table id="firststage-table" class="table table-bordered table-striped align-middle">
             <thead class="table-dark">
                 <tr>
+                    <th class="d-none">Approved</th>
                     <th>Ent Type</th>
                     <th>Stage</th>
                     <th>Plant</th>
@@ -59,7 +60,8 @@
             </thead>
             <tbody>
                 {% for wo in work_orders %}
-                <tr data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.work_order }}" data-work-center="{{ wo.machine_id }}">
+                <tr data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.work_order }}" data-work-center="{{ wo.machine_id }}" data-approved="{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}">
+                    <td class="d-none wo-approved-sort">{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}</td>
                     <td>{{ wo.sap.ENT_TYPE }}</td>
                     <td>{{ wo.sap.STAGE }}</td>
                     <td>{{ wo.sap.PLANT }}</td>
@@ -111,7 +113,7 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="21" class="text-center">No work order entry data available.</td>
+                    <td colspan="22" class="text-center">No work order entry data available.</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -122,5 +124,5 @@
 <script src="{% static 'internal/js/csrf.js' %}"></script>
 <script src="{% static 'assets/js/jquerydatatable/jquery.dataTables.min.js' %}"></script>
 <script src="{% static 'assets/js/jquerydatatable/dataTables.bootstrap5.min.js' %}"></script>
-<script src="{% static 'internal/js/pressmachine/firststageentry.js' %}?v=20250814c"></script>
+<script src="{% static 'internal/js/pressmachine/firststageentry.js' %}?v=20250818a"></script>
 {% endblock %}

@@ -1,0 +1,124 @@
+/* =====================================================
+   Shift Settings Page
+   ===================================================== */
+
+.shift-settings-page .shift-card {
+    border-radius: 0.5rem;
+    border: 1px solid #dee2e6;
+    transition: box-shadow 0.2s ease;
+    background: #fff;
+    position: relative;
+}
+
+.shift-settings-page .shift-card:hover {
+    box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.09) !important;
+}
+
+.shift-settings-page .shift-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.6rem 0.85rem;
+    border-bottom: 1px solid #f0f0f0;
+    background: #f8f9fa;
+    border-radius: 0.5rem 0.5rem 0 0;
+}
+
+.shift-settings-page .shift-card-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #212529;
+    margin: 0;
+}
+
+.shift-settings-page .btn-remove-shift {
+    border: none;
+    background: none;
+    color: #adb5bd;
+    font-size: 1rem;
+    line-height: 1;
+    padding: 0.1rem 0.3rem;
+    cursor: pointer;
+    transition: color 0.15s;
+}
+
+.shift-settings-page .btn-remove-shift:hover {
+    color: #dc3545;
+}
+
+.shift-settings-page .shift-card-body {
+    padding: 0.85rem;
+}
+
+.shift-settings-page .shift-field-label {
+    font-size: 0.75rem;
+    color: #6c757d;
+    font-weight: 600;
+    margin-bottom: 0.2rem;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+
+.shift-settings-page .shift-duration-display {
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: #0d6efd;
+    text-align: center;
+    padding: 0.3rem 0;
+    letter-spacing: 0.03em;
+}
+
+.shift-settings-page .shift-card .form-control,
+.shift-settings-page .shift-card .form-select {
+    font-size: 0.82rem;
+}
+
+/* Alert */
+.shift-settings-page .shift-alert-success {
+    background: #d1e7dd;
+    border: 1px solid #badbcc;
+    border-radius: 0.35rem;
+    padding: 0.55rem 1rem;
+    color: #0f5132;
+    font-size: 0.85rem;
+}
+
+.shift-settings-page .shift-alert-danger {
+    background: #f8d7da;
+    border: 1px solid #f5c2c7;
+    border-radius: 0.35rem;
+    padding: 0.55rem 1rem;
+    color: #842029;
+    font-size: 0.85rem;
+}
+
+/* AM/PM badge */
+.shift-ampm-badge {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 0.18rem 0.45rem;
+    border-radius: 0.3rem;
+    white-space: nowrap;
+    min-width: 2rem;
+    text-align: center;
+    flex-shrink: 0;
+}
+
+.shift-ampm-am {
+    background: #cff4fc;
+    color: #055160;
+    border: 1px solid #b6effb;
+}
+
+.shift-ampm-pm {
+    background: #fff3cd;
+    color: #664d03;
+    border: 1px solid #ffe69c;
+}
+
+.shift-ampm-none {
+    background: #f0f0f0;
+    color: #adb5bd;
+    border: 1px solid #dee2e6;
+}

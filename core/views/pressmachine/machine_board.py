@@ -20,6 +20,7 @@ from core.views.pressmachine.wo_utils import (
     shift_window,
     to_seconds,
     wo_time_match,
+    get_shift_options,
 )
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -127,10 +128,16 @@ def infer_status(doc: dict | None, now: datetime) -> str:
     return "Offline"
 
 
-def build_payload(db, selected: date, machine: str = "") -> dict[str, Any]:
+def build_payload(
+    db,
+    selected: date,
+    machine: str = "",
+    *,
+    plant_code: str = "",
+) -> dict[str, Any]:
     """Build board JSON: all machines from work_order_entry, with today's WO data merged in."""
     now = datetime.now(IST)
-    start, end = shift_window(selected, "ALL")
+    start, end = shift_window(selected, "ALL", plant_code=plant_code)
     start_n, end_n = naive_bounds(start, end)
     match = wo_time_match(start_n, end_n)
     if machine:
@@ -315,7 +322,7 @@ def machine_board_page(request):
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    selected = production_day()
+    selected = production_day(plant_code=plant_code)
     return render(
         request,
         "pressmachine/machine_board.html",
@@ -340,16 +347,17 @@ def machine_board_api(request):
         try:
             selected = datetime.strptime(str(raw_date).strip()[:10], "%Y-%m-%d").date()
         except ValueError:
-            selected = production_day()
+            selected = production_day(plant_code=plant_code)
     else:
-        selected = production_day()
+        selected = production_day(plant_code=plant_code)
 
     machine = _parse_machine(request.GET.get("machine"))
 
     try:
         db = get_db_connection_machine(plant_code)
-        payload = build_payload(db, selected, machine)
+        payload = build_payload(db, selected, machine, plant_code=plant_code)
         payload["plant_code"] = plant_code
+        payload["shift_options"] = get_shift_options(plant_code)
         return JsonResponse(payload)
     except Exception as exc:
         return JsonResponse({"error": str(exc)}, status=500)

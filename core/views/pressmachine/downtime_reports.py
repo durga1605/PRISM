@@ -99,7 +99,8 @@ def _reason_label(item: dict) -> str:
 
 def _get_filters(request) -> dict[str, Any]:
     """Get filters from request."""
-    today = wu.production_day()
+    plant_code = (request.session.get("plant_code") or "").strip()
+    today = wu.production_day(plant_code=plant_code)
     report = (request.GET.get("report") or "downtime_statics").strip()
     if report not in REPORT_KEYS:
         report = "downtime_statics"
@@ -117,7 +118,7 @@ def _get_filters(request) -> dict[str, Any]:
     from_time = (request.GET.get("from_time") or "00:00").strip()[:5]
     to_time = (request.GET.get("to_time") or "23:59").strip()[:5]
 
-    start, end = wu.date_range_bounds(from_date, to_date, shift)
+    start, end = wu.date_range_bounds(from_date, to_date, shift, plant_code=plant_code)
     start_n, end_n = wu.naive_bounds(start, end)
 
     return {
@@ -135,10 +136,11 @@ def _get_filters(request) -> dict[str, Any]:
         "end": end,
         "start_n": start_n,
         "end_n": end_n,
+        "plant_code": plant_code,
     }
 
 
-def _base_dt(doc: dict, date_str: str) -> datetime:
+def _base_dt(doc: dict, date_str: str, plant_code: str = "") -> datetime:
     """Get base datetime from document."""
     for key in ("createdat", "created_at", "createdAt", "timestamp"):
         val = doc.get(key)
@@ -151,8 +153,21 @@ def _base_dt(doc: dict, date_str: str) -> datetime:
     try:
         d = datetime.strptime(date_str, "%Y-%m-%d").date()
     except ValueError:
-        d = wu.production_day()
-    return datetime.combine(d, time(8, 0), tzinfo=wu.IST)
+        d = wu.production_day(plant_code=plant_code)
+    # Use the first shift's start time as the base for event offset calculations
+    from core.utility.shift_utils import get_active_shifts
+
+    shifts = get_active_shifts(plant_code) if plant_code else []
+    if shifts:
+        h, m = (int(x) for x in shifts[0]["start_time"].split(":"))
+        from datetime import time as _time
+
+        base_time = _time(h, m)
+    else:
+        from datetime import time as _time
+
+        base_time = _time(8, 0)
+    return datetime.combine(d, base_time, tzinfo=wu.IST)
 
 
 def _in_time_window(ts: datetime, from_time: str, to_time: str) -> bool:
@@ -209,7 +224,7 @@ def _load_events(db, f: dict) -> list[dict[str, Any]]:
         if f.get("employee") and emp != f["employee"]:
             continue
 
-        base = _base_dt(doc, date_str)
+        base = _base_dt(doc, date_str, f.get("plant_code", ""))
         offset = 0
 
         for item in doc.get("unplanned_downtime") or []:
@@ -408,14 +423,18 @@ def downtime_reports_page(request):
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    today = wu.production_day().strftime("%Y-%m-%d")
-    month_start = wu.production_day().replace(day=1).strftime("%Y-%m-%d")
+    today = wu.production_day(plant_code=plant_code).strftime("%Y-%m-%d")
+    month_start = (
+        wu.production_day(plant_code=plant_code).replace(day=1).strftime("%Y-%m-%d")
+    )
+    shift_options = wu.get_shift_options(plant_code)
     return render(
         request,
         "pressmachine/downtime_reports.html",
         {
             "default_from_date": month_start,
             "default_to_date": today,
+            "shift_options": shift_options,
         },
     )
 
@@ -438,6 +457,7 @@ def downtime_reports_api_filters(request):
     reasons = sorted({e["reason"] for e in events})
     employees = sorted({e["employee"] for e in events if e["employee"] != "-"})
     work_orders = sorted({e["work_order"] for e in events if e["work_order"] != "-"})
+    shift_options = wu.get_shift_options(plant_code)
 
     return JsonResponse(
         {
@@ -445,6 +465,7 @@ def downtime_reports_api_filters(request):
             "reasons": reasons,
             "employees": employees,
             "work_orders": work_orders,
+            "shift_options": shift_options,
         }
     )
 

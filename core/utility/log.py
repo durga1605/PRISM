@@ -4,10 +4,12 @@ Logging utilities for the Core application of the Traceability project.
 
 from datetime import datetime
 
+from django.http import request
+
 from core.mongo_connection import get_db_connection_machine
 
 
-def log_traceability(request=None, level=0, message="", **kwargs):
+def log_traceability(message="", request=None, level=0, **kwargs):
     """Write a traceability log entry to the plant MongoDB."""
 
     # Back-compat: some callers passed message as the first positional arg.

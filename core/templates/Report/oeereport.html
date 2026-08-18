@@ -25,7 +25,7 @@
                 <select name="machine" id="machine-select" class="form-control">
                     <option value="">All Machines</option>
                     {% for machine in all_machines %}
-                    <option value="{{ machine }}" {% if machine == selected_machine %}selected{% endif %}>{{ machine }}</option>
+                    <option value="{{ machine }}" {% if machine==selected_machine %}selected{% endif %}>{{ machine }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -33,7 +33,7 @@
                 <select name="shift" id="shift-select" class="form-control">
                     <option value="">All Shifts</option>
                     {% for shift_id, shift_label in all_shifts %}
-                    <option value="{{ shift_id }}" {% if shift_id == selected_shift %}selected{% endif %}>{{ shift_label }}</option>
+                    <option value="{{ shift_id }}" {% if shift_id==selected_shift %}selected{% endif %}>{{ shift_label }}</option>
                     {% endfor %}
                 </select>
             </div>

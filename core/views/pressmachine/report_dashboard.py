@@ -21,6 +21,7 @@ from core.views.pressmachine.wo_utils import (
     production_day_key,
     to_seconds,
     wo_time_match,
+    get_shift_options,
 )
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -81,11 +82,13 @@ def _day_key(value: Any) -> str | None:
     return production_day_key(value)
 
 
-def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
+def _build_payload(
+    db, from_date: date, to_date: date, plant_code: str = ""
+) -> dict[str, Any]:
     if to_date < from_date:
         from_date, to_date = to_date, from_date
 
-    start, end = date_range_bounds(from_date, to_date, "ALL")
+    start, end = date_range_bounds(from_date, to_date, "ALL", plant_code=plant_code)
     start_n, end_n = naive_bounds(start, end)
     match = wo_time_match(start_n, end_n)
     range_label = f"{from_date.strftime('%d-%m-%Y')} to {to_date.strftime('%d-%m-%Y')}"
@@ -113,8 +116,11 @@ def _build_payload(db, from_date: date, to_date: date) -> dict[str, Any]:
     stroke_by_day: dict[str, float] = defaultdict(float)
     down_by_day: dict[str, float] = defaultdict(float)  # minutes
 
+    # production_day_key needs plant_code for correct boundary
     for row in wo_rows:
-        day = _day_key(row.get("work_start_time") or row.get("timestamp"))
+        day = production_day_key(
+            row.get("work_start_time") or row.get("timestamp"), plant_code=plant_code
+        )
         if not day:
             continue
         prod_by_day[day] += num(row.get("work_order_count"))
@@ -273,8 +279,9 @@ def report_dashboard_api(request):
     to_date = _parse_date(request.GET.get("to")) or default_to
     try:
         db = get_db_connection_machine(plant_code)
-        payload = _build_payload(db, from_date, to_date)
+        payload = _build_payload(db, from_date, to_date, plant_code=plant_code)
         payload["plant_code"] = plant_code
+        payload["shift_options"] = get_shift_options(plant_code)
         return JsonResponse(payload)
     except Exception as exc:
         return JsonResponse({"error": str(exc)}, status=500)

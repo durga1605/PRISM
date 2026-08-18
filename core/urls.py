@@ -67,6 +67,12 @@ from core.views.module_settings import (
     module_settings_page,
     module_settings_toggle,
 )
+from core.views.shift_settings import (
+    shift_settings_delete,
+    shift_settings_list,
+    shift_settings_page,
+    shift_settings_save,
+)
 from core.views.pressmachine import (
     combined_dashboard as pressmachine_combined_dashboard,
 )
@@ -846,6 +852,15 @@ Dashboard_OEEproject = [
         "settings/module/api/toggle/",
         module_settings_toggle,
         name="module_settings_toggle",
+    ),
+    # Shift Settings
+    path("settings/shift/", shift_settings_page, name="shift_settings"),
+    path("settings/shift/api/list/", shift_settings_list, name="shift_settings_list"),
+    path("settings/shift/api/save/", shift_settings_save, name="shift_settings_save"),
+    path(
+        "settings/shift/api/delete/",
+        shift_settings_delete,
+        name="shift_settings_delete",
     ),
     path(
         "settings/role-module/",

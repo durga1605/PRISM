@@ -2,13 +2,21 @@
   "use strict";
 
   const approveUrl = "/pressmachine/firststage/approve/";
+  const approvedSortCol = 0;
+  const dateCol = 4;
 
   document.addEventListener("DOMContentLoaded", function () {
     if (window.jQuery && jQuery.fn.DataTable) {
       jQuery("#firststage-table").DataTable({
         pageLength: 10,
-        order: [[3, "desc"]],
-        columnDefs: [{ orderable: false, targets: [8, 10, 12, -1] }],
+        order: [
+          [approvedSortCol, "asc"],
+          [dateCol, "desc"],
+        ],
+        columnDefs: [
+          { visible: false, targets: [approvedSortCol] },
+          { orderable: false, targets: [9, 11, 13, -1] },
+        ],
         scrollX: true,
       });
     }
@@ -61,12 +69,12 @@
       workOrder:
         (row && row.getAttribute("data-work-order")) ||
         (source && source.getAttribute("data-work-order")) ||
-        cellText(row, 5) ||
+        cellText(row, 6) ||
         "",
       workCenter:
         (row && row.getAttribute("data-work-center")) ||
         (source && source.getAttribute("data-work-center")) ||
-        cellText(row, 14) ||
+        cellText(row, 15) ||
         "",
     };
   }
@@ -85,12 +93,80 @@
     };
   }
 
+  function sapMessage(data, fallback) {
+    if (!data) {
+      return fallback;
+    }
+    return data.message || data.error || fallback;
+  }
+
+  function showLoading() {
+    if (typeof Swal === "undefined") {
+      return;
+    }
+    Swal.fire({
+      title: "Posting to SAP",
+      html: "Please wait while the entry is saved.",
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      showConfirmButton: false,
+      didOpen: function () {
+        Swal.showLoading();
+      },
+    });
+  }
+
+  function showSapAlert(ok, message) {
+    const text = message || (ok ? "Approved" : "Approval failed.");
+    if (typeof Swal === "undefined") {
+      window.alert(text);
+      return;
+    }
+    Swal.fire({
+      icon: ok ? "success" : "error",
+      title: ok ? "Approved" : "SAP Error",
+      text: text,
+      confirmButtonColor: ok ? "#198754" : "#dc3545",
+    });
+  }
+
+  function dataTable() {
+    if (
+      window.jQuery &&
+      jQuery.fn.DataTable &&
+      jQuery.fn.DataTable.isDataTable("#firststage-table")
+    ) {
+      return jQuery("#firststage-table").DataTable();
+    }
+    return null;
+  }
+
+  function moveApprovedRow(row) {
+    row.setAttribute("data-approved", "1");
+    const sortCell = row.querySelector(".wo-approved-sort");
+    if (sortCell) {
+      sortCell.textContent = "1";
+    }
+    const dt = dataTable();
+    if (dt) {
+      dt.row(row).invalidate();
+      dt.order([
+        [approvedSortCol, "asc"],
+        [dateCol, "desc"],
+      ]).draw(false);
+      return;
+    }
+    if (row.parentNode) {
+      row.parentNode.appendChild(row);
+    }
+  }
+
   function confirmApprove(btn, ids) {
     const row = btn.closest("tr");
     const fields = rowInputs(row);
 
     if (!ids.referenceId && !(ids.workOrder && ids.workCenter)) {
-      alert("Cannot identify this row for approval.");
+      showSapAlert(false, "Cannot identify this row for approval.");
       return;
     }
 
@@ -125,6 +201,7 @@
     const row = btn.closest("tr");
     btn.disabled = true;
     btn.textContent = "Approving...";
+    showLoading();
 
     const formData = new URLSearchParams();
     if (ids.referenceId) {
@@ -151,9 +228,9 @@
       })
       .then(function (result) {
         if (!result.ok || !result.data.success) {
-          alert(result.data.error || "Approval failed.");
           btn.disabled = false;
           btn.textContent = "Approve";
+          showSapAlert(false, sapMessage(result.data, "Approval failed."));
           return;
         }
 
@@ -176,20 +253,13 @@
         if (cell) {
           cell.innerHTML = '<span class="badge bg-success">Approved</span>';
         }
-        if (typeof Swal !== "undefined") {
-          Swal.fire({
-            icon: "success",
-            title: "Approved",
-            text: "Work Order: " + ids.workOrder,
-            timer: 1500,
-            showConfirmButton: false,
-          });
-        }
+        moveApprovedRow(row);
+        showSapAlert(true, sapMessage(result.data, "Approved"));
       })
       .catch(function () {
-        alert("Something went wrong. Please try again.");
         btn.disabled = false;
         btn.textContent = "Approve";
+        showSapAlert(false, "Something went wrong. Please try again.");
       });
   }
 })();
