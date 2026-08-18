@@ -13,6 +13,7 @@ from core.mongo_connection import get_db_connection_machine
 from core.oee_report_source import (
     apply_fanuc_machine_filter,
     fetch_live_daily_records,
+    log_traceability,
     machines_by_oee_source,
     merge_and_cap,
 )
@@ -66,7 +67,7 @@ def _date_range_query(start_date, end_date):
     return {
         "$or": [
             {"date": {"$gte": start_bound, "$lt": end_exclusive}},
-            {"date": {"$gte": start_date, "$lte": end_date}},
+            {"business_date": {"$gte": start_date, "$lte": end_date}},
         ]
     }
 
@@ -100,22 +101,39 @@ def _serialize_record(record):
 
 
 def _fetch_oee_records(machine_report, query):
-    """Fetch and aggregate OEE records."""
-    # We use an aggregation pipeline to group by machine and date.
-    # This handles cases where multiple segments (day, night, etc.) exist for the same machine/date.
+    """Fetch OEE records, preferring segment='full'; fall back to legacy docs."""
+    # Exclude day/night partial segments — only want full-day or legacy (no segment).
+    segment_filter = {
+        "$or": [
+            {"segment": "full"},
+            {"segment": {"$exists": False}},
+            {"segment": None},
+        ]
+    }
+    # Merge with $and so both $or clauses (date range + segment) are preserved.
+    # Simple dict merge would drop the date $or if query also uses $or.
+    match_stage = {"$and": [query, segment_filter]}
+    # Sort so segment='full' docs come first per machine+date; $first picks them.
     pipeline = [
-        {"$match": {**query, "segment": "full"}},  # Only full segment records
+        {"$match": match_stage},
+        # Priority: "full" = 0, missing/null = 1
+        {
+            "$addFields": {
+                "_seg_priority": {"$cond": [{"$eq": ["$segment", "full"]}, 0, 1]}
+            }
+        },
+        {"$sort": {"_seg_priority": 1}},
         {
             "$group": {
                 "_id": {"machine": "$machine", "date": "$date"},
-                "availability": {"$avg": "$availability"},
-                "performance": {"$avg": "$performance"},
-                "quality": {"$avg": "$quality"},
-                "overall_oee": {"$avg": "$overall_oee"},
-                "downtime": {"$sum": "$downtime"},
-                "planned": {"$sum": "$planned"},
-                "actual": {"$sum": {"$ifNull": ["$actual", "$total_parts"]}},
-                "created_at": {"$max": "$created_at"},
+                "availability": {"$first": "$availability"},
+                "performance": {"$first": "$performance"},
+                "quality": {"$first": "$quality"},
+                "overall_oee": {"$first": "$overall_oee"},
+                "downtime": {"$first": "$downtime"},
+                "planned": {"$first": "$planned"},
+                "actual": {"$first": {"$ifNull": ["$actual", "$total_parts"]}},
+                "created_at": {"$first": "$created_at"},
             }
         },
         {
@@ -149,16 +167,30 @@ def _fetch_oee_records(machine_report, query):
 
 
 def _combined_daily_results(
-    db, machine_report, query, start_date, end_date, plant_code, selected_machine
+    db, machine_report, query, start_date, end_date, plant_code, selected_machine, request=None
 ):
     """Fanuc rows from daily_oee_report + live 08:00–08:00 MBD / FOCAS rows."""
     fanuc_machines, live_machines = machines_by_oee_source(db, selected_machine)
+    log_traceability(
+        f"OEE Daily Report: date_range={start_date} to {end_date}, selected_machine={selected_machine}, "
+        f"fanuc_machines={fanuc_machines}, live_machines={live_machines}",
+        level=1,
+        request=request,
+        plant_code=plant_code,
+    )
     rows = []
+    fanuc_count = 0
     if apply_fanuc_machine_filter(query, fanuc_machines, selected_machine):
         fanuc_rows, _truncated = _fetch_oee_records(machine_report, query)
         rows.extend(fanuc_rows)
-    rows.extend(
-        fetch_live_daily_records(db, live_machines, start_date, end_date, plant_code)
+        fanuc_count = len(fanuc_rows)
+    live_rows = fetch_live_daily_records(db, live_machines, start_date, end_date, plant_code)
+    rows.extend(live_rows)
+    log_traceability(
+        f"OEE Daily Report result: fanuc_records={fanuc_count}, live_records={len(live_rows)}, total={len(rows)}",
+        level=1,
+        request=request,
+        plant_code=plant_code,
     )
     return merge_and_cap(rows, MAX_ROWS)
 
@@ -210,6 +242,7 @@ def oeedailyreport(request):
                     end_date,
                     plant_code,
                     selected_machine,
+                    request=request,
                 )
             except Exception as exc:
                 return JsonResponse({"error": str(exc)}, status=500)
@@ -229,6 +262,7 @@ def oeedailyreport(request):
         end_date,
         plant_code,
         selected_machine,
+        request=request,
     )
 
     return render(

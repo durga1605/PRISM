@@ -10,9 +10,13 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
-from core.oee_report_source import (apply_fanuc_machine_filter,
-                                    fetch_live_shift_records,
-                                    machines_by_oee_source, merge_and_cap)
+from core.oee_report_source import (
+    apply_fanuc_machine_filter,
+    fetch_live_shift_records,
+    log_traceability,
+    machines_by_oee_source,
+    merge_and_cap,
+)
 
 ist = ZoneInfo("Asia/Kolkata")
 MAX_REPORT_DAYS = 31
@@ -127,22 +131,37 @@ def _combined_shift_results(
     plant_code,
     selected_machine,
     selected_shift,
+    request=None,
 ):
     """Fanuc rows from PMS_shiftwise_oee + live MBD / FOCAS shift rows."""
     fanuc_machines, live_machines = machines_by_oee_source(db, selected_machine)
+    log_traceability(
+        f"OEE Shiftwise Report: date_range={start_date} to {end_date}, selected_machine={selected_machine}, "
+        f"selected_shift={selected_shift}, fanuc_machines={fanuc_machines}, live_machines={live_machines}",
+        level=1,
+        request=request,
+        plant_code=plant_code,
+    )
     rows = []
+    fanuc_count = 0
     if apply_fanuc_machine_filter(query, fanuc_machines, selected_machine):
         fanuc_rows, _truncated = _fetch_oee_records(machine_report, query)
         rows.extend(fanuc_rows)
-    rows.extend(
-        fetch_live_shift_records(
-            db,
-            live_machines,
-            start_date,
-            end_date,
-            plant_code,
-            selected_shift=selected_shift,
-        )
+        fanuc_count = len(fanuc_rows)
+    live_rows = fetch_live_shift_records(
+        db,
+        live_machines,
+        start_date,
+        end_date,
+        plant_code,
+        selected_shift=selected_shift,
+    )
+    rows.extend(live_rows)
+    log_traceability(
+        f"OEE Shiftwise Report result: fanuc_records={fanuc_count}, live_records={len(live_rows)}, total={len(rows)}",
+        level=1,
+        request=request,
+        plant_code=plant_code,
     )
     return merge_and_cap(rows, MAX_ROWS, include_shift=True)
 
@@ -199,6 +218,7 @@ def oeereport(request):
                     plant_code,
                     selected_machine,
                     selected_shift,
+                    request=request,
                 )
             except Exception as exc:
                 return JsonResponse({"error": str(exc)}, status=500)
@@ -219,6 +239,7 @@ def oeereport(request):
         plant_code,
         selected_machine,
         selected_shift,
+        request=request,
     )
 
     return render(
