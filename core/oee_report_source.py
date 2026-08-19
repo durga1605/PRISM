@@ -1,4 +1,4 @@
-"""OEE report machine-source split: Fanuc stored docs vs MBD / Fanuc FOCAS live calc."""
+"""OEE report machine-source split: Fanuc mtlink_data vs MBD / Fanuc FOCAS live calc."""
 
 from collections import defaultdict
 from datetime import date, datetime
@@ -10,9 +10,18 @@ from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect
 
-from core.mbd_cycle_utils import structured_doc_cycle_seconds
+from core.mbd_cycle_utils import (
+    normalize_machine_cycle_seconds,
+    parse_hhmmss_to_seconds,
+    shift_scoped_machine_runtime_seconds,
+    structured_doc_cycle_seconds,
+)
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
+from core.utility.shift_utils import (
+    get_report_day_window,
+    get_shift_windows_for_report_date,
+)
 from core.views.machinedashboard import (
     _clamp_oee_pct,
     calculate_bulk_oee_metrics_day,
@@ -23,6 +32,9 @@ from core.views.machinedashboard import (
 IST = ZoneInfo("Asia/Kolkata")
 FANUC_CATEGORIES = {"fanuc"}
 LIVE_CATEGORIES = {"mbd", "fanuc_focas"}
+# mtlink_data stores both API feeds; PartCounter is the part-count source.
+MTLINK_PART_COUNTER_SOURCE = "PartCounter"
+MTLINK_PARTS_NUM_SOURCE = "PartsNum_path1"
 
 
 def _norm_category(raw):
@@ -46,48 +58,18 @@ def iter_report_dates(start_date, end_date):
         current += timedelta(days=1)
 
 
-def business_day_window_utc(business_day):
-    """Production day 08:00 IST → next day 08:00 IST, as UTC."""
-    start_ist = datetime.combine(business_day, dtime(8, 0), tzinfo=IST)
-    end_ist = start_ist + timedelta(days=1)
+def report_day_window_utc(report_date, plant_code):
+    """Report calendar date D → UTC bounds + IST bounds + duration (from shift_utils)."""
+    start_ist, end_ist, duration_minutes = get_report_day_window(
+        report_date, plant_code
+    )
     return (
         start_ist.astimezone(timezone.utc),
         end_ist.astimezone(timezone.utc),
         start_ist,
         end_ist,
+        duration_minutes,
     )
-
-
-def shift_windows_utc(business_day):
-    """
-    Shift windows for business day D (08:00 IST → next 08:00).
-
-    Shift 1: D 08:00 AM – D 04:30 PM
-    Shift 2: D 04:30 PM – next day 01:00 AM
-    Shift 3: next day 01:00 AM – next day 08:00 AM
-    """
-    next_day = business_day + timedelta(days=1)
-    windows = [
-        (
-            "Shift 1",
-            datetime.combine(business_day, dtime(8, 0), tzinfo=IST),
-            datetime.combine(business_day, dtime(16, 30), tzinfo=IST),
-        ),
-        (
-            "Shift 2",
-            datetime.combine(business_day, dtime(16, 30), tzinfo=IST),
-            datetime.combine(next_day, dtime(1, 0), tzinfo=IST),
-        ),
-        (
-            "Shift 3",
-            datetime.combine(next_day, dtime(1, 0), tzinfo=IST),
-            datetime.combine(next_day, dtime(8, 0), tzinfo=IST),
-        ),
-    ]
-    return [
-        (name, start.astimezone(timezone.utc), end.astimezone(timezone.utc))
-        for name, start, end in windows
-    ]
 
 
 def _identity_values(doc):
@@ -113,7 +95,7 @@ def _matches_selected(doc, selected):
 def machines_by_oee_source(db, selected_machine=None):
     """
     Split PMS_machine_info by category:
-    FANUC → daily_oee_report / PMS_shiftwise_oee
+    FANUC → mtlink_data
     any other (mbd, fanuc_focas, blank) → Mbd + machine_data
     """
     selected = (selected_machine or "").strip()
@@ -215,10 +197,6 @@ def _timestamp_match(start_ist, end_ist):
 
 PART_COUNT_TAGS = ("TOTAL PART COUNT", "OK PART COUNT", "PART COUNT")
 
-# Tags in Mbd that hold cumulative machine counters (not per-event counts).
-# Use last - first (with reset handling) rather than counting documents.
-CUMULATIVE_TAGS = frozenset({"TOTAL PART COUNT", "OK PART COUNT", "NOT OK PART COUNT"})
-
 
 def _cycle_doc_filter():
     """Rows that represent production events (each row = 1 count)."""
@@ -290,51 +268,299 @@ def _parse_numeric_value(raw):
         return None
 
 
-def _count_counter_values(values):
-    """
-    Reset-safe cumulative counter delta.
+def _parse_mtlink_datetime(value):
+    """Parse mtlink_data start/end (IST string, UTC Z, or datetime)."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
 
-    Splits a sorted value list into monotonic segments on any decrease
-    (counter reset / machine restart). Each segment contributes last-first.
-    A single-value segment contributes that value (fresh start after reset).
-    Returns 0 for empty input.
+
+def _mtlink_start_in_window_match(machines, start_ist, end_ist):
+    """Strict mtlink_data pre-filter: event start within [start_ist, end_ist)."""
+    start_utc = start_ist.astimezone(timezone.utc)
+    end_utc = end_ist.astimezone(timezone.utc)
+    start_iso_ist = start_ist.isoformat()
+    end_iso_ist = end_ist.isoformat()
+    start_iso_utc = start_utc.isoformat().replace("+00:00", "Z")
+    end_iso_utc = end_utc.isoformat().replace("+00:00", "Z")
+    start_naive_ist = start_ist.replace(tzinfo=None)
+    end_naive_ist = end_ist.replace(tzinfo=None)
+    return {
+        "machine": {"$in": list(machines)},
+        "$or": [
+            {"start": {"$gte": start_iso_ist, "$lt": end_iso_ist}},
+            {"start": {"$gte": start_ist, "$lt": end_ist}},
+            {"start": {"$gte": start_iso_utc, "$lt": end_iso_utc}},
+            {"start": {"$gte": start_naive_ist, "$lt": end_naive_ist}},
+        ],
+    }
+
+
+def _mtlink_start_key(start_local):
+    """Dedupe key for one physical part event."""
+    return start_local.replace(microsecond=0).isoformat()
+
+
+def _mtlink_event_cycle_seconds(doc):
     """
-    if not values:
+    Per-part cycle seconds from mtlink_data start → end (machinedashboard API logic).
+    """
+    start_dt = _parse_mtlink_datetime(doc.get("start"))
+    end_dt = _parse_mtlink_datetime(doc.get("end"))
+    if not start_dt or not end_dt or end_dt <= start_dt:
         return 0
-    segments = []
-    cur = [values[0]]
-    for i in range(1, len(values)):
-        if values[i] < values[i - 1]:
-            segments.append(cur)
-            cur = [values[i]]
-        else:
-            cur.append(values[i])
-    segments.append(cur)
-
-    total = 0
-    for seg in segments:
-        if len(seg) == 1:
-            total += seg[0]
-        else:
-            total += seg[-1] - seg[0]
-    return max(0, total)
+    delta = (end_dt - start_dt).total_seconds()
+    if 1 <= delta <= 3600:
+        return int(round(delta))
+    return 0
 
 
-def _mbd_cumulative_delta(db, machines, start_ist, end_ist, tag, plant_code=None):
+def _parse_cell_cycle_seconds(raw, plant_code=None):
+    """PMS_oee_cell cycleTime → seconds (HH:MM:SS, MM:SS, or minutes by plant rules)."""
+    if raw is None or raw == "":
+        return 0
+    text = str(raw).strip()
+    if ":" in text:
+        return parse_hhmmss_to_seconds(text)
+    return normalize_machine_cycle_seconds(raw, part_count=0, plant_code=plant_code)
+
+
+def _fanuc_mtlink_stats_for_window(db, machines, start_ist, end_ist, plant_code=None):
     """
-    Return per-machine production delta for a cumulative Mbd counter tag.
+    FANUC mtlink_data part counts + average cycle time for one window.
 
-    Strategy: collect all (timestamp, value) readings for the tag within the
-    window, sort by timestamp, then apply reset-safe segment counting
-    (same algorithm as MT-Link API logs in machinedashboard._count_counter_values).
-
-    Reset handling: if value decreases the counter reset (e.g. shift end). Each
-    monotonic segment contributes (last - first) parts; a single-value segment
-    contributes that value (machine restarted mid-shift — treat as absolute).
+    Count: each non-zero value = 1 (PartCounter preferred, deduped by machine+start).
+    Cycle time: average (end - start) in seconds for the same counted events.
     """
     if not machines:
+        return {}, {}
+
+    coll = _collection(db, "mtlink_data")
+    if coll is None:
+        return {}, {}
+
+    counter_starts = {machine: set() for machine in machines}
+    fallback_starts = {machine: set() for machine in machines}
+    counter_cycles = {machine: {} for machine in machines}
+    fallback_cycles = {machine: {} for machine in machines}
+    match = _mtlink_start_in_window_match(machines, start_ist, end_ist)
+    try:
+        cursor = coll.find(
+            match,
+            {"machine": 1, "start": 1, "end": 1, "value": 1, "source": 1, "_id": 0},
+        )
+        for doc in cursor:
+            machine = str(doc.get("machine") or "").strip()
+            if machine not in counter_starts:
+                continue
+            value = _parse_numeric_value(doc.get("value"))
+            if value is None or value == 0:
+                continue
+            start_dt = _parse_mtlink_datetime(doc.get("start"))
+            if start_dt is None:
+                continue
+            start_local = start_dt.astimezone(IST)
+            if not (start_ist <= start_local < end_ist):
+                continue
+
+            source = str(doc.get("source") or MTLINK_PART_COUNTER_SOURCE).strip()
+            start_key = _mtlink_start_key(start_local)
+            cycle_sec = _mtlink_event_cycle_seconds(doc)
+            if source == MTLINK_PART_COUNTER_SOURCE:
+                counter_starts[machine].add(start_key)
+                if cycle_sec > 0:
+                    counter_cycles[machine][start_key] = cycle_sec
+            elif source == MTLINK_PARTS_NUM_SOURCE:
+                fallback_starts[machine].add(start_key)
+                if cycle_sec > 0:
+                    fallback_cycles[machine][start_key] = cycle_sec
+            else:
+                counter_starts[machine].add(start_key)
+                if cycle_sec > 0:
+                    counter_cycles[machine][start_key] = cycle_sec
+    except Exception as exc:
+        log_traceability(
+            f"FANUC mtlink_data stats query failed: {exc}",
+            plant_code=plant_code,
+        )
+        return {}, {}
+
+    counts = {}
+    cycle_times = {}
+    for machine in machines:
+        starts = counter_starts[machine]
+        cycles = counter_cycles[machine]
+        if not starts:
+            starts = fallback_starts[machine]
+            cycles = fallback_cycles[machine]
+        if starts:
+            counts[machine] = len(starts)
+            cycle_vals = [cycles[k] for k in starts if k in cycles]
+            if cycle_vals:
+                cycle_times[machine] = int(round(sum(cycle_vals) / len(cycle_vals)))
+    return counts, cycle_times
+
+
+def _fanuc_mtlink_counts_for_window(db, machines, start_ist, end_ist, plant_code=None):
+    """Backward-compatible wrapper — counts only."""
+    counts, _ = _fanuc_mtlink_stats_for_window(
+        db, machines, start_ist, end_ist, plant_code=plant_code
+    )
+    return counts
+
+
+def _fanuc_cell_cycle_time_map(db, start_utc, end_utc, plant_code=None):
+    """Cycle time (seconds) per machine from PMS_oee_cell with minute/HH:MM:SS parsing."""
+    out = {}
+    try:
+        cell_docs = list(
+            db["PMS_oee_cell"].find(
+                {"processes.process.createdAt": {"$gte": start_utc, "$lt": end_utc}}
+            )
+        )
+        if not cell_docs:
+            cell_docs = list(db["PMS_oee_cell"].find({}))
+    except Exception:
+        return out
+
+    for doc in cell_docs:
+        for cell in doc.get("processes", []):
+            for proc in cell.get("process", []):
+                pname = proc.get("processName")
+                ct_raw = proc.get("cycleTime")
+                if not pname or pname in out:
+                    continue
+                sec = _parse_cell_cycle_seconds(ct_raw, plant_code=plant_code)
+                if sec > 0:
+                    out[pname] = sec
+    return out
+
+
+def _fanuc_cycle_map_from_mtlink(db, machines, start_ist, end_ist, plant_code=None):
+    """Normalize mtlink_data counts into shared OEE input shape."""
+    counts, mtlink_cycle_times = _fanuc_mtlink_stats_for_window(
+        db, machines, start_ist, end_ist, plant_code=plant_code
+    )
+    if not counts:
         return {}
 
+    start_utc = start_ist.astimezone(timezone.utc)
+    end_utc = end_ist.astimezone(timezone.utc)
+    cell_cycle_times = _fanuc_cell_cycle_time_map(db, start_utc, end_utc, plant_code)
+    cycle_map = {}
+    for machine, part_count in counts.items():
+        ct = int(mtlink_cycle_times.get(machine) or cell_cycle_times.get(machine) or 0)
+        cycle_map[machine] = {
+            "part_count": part_count,
+            "good_count": part_count,
+            "reject_count": 0,
+            "cycle_time": ct,
+            "source": "mtlink_data",
+        }
+        log_traceability(
+            f"{machine} -> FANUC -> mtlink_data (parts={part_count}, ct={ct}s)",
+            plant_code=plant_code,
+        )
+    return cycle_map
+
+
+def fetch_fanuc_daily_records(db, machines, start_date, end_date, plant_code):
+    """Daywise FANUC OEE rows from mtlink_data (08:00 IST -> next 08:00 IST)."""
+    if not machines:
+        return []
+
+    rows = []
+    for business_day in iter_report_dates(start_date, end_date):
+        start_utc, end_utc, start_ist, end_ist, total_minutes = report_day_window_utc(
+            business_day, plant_code
+        )
+        date_label = business_day.strftime("%Y-%m-%d")
+        plan_date = date_label
+        try:
+            planned_map = get_daily_planned_qty_map(
+                db, machines, plan_date, plant_code=plant_code
+            )
+            cycle_map = _fanuc_cycle_map_from_mtlink(
+                db, machines, start_ist, end_ist, plant_code=plant_code
+            )
+            day_rows = _oee_rows_from_counts(
+                db,
+                cycle_map,
+                start_utc,
+                end_utc,
+                date_label,
+                plant_code,
+                planned_map=planned_map,
+                total_time_minutes=total_minutes,
+            )
+            rows.extend(day_rows)
+            log_traceability(
+                f"FANUC OEE Daily source=mtlink_data machines={machines} "
+                f"date={date_label} records={len(day_rows)}",
+                plant_code=plant_code,
+            )
+        except Exception as exc:
+            log_traceability(
+                f"FANUC daily mtlink OEE failed for {date_label}: {exc}",
+                plant_code=plant_code,
+            )
+            continue
+    return rows
+
+
+def fetch_fanuc_shift_records(
+    db, machines, start_date, end_date, plant_code, selected_shift=None
+):
+    """Shiftwise FANUC OEE rows from mtlink_data."""
+    if not machines:
+        return []
+
+    rows = []
+    for business_day in iter_report_dates(start_date, end_date):
+        date_label = business_day.strftime("%Y-%m-%d")
+        shift_windows = get_shift_windows_for_report_date(business_day, plant_code)
+        for shift_name, start_ist, end_ist in shift_windows:
+            if selected_shift and shift_name != selected_shift:
+                continue
+            start_utc = start_ist.astimezone(timezone.utc)
+            end_utc = end_ist.astimezone(timezone.utc)
+            total_minutes = int((end_ist - start_ist).total_seconds() // 60)
+            try:
+                cycle_map = _fanuc_cycle_map_from_mtlink(
+                    db, machines, start_ist, end_ist, plant_code=plant_code
+                )
+                rows.extend(
+                    _oee_rows_from_counts(
+                        db,
+                        cycle_map,
+                        start_utc,
+                        end_utc,
+                        date_label,
+                        plant_code,
+                        shift=shift_name,
+                        total_time_minutes=total_minutes,
+                    )
+                )
+            except Exception as exc:
+                log_traceability(
+                    f"FANUC shift mtlink OEE failed for {date_label} {shift_name}: {exc}",
+                    plant_code=plant_code,
+                )
+                continue
+    return rows
+
+
+def _latest_mbd_tag_values(db, machines, start_ist, end_ist, tags, plant_code=None):
+    """Latest value per machine+tag from Mbd inside selected window."""
+    if not machines or not tags:
+        return {}
     coll = _collection(db, "Mbd")
     if coll is None:
         return {}
@@ -344,60 +570,72 @@ def _mbd_cumulative_delta(db, machines, start_ist, end_ist, tag, plant_code=None
         "$and": [
             ts_match,
             {"source": {"$in": list(machines)}},
-            {"tag": tag},
+            {"tag": {"$in": list(tags)}},
         ]
     }
+    pipeline = [
+        {"$match": match},
+        {"$sort": {"timestamp": -1}},
+        {
+            "$group": {
+                "_id": {"source": "$source", "tag": "$tag"},
+                "value": {"$first": "$value"},
+            }
+        },
+    ]
 
-    # Collect (machine, timestamp_str, value) rows
-    raw_rows = defaultdict(list)
+    out = defaultdict(dict)
     try:
-        cursor = coll.find(
-            match,
-            {"source": 1, "timestamp": 1, "value": 1, "_id": 0},
-        )
-        for doc in cursor:
-            source = str(doc.get("source") or "").strip()
-            if source not in machines:
-                continue
-            v = _parse_numeric_value(doc.get("value"))
-            if v is None:
-                continue
-            ts = doc.get("timestamp")
-            # Normalize to sortable string
-            if isinstance(ts, datetime):
-                ts_str = ts.isoformat()
-            elif isinstance(ts, str):
-                ts_str = ts
-            else:
-                continue
-            raw_rows[source].append((ts_str, v))
+        for doc in coll.aggregate(pipeline):
+            source = str(doc["_id"].get("source") or "").strip()
+            tag = str(doc["_id"].get("tag") or "").strip().upper()
+            if source and tag:
+                out[source][tag] = doc.get("value")
     except Exception as exc:
-        log_traceability(
-            f"MBD cumulative delta query failed (tag={tag}): {exc}",
-            plant_code=plant_code,
-        )
-        return {}
-
-    result = {}
-    for machine, rows in raw_rows.items():
-        rows.sort(key=lambda r: r[0])
-        values = [v for _, v in rows]
-        delta = _count_counter_values(values)
-        if delta > 0:
-            result[machine] = delta
-    return result
+        log_traceability(f"MBD latest-tag query failed: {exc}", plant_code=plant_code)
+    return out
 
 
-def _focas_cumulative_delta(db, machines, start_ist, end_ist, plant_code=None):
+def _mbd_counts_for_window(db, machines, start_ist, end_ist, plant_code=None):
     """
-    Return per-machine production delta from machine_data.total_part_count.
+    Per-machine MBD counts from latest in-window tag readings.
 
-    FOCAS feeds are cumulative counters — use last - first (reset-safe) for the
-    window, not the raw last value.
+    Important: do not sum repeating readings and do not auto-use last-first.
     """
+    tags = ("TOTAL PART COUNT", "OK PART COUNT", "NOT OK PART COUNT")
+    tag_values = _latest_mbd_tag_values(
+        db, machines, start_ist, end_ist, tags, plant_code=plant_code
+    )
+    out = {}
+    for machine in machines:
+        vals = tag_values.get(machine, {})
+        total = _parse_numeric_value(vals.get("TOTAL PART COUNT"))
+        good = _parse_numeric_value(vals.get("OK PART COUNT"))
+        reject = _parse_numeric_value(vals.get("NOT OK PART COUNT"))
+
+        if total is None and good is not None and reject is not None:
+            total = max(0, good + reject)
+        if good is None and total is not None:
+            good = max(0, total - (reject or 0))
+        if reject is None and total is not None and good is not None:
+            reject = max(0, total - good)
+
+        total = max(0, int(total or 0))
+        good = max(0, int(good or 0))
+        reject = max(0, int(reject or 0))
+        if total or good or reject:
+            out[machine] = {
+                "part_count": total,
+                "good_count": good,
+                "reject_count": reject,
+            }
+    return out
+
+
+def _latest_focas_snapshot(db, machines, start_ist, end_ist, plant_code=None):
+    """Latest machine_data snapshot per machine in selected window."""
     if not machines:
         return {}
-
     coll = _collection(db, "machine_data")
     if coll is None:
         return {}
@@ -407,46 +645,36 @@ def _focas_cumulative_delta(db, machines, start_ist, end_ist, plant_code=None):
         "$and": [
             ts_match,
             {"machine_name": {"$in": list(machines)}},
-            {"total_part_count": {"$exists": True, "$ne": None}},
         ]
     }
+    pipeline = [
+        {"$match": match},
+        {"$sort": {"timestamp": -1}},
+        {
+            "$group": {
+                "_id": "$machine_name",
+                "total_part_count": {"$first": "$total_part_count"},
+                "ok_part_count": {"$first": "$ok_part_count"},
+                "not_ok_part_count": {"$first": "$not_ok_part_count"},
+                "machine_cycle_time": {"$first": "$machine_cycle_time"},
+                "overall_run_time": {"$first": "$overall_run_time"},
+                "machine_down_time": {"$first": "$machine_down_time"},
+            }
+        },
+    ]
 
-    raw_rows = defaultdict(list)
+    out = {}
     try:
-        cursor = coll.find(
-            match,
-            {"machine_name": 1, "timestamp": 1, "total_part_count": 1, "_id": 0},
-        )
-        for doc in cursor:
-            name = str(doc.get("machine_name") or "").strip()
-            if name not in machines:
+        for doc in coll.aggregate(pipeline):
+            name = str(doc.get("_id") or "").strip()
+            if not name:
                 continue
-            v = _parse_numeric_value(doc.get("total_part_count"))
-            if v is None:
-                continue
-            ts = doc.get("timestamp")
-            if isinstance(ts, datetime):
-                ts_str = ts.isoformat()
-            elif isinstance(ts, str):
-                ts_str = ts
-            else:
-                continue
-            raw_rows[name].append((ts_str, v))
+            out[name] = doc
     except Exception as exc:
         log_traceability(
-            f"FOCAS cumulative delta query failed: {exc}",
-            plant_code=plant_code,
+            f"FOCAS latest-snapshot query failed: {exc}", plant_code=plant_code
         )
-        return {}
-
-    result = {}
-    for machine, rows in raw_rows.items():
-        rows.sort(key=lambda r: r[0])
-        values = [v for _, v in rows]
-        delta = _count_counter_values(values)
-        if delta > 0:
-            result[machine] = delta
-    return result
+    return out
 
 
 def _mbd_cycle_time_for_window(db, machines, start_ist, end_ist, plant_code=None):
@@ -601,13 +829,11 @@ def count_each_cycle_map(db, machines, start_ist, end_ist, plant_code=None):
     Per-machine part count + cycle time for non-FANUC machines in a time window.
 
     MBD machines (category='mbd' or blank):
-      - Part count = last(TOTAL PART COUNT) - first(TOTAL PART COUNT) within window,
-        with reset-safe segment counting (counter decrease = new segment).
+      - Part/good/reject counts = latest in-window tag readings from Mbd.
       - Cycle time = latest MACHINE CYCLE TIME tag (or station sum for KM-BN-01).
 
     FANUC FOCAS machines (category='fanuc_focas'):
-      - Part count = last(total_part_count) - first(total_part_count) from machine_data,
-        with reset-safe segment counting.
+      - Part/good/reject counts = latest in-window machine_data snapshot fields.
       - Cycle time = latest machine_cycle_time field in machine_data.
 
     Returns dict: {machine_name: {"part_count": int, "cycle_time": int_seconds}}
@@ -627,42 +853,67 @@ def count_each_cycle_map(db, machines, start_ist, end_ist, plant_code=None):
 
     # --- MBD path ---
     if mbd_machines:
-        mbd_deltas = _mbd_cumulative_delta(
-            db,
-            mbd_machines,
-            start_ist,
-            end_ist,
-            "TOTAL PART COUNT",
-            plant_code=plant_code,
+        mbd_counts = _mbd_counts_for_window(
+            db, mbd_machines, start_ist, end_ist, plant_code=plant_code
         )
         mbd_ct = _mbd_cycle_time_for_window(
             db, mbd_machines, start_ist, end_ist, plant_code=plant_code
         )
         for machine in mbd_machines:
-            delta = mbd_deltas.get(machine, 0)
+            count_info = mbd_counts.get(machine, {})
+            total = int(count_info.get("part_count") or 0)
+            good = int(count_info.get("good_count") or 0)
+            reject = int(count_info.get("reject_count") or 0)
             ct = mbd_ct.get(machine, 0)
-            if delta > 0 or ct > 0:
-                result[machine] = {"part_count": delta, "cycle_time": ct}
+            if total > 0 or ct > 0:
+                result[machine] = {
+                    "part_count": total,
+                    "good_count": good,
+                    "reject_count": reject,
+                    "cycle_time": ct,
+                    "source": "Mbd",
+                }
                 log_traceability(
-                    f"MBD {machine}: parts={delta} ct={ct}s",
+                    f"{machine} -> MBD -> Mbd collection "
+                    f"(parts={total}, good={good}, reject={reject}, ct={ct}s)",
                     plant_code=plant_code,
                 )
 
     # --- FOCAS path ---
     if focas_machines:
-        focas_deltas = _focas_cumulative_delta(
-            db, focas_machines, start_ist, end_ist, plant_code=plant_code
-        )
-        focas_ct = _focas_cycle_time_for_window(
+        focas_docs = _latest_focas_snapshot(
             db, focas_machines, start_ist, end_ist, plant_code=plant_code
         )
         for machine in focas_machines:
-            delta = focas_deltas.get(machine, 0)
-            ct = focas_ct.get(machine, 0)
-            if delta > 0 or ct > 0:
-                result[machine] = {"part_count": delta, "cycle_time": ct}
+            doc = focas_docs.get(machine) or {}
+            total = _parse_numeric_value(doc.get("total_part_count"))
+            good = _parse_numeric_value(doc.get("ok_part_count"))
+            reject = _parse_numeric_value(doc.get("not_ok_part_count"))
+            if total is None and good is not None and reject is not None:
+                total = max(0, good + reject)
+            if good is None and total is not None:
+                good = max(0, total - (reject or 0))
+            if reject is None and total is not None and good is not None:
+                reject = max(0, total - good)
+            total = max(0, int(total or 0))
+            good = max(0, int(good or 0))
+            reject = max(0, int(reject or 0))
+            ct = structured_doc_cycle_seconds(doc, plant_code=plant_code)
+            run_time = parse_hhmmss_to_seconds(doc.get("overall_run_time"))
+            down_time = parse_hhmmss_to_seconds(doc.get("machine_down_time"))
+            if total > 0 or ct > 0:
+                result[machine] = {
+                    "part_count": total,
+                    "good_count": good,
+                    "reject_count": reject,
+                    "cycle_time": ct,
+                    "run_time_seconds": run_time,
+                    "downtime_seconds": down_time,
+                    "source": "machine_data",
+                }
                 log_traceability(
-                    f"FOCAS {machine}: parts={delta} ct={ct}s",
+                    f"{machine} -> FANUC FOCAS -> machine_data "
+                    f"(parts={total}, good={good}, reject={reject}, ct={ct}s)",
                     plant_code=plant_code,
                 )
 
@@ -678,7 +929,12 @@ def _oee_rows_from_counts(
     plant_code,
     planned_map=None,
     shift=None,
+    total_time_minutes=None,
 ):
+    """
+    Build report rows using the same OEE formulas as calculate_bulk_oee_metrics_day
+    in core.views.machinedashboard.
+    """
     machines = list(cycle_map.keys())
     unplanned = {}
     if machines:
@@ -688,8 +944,17 @@ def _oee_rows_from_counts(
             unplanned = {name: 0 for name in machines}
 
     now_utc = datetime.now(IST).astimezone(timezone.utc)
-    runtime_seconds = max(0.0, (min(end_utc, now_utc) - start_utc).total_seconds())
-    runtime_minutes = runtime_seconds / 60.0
+    if total_time_minutes is None:
+        total_time_minutes = int((end_utc - start_utc).total_seconds() // 60)
+
+    is_current_window = end_utc > now_utc
+    if is_current_window:
+        actual_runtime_seconds = max(
+            0.0, (min(end_utc, now_utc) - start_utc).total_seconds()
+        )
+    else:
+        actual_runtime_seconds = max(0.0, (total_time_minutes * 60) - 0)
+
     planned_map = planned_map or {}
     rows = []
 
@@ -697,19 +962,37 @@ def _oee_rows_from_counts(
         part_count = int(data.get("part_count") or 0)
         if part_count <= 0:
             continue
+        good_count = int(data.get("good_count") or part_count)
+        reject_count = int(data.get("reject_count") or max(0, part_count - good_count))
+        if good_count + reject_count > part_count:
+            reject_count = max(0, part_count - good_count)
+
         ct_seconds = int(data.get("cycle_time") or 0)
+
         unplanned_minutes = float(unplanned.get(machine) or 0)
-        total_runtime = max(0.0, runtime_minutes - unplanned_minutes)
+        machine_runtime_seconds = actual_runtime_seconds
+        scoped_runtime = shift_scoped_machine_runtime_seconds(
+            int(data.get("run_time_seconds") or 0),
+            machine_runtime_seconds,
+        )
+        if scoped_runtime > 0:
+            machine_runtime_seconds = scoped_runtime
+
+        machine_runtime_seconds = max(0.0, machine_runtime_seconds)
+        actual_runtime_minutes = machine_runtime_seconds / 60.0
+        total_runtime = max(0.0, actual_runtime_minutes - unplanned_minutes)
 
         availability = (
-            round((total_runtime / runtime_minutes) * 100, 2) if runtime_minutes else 0
-        )
-        performance = (
-            round(((ct_seconds * part_count) / runtime_seconds) * 100, 2)
-            if runtime_seconds and ct_seconds
+            round((total_runtime / actual_runtime_minutes) * 100, 2)
+            if actual_runtime_minutes > 0
             else 0
         )
-        quality = 100.0 if part_count else 0
+        performance = (
+            round(((ct_seconds * part_count) / machine_runtime_seconds) * 100, 2)
+            if machine_runtime_seconds > 0
+            else 0
+        )
+        quality = round((good_count / part_count) * 100, 2) if part_count else 0
 
         availability = _clamp_oee_pct(availability)
         performance = _clamp_oee_pct(performance)
@@ -726,6 +1009,14 @@ def _oee_rows_from_counts(
             "planned": planned_map.get(machine, 0) or 0,
             "actual": part_count,
             "total_count": part_count,
+            "good_count": good_count,
+            "reject_count": reject_count,
+            "cycle_time_seconds": ct_seconds,
+            "run_time_seconds": int(machine_runtime_seconds),
+            "downtime_seconds": int(
+                data.get("downtime_seconds") or (unplanned_minutes * 60)
+            ),
+            "source_collection": data.get("source") or "unknown",
             "shift": shift,
             "created_at": date_value,
             "date": date_value,
@@ -785,13 +1076,15 @@ def fetch_live_daily_records(db, machines, start_date, end_date, plant_code):
     rows = []
     trace_col = _trace_collection_for_plant(plant_code)
     for business_day in iter_report_dates(start_date, end_date):
-        start_utc, end_utc, start_ist, end_ist = business_day_window_utc(business_day)
+        start_utc, end_utc, start_ist, end_ist, total_minutes = report_day_window_utc(
+            business_day, plant_code
+        )
         next_day = business_day + timedelta(days=1)
         plan_date = business_day.strftime("%Y-%m-%d")
         window_label = (
-            f"{plan_date} 08:00 IST → {next_day.strftime('%Y-%m-%d')} 08:00 IST"
+            f"{plan_date} {start_ist.strftime('%H:%M')} IST → "
+            f"{next_day.strftime('%Y-%m-%d')} {end_ist.strftime('%H:%M')} IST"
         )
-        total_minutes = int((end_ist - start_ist).total_seconds() / 60)
         try:
             planned_map = get_daily_planned_qty_map(
                 db, machines or [], plan_date, plant_code=plant_code
@@ -842,11 +1135,13 @@ def fetch_live_shift_records(
     rows = []
     for business_day in iter_report_dates(start_date, end_date):
         date_label = business_day.strftime("%Y-%m-%d")
-        for shift_name, start_utc, end_utc in shift_windows_utc(business_day):
+        shift_windows = get_shift_windows_for_report_date(business_day, plant_code)
+        for shift_name, start_ist, end_ist in shift_windows:
             if selected_shift and shift_name != selected_shift:
                 continue
-            start_ist = start_utc.astimezone(IST)
-            end_ist = end_utc.astimezone(IST)
+            start_utc = start_ist.astimezone(timezone.utc)
+            end_utc = end_ist.astimezone(timezone.utc)
+            total_minutes = int((end_ist - start_ist).total_seconds() // 60)
             try:
                 cycle_map = count_each_cycle_map(
                     db, machines, start_ist, end_ist, plant_code=plant_code
@@ -860,6 +1155,7 @@ def fetch_live_shift_records(
                         date_label,
                         plant_code,
                         shift=shift_name,
+                        total_time_minutes=total_minutes,
                     )
                 )
             except Exception as exc:

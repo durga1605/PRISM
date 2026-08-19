@@ -10,10 +10,14 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
-from core.oee_report_source import (apply_fanuc_machine_filter,
-                                    dedupe_daily_rows,
-                                    fetch_live_daily_records, log_traceability,
-                                    machines_by_oee_source, merge_and_cap)
+from core.oee_report_source import (
+    dedupe_daily_rows,
+    fetch_fanuc_daily_records,
+    fetch_live_daily_records,
+    log_traceability,
+    machines_by_oee_source,
+    merge_and_cap,
+)
 
 ist = ZoneInfo("Asia/Kolkata")
 MAX_REPORT_DAYS = 31
@@ -173,12 +177,12 @@ def _combined_daily_results(
     selected_machine,
     request=None,
 ):
-    """Fanuc rows from daily_oee_report + live 08:00–08:00 MBD / FOCAS rows."""
+    """Fanuc rows from mtlink_data + live 08:00–08:00 MBD / FOCAS rows."""
     fanuc_machines, live_machines = machines_by_oee_source(db, selected_machine)
     if selected_machine:
         if fanuc_machines:
             category = "FANUC"
-            data_source = "daily_oee_report"
+            data_source = "mtlink_data"
         elif live_machines:
             category = "other"
             data_source = "Mbd/machine_data"
@@ -187,7 +191,7 @@ def _combined_daily_results(
             data_source = "none"
     else:
         category = "mixed"
-        data_source = "daily_oee_report+Mbd/machine_data"
+        data_source = "mtlink_data+Mbd/machine_data"
     log_traceability(
         f"OEE Daily Report: date_range={start_date} to {end_date}, "
         f"selected_machine={selected_machine}, category={category}, "
@@ -199,12 +203,14 @@ def _combined_daily_results(
     )
     rows = []
     fanuc_count = 0
-    if apply_fanuc_machine_filter(query, fanuc_machines, selected_machine):
-        fanuc_rows, _truncated = _fetch_oee_records(machine_report, query)
+    if fanuc_machines:
+        fanuc_rows = fetch_fanuc_daily_records(
+            db, fanuc_machines, start_date, end_date, plant_code
+        )
         rows.extend(fanuc_rows)
         fanuc_count = len(fanuc_rows)
         log_traceability(
-            f"OEE Daily Report FANUC source=daily_oee_report "
+            f"OEE Daily Report FANUC source=mtlink_data "
             f"machines={fanuc_machines} records={fanuc_count} "
             f"date_range={start_date} to {end_date}",
             level=1,

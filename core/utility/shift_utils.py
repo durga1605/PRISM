@@ -237,3 +237,26 @@ def get_shift_window(shift_name, business_day, plant_code):
         if name.strip().upper() == key:
             return start_dt, end_dt
     return None, None
+
+
+def _coerce_report_date(report_date):
+    if isinstance(report_date, str):
+        return datetime.strptime(report_date, "%Y-%m-%d").date()
+    return report_date
+
+
+def get_report_day_window(report_date, plant_code):
+    """
+    Report UI calendar date D → [D shift1 start, D+1 shift1 start) in IST.
+
+    Example: report date 2026-08-18 → 18 Aug 08:00 .. 19 Aug 08:00 (when shift1=08:00).
+    Shift timings come from PMS_shift_config via get_daily_window().
+    """
+    report_d = _coerce_report_date(report_date)
+    return get_daily_window(report_d + timedelta(days=1), plant_code)
+
+
+def get_shift_windows_for_report_date(report_date, plant_code):
+    """Shift windows for report calendar date D (same 24h window as get_report_day_window)."""
+    report_d = _coerce_report_date(report_date)
+    return get_shift_windows_for_business_day(report_d + timedelta(days=1), plant_code)

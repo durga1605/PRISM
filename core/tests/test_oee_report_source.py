@@ -2,11 +2,16 @@
 
 from django.test import SimpleTestCase
 
-from core.oee_report_source import (_machine_query_clause, _norm_category,
-                                    apply_fanuc_machine_filter,
-                                    dedupe_daily_rows,
-                                    fetch_live_daily_records,
-                                    machines_by_oee_source)
+from core.oee_report_source import (
+    _fanuc_mtlink_counts_for_window,
+    _fanuc_mtlink_stats_for_window,
+    _machine_query_clause,
+    _norm_category,
+    apply_fanuc_machine_filter,
+    dedupe_daily_rows,
+    fetch_live_daily_records,
+    machines_by_oee_source,
+)
 
 
 class _FakeCollection:
@@ -17,12 +22,18 @@ class _FakeCollection:
         return list(self._docs)
 
 
-class _FakeDB:
-    def __init__(self, docs):
-        self._coll = _FakeCollection(docs)
+class _FakeMtlinkDB:
+    def __init__(self, machine_docs, mtlink_docs):
+        self._machine_docs = machine_docs
+        self._mtlink_docs = mtlink_docs
 
     def __getitem__(self, name):
-        return self._coll
+        if name == "mtlink_data":
+            return _FakeCollection(self._mtlink_docs)
+        return _FakeCollection(self._machine_docs)
+
+    def list_collection_names(self):
+        return ["PMS_machine_info", "mtlink_data"]
 
 
 MACHINES = [
@@ -41,20 +52,22 @@ class OeeReportSourceTests(SimpleTestCase):
         self.assertEqual(_norm_category("Fanuc FOCAS"), "fanuc_focas")
 
     def test_split_uses_category_not_hardcoded_ids(self):
-        db = _FakeDB(MACHINES)
+        db = _FakeMtlinkDB(MACHINES, [])
         fanuc, live = machines_by_oee_source(db)
         self.assertEqual(fanuc, ["KM-BN-01"])
         self.assertEqual(live, ["KM-FC-01", "KM-WL-01", "KM-XX-01"])
 
     def test_selected_fanuc_does_not_query_live(self):
-        db = _FakeDB(MACHINES)
+        db = _FakeMtlinkDB(MACHINES, [])
         fanuc, live = machines_by_oee_source(db, "KM-BN-01")
         self.assertEqual(fanuc, ["KM-BN-01"])
         self.assertEqual(live, [])
-        self.assertEqual(fetch_live_daily_records(db, live, "2026-08-17", "2026-08-17", None), [])
+        self.assertEqual(
+            fetch_live_daily_records(db, live, "2026-08-17", "2026-08-17", None), []
+        )
 
     def test_selected_non_fanuc_does_not_query_daily_oee(self):
-        db = _FakeDB(MACHINES)
+        db = _FakeMtlinkDB(MACHINES, [])
         fanuc, live = machines_by_oee_source(db, "KM-WL-01")
         self.assertEqual(fanuc, [])
         self.assertEqual(live, ["KM-WL-01"])
@@ -63,13 +76,13 @@ class OeeReportSourceTests(SimpleTestCase):
         self.assertNotIn("machine", query)
 
     def test_selected_by_machine_id_maps_to_canonical_name(self):
-        db = _FakeDB(MACHINES)
+        db = _FakeMtlinkDB(MACHINES, [])
         fanuc, live = machines_by_oee_source(db, "WL01")
         self.assertEqual(fanuc, [])
         self.assertEqual(live, ["KM-WL-01"])
 
     def test_unknown_selected_machine_does_not_fallback_to_mbd(self):
-        db = _FakeDB(MACHINES)
+        db = _FakeMtlinkDB(MACHINES, [])
         fanuc, live = machines_by_oee_source(db, "NO-SUCH-MACHINE")
         self.assertEqual(fanuc, [])
         self.assertEqual(live, [])
@@ -94,3 +107,101 @@ class OeeReportSourceTests(SimpleTestCase):
         out = dedupe_daily_rows(rows)
         self.assertEqual(len(out), 2)
         self.assertEqual(out[0]["overall_oee"], 80)
+
+    def test_fanuc_mtlink_counts_non_zero_values_as_one(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        ist = ZoneInfo("Asia/Kolkata")
+        start = datetime(2026, 8, 18, 8, 0, tzinfo=ist)
+        end = datetime(2026, 8, 18, 16, 30, tzinfo=ist)
+        mtlink_docs = [
+            {
+                "machine": "KM-TU-17",
+                "source": "PartCounter",
+                "start": "2026-08-18T09:00:00.000+05:30",
+                "value": 130,
+            },
+            {
+                "machine": "KM-TU-17",
+                "source": "PartCounter",
+                "start": "2026-08-18T10:00:00.000+05:30",
+                "value": 129,
+            },
+            {
+                "machine": "KM-TU-17",
+                "source": "PartCounter",
+                "start": "2026-08-18T11:00:00.000+05:30",
+                "value": 0,
+            },
+            {
+                "machine": "KM-TU-17",
+                "source": "PartCounter",
+                "start": "2026-08-18T17:00:00.000+05:30",
+                "value": 120,
+            },
+        ]
+        db = _FakeMtlinkDB(MACHINES, mtlink_docs)
+        counts = _fanuc_mtlink_counts_for_window(db, ["KM-TU-17"], start, end)
+        self.assertEqual(counts.get("KM-TU-17"), 2)
+
+    def test_fanuc_mtlink_dedupes_dual_api_sources(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        ist = ZoneInfo("Asia/Kolkata")
+        start = datetime(2026, 8, 18, 8, 0, tzinfo=ist)
+        end = datetime(2026, 8, 19, 8, 0, tzinfo=ist)
+        mtlink_docs = [
+            {
+                "machine": "KM-TU-25",
+                "source": "PartCounter",
+                "start": "2026-08-18T09:00:00.000+05:30",
+                "value": 100,
+            },
+            {
+                "machine": "KM-TU-25",
+                "source": "PartsNum_path1",
+                "start": "2026-08-18T09:00:00.000+05:30",
+                "value": 100,
+            },
+            {
+                "machine": "KM-TU-25",
+                "source": "PartCounter",
+                "start": "2026-08-18T10:00:00.000+05:30",
+                "value": 101,
+            },
+        ]
+        db = _FakeMtlinkDB(MACHINES, mtlink_docs)
+        counts = _fanuc_mtlink_counts_for_window(db, ["KM-TU-25"], start, end)
+        self.assertEqual(counts.get("KM-TU-25"), 2)
+
+    def test_fanuc_mtlink_cycle_time_from_start_end(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        ist = ZoneInfo("Asia/Kolkata")
+        start = datetime(2026, 8, 18, 8, 0, tzinfo=ist)
+        end = datetime(2026, 8, 19, 8, 0, tzinfo=ist)
+        mtlink_docs = [
+            {
+                "machine": "KM-TU-17",
+                "source": "PartCounter",
+                "start": "2026-08-18T09:00:00.000+05:30",
+                "end": "2026-08-18T09:02:00.000+05:30",
+                "value": 130,
+            },
+            {
+                "machine": "KM-TU-17",
+                "source": "PartCounter",
+                "start": "2026-08-18T10:00:00.000+05:30",
+                "end": "2026-08-18T10:04:00.000+05:30",
+                "value": 131,
+            },
+        ]
+        db = _FakeMtlinkDB(MACHINES, mtlink_docs)
+        counts, cycle_times = _fanuc_mtlink_stats_for_window(
+            db, ["KM-TU-17"], start, end
+        )
+        self.assertEqual(counts.get("KM-TU-17"), 2)
+        self.assertEqual(cycle_times.get("KM-TU-17"), 180)

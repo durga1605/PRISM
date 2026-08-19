@@ -10,7 +10,7 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
-from core.oee_report_source import (apply_fanuc_machine_filter,
+from core.oee_report_source import (fetch_fanuc_shift_records,
                                     fetch_live_shift_records, log_traceability,
                                     machines_by_oee_source, merge_and_cap)
 
@@ -129,17 +129,17 @@ def _combined_shift_results(
     selected_shift,
     request=None,
 ):
-    """Fanuc rows from PMS_shiftwise_oee + live MBD / FOCAS shift rows."""
+    """Fanuc rows from mtlink_data + live MBD / FOCAS shift rows."""
     fanuc_machines, live_machines = machines_by_oee_source(db, selected_machine)
     if selected_machine:
         if fanuc_machines:
-            category, data_source = "FANUC", "PMS_shiftwise_oee"
+            category, data_source = "FANUC", "mtlink_data"
         elif live_machines:
             category, data_source = "other", "Mbd/machine_data"
         else:
             category, data_source = "unknown", "none"
     else:
-        category, data_source = "mixed", "PMS_shiftwise_oee+Mbd/machine_data"
+        category, data_source = "mixed", "mtlink_data+Mbd/machine_data"
     log_traceability(
         f"OEE Shiftwise Report: date_range={start_date} to {end_date}, "
         f"selected_machine={selected_machine}, selected_shift={selected_shift}, "
@@ -151,8 +151,15 @@ def _combined_shift_results(
     )
     rows = []
     fanuc_count = 0
-    if apply_fanuc_machine_filter(query, fanuc_machines, selected_machine):
-        fanuc_rows, _truncated = _fetch_oee_records(machine_report, query)
+    if fanuc_machines:
+        fanuc_rows = fetch_fanuc_shift_records(
+            db,
+            fanuc_machines,
+            start_date,
+            end_date,
+            plant_code,
+            selected_shift=selected_shift,
+        )
         rows.extend(fanuc_rows)
         fanuc_count = len(fanuc_rows)
     live_rows = fetch_live_shift_records(
