@@ -109,6 +109,40 @@
 
 .rd-chart {
   min-height: 320px;
+  position: relative;
+}
+
+.rd-chart.is-loading {
+  pointer-events: none;
+}
+
+.rd-chart-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background: rgb(255 255 255 / 0.82);
+  color: var(--rd-muted);
+  font-size: 0.82rem;
+}
+
+.rd-spinner {
+  width: 2rem;
+  height: 2rem;
+  border: 3px solid #e2e8f0;
+  border-top-color: var(--rd-accent);
+  border-radius: 50%;
+  animation: rd-spin 0.75s linear infinite;
+}
+
+@keyframes rd-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .rd-chart--tall {

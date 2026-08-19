@@ -14,19 +14,214 @@ from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
 from core.views.pressmachine.wo_utils import (
     WO_COL,
+    calendar_today,
     date_range_bounds,
+    get_shift_options,
     naive_bounds,
     num,
-    production_day,
-    production_day_key,
-    to_seconds,
-    wo_time_match,
-    get_shift_options,
 )
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DT_COL = "PMS_unplanneddowntime"
-QUERY_MAX_TIME_MS = 30000
+QUERY_MAX_TIME_MS = 15000
+MAX_RANGE_DAYS = 31
+
+
+def _shift1_start_minutes(plant_code: str) -> int:
+    """Minutes from midnight for Shift 1 start (business-day boundary)."""
+    from core.views.pressmachine.wo_utils import _get_shifts
+
+    shifts = _get_shifts(plant_code)
+    if shifts:
+        h, m = (int(x) for x in str(shifts[0]["start_time"]).split(":"))
+        return h * 60 + m
+    return 8 * 60
+
+
+def _mongo_business_day(ts_field: str, start_minutes: int) -> dict:
+    """Mongo expression → YYYY-MM-DD business day from a datetime field."""
+    mins_expr = {
+        "$add": [
+            {"$multiply": [{"$hour": ts_field}, 60]},
+            {"$minute": ts_field},
+        ]
+    }
+    day_date = {
+        "$cond": {
+            "if": {"$gte": [mins_expr, start_minutes]},
+            "then": ts_field,
+            "else": {
+                "$dateSubtract": {"startDate": ts_field, "unit": "day", "amount": 1}
+            },
+        }
+    }
+    return {"$dateToString": {"format": "%Y-%m-%d", "date": day_date}}
+
+
+def _num_field(field: str) -> dict:
+    return {
+        "$convert": {
+            "input": {"$ifNull": [field, 0]},
+            "to": "double",
+            "onError": 0,
+            "onNull": 0,
+        }
+    }
+
+
+def _agg(col, pipeline: list[dict]) -> list[dict]:
+    try:
+        return list(
+            col.aggregate(
+                pipeline,
+                allowDiskUse=True,
+                maxTimeMS=QUERY_MAX_TIME_MS,
+            )
+        )
+    except Exception:
+        return []
+
+
+def _clamp_range(from_date: date, to_date: date) -> tuple[date, date]:
+    if to_date < from_date:
+        from_date, to_date = to_date, from_date
+    if (to_date - from_date).days > MAX_RANGE_DAYS:
+        from_date = to_date - timedelta(days=MAX_RANGE_DAYS)
+    return from_date, to_date
+
+
+def _wo_time_match(start_n, end_n) -> dict:
+    """Index-friendly window match (timestamp or work_start_time in range)."""
+    return {
+        "$or": [
+            {"timestamp": {"$gte": start_n, "$lt": end_n}},
+            {"work_start_time": {"$gte": start_n, "$lt": end_n}},
+        ]
+    }
+
+
+def _wo_daily_totals(db, start_n, end_n, plant_code: str) -> list[dict]:
+    """Aggregate production/strokes by business day (single DB pass)."""
+    start_mins = _shift1_start_minutes(plant_code)
+    ts = "$ts"
+    return _agg(
+        db[WO_COL],
+        [
+            {"$match": _wo_time_match(start_n, end_n)},
+            {"$addFields": {"ts": {"$ifNull": ["$work_start_time", "$timestamp"]}}},
+            {"$addFields": {"biz_day": _mongo_business_day(ts, start_mins)}},
+            {
+                "$group": {
+                    "_id": "$biz_day",
+                    "production": {"$sum": _num_field("$work_order_count")},
+                    "strokes": {"$sum": _num_field("$stroke_count")},
+                    "downtime_secs": {"$sum": _num_field("$downtime_duration")},
+                }
+            },
+            {"$sort": {"_id": 1}},
+        ],
+    )
+
+
+def _wo_emp_downtime(db, start_n, end_n) -> list[dict]:
+    """Fallback employee downtime from work_order_entry when PMS empty."""
+    return _agg(
+        db[WO_COL],
+        [
+            {"$match": _wo_time_match(start_n, end_n)},
+            {
+                "$group": {
+                    "_id": {
+                        "$ifNull": [
+                            {"$toString": "$operator_id"},
+                            "Unknown",
+                        ]
+                    },
+                    "secs": {"$sum": _num_field("$downtime_duration")},
+                }
+            },
+            {"$sort": {"secs": -1}},
+            {"$limit": 50},
+        ],
+    )
+
+
+def _dt_facets(db, from_s: str, to_s: str) -> dict:
+    """Single pass over PMS_unplanneddowntime for day/emp/reason rollups."""
+    rows = _agg(
+        db[DT_COL],
+        [
+            {"$match": {"date": {"$gte": from_s, "$lte": to_s}}},
+            {
+                "$unwind": {
+                    "path": "$unplanned_downtime",
+                    "preserveNullAndEmptyArrays": False,
+                }
+            },
+            {
+                "$match": {
+                    "unplanned_downtime.minutes": {"$gt": 0},
+                }
+            },
+            {
+                "$addFields": {
+                    "reason": {
+                        "$ifNull": [
+                            "$unplanned_downtime.short_text",
+                            {
+                                "$ifNull": [
+                                    "$unplanned_downtime.code_group",
+                                    {
+                                        "$ifNull": [
+                                            "$unplanned_downtime.code",
+                                            "Others",
+                                        ]
+                                    },
+                                ]
+                            },
+                        ]
+                    },
+                    "op": {
+                        "$ifNull": [
+                            {"$toString": "$operator_id"},
+                            {
+                                "$ifNull": [
+                                    "$employee_name",
+                                    "Unknown",
+                                ]
+                            },
+                        ]
+                    },
+                    "mins": _num_field("$unplanned_downtime.minutes"),
+                }
+            },
+            {
+                "$facet": {
+                    "by_day": [
+                        {"$group": {"_id": "$date", "mins": {"$sum": "$mins"}}},
+                        {"$sort": {"_id": 1}},
+                    ],
+                    "by_emp": [
+                        {"$group": {"_id": "$op", "mins": {"$sum": "$mins"}}},
+                        {"$sort": {"mins": -1}},
+                        {"$limit": 50},
+                    ],
+                    "by_reason": [
+                        {
+                            "$group": {
+                                "_id": {"day": "$date", "reason": "$reason"},
+                                "mins": {"$sum": "$mins"},
+                            }
+                        },
+                    ],
+                }
+            },
+        ],
+    )
+    if rows:
+        return rows[0]
+    return {"by_day": [], "by_emp": [], "by_reason": []}
+
 
 REASON_COLORS = [
     "#f97316",
@@ -60,9 +255,9 @@ def _parse_date(value: str | None) -> date | None:
         return None
 
 
-def _default_range() -> tuple[date, date]:
-    today = production_day()
-    return today.replace(day=1), today
+def _default_range(plant_code: str = "") -> tuple[date, date]:
+    today = calendar_today()
+    return today - timedelta(days=6), today
 
 
 def _fmt_hm_from_mins(mins: float) -> str:
@@ -77,106 +272,66 @@ def _fmt_hhmm_hrs_from_mins(mins: float) -> str:
     return f"{hours}:{rem:02d} hrs"
 
 
-def _day_key(value: Any) -> str | None:
-    """Bucket timestamps into production day (08:00 → next 08:00)."""
-    return production_day_key(value)
-
-
 def _build_payload(
-    db, from_date: date, to_date: date, plant_code: str = ""
+    db, from_date: date, to_date: date, plant_code: str = "", shift: str = "ALL"
 ) -> dict[str, Any]:
-    if to_date < from_date:
-        from_date, to_date = to_date, from_date
+    from_date, to_date = _clamp_range(from_date, to_date)
 
-    start, end = date_range_bounds(from_date, to_date, "ALL", plant_code=plant_code)
+    start, end = date_range_bounds(from_date, to_date, shift, plant_code=plant_code)
     start_n, end_n = naive_bounds(start, end)
-    match = wo_time_match(start_n, end_n)
     range_label = f"{from_date.strftime('%d-%m-%Y')} to {to_date.strftime('%d-%m-%Y')}"
 
-    wo_rows = list(
-        db[WO_COL]
-        .find(
-            match,
-            {
-                "timestamp": 1,
-                "work_start_time": 1,
-                "stroke_count": 1,
-                "work_order_count": 1,
-                "downtime_duration": 1,
-                "running_duration": 1,
-                "idle_duration": 1,
-                "operator_id": 1,
-                "unplanned_downtime": 1,
-            },
-        )
-        .max_time_ms(QUERY_MAX_TIME_MS)
-    )
+    from_s = from_date.strftime("%Y-%m-%d")
+    to_s = to_date.strftime("%Y-%m-%d")
+
+    wo_daily = _wo_daily_totals(db, start_n, end_n, plant_code)
+    dt_data = _dt_facets(db, from_s, to_s)
 
     prod_by_day: dict[str, float] = defaultdict(float)
     stroke_by_day: dict[str, float] = defaultdict(float)
-    down_by_day: dict[str, float] = defaultdict(float)  # minutes
+    down_by_day: dict[str, float] = defaultdict(float)
 
-    # production_day_key needs plant_code for correct boundary
-    for row in wo_rows:
-        day = production_day_key(
-            row.get("work_start_time") or row.get("timestamp"), plant_code=plant_code
-        )
+    for row in wo_daily:
+        day = str(row.get("_id") or "").strip()
         if not day:
             continue
-        prod_by_day[day] += num(row.get("work_order_count"))
-        stroke_by_day[day] += num(row.get("stroke_count"))
-        down_by_day[day] += to_seconds(row.get("downtime_duration")) / 60.0
-
-    # Unplanned downtime collection (date field YYYY-MM-DD)
-    from_s = from_date.strftime("%Y-%m-%d")
-    to_s = to_date.strftime("%Y-%m-%d")
-    dt_docs = list(
-        db[DT_COL]
-        .find({"date": {"$gte": from_s, "$lte": to_s}})
-        .max_time_ms(QUERY_MAX_TIME_MS)
-    )
+        prod_by_day[day] += num(row.get("production"))
+        stroke_by_day[day] += num(row.get("strokes"))
+        down_by_day[day] += num(row.get("downtime_secs")) / 60.0
 
     emp_by_op: dict[str, float] = defaultdict(float)
     reason_by_day: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     unplanned_by_day: dict[str, float] = defaultdict(float)
     all_reasons: set[str] = set()
 
-    for doc in dt_docs:
-        day = str(doc.get("date") or "").strip()
-        if not day:
-            continue
-        op = (
-            str(doc.get("operator_id") or doc.get("employee_name") or "Unknown").strip()
-            or "Unknown"
-        )
-        for item in doc.get("unplanned_downtime") or []:
-            mins = num(item.get("minutes"))
-            if mins <= 0:
-                continue
-            reason = (
-                item.get("short_text")
-                or item.get("code_group")
-                or item.get("code")
-                or "Others"
-            )
-            reason = str(reason).strip() or "Others"
+    for row in dt_data.get("by_day") or []:
+        day = str(row.get("_id") or "").strip()
+        mins = num(row.get("mins"))
+        if day and mins > 0:
             unplanned_by_day[day] += mins
-            emp_by_op[op] += mins
-            reason_by_day[day][reason] += mins
-            all_reasons.add(reason)
 
-    # Prefer PMS_unplanneddowntime for day downtime comparison
+    for row in dt_data.get("by_emp") or []:
+        op = str(row.get("_id") or "Unknown").strip() or "Unknown"
+        emp_by_op[op] += num(row.get("mins"))
+
+    for row in dt_data.get("by_reason") or []:
+        key = row.get("_id") or {}
+        day = str(key.get("day") or "").strip()
+        reason = str(key.get("reason") or "Others").strip() or "Others"
+        mins = num(row.get("mins"))
+        if not day or mins <= 0:
+            continue
+        reason_by_day[day][reason] += mins
+        all_reasons.add(reason)
+
     for day, mins in unplanned_by_day.items():
         if mins > 0:
             down_by_day[day] = mins
 
-    # Fallback: WO downtime by operator when PMS empty
     if not emp_by_op:
-        for row in wo_rows:
-            op = str(row.get("operator_id") or "").strip() or "Unknown"
-            emp_by_op[op] += to_seconds(row.get("downtime_duration")) / 60.0
-
-    # If no PMS days, keep WO down_by_day (already filled)
+        for row in _wo_emp_downtime(db, start_n, end_n):
+            op = str(row.get("_id") or "Unknown").strip() or "Unknown"
+            emp_by_op[op] += num(row.get("secs")) / 60.0
     prod_days = sorted(prod_by_day.keys(), reverse=True)
     prod_vals = [int(round(prod_by_day[d])) for d in prod_days]
     prod_total = sum(prod_vals)
@@ -251,7 +406,7 @@ def report_dashboard_page(request):
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    from_date, to_date = _default_range()
+    from_date, to_date = _default_range(plant_code)
     return render(
         request,
         "pressmachine/report_dashboard.html",
@@ -262,6 +417,7 @@ def report_dashboard_page(request):
                 f"{from_date.strftime('%d-%m-%Y')} to {to_date.strftime('%d-%m-%Y')}"
             ),
             "plant_code": plant_code,
+            "shift_options": get_shift_options(plant_code),
         },
     )
 
@@ -274,14 +430,17 @@ def report_dashboard_api(request):
     if not plant_code:
         return JsonResponse({"error": "Session expired"}, status=401)
 
-    default_from, default_to = _default_range()
+    default_from, default_to = _default_range(plant_code)
     from_date = _parse_date(request.GET.get("from")) or default_from
     to_date = _parse_date(request.GET.get("to")) or default_to
+    shift = (request.GET.get("shift") or "ALL").strip()
     try:
         db = get_db_connection_machine(plant_code)
-        payload = _build_payload(db, from_date, to_date, plant_code=plant_code)
+        payload = _build_payload(
+            db, from_date, to_date, plant_code=plant_code, shift=shift
+        )
         payload["plant_code"] = plant_code
-        payload["shift_options"] = get_shift_options(plant_code)
+        payload["selected_shift"] = shift
         return JsonResponse(payload)
     except Exception as exc:
         return JsonResponse({"error": str(exc)}, status=500)

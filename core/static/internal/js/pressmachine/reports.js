@@ -253,6 +253,21 @@
     chartCard.classList.toggle("d-none", !isChartReport());
   }
 
+  function fillShiftSelect(shiftOptions) {
+    var shiftSel = document.getElementById("pr-shift");
+    if (!shiftOptions || !shiftOptions.length || !shiftSel) return;
+    var cur = shiftSel.value;
+    shiftSel.innerHTML = "";
+    shiftOptions.forEach(function (s) {
+      var opt = document.createElement("option");
+      opt.value = s.name;
+      opt.textContent = s.label || s.name;
+      if (s.name === cur) opt.selected = true;
+      shiftSel.appendChild(opt);
+    });
+    if (!shiftSel.value) shiftSel.value = "ALL";
+  }
+
   function loadFilters() {
     var params = filterParams();
     delete params.machine;
@@ -272,6 +287,7 @@
         return r.json();
       })
       .then(function (data) {
+        fillShiftSelect(data.shift_options);
         fillSelect(
           document.getElementById("pr-machine"),
           data.machines,

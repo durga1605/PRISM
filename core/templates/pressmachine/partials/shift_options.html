@@ -1,0 +1,5 @@
+{% for s in shift_options %}
+<option value="{{ s.name }}">{{ s.label }}</option>
+{% empty %}
+<option value="ALL">All Shifts</option>
+{% endfor %}

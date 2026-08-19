@@ -154,20 +154,10 @@ def _base_dt(doc: dict, date_str: str, plant_code: str = "") -> datetime:
         d = datetime.strptime(date_str, "%Y-%m-%d").date()
     except ValueError:
         d = wu.production_day(plant_code=plant_code)
-    # Use the first shift's start time as the base for event offset calculations
-    from core.utility.shift_utils import get_active_shifts
+    from core.utility.shift_utils import get_daily_window
 
-    shifts = get_active_shifts(plant_code) if plant_code else []
-    if shifts:
-        h, m = (int(x) for x in shifts[0]["start_time"].split(":"))
-        from datetime import time as _time
-
-        base_time = _time(h, m)
-    else:
-        from datetime import time as _time
-
-        base_time = _time(8, 0)
-    return datetime.combine(d, base_time, tzinfo=wu.IST)
+    start, _, _ = get_daily_window(d, plant_code)
+    return start
 
 
 def _in_time_window(ts: datetime, from_time: str, to_time: str) -> bool:

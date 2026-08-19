@@ -1,29 +1,33 @@
 """Shared work_order_entry helpers for pressmachine views.
 
 Shift windows are DB-driven via core.utility.shift_utils.
-No hardcoded 08:00 / 16:30 / 01:00 here.
+No hardcoded shift timings in Press module logic.
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
-IST = timezone(timedelta(hours=5, minutes=30))
+from core.utility.shift_utils import (
+    get_business_day,
+    get_daily_window,
+    get_shift_windows_for_business_day,
+)
+
+IST = ZoneInfo("Asia/Kolkata")
 WO_COL = "work_order_entry"
 MAX_ROWS = 5000
 QUERY_MAX_TIME_MS = 20000
 
 # ---------------------------------------------------------------------------
-# DB-driven shift resolution
+# DB-driven shift resolution (Press module)
 # ---------------------------------------------------------------------------
 
 
 def _get_shifts(plant_code: str | None) -> list[dict]:
-    """Load active shifts from MongoDB for the given plant.
-
-    Falls back to a single 24-h window if no plant_code or DB unreachable.
-    """
+    """Load active shifts from MongoDB for the given plant."""
     if not plant_code:
         return []
     try:
@@ -34,34 +38,9 @@ def _get_shifts(plant_code: str | None) -> list[dict]:
         return []
 
 
-def _parse_t(t_str: str) -> time:
-    h, m = (int(x) for x in str(t_str).strip().split(":"))
-    return time(h, m)
-
-
-def _shift_to_window(shift: dict, biz_day: date) -> tuple[datetime, datetime]:
-    """Convert one shift dict to (start, end) IST datetimes for a business day."""
-    start_t = _parse_t(shift["start_time"])
-    end_t = _parse_t(shift["end_time"])
-    start_dt = datetime.combine(biz_day, start_t, tzinfo=IST)
-    if end_t <= start_t:  # overnight shift
-        end_dt = datetime.combine(biz_day + timedelta(days=1), end_t, tzinfo=IST)
-    else:
-        end_dt = datetime.combine(biz_day, end_t, tzinfo=IST)
-    return start_dt, end_dt
-
-
-def _day_start_time(plant_code: str | None) -> time:
-    """The IST time when the production day begins (start of first shift)."""
-    shifts = _get_shifts(plant_code)
-    if shifts:
-        return _parse_t(shifts[0]["start_time"])
-    return time(8, 0)  # absolute fallback only when DB empty
-
-
-# ---------------------------------------------------------------------------
-# Public API — plant_code is an optional kwarg; callers pass request.session
-# ---------------------------------------------------------------------------
+def calendar_today() -> date:
+    """IST calendar date — use for date-picker defaults (not production day)."""
+    return datetime.now(IST).date()
 
 
 def production_day(
@@ -69,16 +48,14 @@ def production_day(
     *,
     plant_code: str | None = None,
 ) -> date:
-    """Production day date for the current (or given) moment.
+    """Production/business day for the current (or given) moment.
 
-    The day boundary is the start of the first active shift for the plant.
+    Boundary = Shift 1 start from MongoDB (not midnight, not hardcoded 08:00).
     """
-    day_start = _day_start_time(plant_code)
-
     if now is None:
         now = datetime.now(IST)
     elif isinstance(now, date) and not isinstance(now, datetime):
-        return now  # already a day label
+        return now
     elif isinstance(now, datetime):
         if now.tzinfo is None:
             now = now.replace(tzinfo=IST)
@@ -87,9 +64,57 @@ def production_day(
     else:
         now = datetime.now(IST)
 
+    if plant_code:
+        return get_business_day(now, plant_code)
+
+    day_start = _day_start_time(None)
     if now.time() < day_start:
         return (now - timedelta(days=1)).date()
     return now.date()
+
+
+def _day_start_time(plant_code: str | None) -> time:
+    """IST time when the production day begins (Shift 1 start from DB)."""
+    shifts = _get_shifts(plant_code)
+    if shifts:
+        h, m = (int(x) for x in str(shifts[0]["start_time"]).strip().split(":"))
+        return time(h, m)
+    return time(8, 0)  # fallback only when DB empty and no plant_code
+
+
+def shift_window(
+    selected: date,
+    shift: str,
+    *,
+    plant_code: str | None = None,
+) -> tuple[datetime, datetime]:
+    """Return (start, end) IST for shift on business day *selected*.
+
+    ALL / FULL / '' → full production day [Shift1 start on D-1, Shift1 start on D)
+    Named shift     → exact DB-driven window within that business day
+    """
+    if not plant_code:
+        plant_code = ""
+
+    shift_key = (shift or "ALL").strip().upper()
+
+    if shift_key in ("ALL", "FULL", ""):
+        start, end, _ = get_daily_window(selected, plant_code)
+        return start, end
+
+    windows = get_shift_windows_for_business_day(selected, plant_code)
+    for name, start_dt, end_dt in windows:
+        if name.strip().upper() == shift_key:
+            return start_dt, end_dt
+
+    if shift_key in ("1", "2", "3", "A", "B", "C"):
+        idx_map = {"1": 0, "A": 0, "2": 1, "B": 1, "3": 2, "C": 2}
+        idx = idx_map.get(shift_key, 0)
+        if idx < len(windows):
+            return windows[idx][1], windows[idx][2]
+
+    start, end, _ = get_daily_window(selected, plant_code)
+    return start, end
 
 
 def production_day_key(
@@ -135,69 +160,6 @@ def parse_date(value: str | None) -> date | None:
         return None
 
 
-def shift_window(
-    selected: date,
-    shift: str,
-    *,
-    plant_code: str | None = None,
-) -> tuple[datetime, datetime]:
-    """Return (start, end) IST for the given shift on the selected business day.
-
-    shift = 'ALL' / '' / 'FULL'  → entire production day (first shift start → last shift end)
-    shift = shift name from DB    → exact window for that shift
-    """
-    shifts = _get_shifts(plant_code)
-
-    shift_key = (shift or "ALL").strip().upper()
-
-    # Full production day
-    if shift_key in ("ALL", "FULL", ""):
-        if shifts:
-            first_start, _ = _shift_to_window(shifts[0], selected)
-            _, last_end = _shift_to_window(shifts[-1], selected)
-            # last_end may be <= first_start if last shift is overnight;
-            # ensure the window spans forward
-            if last_end <= first_start:
-                last_end = last_end + timedelta(days=1)
-            return first_start, last_end
-        # absolute fallback — 08:00 → next 08:00
-        start = datetime.combine(selected, time(8, 0), tzinfo=IST)
-        return start, start + timedelta(days=1)
-
-    # Named shift lookup (case-insensitive, e.g. "Shift 1" / "SHIFT 1")
-    if shifts:
-        for s in shifts:
-            if s["name"].strip().upper() == shift_key:
-                return _shift_to_window(s, selected)
-        # Positional shorthand: "1" / "2" / "3" → index into sorted shifts
-        if shift_key in ("1", "2", "3", "A", "B", "C"):
-            idx_map = {"1": 0, "A": 0, "2": 1, "B": 1, "3": 2, "C": 2}
-            idx = idx_map.get(shift_key, 0)
-            if idx < len(shifts):
-                return _shift_to_window(shifts[idx], selected)
-
-    # Hardcoded fallback when no DB shifts exist
-    _fallback_map = {
-        "1": (time(8, 0), time(16, 30), False),
-        "A": (time(8, 0), time(16, 30), False),
-        "2": (time(16, 30), time(1, 0), True),
-        "B": (time(16, 30), time(1, 0), True),
-        "3": (time(1, 0), time(8, 0), False),
-        "C": (time(1, 0), time(8, 0), False),
-    }
-    if shift_key in _fallback_map:
-        st, et, overnight = _fallback_map[shift_key]
-        start = datetime.combine(selected, st, tzinfo=IST)
-        end = datetime.combine(
-            selected + timedelta(days=1) if overnight else selected, et, tzinfo=IST
-        )
-        return start, end
-
-    # Final fallback: full day
-    start = datetime.combine(selected, time(8, 0), tzinfo=IST)
-    return start, start + timedelta(days=1)
-
-
 def get_shift_options(plant_code: str | None) -> list[dict]:
     """Return shift option list for front-end dropdowns.
 
@@ -205,8 +167,16 @@ def get_shift_options(plant_code: str | None) -> list[dict]:
     Always includes "ALL" as first entry.
     """
     options = [{"name": "ALL", "start_time": "", "end_time": "", "label": "All Shifts"}]
-    for s in _get_shifts(plant_code):
-        label = f"{s['name']} ({s['start_time']} – {s['end_time']})"
+    shifts = _get_shifts(plant_code)
+    if not shifts and plant_code:
+        try:
+            from core.utility.shift_utils import get_all_shifts
+
+            shifts = get_all_shifts(plant_code) or []
+        except Exception:
+            shifts = []
+    for s in shifts:
+        label = f"{s['name']} ({s['start_time']} - {s['end_time']})"
         options.append(
             {
                 "name": s["name"],

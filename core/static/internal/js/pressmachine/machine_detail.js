@@ -8,6 +8,7 @@
   if (!meta) return;
 
   const API = meta.dataset.apiUrl;
+  const FILTERS_URL = meta.dataset.filtersUrl;
   const els = {
     form: document.getElementById("pm-d-filters"),
     date: document.getElementById("pm-d-date"),
@@ -207,6 +208,36 @@
       .join("");
   }
 
+  function fillShiftSelect(shiftOptions) {
+    if (!shiftOptions || !shiftOptions.length) return;
+    const cur = els.shift.value;
+    els.shift.innerHTML = "";
+    shiftOptions.forEach(function (s) {
+      const o = document.createElement("option");
+      o.value = s.name;
+      o.textContent = s.label || s.name;
+      if (s.name === cur) o.selected = true;
+      els.shift.appendChild(o);
+    });
+    if (!els.shift.value) els.shift.value = "ALL";
+  }
+
+  async function loadFilters() {
+    try {
+      const p = new URLSearchParams();
+      p.set("date", els.date.value || "");
+      p.set("shift", els.shift.value || "ALL");
+      const res = await fetch(FILTERS_URL + "?" + p.toString(), {
+        credentials: "same-origin",
+      });
+      const data = await res.json();
+      if (!data.ok) return;
+      fillShiftSelect(data.shift_options);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
   async function load() {
     if (loading) return;
     loading = true;
@@ -239,6 +270,6 @@
   });
   els.auto.addEventListener("change", schedule);
 
-  load();
+  loadFilters().then(load);
   schedule();
 })();

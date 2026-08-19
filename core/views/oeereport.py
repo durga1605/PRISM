@@ -10,13 +10,9 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
-from core.oee_report_source import (
-    apply_fanuc_machine_filter,
-    fetch_live_shift_records,
-    log_traceability,
-    machines_by_oee_source,
-    merge_and_cap,
-)
+from core.oee_report_source import (apply_fanuc_machine_filter,
+                                    fetch_live_shift_records, log_traceability,
+                                    machines_by_oee_source, merge_and_cap)
 
 ist = ZoneInfo("Asia/Kolkata")
 MAX_REPORT_DAYS = 31

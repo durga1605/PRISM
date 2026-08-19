@@ -6,7 +6,7 @@
 {% endblock %}
 
 {% block body %}
-<div id="pm-detail-meta" data-api-url="{% url 'press_machine_api_detail' machine_id=machine_id %}" data-back-url="{% url 'press_machine_dashboard' %}" data-machine-id="{{ machine_id }}" data-default-date="{{ default_date }}" hidden></div>
+<div id="pm-detail-meta" data-api-url="{% url 'press_machine_api_detail' machine_id=machine_id %}" data-filters-url="{% url 'press_machine_api_filters' %}" data-back-url="{% url 'press_machine_dashboard' %}" data-machine-id="{{ machine_id }}" data-default-date="{{ default_date }}" hidden></div>
 
 <div class="pm-dash pm-detail">
   <header class="pm-header pm-header-detail">
@@ -26,10 +26,7 @@
       <div class="pm-field">
         <label for="pm-d-shift">Shift</label>
         <select id="pm-d-shift" class="form-select form-select-sm">
-          <option value="ALL">All</option>
-          <option value="1">Shift 1</option>
-          <option value="2">Shift 2</option>
-          <option value="3">Shift 3</option>
+          <option value="ALL">All Shifts</option>
         </select>
       </div>
       <button type="submit" class="btn btn-primary btn-sm">Apply</button>

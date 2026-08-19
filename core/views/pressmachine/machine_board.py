@@ -14,13 +14,13 @@ from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
 from core.views.pressmachine.wo_utils import (
     WO_COL,
+    calendar_today,
+    get_shift_options,
     naive_bounds,
     num,
-    production_day,
     shift_window,
     to_seconds,
     wo_time_match,
-    get_shift_options,
 )
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -134,10 +134,11 @@ def build_payload(
     machine: str = "",
     *,
     plant_code: str = "",
+    shift: str = "ALL",
 ) -> dict[str, Any]:
     """Build board JSON: all machines from work_order_entry, with today's WO data merged in."""
     now = datetime.now(IST)
-    start, end = shift_window(selected, "ALL", plant_code=plant_code)
+    start, end = shift_window(selected, shift, plant_code=plant_code)
     start_n, end_n = naive_bounds(start, end)
     match = wo_time_match(start_n, end_n)
     if machine:
@@ -250,10 +251,12 @@ def build_payload(
         op_name = str(
             doc.get("operator_name") or doc.get("employee_name") or ""
         ).strip()
-        if op_name and operator_id != "—":
-            operator_display = f"{op_name} ({operator_id})"
+        if operator_id != "—" and op_name:
+            operator_line = f"{operator_id} ({op_name})"
+        elif operator_id != "—":
+            operator_line = operator_id
         else:
-            operator_display = op_name or operator_id
+            operator_line = op_name or "—"
 
         part_no = str(
             doc.get("part_number")
@@ -267,20 +270,20 @@ def build_payload(
         if status == "Offline" and (run_s + idle_s + down_s) <= 0:
             offline_slice = 1.0
 
+        last_ts = doc.get("timestamp") or doc.get("work_start_time")
         card = {
             "machine_name": name,
             "status": status,
             "interlock_duration": fmt_clock(down_s) if status == "Interlock" else "",
-            "operator_id": operator_id,
-            "operator_display": operator_display,
+            "operator_line": operator_line,
             "part_number": part_no,
             "work_order": work_order,
             "total_qty": production,
-            "stroke_count": strokes,
             "total_target": planned,
             "shift_qty": shift_qty,
             "shift_target": shift_target,
-            "work_duration": fmt_ts(doc.get("timestamp") or doc.get("work_start_time")),
+            "work_duration": fmt_ts(last_ts),
+            "last_seen": fmt_ts(last_ts) if status == "Offline" else "",
             "running": fmt_clock(run_s),
             "idle": fmt_clock(idle_s),
             "downtime": fmt_clock(down_s),
@@ -322,7 +325,7 @@ def machine_board_page(request):
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    selected = production_day(plant_code=plant_code)
+    selected = calendar_today()
     return render(
         request,
         "pressmachine/machine_board.html",
@@ -330,6 +333,7 @@ def machine_board_page(request):
             "default_date": selected.strftime("%Y-%m-%d"),
             "display_date": selected.strftime("%d-%m-%Y"),
             "plant_code": plant_code,
+            "shift_options": get_shift_options(plant_code),
         },
     )
 
@@ -347,16 +351,20 @@ def machine_board_api(request):
         try:
             selected = datetime.strptime(str(raw_date).strip()[:10], "%Y-%m-%d").date()
         except ValueError:
-            selected = production_day(plant_code=plant_code)
+            selected = calendar_today()
     else:
-        selected = production_day(plant_code=plant_code)
+        selected = calendar_today()
 
     machine = _parse_machine(request.GET.get("machine"))
+    shift = (request.GET.get("shift") or "ALL").strip()
 
     try:
         db = get_db_connection_machine(plant_code)
-        payload = build_payload(db, selected, machine, plant_code=plant_code)
+        payload = build_payload(
+            db, selected, machine, plant_code=plant_code, shift=shift
+        )
         payload["plant_code"] = plant_code
+        payload["selected_shift"] = shift
         payload["shift_options"] = get_shift_options(plant_code)
         return JsonResponse(payload)
     except Exception as exc:

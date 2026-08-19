@@ -7,23 +7,24 @@ from django.shortcuts import redirect, render
 from core.views.mainviews import mongo_login_required
 from core.views.pressmachine.daily_dashboard import _parse_date as parse_daily_date
 from core.views.pressmachine.report_dashboard import _default_range
-from core.views.pressmachine.wo_utils import production_day
+from core.views.pressmachine.wo_utils import calendar_today, get_shift_options
 
 VALID_TABS = frozenset({"daily", "report", "machine"})
 
 
-def _combined_context(active_tab: str = "daily") -> dict:
-    selected = parse_daily_date(None)
-    from_date, to_date = _default_range()
+def _combined_context(active_tab: str = "daily", *, plant_code: str = "") -> dict:
+    cal = calendar_today()
+    from_date, to_date = _default_range(plant_code)
     return {
-        "default_date": selected.strftime("%Y-%m-%d"),
-        "display_date": selected.strftime("%d-%m-%Y"),
+        "default_date": cal.strftime("%Y-%m-%d"),
+        "display_date": cal.strftime("%d-%m-%Y"),
         "default_from": from_date.strftime("%Y-%m-%d"),
         "default_to": to_date.strftime("%Y-%m-%d"),
         "range_label": (
             f"{from_date.strftime('%d-%m-%Y')} to {to_date.strftime('%d-%m-%Y')}"
         ),
         "active_tab": active_tab,
+        "shift_options": get_shift_options(plant_code),
     }
 
 
@@ -38,6 +39,6 @@ def combined_dashboard_page(request, tab: str | None = None):
     if active_tab not in VALID_TABS:
         active_tab = "daily"
 
-    context = _combined_context(active_tab)
+    context = _combined_context(active_tab, plant_code=plant_code)
     context["plant_code"] = plant_code
     return render(request, "pressmachine/combined_dashboard.html", context)

@@ -215,6 +215,10 @@ def _timestamp_match(start_ist, end_ist):
 
 PART_COUNT_TAGS = ("TOTAL PART COUNT", "OK PART COUNT", "PART COUNT")
 
+# Tags in Mbd that hold cumulative machine counters (not per-event counts).
+# Use last - first (with reset handling) rather than counting documents.
+CUMULATIVE_TAGS = frozenset({"TOTAL PART COUNT", "OK PART COUNT", "NOT OK PART COUNT"})
+
 
 def _cycle_doc_filter():
     """Rows that represent production events (each row = 1 count)."""
@@ -271,84 +275,397 @@ def _canon_name(raw, allow_names, alias_to_canon):
     return alias_to_canon.get(key) or alias_to_canon.get(key.upper()) or key
 
 
-def count_each_cycle_map(db, machines, start_ist, end_ist, plant_code=None):
+def _parse_numeric_value(raw):
+    """Parse tag value to int; return None on failure."""
+    if raw is None:
+        return None
+    try:
+        if isinstance(raw, (int, float)):
+            return int(raw)
+        s = str(raw).strip()
+        if not s:
+            return None
+        return int(float(s)) if "." in s else int(s)
+    except (ValueError, TypeError):
+        return None
+
+
+def _count_counter_values(values):
     """
-    Each value / each document is a single count (+1). Never add the numeric
-    total_part_count or tag value as a quantity (14 is still 1 count).
-    Cycle time = average of machine_cycle_time or cycle_start→cycle_stop.
+    Reset-safe cumulative counter delta.
+
+    Splits a sorted value list into monotonic segments on any decrease
+    (counter reset / machine restart). Each segment contributes last-first.
+    A single-value segment contributes that value (fresh start after reset).
+    Returns 0 for empty input.
+    """
+    if not values:
+        return 0
+    segments = []
+    cur = [values[0]]
+    for i in range(1, len(values)):
+        if values[i] < values[i - 1]:
+            segments.append(cur)
+            cur = [values[i]]
+        else:
+            cur.append(values[i])
+    segments.append(cur)
+
+    total = 0
+    for seg in segments:
+        if len(seg) == 1:
+            total += seg[0]
+        else:
+            total += seg[-1] - seg[0]
+    return max(0, total)
+
+
+def _mbd_cumulative_delta(db, machines, start_ist, end_ist, tag, plant_code=None):
+    """
+    Return per-machine production delta for a cumulative Mbd counter tag.
+
+    Strategy: collect all (timestamp, value) readings for the tag within the
+    window, sort by timestamp, then apply reset-safe segment counting
+    (same algorithm as MT-Link API logs in machinedashboard._count_counter_values).
+
+    Reset handling: if value decreases the counter reset (e.g. shift end). Each
+    monotonic segment contributes (last - first) parts; a single-value segment
+    contributes that value (machine restarted mid-shift — treat as absolute).
     """
     if not machines:
         return {}
 
-    allow_names = set(machines or [])
-    alias_to_canon = {}
-    for name in allow_names:
-        alias_to_canon[name] = name
-        alias_to_canon[str(name).strip().upper()] = name
+    coll = _collection(db, "Mbd")
+    if coll is None:
+        return {}
 
-    clauses = [_timestamp_match(start_ist, end_ist), _cycle_doc_filter()]
-    machine_clause = _machine_query_clause(machines)
-    if machine_clause:
-        clauses.append(machine_clause)
-    match = {"$and": clauses}
-
-    grouped = defaultdict(lambda: {"part_count": 0, "cycle_sum": 0, "cycle_n": 0})
-    projection = {
-        "machine_name": 1,
-        "source": 1,
-        "cycle_start": 1,
-        "cycle_stop": 1,
-        "machine_cycle_time": 1,
-        "timestamp": 1,
-        "tag": 1,
-        "value": 1,
-        "total_part_count": 1,
+    ts_match = _timestamp_match(start_ist, end_ist)
+    match = {
+        "$and": [
+            ts_match,
+            {"source": {"$in": list(machines)}},
+            {"tag": tag},
+        ]
     }
 
-    for coll_name in ("Mbd", "machine_data"):
-        coll = _collection(db, coll_name)
-        if coll is None:
-            continue
-        try:
-            cursor = coll.find(match, projection)
-        except Exception as exc:
-            log_traceability(
-                f"Cycle count query failed on {coll_name}: {exc}",
-                plant_code=plant_code,
-            )
-            continue
-
+    # Collect (machine, timestamp_str, value) rows
+    raw_rows = defaultdict(list)
+    try:
+        cursor = coll.find(
+            match,
+            {"source": 1, "timestamp": 1, "value": 1, "_id": 0},
+        )
         for doc in cursor:
-            machine = _canon_name(
-                doc.get("machine_name") or doc.get("source"),
-                allow_names,
-                alias_to_canon,
-            )
-            if not machine:
+            source = str(doc.get("source") or "").strip()
+            if source not in machines:
                 continue
-            if allow_names:
-                mapped = alias_to_canon.get(machine) or alias_to_canon.get(
-                    machine.upper()
-                )
-                if mapped:
-                    machine = mapped
-                elif machine not in allow_names:
-                    continue
-            if not _is_single_count_doc(doc):
+            v = _parse_numeric_value(doc.get("value"))
+            if v is None:
                 continue
-            grouped[machine]["part_count"] += 1
-            cycle_seconds = structured_doc_cycle_seconds(doc, plant_code=plant_code)
-            if cycle_seconds > 0:
-                grouped[machine]["cycle_sum"] += cycle_seconds
-                grouped[machine]["cycle_n"] += 1
+            ts = doc.get("timestamp")
+            # Normalize to sortable string
+            if isinstance(ts, datetime):
+                ts_str = ts.isoformat()
+            elif isinstance(ts, str):
+                ts_str = ts
+            else:
+                continue
+            raw_rows[source].append((ts_str, v))
+    except Exception as exc:
+        log_traceability(
+            f"MBD cumulative delta query failed (tag={tag}): {exc}",
+            plant_code=plant_code,
+        )
+        return {}
 
     result = {}
-    for machine, data in grouped.items():
-        cycle_n = data["cycle_n"]
-        result[machine] = {
-            "part_count": data["part_count"],
-            "cycle_time": int(round(data["cycle_sum"] / cycle_n)) if cycle_n else 0,
-        }
+    for machine, rows in raw_rows.items():
+        rows.sort(key=lambda r: r[0])
+        values = [v for _, v in rows]
+        delta = _count_counter_values(values)
+        if delta > 0:
+            result[machine] = delta
+    return result
+
+
+def _focas_cumulative_delta(db, machines, start_ist, end_ist, plant_code=None):
+    """
+    Return per-machine production delta from machine_data.total_part_count.
+
+    FOCAS feeds are cumulative counters — use last - first (reset-safe) for the
+    window, not the raw last value.
+    """
+    if not machines:
+        return {}
+
+    coll = _collection(db, "machine_data")
+    if coll is None:
+        return {}
+
+    ts_match = _timestamp_match(start_ist, end_ist)
+    match = {
+        "$and": [
+            ts_match,
+            {"machine_name": {"$in": list(machines)}},
+            {"total_part_count": {"$exists": True, "$ne": None}},
+        ]
+    }
+
+    raw_rows = defaultdict(list)
+    try:
+        cursor = coll.find(
+            match,
+            {"machine_name": 1, "timestamp": 1, "total_part_count": 1, "_id": 0},
+        )
+        for doc in cursor:
+            name = str(doc.get("machine_name") or "").strip()
+            if name not in machines:
+                continue
+            v = _parse_numeric_value(doc.get("total_part_count"))
+            if v is None:
+                continue
+            ts = doc.get("timestamp")
+            if isinstance(ts, datetime):
+                ts_str = ts.isoformat()
+            elif isinstance(ts, str):
+                ts_str = ts
+            else:
+                continue
+            raw_rows[name].append((ts_str, v))
+    except Exception as exc:
+        log_traceability(
+            f"FOCAS cumulative delta query failed: {exc}",
+            plant_code=plant_code,
+        )
+        return {}
+
+    result = {}
+    for machine, rows in raw_rows.items():
+        rows.sort(key=lambda r: r[0])
+        values = [v for _, v in rows]
+        delta = _count_counter_values(values)
+        if delta > 0:
+            result[machine] = delta
+    return result
+
+
+def _mbd_cycle_time_for_window(db, machines, start_ist, end_ist, plant_code=None):
+    """
+    Average MACHINE CYCLE TIME per machine from Mbd for the window.
+    Handles station-sum machines (e.g. KM-BN-01).
+    """
+    from core.mbd_cycle_utils import (
+        finalize_mbd_cycle_time,
+        mbd_aggregate_cycle_time_seconds,
+        mbd_station_index_from_tag,
+        mbd_value_to_seconds,
+    )
+
+    if not machines:
+        return {}
+
+    coll = _collection(db, "Mbd")
+    if coll is None:
+        return {}
+
+    tags = [
+        "MACHINE CYCLE TIME",
+        "MACHINE CYCLE TIME STATION 1",
+        "MACHINE CYCLE TIME STATION 2",
+        "MACHINE CYCLE TIME STATION 3",
+    ]
+    ts_match = _timestamp_match(start_ist, end_ist)
+    match = {
+        "$and": [
+            ts_match,
+            {"source": {"$in": list(machines)}},
+            {"tag": {"$in": tags}},
+        ]
+    }
+    pipeline = [
+        {"$match": match},
+        {"$sort": {"timestamp": -1}},
+        {
+            "$group": {
+                "_id": {"source": "$source", "tag": "$tag"},
+                "value": {"$first": "$value"},
+            }
+        },
+    ]
+
+    ct_map = {}
+    try:
+        for d in coll.aggregate(pipeline):
+            source = d["_id"]["source"]
+            tag = d["_id"]["tag"]
+            value = d.get("value")
+            if source not in ct_map:
+                ct_map[source] = {"station_cycle_seconds": {}}
+            if tag == "MACHINE CYCLE TIME":
+                ct_map[source]["cycle_time"] = mbd_aggregate_cycle_time_seconds(
+                    value, plant_code=plant_code
+                )
+            elif tag.startswith("MACHINE CYCLE TIME STATION"):
+                idx = mbd_station_index_from_tag(tag)
+                if idx:
+                    ct_map[source]["station_cycle_seconds"][idx] = mbd_value_to_seconds(
+                        value
+                    )
+    except Exception as exc:
+        log_traceability(f"MBD cycle time query failed: {exc}", plant_code=plant_code)
+        return {}
+
+    for source, data in ct_map.items():
+        finalize_mbd_cycle_time(source, data)
+
+    return {src: data.get("cycle_time", 0) for src, data in ct_map.items()}
+
+
+def _focas_cycle_time_for_window(db, machines, start_ist, end_ist, plant_code=None):
+    """Latest machine_cycle_time per machine from machine_data for window."""
+    if not machines:
+        return {}
+
+    coll = _collection(db, "machine_data")
+    if coll is None:
+        return {}
+
+    ts_match = _timestamp_match(start_ist, end_ist)
+    match = {
+        "$and": [
+            ts_match,
+            {"machine_name": {"$in": list(machines)}},
+            {"machine_cycle_time": {"$exists": True, "$nin": [None, ""]}},
+        ]
+    }
+    pipeline = [
+        {"$match": match},
+        {"$sort": {"timestamp": -1}},
+        {
+            "$group": {
+                "_id": "$machine_name",
+                "machine_cycle_time": {"$first": "$machine_cycle_time"},
+            }
+        },
+    ]
+
+    result = {}
+    try:
+        for d in coll.aggregate(pipeline):
+            name = d["_id"]
+            if name not in machines:
+                continue
+            ct = structured_doc_cycle_seconds(
+                {"machine_cycle_time": d["machine_cycle_time"]},
+                plant_code=plant_code,
+            )
+            if ct > 0:
+                result[name] = ct
+    except Exception as exc:
+        log_traceability(f"FOCAS cycle time query failed: {exc}", plant_code=plant_code)
+    return result
+
+
+def _categorise_live_machines(db, machines):
+    """
+    Split a list of live (non-FANUC) machines into MBD vs FOCAS.
+
+    Returns (mbd_set, focas_set) — both as sets of canonical machine names.
+    Unknown-category machines default to MBD (tag-based Mbd collection).
+    """
+    mbd = set()
+    focas = set()
+    machine_set = set(machines)
+    for doc in db["PMS_machine_info"].find(
+        {"machine_name": {"$in": list(machine_set)}},
+        {"machine_name": 1, "category": 1, "_id": 0},
+    ):
+        name = str(doc.get("machine_name") or "").strip()
+        if not name or name not in machine_set:
+            continue
+        cat = _norm_category(doc.get("category"))
+        if cat == "fanuc_focas":
+            focas.add(name)
+        else:
+            # mbd or blank → Mbd tag path
+            mbd.add(name)
+    # Any machine not found in PMS_machine_info defaults to MBD
+    for m in machine_set:
+        if m not in mbd and m not in focas:
+            mbd.add(m)
+    return mbd, focas
+
+
+def count_each_cycle_map(db, machines, start_ist, end_ist, plant_code=None):
+    """
+    Per-machine part count + cycle time for non-FANUC machines in a time window.
+
+    MBD machines (category='mbd' or blank):
+      - Part count = last(TOTAL PART COUNT) - first(TOTAL PART COUNT) within window,
+        with reset-safe segment counting (counter decrease = new segment).
+      - Cycle time = latest MACHINE CYCLE TIME tag (or station sum for KM-BN-01).
+
+    FANUC FOCAS machines (category='fanuc_focas'):
+      - Part count = last(total_part_count) - first(total_part_count) from machine_data,
+        with reset-safe segment counting.
+      - Cycle time = latest machine_cycle_time field in machine_data.
+
+    Returns dict: {machine_name: {"part_count": int, "cycle_time": int_seconds}}
+    """
+    if not machines:
+        return {}
+
+    mbd_machines, focas_machines = _categorise_live_machines(db, machines)
+
+    log_traceability(
+        f"count_each_cycle_map: window={start_ist}→{end_ist} "
+        f"mbd={sorted(mbd_machines)} focas={sorted(focas_machines)}",
+        plant_code=plant_code,
+    )
+
+    result = {}
+
+    # --- MBD path ---
+    if mbd_machines:
+        mbd_deltas = _mbd_cumulative_delta(
+            db,
+            mbd_machines,
+            start_ist,
+            end_ist,
+            "TOTAL PART COUNT",
+            plant_code=plant_code,
+        )
+        mbd_ct = _mbd_cycle_time_for_window(
+            db, mbd_machines, start_ist, end_ist, plant_code=plant_code
+        )
+        for machine in mbd_machines:
+            delta = mbd_deltas.get(machine, 0)
+            ct = mbd_ct.get(machine, 0)
+            if delta > 0 or ct > 0:
+                result[machine] = {"part_count": delta, "cycle_time": ct}
+                log_traceability(
+                    f"MBD {machine}: parts={delta} ct={ct}s",
+                    plant_code=plant_code,
+                )
+
+    # --- FOCAS path ---
+    if focas_machines:
+        focas_deltas = _focas_cumulative_delta(
+            db, focas_machines, start_ist, end_ist, plant_code=plant_code
+        )
+        focas_ct = _focas_cycle_time_for_window(
+            db, focas_machines, start_ist, end_ist, plant_code=plant_code
+        )
+        for machine in focas_machines:
+            delta = focas_deltas.get(machine, 0)
+            ct = focas_ct.get(machine, 0)
+            if delta > 0 or ct > 0:
+                result[machine] = {"part_count": delta, "cycle_time": ct}
+                log_traceability(
+                    f"FOCAS {machine}: parts={delta} ct={ct}s",
+                    plant_code=plant_code,
+                )
+
     return result
 
 

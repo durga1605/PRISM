@@ -10,11 +10,26 @@
   const API = meta.dataset.apiUrl;
   const dateInput = document.getElementById("mb-date");
   const machineSel = document.getElementById("mb-machine");
+  const shiftSel = document.getElementById("mb-shift");
   const searchInput = document.getElementById("mb-search");
   const errorEl = document.getElementById("mb-error");
   const grid = document.getElementById("mb-grid");
   let allMachines = [];
   const charts = {};
+
+  function fillShiftSelect(shiftOptions, selected) {
+    if (!shiftSel || !shiftOptions || !shiftOptions.length) return;
+    const cur = selected != null ? selected : shiftSel.value;
+    shiftSel.innerHTML = "";
+    shiftOptions.forEach(function (s) {
+      const o = document.createElement("option");
+      o.value = s.name;
+      o.textContent = s.label || s.name;
+      if (s.name === cur) o.selected = true;
+      shiftSel.appendChild(o);
+    });
+    if (!shiftSel.value) shiftSel.value = "ALL";
+  }
 
   function fillMachineSelect(options, selected) {
     if (!machineSel) return;
@@ -102,7 +117,7 @@
       chart: {
         type: "pie",
         backgroundColor: "transparent",
-        height: 88,
+        height: 96,
         margin: [0, 0, 0, 0],
         spacing: [0, 0, 0, 0],
       },
@@ -132,7 +147,12 @@
   function cardHtml(m, idx) {
     const wifi = m.connected
       ? '<i class="fas fa-wifi mb-wifi"></i>'
-      : '<i class="fas fa-wifi mb-wifi mb-wifi--off"></i>';
+      : '<span class="mb-offline-meta">' +
+        '<i class="fas fa-wifi mb-wifi mb-wifi--off"></i>' +
+        (m.last_seen && m.last_seen !== "—"
+          ? '<span class="mb-offline-ts">' + m.last_seen + "</span>"
+          : "") +
+        "</span>";
 
     const interlockBadge =
       m.status === "Interlock" && m.interlock_duration
@@ -162,44 +182,40 @@
       '<div class="mb-card-body">' +
       '<div class="mb-rows">' +
       '<div class="mb-row"><i class="fas fa-user"></i><span>' +
-      (m.operator_id || "—") +
+      (m.operator_line || "—") +
       "</span></div>" +
-      '<div class="mb-row"><i class="fas fa-id-badge"></i><span>' +
-      (m.operator_display || "—") +
-      "</span></div>" +
-      '<div class="mb-row"><i class="fas fa-cube"></i><span>' +
+      '<div class="mb-row"><i class="fas fa-list"></i><span>' +
       partHtml +
       "</span></div>" +
       '<div class="mb-row"><i class="fas fa-cog"></i><span>WO - ' +
       (m.work_order || "—") +
       "</span></div>" +
-      '<div class="mb-row"><i class="fas fa-layer-group"></i><span>' +
-      qtyLine(m.total_qty, m.total_target, "Production Count") +
+      '<div class="mb-row"><i class="fas fa-chart-bar"></i><span>' +
+      qtyLine(m.total_qty, m.total_target, "Total Quantity") +
       "</span></div>" +
-      '<div class="mb-row"><i class="fas fa-bolt"></i><span>' +
-      (Number(m.stroke_count) || 0) +
-      " - Stroke Count" +
-      "</span></div>" +
-      '<div class="mb-row"><i class="fas fa-tachometer-alt"></i><span>' +
+      '<div class="mb-row"><i class="fas fa-truck"></i><span>' +
       qtyLine(m.shift_qty, m.shift_target, "Shift Quantity") +
       "</span></div>" +
       '<div class="mb-row"><i class="fas fa-clock"></i><span>' +
       (m.work_duration || "—") +
       " - Work Duration" +
       "</span></div>" +
-      '<div class="mb-row mb-row--run"><i class="fas fa-play-circle"></i><span>Running Status - ' +
+      '<div class="mb-row mb-row--run"><span class="mb-dot mb-dot--run"></span><span>Running Status - ' +
       (m.running || "00:00") +
       "</span></div>" +
-      '<div class="mb-row mb-row--idle"><i class="fas fa-pause-circle"></i><span>Idle Status - ' +
+      '<div class="mb-row mb-row--idle"><span class="mb-dot mb-dot--idle"></span><span>Idle Status - ' +
       (m.idle || "00:00") +
       "</span></div>" +
-      '<div class="mb-row mb-row--down"><i class="fas fa-lightbulb"></i><span>Downtime Status - ' +
+      '<div class="mb-row mb-row--down"><span class="mb-dot mb-dot--down"></span><span>Downtime Status - ' +
       (m.downtime || "00:00") +
       "</span></div>" +
       "</div>" +
+      '<div class="mb-chart-wrap">' +
       '<div class="mb-donut" id="' +
       donutId +
       '"></div>' +
+      '<button type="button" class="mb-menu" aria-label="Menu"><i class="fas fa-bars"></i></button>' +
+      "</div>" +
       "</div></article>"
     );
   }
@@ -234,6 +250,7 @@
 
   function apply(data) {
     document.getElementById("mb-date-label").textContent = data.date || "—";
+    fillShiftSelect(data.shift_options, data.selected_shift);
     fillMachineSelect(
       data.machine_options ||
         (data.machines || []).map(function (m) {
@@ -249,9 +266,11 @@
   function load() {
     const date = dateInput.value || meta.dataset.defaultDate;
     const machine = machineSel && machineSel.value ? machineSel.value : "";
+    const shift = shiftSel && shiftSel.value ? shiftSel.value : "ALL";
     showError("");
     let url = API + "?date=" + encodeURIComponent(date);
     if (machine) url += "&machine=" + encodeURIComponent(machine);
+    url += "&shift=" + encodeURIComponent(shift);
     fetch(url, {
       credentials: "same-origin",
       headers: { Accept: "application/json" },

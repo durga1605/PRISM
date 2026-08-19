@@ -10,6 +10,7 @@
   const API = meta.dataset.apiUrl;
   const fromInput = document.getElementById("rd-from");
   const toInput = document.getElementById("rd-to");
+  const shiftSel = document.getElementById("rd-shift");
   const errorEl = document.getElementById("rd-error");
   const charts = {};
 
@@ -32,6 +33,20 @@
     },
   };
 
+  function fillShiftSelect(shiftOptions, selected) {
+    if (!shiftSel || !shiftOptions || !shiftOptions.length) return;
+    const cur = selected != null ? selected : shiftSel.value;
+    shiftSel.innerHTML = "";
+    shiftOptions.forEach(function (s) {
+      const o = document.createElement("option");
+      o.value = s.name;
+      o.textContent = s.label || s.name;
+      if (s.name === cur) o.selected = true;
+      shiftSel.appendChild(o);
+    });
+    if (!shiftSel.value) shiftSel.value = "ALL";
+  }
+
   function minsToLabel(m) {
     const n = Math.max(0, Math.round(Number(m) || 0));
     const h = Math.floor(n / 60);
@@ -52,6 +67,26 @@
   function setRangeLabels(label) {
     document.querySelectorAll(".rd-range").forEach(function (el) {
       el.textContent = label;
+    });
+  }
+
+  function showChartLoading() {
+    document.querySelectorAll(".rd-chart").forEach(function (el) {
+      el.classList.add("is-loading");
+      if (!el.querySelector(".rd-chart-loading")) {
+        el.insertAdjacentHTML(
+          "beforeend",
+          '<div class="rd-chart-loading" aria-hidden="true"><div class="rd-spinner"></div><span>Loading…</span></div>',
+        );
+      }
+    });
+  }
+
+  function hideChartLoading() {
+    document.querySelectorAll(".rd-chart").forEach(function (el) {
+      el.classList.remove("is-loading");
+      const ld = el.querySelector(".rd-chart-loading");
+      if (ld) ld.remove();
     });
   }
 
@@ -278,6 +313,7 @@
 
   function apply(data) {
     setRangeLabels(data.range_label || "");
+    fillShiftSelect(data.shift_options, data.selected_shift);
     renderProduction(data.production || {});
     renderStrokes(data.strokes_per_day || {});
     renderDowntime(data.downtime_comparison || {});
@@ -288,9 +324,16 @@
   function load() {
     const from = fromInput.value || meta.dataset.defaultFrom;
     const to = toInput.value || meta.dataset.defaultTo;
+    const shift = shiftSel && shiftSel.value ? shiftSel.value : "ALL";
     showError("");
+    showChartLoading();
     const qs =
-      "?from=" + encodeURIComponent(from) + "&to=" + encodeURIComponent(to);
+      "?from=" +
+      encodeURIComponent(from) +
+      "&to=" +
+      encodeURIComponent(to) +
+      "&shift=" +
+      encodeURIComponent(shift);
     fetch(API + qs, {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
@@ -305,8 +348,12 @@
         }
         return res.json();
       })
-      .then(apply)
+      .then(function (data) {
+        hideChartLoading();
+        apply(data);
+      })
       .catch(function (err) {
+        hideChartLoading();
         showError(err.message || "Load failed");
       });
   }
@@ -314,5 +361,6 @@
   document.getElementById("rd-refresh").addEventListener("click", load);
   fromInput.addEventListener("change", load);
   toInput.addEventListener("change", load);
+  if (shiftSel) shiftSel.addEventListener("change", load);
   load();
 })();

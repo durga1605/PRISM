@@ -265,6 +265,7 @@ def _rows_production_single_day(col, f: dict) -> tuple[list[str], list[list]]:
     rows: list[list] = []
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
         key = doc.get("_id") or {}
+        planned = wu.num(doc.get("planned"))
         prod = wu.num(doc.get("production"))
         verified = wu.num(doc.get("verified"))
         rows.append(
@@ -274,12 +275,12 @@ def _rows_production_single_day(col, f: dict) -> tuple[list[str], list[list]]:
                 key.get("machine") or "-",
                 key.get("work") or "-",
                 _emp_display(key.get("employee")),
-                int(wu.num(doc.get("planned"))),
+                int(planned),
                 int(prod),
                 wu.dash_or_num(doc.get("rejected")),
                 wu.dash_or_num(doc.get("reworked")),
                 int(verified),
-                int(prod - verified),
+                int(planned - prod),
             ]
         )
     return headers, rows
@@ -1364,7 +1365,9 @@ def _build_production_chart(col, f: dict) -> dict[str, Any]:
             chart["message"] = "Select a machine to view SPM chart"
             return chart
 
-        day = wu.parse_date(f["from_date"]) or wu.production_day()
+        day = wu.parse_date(f["from_date"]) or wu.production_day(
+            plant_code=f.get("plant_code", "")
+        )
         try:
             fh, fm = map(int, f.get("from_time", "00:00").split(":")[:2])
             th, tm = map(int, f.get("to_time", "23:59").split(":")[:2])
@@ -1503,7 +1506,7 @@ def press_reports_page(request):
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    today = wu.production_day().strftime("%Y-%m-%d")
+    today = wu.production_day(plant_code=plant_code).strftime("%Y-%m-%d")
     return render(
         request,
         "pressmachine/reports.html",

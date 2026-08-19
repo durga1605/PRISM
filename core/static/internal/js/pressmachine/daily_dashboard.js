@@ -10,10 +10,25 @@
   const API = meta.dataset.apiUrl;
   const dateInput = document.getElementById("dd-date");
   const machineSel = document.getElementById("dd-machine");
+  const shiftSel = document.getElementById("dd-shift");
   const errorEl = document.getElementById("dd-error");
   const charts = {};
 
   let cachedMachineOptions = [];
+
+  function fillShiftSelect(shiftOptions, selected) {
+    if (!shiftSel || !shiftOptions || !shiftOptions.length) return;
+    const cur = selected != null ? selected : shiftSel.value;
+    shiftSel.innerHTML = "";
+    shiftOptions.forEach(function (s) {
+      const o = document.createElement("option");
+      o.value = s.name;
+      o.textContent = s.label || s.name;
+      if (s.name === cur) o.selected = true;
+      shiftSel.appendChild(o);
+    });
+    if (!shiftSel.value) shiftSel.value = "ALL";
+  }
 
   function fillMachineSelect(options, selected) {
     if (!machineSel) return;
@@ -73,6 +88,26 @@
   function setDateLabels(displayDate) {
     document.querySelectorAll(".dd-date-label").forEach(function (el) {
       el.textContent = displayDate;
+    });
+  }
+
+  function showChartLoading() {
+    document.querySelectorAll(".dd-chart").forEach(function (el) {
+      el.classList.add("is-loading");
+      if (!el.querySelector(".dd-chart-loading")) {
+        el.insertAdjacentHTML(
+          "beforeend",
+          '<div class="dd-chart-loading" aria-hidden="true"><div class="dd-spinner"></div><span>Loading…</span></div>',
+        );
+      }
+    });
+  }
+
+  function hideChartLoading() {
+    document.querySelectorAll(".dd-chart").forEach(function (el) {
+      el.classList.remove("is-loading");
+      const ld = el.querySelector(".dd-chart-loading");
+      if (ld) ld.remove();
     });
   }
 
@@ -542,6 +577,7 @@
 
   function apply(data) {
     setDateLabels(data.date || meta.dataset.displayDate);
+    fillShiftSelect(data.shift_options, data.selected_shift);
     const machineOpts =
       (data.machine_options && data.machine_options.length
         ? data.machine_options
@@ -565,9 +601,12 @@
   function load() {
     const date = dateInput.value || meta.dataset.defaultDate;
     const machine = machineSel && machineSel.value ? machineSel.value : "";
+    const shift = shiftSel && shiftSel.value ? shiftSel.value : "ALL";
     showError("");
+    showChartLoading();
     let url = API + "?date=" + encodeURIComponent(date);
     if (machine) url += "&machine=" + encodeURIComponent(machine);
+    url += "&shift=" + encodeURIComponent(shift);
     fetch(url, {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
@@ -582,8 +621,12 @@
         }
         return res.json();
       })
-      .then(apply)
+      .then(function (data) {
+        hideChartLoading();
+        apply(data);
+      })
       .catch(function (err) {
+        hideChartLoading();
         showError(err.message || "Load failed");
       });
   }
@@ -591,5 +634,6 @@
   document.getElementById("dd-refresh").addEventListener("click", load);
   dateInput.addEventListener("change", load);
   if (machineSel) machineSel.addEventListener("change", load);
+  if (shiftSel) shiftSel.addEventListener("change", load);
   load();
 })();

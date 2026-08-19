@@ -12,16 +12,10 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (
-    WO_COL,
-    naive_bounds,
-    num,
-    production_day,
-    shift_window,
-    to_seconds,
-    wo_time_match,
-    get_shift_options,
-)
+from core.views.pressmachine.wo_utils import (WO_COL, calendar_today,
+                                              get_shift_options, naive_bounds,
+                                              num, shift_window, to_seconds,
+                                              wo_time_match)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DT_COL = "PMS_unplanneddowntime"
@@ -46,13 +40,13 @@ REASON_COLORS = [
 ]
 
 
-def _parse_date(value: str | None) -> date:
+def _parse_date(value: str | None, *, plant_code: str = "") -> date:
     if value:
         try:
             return datetime.strptime(str(value).strip()[:10], "%Y-%m-%d").date()
         except ValueError:
             pass
-    return production_day()
+    return calendar_today()
 
 
 def _fmt_hhmm_hrs(secs: float) -> str:
@@ -254,9 +248,9 @@ def _machine_chart_rows(
 
 
 def _build_payload(
-    db, selected: date, machine: str = "", plant_code: str = ""
+    db, selected: date, machine: str = "", plant_code: str = "", shift: str = "ALL"
 ) -> dict[str, Any]:
-    start, end = shift_window(selected, "ALL", plant_code=plant_code)
+    start, end = shift_window(selected, shift, plant_code=plant_code)
     start_n, end_n = naive_bounds(start, end)
     date_str = selected.strftime("%Y-%m-%d")
     display = selected.strftime("%d-%m-%Y")
@@ -631,7 +625,7 @@ def daily_dashboard_page(request):
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    selected = _parse_date(None)
+    selected = calendar_today()
     return render(
         request,
         "pressmachine/daily_dashboard.html",
@@ -639,6 +633,7 @@ def daily_dashboard_page(request):
             "default_date": selected.strftime("%Y-%m-%d"),
             "display_date": selected.strftime("%d-%m-%Y"),
             "plant_code": plant_code,
+            "shift_options": get_shift_options(plant_code),
         },
     )
 
@@ -651,13 +646,17 @@ def daily_dashboard_api(request):
     if not plant_code:
         return JsonResponse({"error": "Session expired"}, status=401)
 
-    selected = _parse_date(request.GET.get("date"))
+    selected = _parse_date(request.GET.get("date"), plant_code=plant_code)
     machine = _parse_machine(request.GET.get("machine"))
+    shift = (request.GET.get("shift") or "ALL").strip()
     plant_code = (request.session.get("plant_code") or "").strip()
     try:
         db = get_db_connection_machine(plant_code)
-        payload = _build_payload(db, selected, machine, plant_code=plant_code)
+        payload = _build_payload(
+            db, selected, machine, plant_code=plant_code, shift=shift
+        )
         payload["plant_code"] = plant_code
+        payload["selected_shift"] = shift
         payload["shift_options"] = get_shift_options(plant_code)
         return JsonResponse(payload)
     except Exception as exc:

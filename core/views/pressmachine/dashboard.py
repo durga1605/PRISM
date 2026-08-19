@@ -16,9 +16,12 @@ from core.csv_safe import write_csv
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import production_day
+from core.views.pressmachine.wo_utils import (
+    calendar_today,
+    get_shift_options,
+    production_day,
+)
 from core.views.pressmachine.wo_utils import shift_window as _shared_shift_window
-from core.views.pressmachine.wo_utils import get_shift_options
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -122,8 +125,8 @@ def _naive_bounds(start: datetime, end: datetime) -> tuple[datetime, datetime]:
 
 
 def _get_filters(request) -> dict[str, Any]:
-    selected = _parse_date(request.GET.get("date")) or production_day()
     plant_code = (request.session.get("plant_code") or "").strip()
+    selected = _parse_date(request.GET.get("date")) or calendar_today()
     shift = (request.GET.get("shift") or "ALL").strip()
     machine = (request.GET.get("machine") or "").strip()
     process = (request.GET.get("process") or "").strip()
@@ -443,8 +446,10 @@ def _build_dashboard_payload(db, f: dict[str, Any], plant_code: str) -> dict[str
         trend_by_date[dkey] = trend_by_date.get(dkey, 0) + mins
 
     # Also pull multi-day trend when date filter is single day — last 7 days
-    trend_start = (_parse_date(f["date"]) or production_day()) - timedelta(days=6)
-    trend_end = _parse_date(f["date"]) or production_day()
+    trend_start = (
+        _parse_date(f["date"]) or production_day(plant_code=plant_code)
+    ) - timedelta(days=6)
+    trend_end = _parse_date(f["date"]) or production_day(plant_code=plant_code)
     multi_match: dict[str, Any] = {
         "date": {
             "$gte": trend_start.strftime("%Y-%m-%d"),
@@ -690,7 +695,9 @@ def _build_detail_payload(
     stroke_rows = list(db[WO_COL].aggregate(stroke_pipe, allowDiskUse=True))
 
     # Unplanned history for machine (last 14 days)
-    d0 = (_parse_date(f["date"]) or production_day()) - timedelta(days=13)
+    d0 = (_parse_date(f["date"]) or production_day(plant_code=plant_code)) - timedelta(
+        days=13
+    )
     hist_pipe = [
         {
             "$match": {
@@ -779,7 +786,7 @@ def press_machine_dashboard(request):
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    today = production_day().strftime("%Y-%m-%d")
+    today = calendar_today().strftime("%Y-%m-%d")
     return render(
         request,
         "pressmachine/dashboard.html",
@@ -793,7 +800,7 @@ def press_machine_detail(request, machine_id: str):
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    today = production_day().strftime("%Y-%m-%d")
+    today = calendar_today().strftime("%Y-%m-%d")
     return render(
         request,
         "pressmachine/machine_detail.html",

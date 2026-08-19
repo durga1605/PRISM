@@ -455,6 +455,21 @@
       .replace(/"/g, "&quot;");
   }
 
+  function fillShiftSelect(shiftOptions) {
+    if (!shiftOptions || !shiftOptions.length) return;
+    const cur = els.shift.value;
+    els.shift.innerHTML = "";
+    shiftOptions.forEach(function (s) {
+      const o = document.createElement("option");
+      o.value = s.name;
+      o.textContent = s.label || s.name;
+      if (s.name === cur) o.selected = true;
+      els.shift.appendChild(o);
+    });
+    // Restore default "ALL" selection if current value not in new options
+    if (!els.shift.value) els.shift.value = "ALL";
+  }
+
   async function loadFilters() {
     try {
       const p = new URLSearchParams();
@@ -465,6 +480,7 @@
       });
       const data = await res.json();
       if (!data.ok) return;
+      fillShiftSelect(data.shift_options);
       fillSelect(els.machine, data.machines, "All");
       fillSelect(els.process, data.processes, "All");
       fillSelect(els.wo, data.work_orders, "All");
