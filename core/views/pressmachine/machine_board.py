@@ -15,12 +15,14 @@ from core.views.mainviews import mongo_login_required
 from core.views.pressmachine.wo_utils import (
     WO_COL,
     calendar_today,
+    event_matches_dashboard,
     get_shift_options,
-    naive_bounds,
     num,
+    parse_event_ts,
+    production_event_key,
     shift_window,
     to_seconds,
-    wo_time_match,
+    wo_calendar_day_match,
 )
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -139,8 +141,7 @@ def build_payload(
     """Build board JSON: all machines from work_order_entry, with today's WO data merged in."""
     now = datetime.now(IST)
     start, end = shift_window(selected, shift, plant_code=plant_code)
-    start_n, end_n = naive_bounds(start, end)
-    match = wo_time_match(start_n, end_n)
+    match: dict[str, Any] = wo_calendar_day_match(selected)
     if machine:
         match = {
             "$and": [
@@ -174,30 +175,83 @@ def build_payload(
             seen.add(name)
             machine_names.append(name)
 
-    # Step 2 — today's aggregated data keyed by machine_name
+    # Step 2 — today's data: calendar fetch → shift filter → unique event → machine totals
     day_data: dict[str, dict] = {}
-    pipeline = [
-        {"$match": match},
-        {"$sort": {"timestamp": -1, "work_start_time": -1}},
-        {
-            "$group": {
-                "_id": "$machine_name",
-                "doc": {"$first": "$$ROOT"},
-                "stroke_sum": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
-                "prod_sum": {"$sum": {"$ifNull": ["$work_order_count", 0]}},
-                "run_sum": {"$sum": {"$ifNull": ["$running_duration", 0]}},
-                "idle_sum": {"$sum": {"$ifNull": ["$idle_duration", 0]}},
-                "down_sum": {"$sum": {"$ifNull": ["$downtime_duration", 0]}},
-            }
-        },
+    raw_rows = list(
+        db[WO_COL]
+        .find(
+            match,
+            {
+                "machine_id": 1,
+                "machine_name": 1,
+                "operator_id": 1,
+                "operator_name": 1,
+                "employee_name": 1,
+                "work_order": 1,
+                "work_type": 1,
+                "stroke_count": 1,
+                "work_order_count": 1,
+                "planned_qty": 1,
+                "target_qty": 1,
+                "shift_target": 1,
+                "shift_qty": 1,
+                "running_duration": 1,
+                "idle_duration": 1,
+                "downtime_duration": 1,
+                "timestamp": 1,
+                "work_start_time": 1,
+                "work_end_time": 1,
+                "reference_id": 1,
+                "reference": 1,
+            },
+        )
+        .max_time_ms(QUERY_MAX_TIME_MS)
+    )
+    raw_rows = [
+        row
+        for row in raw_rows
+        if event_matches_dashboard(
+            row.get("timestamp") or row.get("work_start_time"),
+            selected,
+            start,
+            end,
+            shift,
+        )
     ]
-    for row in db[WO_COL].aggregate(
-        pipeline, allowDiskUse=True, maxTimeMS=QUERY_MAX_TIME_MS
-    ):
-        name = str(row.get("_id") or "").strip()
+    latest_by_event: dict[Any, dict] = {}
+    for row in raw_rows:
+        key = production_event_key(row)
+        prev = latest_by_event.get(key)
+        ts = parse_event_ts(row.get("timestamp") or row.get("work_start_time"))
+        prev_ts = (
+            parse_event_ts(prev.get("timestamp") or prev.get("work_start_time"))
+            if prev
+            else None
+        )
+        if prev is None or (ts or datetime.min) >= (prev_ts or datetime.min):
+            latest_by_event[key] = row
+
+    for row in latest_by_event.values():
+        name = str(row.get("machine_name") or "").strip()
         if not name:
             continue
-        day_data[name] = row
+        bucket = day_data.setdefault(
+            name,
+            {
+                "doc": row,
+                "stroke_sum": 0,
+                "prod_sum": 0,
+                "run_sum": 0.0,
+                "idle_sum": 0.0,
+                "down_sum": 0.0,
+            },
+        )
+        bucket["doc"] = row
+        bucket["stroke_sum"] += int(num(row.get("stroke_count")))
+        bucket["prod_sum"] += int(num(row.get("work_order_count")))
+        bucket["run_sum"] += to_seconds(row.get("running_duration"))
+        bucket["idle_sum"] += to_seconds(row.get("idle_duration"))
+        bucket["down_sum"] += to_seconds(row.get("downtime_duration"))
         if name not in seen:
             seen.add(name)
             machine_names.append(name)

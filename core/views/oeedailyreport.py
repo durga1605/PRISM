@@ -47,7 +47,7 @@ def _default_yesterday_str():
 
 
 def _normalize_filter_dates(start_date, end_date):
-    """Keep the dates the user picked (including today, 08:00 → now)."""
+    """Keep the dates the user picked (production day labels from shift config)."""
     return start_date, end_date
 
 
@@ -177,7 +177,12 @@ def _combined_daily_results(
     selected_machine,
     request=None,
 ):
-    """Fanuc rows from mtlink_data + live 08:00–08:00 MBD / FOCAS rows."""
+    """
+    Daywise OEE: FANUC from mtlink_data, MBD/FOCAS from Mbd + machine_data.
+
+    Each report date D uses [D shift1 start, D+1 shift1 start) from PMS_shift_config.
+    FOCAS actual count = produced parts (delta of total_part_count), not snapshot.
+    """
     fanuc_machines, live_machines = machines_by_oee_source(db, selected_machine)
     if selected_machine:
         if fanuc_machines:
@@ -289,20 +294,8 @@ def oeedailyreport(request):
                 payload["truncated"] = True
                 payload["max_rows"] = MAX_ROWS
             return JsonResponse(payload)
-    else:
-        query = _date_range_query(start_date, end_date)
 
-    oee_results, truncated = _combined_daily_results(
-        db,
-        machine_report,
-        query,
-        start_date,
-        end_date,
-        plant_code,
-        selected_machine,
-        request=request,
-    )
-
+    # GET — render immediately; table data loads via AJAX after page paint.
     return render(
         request,
         "Report/oeedailyreport.html",

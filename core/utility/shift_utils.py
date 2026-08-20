@@ -1,8 +1,5 @@
 """
 Shift utility — DB-driven shift windows.
-
-All shift timings come from MongoDB (PMS_shift_config).
-No hardcoded times here.
 """
 
 from datetime import datetime
@@ -45,8 +42,29 @@ _DEFAULT_SHIFTS = [
 
 
 def _parse_time(t_str):
-    """'HH:MM' → time object."""
-    h, m = (int(x) for x in str(t_str).strip().split(":"))
+    """Parse shift clock to time. Accepts HH:MM, HH:MM:SS, datetime, and AM/PM."""
+    if isinstance(t_str, datetime):
+        return dtime(t_str.hour, t_str.minute)
+    if isinstance(t_str, dtime):
+        return dtime(t_str.hour, t_str.minute)
+    text = str(t_str or "").strip().upper().replace(".", "")
+    if not text:
+        raise ValueError("empty time")
+    meridian = None
+    if text.endswith("AM") or text.endswith("PM"):
+        meridian = text[-2:]
+        text = text[:-2].strip()
+    parts = [p for p in text.replace("-", ":").split(":") if p != ""]
+    if not parts:
+        raise ValueError(f"Invalid time format: {t_str!r}")
+    h = int(parts[0])
+    m = int(parts[1]) if len(parts) > 1 else 0
+    if meridian == "PM" and h < 12:
+        h += 12
+    if meridian == "AM" and h == 12:
+        h = 0
+    if not (0 <= h <= 23 and 0 <= m <= 59):
+        raise ValueError(f"Time out of range: {t_str!r}")
     return dtime(h, m)
 
 
@@ -70,28 +88,124 @@ def _seed_defaults(db):
             col.insert_one({**s, "created_at": now, "updated_at": now})
 
 
-def get_active_shifts(plant_code):
+def _first_present(doc, keys):
+    for key in keys:
+        value = doc.get(key)
+        if value not in (None, ""):
+            return value
+    return None
+
+
+def _is_shift_active(doc):
+    value = doc.get("is_active", True)
+    if value is False or value == 0:
+        return False
+    if isinstance(value, str) and value.strip().lower() in ("false", "no", "0"):
+        return False
+    return True
+
+
+def _normalize_shift_doc(doc, display_order=1):
+    """Map a PMS_shift_config document to name/start_time/end_time."""
+    if not isinstance(doc, dict):
+        return None
+    name = str(
+        _first_present(doc, ("name", "shift_name", "shiftName", "ShiftName")) or ""
+    ).strip()
+    start_raw = _first_present(
+        doc, ("start_time", "startTime", "StartTime", "start", "from")
+    )
+    end_raw = _first_present(doc, ("end_time", "endTime", "EndTime", "end", "to"))
+    if not name or start_raw is None or end_raw is None:
+        return None
+    try:
+        start_time = _parse_time(start_raw).strftime("%H:%M")
+        end_time = _parse_time(end_raw).strftime("%H:%M")
+    except (TypeError, ValueError):
+        return None
+    order = doc.get("display_order", display_order)
+    try:
+        order = int(order)
+    except (TypeError, ValueError):
+        order = display_order
+    return {
+        "name": name,
+        "start_time": start_time,
+        "end_time": end_time,
+        "shift_type": doc.get("shift_type") or "Working Shift",
+        "display_order": order,
+        "is_active": _is_shift_active(doc),
+    }
+
+
+def _expand_shift_docs(raw_docs):
+    """Flatten one-doc-per-shift and wrapper docs that contain a shifts array."""
+    expanded = []
+    for doc in raw_docs or []:
+        nested = doc.get("shifts") if isinstance(doc, dict) else None
+        if isinstance(nested, list) and nested:
+            expanded.extend(nested)
+        else:
+            expanded.append(doc)
+    out = []
+    for idx, doc in enumerate(expanded, start=1):
+        normalized = _normalize_shift_doc(doc, display_order=idx)
+        if normalized:
+            out.append(normalized)
+    out.sort(key=lambda item: (item.get("display_order") or 0, item.get("name") or ""))
+    return out
+
+
+def _load_shift_docs(db):
+    """Same documents Settings → Shift uses (PMS_shift_config)."""
+    _seed_defaults(db)
+    return list(db[SHIFT_COLLECTION].find({}, {"_id": 0}).sort("display_order", 1))
+
+
+def get_active_shifts(plant_code, db=None):
     """
     Return list of active shift dicts sorted by display_order.
     Each dict: name, start_time, end_time, shift_type, display_order, is_active.
     """
-    db = get_db_connection_machine(plant_code)
-    _seed_defaults(db)
-    col = db[SHIFT_COLLECTION]
-    docs = list(
-        col.find({"is_active": {"$ne": False}}, {"_id": 0}).sort("display_order", 1)
-    )
-    if not docs:
-        docs = list(col.find({}, {"_id": 0}).sort("display_order", 1))
-    return docs
+    if db is None:
+        db = get_db_connection_machine(plant_code)
+    docs = _expand_shift_docs(_load_shift_docs(db))
+    active = [doc for doc in docs if doc.get("is_active", True)]
+    return active or docs
 
 
-def get_all_shifts(plant_code):
+def _format_shift_clock(t_str):
+    """Match Settings → Shift display: '08:00 AM', '16:40 PM'."""
+    try:
+        parsed = _parse_time(t_str)
+    except (TypeError, ValueError):
+        return str(t_str or "").strip()
+    suffix = "AM" if parsed.hour < 12 else "PM"
+    return f"{parsed.strftime('%H:%M')} {suffix}"
+
+
+def get_shift_dropdown_options(plant_code, db=None):
+    """
+    Plant-specific shift dropdown: [(name, 'Name (start – end)'), ...].
+
+    Names and times come from PMS_shift_config for this plant.
+    """
+    options = []
+    for shift in get_active_shifts(plant_code, db=db):
+        name = str(shift.get("name") or "").strip()
+        if not name:
+            continue
+        start_label = _format_shift_clock(shift.get("start_time"))
+        end_label = _format_shift_clock(shift.get("end_time"))
+        options.append((name, f"{name} ({start_label} – {end_label})"))
+    return options
+
+
+def get_all_shifts(plant_code, db=None):
     """Return all shifts (including inactive) sorted by display_order."""
-    db = get_db_connection_machine(plant_code)
-    _seed_defaults(db)
-    col = db[SHIFT_COLLECTION]
-    return list(col.find({}, {"_id": 0}).sort("display_order", 1))
+    if db is None:
+        db = get_db_connection_machine(plant_code)
+    return _expand_shift_docs(_load_shift_docs(db))
 
 
 def _shift1_start_time(plant_code):
@@ -150,32 +264,59 @@ def get_business_day(dt_ist, plant_code):
     return cal_day
 
 
-def get_shift_windows_for_business_day(business_day, plant_code):
+def _shift_window_on_report_date(shift, report_d, shift1_start):
     """
-    Return list of (name, start_ist, end_ist) for each shift within business day D.
+    IST window for one configured shift on report calendar date report_d.
 
-    Shifts are sequential within the 24h daily window; durations come from DB config.
+    Uses start_time / end_time from PMS_shift_config (same clocks as the dropdown).
     """
+    start_t = _parse_time(shift["start_time"])
+    end_t = _parse_time(shift["end_time"])
+    if start_t < shift1_start:
+        start_dt = datetime.combine(report_d + timedelta(days=1), start_t, tzinfo=IST)
+    else:
+        start_dt = datetime.combine(report_d, start_t, tzinfo=IST)
+    if end_t <= start_t:
+        end_dt = datetime.combine(
+            start_dt.date() + timedelta(days=1), end_t, tzinfo=IST
+        )
+    else:
+        end_dt = datetime.combine(start_dt.date(), end_t, tzinfo=IST)
+    return start_dt, end_dt
+
+
+def _build_report_shift_windows(report_d, plant_code, db=None):
+    """Shift windows for report calendar date using PMS_shift_config clock times."""
     shifts = []
     if plant_code:
         try:
-            shifts = get_active_shifts(plant_code)
+            shifts = get_active_shifts(plant_code, db=db)
         except Exception:
             shifts = []
     if not shifts:
-        start, end, _ = get_daily_window(business_day, plant_code)
+        start, end, _ = get_daily_window(report_d + timedelta(days=1), plant_code)
         return [("Shift 1", start, end)]
 
+    shift1_start = _parse_time(shifts[0]["start_time"])
     windows = []
-    current_start = get_daily_window(business_day, plant_code)[0]
     for shift in shifts:
-        start_t = _parse_time(shift["start_time"])
-        end_t = _parse_time(shift["end_time"])
-        duration = _duration_minutes(start_t, end_t)
-        end_dt = current_start + timedelta(minutes=duration)
-        windows.append((shift["name"], current_start, end_dt))
-        current_start = end_dt
+        name = str(shift.get("name") or "").strip()
+        if not name:
+            continue
+        start_dt, end_dt = _shift_window_on_report_date(shift, report_d, shift1_start)
+        windows.append((name, start_dt, end_dt))
     return windows
+
+
+def get_shift_windows_for_business_day(business_day, plant_code, db=None):
+    """
+    Return list of (name, start_ist, end_ist) for each shift within business day D.
+
+    Business day D covers [shift1 start on D-1, shift1 start on D).
+    Windows use configured clock times from PMS_shift_config.
+    """
+    report_d = business_day - timedelta(days=1)
+    return _build_report_shift_windows(report_d, plant_code, db=db)
 
 
 def get_shift_windows_for_day(business_day, plant_code):
@@ -256,7 +397,7 @@ def get_report_day_window(report_date, plant_code):
     return get_daily_window(report_d + timedelta(days=1), plant_code)
 
 
-def get_shift_windows_for_report_date(report_date, plant_code):
-    """Shift windows for report calendar date D (same 24h window as get_report_day_window)."""
+def get_shift_windows_for_report_date(report_date, plant_code, db=None):
+    """Shift windows for report calendar date D (same clocks as get_shift_dropdown_options)."""
     report_d = _coerce_report_date(report_date)
-    return get_shift_windows_for_business_day(report_d + timedelta(days=1), plant_code)
+    return _build_report_shift_windows(report_d, plant_code, db=db)

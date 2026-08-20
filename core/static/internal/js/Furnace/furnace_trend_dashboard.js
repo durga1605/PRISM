@@ -1,7 +1,7 @@
 document.addEventListener("DOMContentLoaded", function () {
-  const REFRESH_MS = 10000;
+  const REFRESH_MS = 30000;
   const IST_OFFSET_MIN = -330;
-  const FETCH_TIMEOUT_MS = 45000;
+  const FETCH_TIMEOUT_MS = 90000;
 
   const meta = document.getElementById("furnace-trend-meta");
   const API_URL = meta?.dataset.apiUrl || "/furnace/trend-dashboard/data/";
@@ -64,10 +64,7 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function skeletonHTML() {
-    const bars = Array.from(
-      { length: 10 },
-      (_, i) => `<span style="--i:${i}"></span>`,
-    ).join("");
+    const bars = Array.from({ length: 10 }, () => "<span></span>").join("");
     return `
       <div class="chart-skeleton">
         <div class="chart-skeleton-bars">${bars}</div>
@@ -87,8 +84,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     $form?.addEventListener("submit", (e) => {
       e.preventDefault();
-      ensureChartShells(true);
-      fetchData({ showLoading: false });
+      requestTrendData(true);
     });
 
     ["plant", "machine", "date", "time_from", "time_to"].forEach((id) => {
@@ -97,8 +93,7 @@ document.addEventListener("DOMContentLoaded", function () {
           clearInterval(refreshTimer);
           refreshTimer = null;
         }
-        ensureChartShells(true);
-        fetchData({ showLoading: false });
+        requestTrendData(true);
       });
     });
 
@@ -108,15 +103,14 @@ document.addEventListener("DOMContentLoaded", function () {
         clearInterval(refreshTimer);
         refreshTimer = null;
       }
-      ensureChartShells(true);
-      fetchData({ showLoading: false });
+      requestTrendData(true);
     });
 
     $autoRefresh?.addEventListener("change", setupAutoRefresh);
     initChartExpandModal();
     startClock();
     ensureChartShells(true);
-    fetchData({ showLoading: false });
+    requestTrendData(true);
   }
 
   function nowTimeIst() {
@@ -126,6 +120,33 @@ document.addEventListener("DOMContentLoaded", function () {
       hour: "2-digit",
       minute: "2-digit",
     });
+  }
+
+  async function parseJsonResponse(response) {
+    const text = await response.text();
+    if (!text) {
+      return {};
+    }
+
+    const trimmed = text.trimStart();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        return JSON.parse(text);
+      } catch (_error) {
+        throw new Error("Invalid JSON response from server.");
+      }
+    }
+
+    if (trimmed.startsWith("<")) {
+      if (response.status === 401 || response.redirected) {
+        throw new Error("Session expired. Please sign in again.");
+      }
+      throw new Error(
+        `Server error (${response.status}). Try a shorter time range or check server logs.`,
+      );
+    }
+
+    throw new Error(`Unexpected response (${response.status}).`);
   }
 
   function applyShiftTimes() {
@@ -149,6 +170,19 @@ document.addEventListener("DOMContentLoaded", function () {
         toEl.value = times.to;
       }
     }
+  }
+
+  function requestTrendData(isFilterChange = false) {
+    if (isFilterChange) {
+      lastPayload = null;
+      ensureChartShells(true);
+      fetchData({ background: false });
+      return;
+    }
+    if (!lastPayload) {
+      ensureChartShells(true);
+    }
+    fetchData({ background: !!lastPayload });
   }
 
   function setupAutoRefresh() {
@@ -255,20 +289,23 @@ document.addEventListener("DOMContentLoaded", function () {
         credentials: "same-origin",
         signal: controller.signal,
         cache: "no-store",
+        headers: { "X-Requested-With": "XMLHttpRequest" },
       });
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
 
       if (seq !== dataSeq) return;
 
       if (!response.ok || data.error) {
         if (!background) {
           showError(data.error || "Unable to load trend data");
-          CHART_LAYOUT.forEach((cfg) => {
-            const el = document.getElementById(`chart-${cfg.key}`);
-            if (el && el.querySelector(".chart-skeleton")) {
-              el.innerHTML = '<p class="chart-empty">No data</p>';
-            }
-          });
+          if (!lastPayload) {
+            CHART_LAYOUT.forEach((cfg) => {
+              const el = document.getElementById(`chart-${cfg.key}`);
+              if (el && el.querySelector(".chart-skeleton")) {
+                el.innerHTML = '<p class="chart-empty">No data</p>';
+              }
+            });
+          }
         }
         return;
       }
@@ -299,12 +336,14 @@ document.addEventListener("DOMContentLoaded", function () {
       if (seq !== dataSeq) return;
       if (!background) {
         showError(err.message || "Network error");
-        CHART_LAYOUT.forEach((cfg) => {
-          const el = document.getElementById(`chart-${cfg.key}`);
-          if (el && el.querySelector(".chart-skeleton")) {
-            el.innerHTML = '<p class="chart-empty">No data</p>';
-          }
-        });
+        if (!lastPayload) {
+          CHART_LAYOUT.forEach((cfg) => {
+            const el = document.getElementById(`chart-${cfg.key}`);
+            if (el && el.querySelector(".chart-skeleton")) {
+              el.innerHTML = '<p class="chart-empty">No data</p>';
+            }
+          });
+        }
       }
     } finally {
       clearTimeout(timeoutId);
@@ -379,6 +418,7 @@ document.addEventListener("DOMContentLoaded", function () {
       title: { text: null },
       credits: { enabled: false },
       exporting: { enabled: false },
+      accessibility: { enabled: true },
       time: { timezoneOffset: IST_OFFSET_MIN },
       legend: {
         enabled: true,
@@ -572,8 +612,9 @@ document.addEventListener("DOMContentLoaded", function () {
       const response = await fetch(`${API_URL}?${queryParams()}`, {
         credentials: "same-origin",
         cache: "no-store",
+        headers: { "X-Requested-With": "XMLHttpRequest" },
       });
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
       if (pendingModalKey !== chartKey) return;
       if (response.ok && !data.error) {
         lastPayload = data;

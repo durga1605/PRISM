@@ -1,0 +1,140 @@
+/* Self-contained 500 page — keep independent of Hope UI so CSP / missing assets still look OK */
+
+.error-500-page {
+  min-height: 100vh;
+  margin: 0;
+  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+  background: radial-gradient(circle at center, #3b82f6 0%, #1e3a8a 55%, #0f172a 100%);
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1rem;
+  box-sizing: border-box;
+}
+
+.error-500-shell {
+  width: 100%;
+  max-width: 760px;
+}
+
+.error-500-hero {
+  text-align: center;
+  color: #fff;
+  margin-bottom: 1.25rem;
+}
+
+.error-500-code {
+  display: inline-block;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  padding: 0.35rem 0.85rem;
+  margin-bottom: 0.85rem;
+}
+
+.error-500-hero h1 {
+  margin: 0 0 0.5rem;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 700;
+}
+
+.error-500-hero p {
+  margin: 0;
+  opacity: 0.92;
+  line-height: 1.45;
+}
+
+.error-500-card {
+  background: #fff;
+  border-radius: 14px;
+  padding: 1.35rem 1.5rem;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.28);
+  text-align: left;
+}
+
+.error-500-card h2 {
+  margin: 0 0 1rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #b91c1c;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.error-500-row+.error-500-row {
+  margin-top: 0.9rem;
+}
+
+.error-500-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.25rem;
+}
+
+.error-500-value {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  word-break: break-word;
+  color: #0f172a;
+}
+
+.error-500-value.is-exception {
+  color: #991b1b;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.error-500-lost {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+}
+
+.error-500-value.is-lost {
+  color: #991b1b;
+  font-weight: 700;
+  font-size: 1.02rem;
+  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+}
+
+.error-500-card-simple {
+  text-align: center;
+}
+
+.error-500-simple-text {
+  margin: 0;
+  color: #334155;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.error-500-actions {
+  margin-top: 1.25rem;
+  text-align: center;
+}
+
+.error-500-home {
+  display: inline-block;
+  background: #fff;
+  color: #1d4ed8;
+  text-decoration: none;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: 0.7rem 1.25rem;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.2);
+}
+
+.error-500-home:hover {
+  background: #eff6ff;
+}

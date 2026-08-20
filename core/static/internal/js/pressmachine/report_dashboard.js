@@ -10,9 +10,11 @@
   const API = meta.dataset.apiUrl;
   const fromInput = document.getElementById("rd-from");
   const toInput = document.getElementById("rd-to");
+  const machineSel = document.getElementById("rd-machine");
   const shiftSel = document.getElementById("rd-shift");
   const errorEl = document.getElementById("rd-error");
   const charts = {};
+  let cachedMachineOptions = [];
 
   const HC = {
     chart: { backgroundColor: "transparent", style: { fontFamily: "inherit" } },
@@ -45,6 +47,25 @@
       shiftSel.appendChild(o);
     });
     if (!shiftSel.value) shiftSel.value = "ALL";
+  }
+
+  function fillMachineSelect(options, selected) {
+    if (!machineSel) return;
+    const incoming = (options || []).filter(Boolean);
+    if (incoming.length >= cachedMachineOptions.length) {
+      cachedMachineOptions = incoming;
+    }
+    const list = cachedMachineOptions.length ? cachedMachineOptions : incoming;
+    const cur =
+      selected != null && selected !== undefined ? selected : machineSel.value;
+    machineSel.innerHTML = '<option value="">All</option>';
+    list.forEach(function (v) {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = v;
+      if (v === cur) o.selected = true;
+      machineSel.appendChild(o);
+    });
   }
 
   function minsToLabel(m) {
@@ -314,6 +335,7 @@
   function apply(data) {
     setRangeLabels(data.range_label || "");
     fillShiftSelect(data.shift_options, data.selected_shift);
+    fillMachineSelect(data.machine_options, data.selected_machine);
     renderProduction(data.production || {});
     renderStrokes(data.strokes_per_day || {});
     renderDowntime(data.downtime_comparison || {});
@@ -325,6 +347,7 @@
     const from = fromInput.value || meta.dataset.defaultFrom;
     const to = toInput.value || meta.dataset.defaultTo;
     const shift = shiftSel && shiftSel.value ? shiftSel.value : "ALL";
+    const machine = machineSel && machineSel.value ? machineSel.value : "";
     showError("");
     showChartLoading();
     const qs =
@@ -333,7 +356,9 @@
       "&to=" +
       encodeURIComponent(to) +
       "&shift=" +
-      encodeURIComponent(shift);
+      encodeURIComponent(shift) +
+      "&machine=" +
+      encodeURIComponent(machine);
     fetch(API + qs, {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
@@ -362,5 +387,6 @@
   fromInput.addEventListener("change", load);
   toInput.addEventListener("change", load);
   if (shiftSel) shiftSel.addEventListener("change", load);
+  if (machineSel) machineSel.addEventListener("change", load);
   load();
 })();

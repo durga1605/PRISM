@@ -64,6 +64,20 @@ function setDefaultDates() {
   }
 }
 
+function updateShiftDropdown(shifts, selectedShift) {
+  const select = $("#shift-select");
+  const keep = selectedShift || select.val() || "";
+  select.find("option:not(:first)").remove();
+  (shifts || []).forEach(function (item) {
+    select.append(
+      $("<option></option>").attr("value", item.id).text(item.label),
+    );
+  });
+  if (keep && select.find(`option[value="${keep}"]`).length) {
+    select.val(keep);
+  }
+}
+
 function showTruncationWarning(truncated, maxRows) {
   const existing = document.getElementById("oee-shift-truncation-warning");
   if (!truncated) {
@@ -124,7 +138,7 @@ $(document).ready(function () {
     }
   }
 
-    // Tabulator v6 init can be async; avoid setData before `tableBuilt`.
+  // Tabulator v6 init can be async; avoid setData before `tableBuilt`.
   let tableBuilt = false;
   let pendingRows = readInitialData();
 
@@ -165,6 +179,9 @@ $(document).ready(function () {
           return;
         }
         showTruncationWarning(resp.truncated, resp.max_rows);
+        if (resp.all_shifts) {
+          updateShiftDropdown(resp.all_shifts, $("#shift-select").val());
+        }
         renderRowsSafe(resp.oee_results);
       },
       complete: function () {
@@ -179,6 +196,8 @@ $(document).ready(function () {
       },
     });
   });
+
+  $("#filterBtn").trigger("click");
 
   $("#clearBtn").click(function () {
     $("#filterForm")[0].reset();

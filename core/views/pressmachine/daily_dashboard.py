@@ -12,10 +12,17 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (WO_COL, calendar_today,
-                                              get_shift_options, naive_bounds,
-                                              num, shift_window, to_seconds,
-                                              wo_time_match)
+from core.views.pressmachine.wo_utils import (
+    WO_COL,
+    calendar_today,
+    event_matches_dashboard,
+    get_shift_options,
+    num,
+    production_event_key,
+    shift_window,
+    to_seconds,
+    wo_calendar_day_match,
+)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DT_COL = "PMS_unplanneddowntime"
@@ -202,6 +209,31 @@ def _build_hourly_stroke_buckets(
     return categories, values
 
 
+def _event_ts(row: dict[str, Any]) -> datetime:
+    ts = row.get("timestamp") or row.get("work_start_time")
+    if isinstance(ts, datetime):
+        if ts.tzinfo is None:
+            return ts.replace(tzinfo=IST)
+        return ts.astimezone(IST)
+    return datetime.min.replace(tzinfo=IST)
+
+
+def _latest_production_events(wo_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep one document per production event (reference_id/reference, else _id).
+
+    MES may write several snapshots for the same event; qty/strokes on each
+    snapshot are the event totals, so summing snapshots would over-count.
+    Distinct work orders keep distinct reference ids and are all retained.
+    """
+    latest: dict[Any, dict[str, Any]] = {}
+    for row in wo_rows:
+        key = production_event_key(row)
+        prev = latest.get(key)
+        if prev is None or _event_ts(row) >= _event_ts(prev):
+            latest[key] = row
+    return list(latest.values())
+
+
 def _machine_chart_rows(
     registry: list[dict[str, Any]], by_machine: dict[str, dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -251,10 +283,10 @@ def _build_payload(
     db, selected: date, machine: str = "", plant_code: str = "", shift: str = "ALL"
 ) -> dict[str, Any]:
     start, end = shift_window(selected, shift, plant_code=plant_code)
-    start_n, end_n = naive_bounds(start, end)
     date_str = selected.strftime("%Y-%m-%d")
     display = selected.strftime("%d-%m-%Y")
-    match = wo_time_match(start_n, end_n)
+    # Wide calendar-day fetch (UTC/IST/string-safe), then filter to shift window in Python.
+    match: dict[str, Any] = wo_calendar_day_match(selected)
 
     registry = _load_machine_registry(db)
     machine_options = [item["label"] for item in registry]
@@ -290,10 +322,26 @@ def _build_payload(
                 "unplanned_downtime": 1,
                 "timestamp": 1,
                 "work_start_time": 1,
+                "reference_id": 1,
+                "reference": 1,
+                "flag": 1,
             },
         )
         .max_time_ms(QUERY_MAX_TIME_MS)
     )
+    # Keep all active-ish rows; Annur and other plants use inconsistent flag values.
+    wo_rows = [
+        row
+        for row in wo_rows
+        if event_matches_dashboard(
+            row.get("timestamp") or row.get("work_start_time"),
+            selected,
+            start,
+            end,
+            shift,
+        )
+    ]
+    wo_rows = _latest_production_events(wo_rows)
 
     by_machine: dict[str, dict[str, Any]] = {}
     total_run = 0.0
@@ -411,13 +459,11 @@ def _build_payload(
             dt_by_employee[emp][reason] += mins
             total_unplanned_mins += mins
 
-    # Prefer PMS unplanned minutes for machine down; fallback WO seconds
-    if total_unplanned_mins > 0:
-        for m in machine_rows:
-            m["down"] = dt_by_machine.get(m["key"], 0.0) * 60.0
-        total_down = total_unplanned_mins * 60.0
-    elif total_down > 0:
-        total_unplanned_mins = total_down / 60.0
+    # PMS unplanned is day-level (no shift) — use it for downtime charts/KPIs only.
+    # Do not replace WO run/idle/down used by the single-machine donut.
+    kpi_down_secs = (
+        total_unplanned_mins * 60.0 if total_unplanned_mins > 0 else total_down
+    )
 
     machine_items = machine_rows
     machine_cats = [m["label"] for m in machine_items]
@@ -439,17 +485,22 @@ def _build_payload(
     total_run_min = total_run / 60.0 if total_run > 0 else 0.0
     spm_avg = round(stroke_total / total_run_min, 2) if total_run_min > 0 else 0.0
 
-    # Single-machine performance: machine with most activity, else first registered
-    ranked = sorted(
-        machine_items,
-        key=lambda x: (-(x["run"] + x["idle"] + x["down"]), -x["strokes"]),
-    )
-    top = ranked[0] if ranked else None
+    top = None
+    if machine:
+        for item in machine_items:
+            if item["key"] == machine or item["label"] == machine:
+                top = item
+                break
+    if top is None:
+        ranked = sorted(
+            machine_items,
+            key=lambda x: (-(x["run"] + x["idle"] + x["down"]), -x["strokes"]),
+        )
+        top = ranked[0] if ranked else None
     if top:
         run_m = int(round(top["run"] / 60.0))
         idle_m = int(round(top["idle"] / 60.0))
         off_m = int(round(top["down"] / 60.0))
-        # Off time fallback from window remainder not available → use downtime
         perf = {
             "machine": top["label"],
             "run_minutes": run_m,
@@ -537,17 +588,13 @@ def _build_payload(
             "total_machines_detail": {
                 "run_time": _fmt_hhmm_hrs(total_run),
                 "idle_time": _fmt_hhmm_hrs(total_idle),
-                "downtime": _fmt_hhmm_hrs(
-                    total_down if total_down else total_unplanned_mins * 60
-                ),
+                "downtime": _fmt_hhmm_hrs(kpi_down_secs),
             },
             "missed_checkins": len(machines_no_op),
             "no_workorder": len(machines_no_wo),
             "run_time": _fmt_hhmm_hrs(total_run),
             "idle_time": _fmt_hhmm_hrs(total_idle),
-            "downtime": _fmt_hhmm_hrs(
-                total_down if total_down else total_unplanned_mins * 60
-            ),
+            "downtime": _fmt_hhmm_hrs(kpi_down_secs),
         },
         "machine_performance": perf,
         # Production = work_order_count; Strokes = stroke_count (work_order_entry)

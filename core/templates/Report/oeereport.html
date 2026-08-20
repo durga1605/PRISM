@@ -33,7 +33,7 @@
                 <select name="shift" id="shift-select" class="form-control">
                     <option value="">All Shifts</option>
                     {% for shift_id, shift_label in all_shifts %}
-                    <option value="{{ shift_id }}" '{% if shift_id == selected_shift %}' selected{% endif %}>{{ shift_label }}</option>
+                    <option value="{{ shift_id }}" {% if shift_id == selected_shift %}selected{% endif %}>{{ shift_label }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -84,5 +84,5 @@
 
 <div id="oeeshift-meta" data-url-oeereport="{% url 'oeereport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" hidden></div>
 {{ oee_results|json_script:"oee-shift-initial-data" }}
-<script src="{% static 'internal/js/Report/oeereport.js' %}?v=3"></script>
+<script src="{% static 'internal/js/Report/oeereport.js' %}?v=5"></script>
 {% endblock %}

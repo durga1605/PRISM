@@ -1,5 +1,6 @@
 """Package/module `core.views.oeereport`."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from datetime import time as dtime
 from datetime import timedelta, timezone
@@ -10,24 +11,18 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
-from core.oee_report_source import (fetch_fanuc_shift_records,
-                                    fetch_live_shift_records, log_traceability,
-                                    machines_by_oee_source, merge_and_cap)
+from core.oee_report_source import (
+    fetch_fanuc_shift_records,
+    fetch_live_shift_records,
+    log_traceability,
+    machines_by_oee_source,
+    merge_and_cap,
+)
+from core.utility.shift_utils import get_shift_dropdown_options
 
 ist = ZoneInfo("Asia/Kolkata")
 MAX_REPORT_DAYS = 31
 MAX_ROWS = 5000
-
-# Business day D (08:00 IST → next 08:00):
-# Shift 1: D 08:00 AM – D 04:30 PM
-# Shift 2: D 04:30 PM – (D+1) 01:00 AM
-# Shift 3: (D+1) 01:00 AM – (D+1) 08:00 AM
-SHIFT_OPTIONS = [
-    ("Shift 1", "Shift 1 (08:00 AM – 04:30 PM)"),
-    ("Shift 2", "Shift 2 (04:30 PM – 01:00 AM)"),
-    ("Shift 3", "Shift 3 (01:00 AM – 08:00 AM)"),
-]
-SHIFT_IDS = [item[0] for item in SHIFT_OPTIONS]
 
 OEE_PROJECTION = {
     "_id": 0,
@@ -151,8 +146,12 @@ def _combined_shift_results(
     )
     rows = []
     fanuc_count = 0
-    if fanuc_machines:
-        fanuc_rows = fetch_fanuc_shift_records(
+    live_rows = []
+
+    def _fetch_fanuc():
+        if not fanuc_machines:
+            return []
+        return fetch_fanuc_shift_records(
             db,
             fanuc_machines,
             start_date,
@@ -160,17 +159,27 @@ def _combined_shift_results(
             plant_code,
             selected_shift=selected_shift,
         )
-        rows.extend(fanuc_rows)
-        fanuc_count = len(fanuc_rows)
-    live_rows = fetch_live_shift_records(
-        db,
-        live_machines,
-        start_date,
-        end_date,
-        plant_code,
-        selected_shift=selected_shift,
-    )
-    rows.extend(live_rows)
+
+    def _fetch_live():
+        return fetch_live_shift_records(
+            db,
+            live_machines,
+            start_date,
+            end_date,
+            plant_code,
+            selected_shift=selected_shift,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fanuc_future = pool.submit(_fetch_fanuc) if fanuc_machines else None
+        live_future = pool.submit(_fetch_live) if live_machines else None
+        if fanuc_future:
+            fanuc_rows = fanuc_future.result()
+            rows.extend(fanuc_rows)
+            fanuc_count = len(fanuc_rows)
+        if live_future:
+            live_rows = live_future.result()
+            rows.extend(live_rows)
     log_traceability(
         f"OEE Shiftwise Report result: category={category}, data_source={data_source}, "
         f"machine_id={selected_machine}, date_range={start_date} to {end_date}, "
@@ -198,15 +207,23 @@ def oeereport(request):
     truncated = False
     oee_results = []
 
-    all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
-    all_shifts = SHIFT_OPTIONS
+    all_machines = sorted(
+        doc["machine_name"]
+        for doc in db["PMS_machine_info"].find(
+            {"machine_name": {"$exists": True, "$ne": ""}},
+            {"machine_name": 1, "_id": 0},
+        )
+        if doc.get("machine_name")
+    )
+    all_shifts = get_shift_dropdown_options(plant_code, db=db)
+    shift_ids = {item[0] for item in all_shifts}
 
     if request.method == "POST":
         start_date = request.POST.get("start_date") or start_date
         end_date = request.POST.get("end_date") or end_date
         selected_machine = (request.POST.get("machine") or "").strip() or None
         selected_shift = (request.POST.get("shift") or "").strip() or None
-        if selected_shift and selected_shift not in SHIFT_IDS:
+        if selected_shift and selected_shift not in shift_ids:
             selected_shift = None
 
         try:
@@ -216,7 +233,6 @@ def oeereport(request):
                 return JsonResponse({"error": str(exc)}, status=400)
             messages.error(request, str(exc))
             start_date, end_date = _default_range()
-            query = _date_range_query(start_date, end_date)
 
         if selected_machine:
             query["machine"] = selected_machine
@@ -238,26 +254,20 @@ def oeereport(request):
                 )
             except Exception as exc:
                 return JsonResponse({"error": str(exc)}, status=500)
-            payload = {"oee_results": oee_results}
+            payload = {
+                "oee_results": oee_results,
+                "all_shifts": [
+                    {"id": shift_id, "label": shift_label}
+                    for shift_id, shift_label in all_shifts
+                ],
+            }
             if truncated:
                 payload["truncated"] = True
                 payload["max_rows"] = MAX_ROWS
             return JsonResponse(payload)
-    else:
-        query = _date_range_query(start_date, end_date)
 
-    oee_results, truncated = _combined_shift_results(
-        db,
-        machine_report,
-        query,
-        start_date,
-        end_date,
-        plant_code,
-        selected_machine,
-        selected_shift,
-        request=request,
-    )
-
+    # GET request — render the page immediately with an empty table.
+    # Data is fetched only when the user clicks Filter (AJAX POST).
     return render(
         request,
         "Report/oeereport.html",

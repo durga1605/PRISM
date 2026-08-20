@@ -11,6 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from core.mongo_connection import get_db_connection_machine
 from core.nav_module_settings import is_nav_admin
+from core.utility.shift_utils import get_all_shifts
 from core.views.mainviews import mongo_login_required
 
 SHIFT_COLLECTION = "PMS_shift_config"
@@ -117,12 +118,8 @@ def _sanitise(doc):
     return {k: doc[k] for k in _SHIFT_FIELDS if k in doc}
 
 
-def _load_shifts(db):
-    _seed_defaults(db)
-    return [
-        _sanitise(doc)
-        for doc in db[SHIFT_COLLECTION].find({}, {"_id": 0}).sort("display_order", 1)
-    ]
+def _load_shifts(db, plant_code=None):
+    return get_all_shifts(plant_code, db=db)
 
 
 def _validate_shifts(shifts):
@@ -206,7 +203,7 @@ def shift_settings_page(request):
         return redirect_resp
 
     db = get_db_connection_machine(plant_code)
-    shifts = _load_shifts(db)
+    shifts = _load_shifts(db, plant_code)
 
     return render(
         request,
@@ -236,7 +233,7 @@ def shift_settings_list(request):
         return JsonResponse({"error": "No plant selected"}, status=400)
 
     db = get_db_connection_machine(plant_code)
-    shifts = _load_shifts(db)
+    shifts = _load_shifts(db, plant_code)
     return JsonResponse({"shifts": shifts})
 
 

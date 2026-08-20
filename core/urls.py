@@ -14,6 +14,7 @@ from core.views import (
     demandmaster,
     devicestatus,
     downtime,
+    errors,
     finalassembly,
     heattreatment,
     home,
@@ -67,12 +68,6 @@ from core.views.module_settings import (
     module_settings_page,
     module_settings_toggle,
 )
-from core.views.shift_settings import (
-    shift_settings_delete,
-    shift_settings_list,
-    shift_settings_page,
-    shift_settings_save,
-)
 from core.views.pressmachine import (
     combined_dashboard as pressmachine_combined_dashboard,
 )
@@ -88,6 +83,12 @@ from core.views.role_module_settings import (
     role_module_settings_page,
     role_module_settings_toggle,
 )
+from core.views.shift_settings import (
+    shift_settings_delete,
+    shift_settings_list,
+    shift_settings_page,
+    shift_settings_save,
+)
 from core.views.tool_calibration import calibration_views
 from core.views.tool_calibration import dashboard as tool_calib_dashboard
 from core.views.tool_calibration import fixture_master, masters, tool_pages
@@ -100,6 +101,7 @@ Dashboard_OEEproject = [
     path("", mainviews.SignIn, name="signin"),
     path("auth/", mainviews.Authpage, name="auth"),
     path("logout", mainviews.SignOut, name="logout"),
+    path("__error__/500/", errors.preview_server_error, name="preview_server_error"),
     path(
         "project_select/",
         machinedashboard.machine_dashboard_project_select,

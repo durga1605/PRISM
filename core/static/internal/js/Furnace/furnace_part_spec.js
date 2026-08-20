@@ -54,6 +54,52 @@
       .replace(/"/g, "&quot;");
   }
 
+  async function parseJsonResponse(response) {
+    const text = await response.text();
+    if (!text) {
+      return {};
+    }
+
+    const contentType = (
+      response.headers.get("content-type") || ""
+    ).toLowerCase();
+    const looksLikeHtml = text.trimStart().startsWith("<");
+
+    if (looksLikeHtml || !contentType.includes("application/json")) {
+      if (response.status === 401 || response.redirected) {
+        throw new Error("Session expired. Please sign in again.");
+      }
+      if (response.status === 403) {
+        throw new Error("Request blocked. Refresh the page and try again.");
+      }
+      if (response.status === 404) {
+        throw new Error(
+          "API endpoint not found. Restart the server if this page was just added.",
+        );
+      }
+      throw new Error(
+        `Server returned HTML instead of JSON (${response.status}).`,
+      );
+    }
+
+    try {
+      return JSON.parse(text);
+    } catch (_error) {
+      throw new Error("Invalid JSON response from server.");
+    }
+  }
+
+  function fetchHeaders(includeJson = false) {
+    const headers = {
+      "X-Requested-With": "XMLHttpRequest",
+    };
+    if (includeJson) {
+      headers["Content-Type"] = "application/json";
+      headers["X-CSRFToken"] = getCsrfToken();
+    }
+    return headers;
+  }
+
   function renderRows(rows) {
     if (!rows || !rows.length) {
       tableBody.innerHTML =
@@ -103,8 +149,9 @@
     try {
       const response = await fetch(`${LIST_URL}?${params.toString()}`, {
         credentials: "same-origin",
+        headers: fetchHeaders(),
       });
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
       if (!response.ok || data.error) {
         throw new Error(data.error || `Request failed (${response.status})`);
       }
@@ -138,15 +185,11 @@
     try {
       const response = await fetch(SAVE_URL, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRFToken": getCsrfToken(),
-          "X-Requested-With": "XMLHttpRequest",
-        },
+        headers: fetchHeaders(true),
         body: JSON.stringify(payload),
         credentials: "same-origin",
       });
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
       if (!response.ok || data.error) {
         throw new Error(data.error || `Save failed (${response.status})`);
       }
@@ -169,15 +212,11 @@
     try {
       const response = await fetch(DELETE_URL, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRFToken": getCsrfToken(),
-          "X-Requested-With": "XMLHttpRequest",
-        },
+        headers: fetchHeaders(true),
         body: JSON.stringify({ id, plant_code: PLANT_CODE }),
         credentials: "same-origin",
       });
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
       if (!response.ok || data.error) {
         throw new Error(data.error || `Delete failed (${response.status})`);
       }

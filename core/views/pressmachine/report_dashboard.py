@@ -17,7 +17,7 @@ from core.views.pressmachine.wo_utils import (
     calendar_today,
     date_range_bounds,
     get_shift_options,
-    naive_bounds,
+    mongo_field_bounds,
     num,
 )
 
@@ -90,26 +90,88 @@ def _clamp_range(from_date: date, to_date: date) -> tuple[date, date]:
     return from_date, to_date
 
 
-def _wo_time_match(start_n, end_n) -> dict:
-    """Index-friendly window match (timestamp or work_start_time in range)."""
+def _parse_machine(value: str | None) -> str:
+    raw = str(value or "").strip()
+    if raw.lower() in ("", "all", "none", "-"):
+        return ""
+    return raw
+
+
+def _machine_names(db) -> list[str]:
+    """Distinct machine_name values for the filter dropdown."""
+    names: list[str] = []
+    seen: set[str] = set()
+    try:
+        rows = db[WO_COL].aggregate(
+            [
+                {
+                    "$match": {
+                        "machine_name": {
+                            "$exists": True,
+                            "$nin": [None, "", "-", "None"],
+                        }
+                    }
+                },
+                {"$group": {"_id": "$machine_name"}},
+                {"$sort": {"_id": 1}},
+            ],
+            allowDiskUse=True,
+            maxTimeMS=QUERY_MAX_TIME_MS,
+        )
+    except Exception:
+        return []
+    for row in rows:
+        name = str(row.get("_id") or "").strip()
+        if name and name not in seen:
+            seen.add(name)
+            names.append(name)
+    return names
+
+
+def _with_machine(match: dict, machine: str) -> dict:
+    if not machine:
+        return match
     return {
-        "$or": [
-            {"timestamp": {"$gte": start_n, "$lt": end_n}},
-            {"work_start_time": {"$gte": start_n, "$lt": end_n}},
+        "$and": [
+            match,
+            {
+                "$or": [
+                    {"machine_name": machine},
+                    {"machine_id": machine},
+                ]
+            },
         ]
     }
 
 
-def _wo_daily_totals(db, start_n, end_n, plant_code: str) -> list[dict]:
+def _wo_time_match(start, end) -> dict:
+    """Match timestamp/work_start across IST-naive and UTC BSON storage."""
+    return mongo_field_bounds(start, end, "timestamp", "work_start_time")
+
+
+def _wo_daily_totals(db, start, end, plant_code: str, machine: str = "") -> list[dict]:
     """Aggregate production/strokes by business day (single DB pass)."""
     start_mins = _shift1_start_minutes(plant_code)
-    ts = "$ts"
     return _agg(
         db[WO_COL],
         [
-            {"$match": _wo_time_match(start_n, end_n)},
-            {"$addFields": {"ts": {"$ifNull": ["$work_start_time", "$timestamp"]}}},
-            {"$addFields": {"biz_day": _mongo_business_day(ts, start_mins)}},
+            {"$match": _with_machine(_wo_time_match(start, end), machine)},
+            {"$sort": {"timestamp": 1, "work_start_time": 1}},
+            {
+                "$group": {
+                    "_id": {
+                        "$ifNull": [
+                            "$reference_id",
+                            {"$ifNull": ["$reference", "$_id"]},
+                        ]
+                    },
+                    "ts": {"$last": {"$ifNull": ["$work_start_time", "$timestamp"]}},
+                    "work_order_count": {"$last": "$work_order_count"},
+                    "stroke_count": {"$last": "$stroke_count"},
+                    "downtime_duration": {"$last": "$downtime_duration"},
+                }
+            },
+            {"$addFields": {"biz_day": _mongo_business_day("$ts", start_mins)}},
             {
                 "$group": {
                     "_id": "$biz_day",
@@ -123,12 +185,12 @@ def _wo_daily_totals(db, start_n, end_n, plant_code: str) -> list[dict]:
     )
 
 
-def _wo_emp_downtime(db, start_n, end_n) -> list[dict]:
+def _wo_emp_downtime(db, start, end, machine: str = "") -> list[dict]:
     """Fallback employee downtime from work_order_entry when PMS empty."""
     return _agg(
         db[WO_COL],
         [
-            {"$match": _wo_time_match(start_n, end_n)},
+            {"$match": _with_machine(_wo_time_match(start, end), machine)},
             {
                 "$group": {
                     "_id": {
@@ -146,12 +208,26 @@ def _wo_emp_downtime(db, start_n, end_n) -> list[dict]:
     )
 
 
-def _dt_facets(db, from_s: str, to_s: str) -> dict:
+def _dt_facets(db, from_s: str, to_s: str, machine: str = "") -> dict:
     """Single pass over PMS_unplanneddowntime for day/emp/reason rollups."""
+    dt_match: dict[str, Any] = {"date": {"$gte": from_s, "$lte": to_s}}
+    if machine:
+        dt_match = {
+            "$and": [
+                dt_match,
+                {
+                    "$or": [
+                        {"process_name": machine},
+                        {"machine_name": machine},
+                        {"machine_id": machine},
+                    ]
+                },
+            ]
+        }
     rows = _agg(
         db[DT_COL],
         [
-            {"$match": {"date": {"$gte": from_s, "$lte": to_s}}},
+            {"$match": dt_match},
             {
                 "$unwind": {
                     "path": "$unplanned_downtime",
@@ -273,19 +349,23 @@ def _fmt_hhmm_hrs_from_mins(mins: float) -> str:
 
 
 def _build_payload(
-    db, from_date: date, to_date: date, plant_code: str = "", shift: str = "ALL"
+    db,
+    from_date: date,
+    to_date: date,
+    plant_code: str = "",
+    shift: str = "ALL",
+    machine: str = "",
 ) -> dict[str, Any]:
     from_date, to_date = _clamp_range(from_date, to_date)
 
     start, end = date_range_bounds(from_date, to_date, shift, plant_code=plant_code)
-    start_n, end_n = naive_bounds(start, end)
     range_label = f"{from_date.strftime('%d-%m-%Y')} to {to_date.strftime('%d-%m-%Y')}"
 
     from_s = from_date.strftime("%Y-%m-%d")
     to_s = to_date.strftime("%Y-%m-%d")
 
-    wo_daily = _wo_daily_totals(db, start_n, end_n, plant_code)
-    dt_data = _dt_facets(db, from_s, to_s)
+    wo_daily = _wo_daily_totals(db, start, end, plant_code, machine)
+    dt_data = _dt_facets(db, from_s, to_s, machine)
 
     prod_by_day: dict[str, float] = defaultdict(float)
     stroke_by_day: dict[str, float] = defaultdict(float)
@@ -329,7 +409,7 @@ def _build_payload(
             down_by_day[day] = mins
 
     if not emp_by_op:
-        for row in _wo_emp_downtime(db, start_n, end_n):
+        for row in _wo_emp_downtime(db, start, end, machine):
             op = str(row.get("_id") or "Unknown").strip() or "Unknown"
             emp_by_op[op] += num(row.get("secs")) / 60.0
     prod_days = sorted(prod_by_day.keys(), reverse=True)
@@ -434,13 +514,21 @@ def report_dashboard_api(request):
     from_date = _parse_date(request.GET.get("from")) or default_from
     to_date = _parse_date(request.GET.get("to")) or default_to
     shift = (request.GET.get("shift") or "ALL").strip()
+    machine = _parse_machine(request.GET.get("machine"))
     try:
         db = get_db_connection_machine(plant_code)
         payload = _build_payload(
-            db, from_date, to_date, plant_code=plant_code, shift=shift
+            db,
+            from_date,
+            to_date,
+            plant_code=plant_code,
+            shift=shift,
+            machine=machine,
         )
         payload["plant_code"] = plant_code
         payload["selected_shift"] = shift
+        payload["selected_machine"] = machine
+        payload["machine_options"] = _machine_names(db)
         return JsonResponse(payload)
     except Exception as exc:
         return JsonResponse({"error": str(exc)}, status=500)

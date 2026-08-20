@@ -1,6 +1,7 @@
 """Furnace Trend Analysis Dashboard — SQF multi-chart grid for selected furnace."""
 
 import hashlib
+import time as time_mod
 import traceback
 from collections import defaultdict
 from datetime import datetime, time, timedelta, timezone
@@ -20,8 +21,6 @@ from core.views.furnace.dashboard import (
     _canonical_tag_name,
     _doc_chart_ms,
     _downsample_points,
-    _extract_latest_from_scan,
-    _flatten_tag_variants,
     _format_dt,
     _furnace_metric_tag_variants,
     _get_sqf_collection,
@@ -37,24 +36,72 @@ from core.views.furnace.dashboard import (
     _topic_matches_machine,
     get_plant_code,
     get_plant_sqf_options,
-    resolve_furnace_tags,
 )
 from core.views.mainviews import mongo_login_required, resolve_plant_code
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
-# Max docs for trend charts. Sliced across window so 08:00–13:40 is covered
-# (single newest-N scan was only returning ~last hour).
-_TREND_SCAN_LIMIT = 9000
-_TREND_SCAN_SLICES = 6
+# Charts downsample to 400 pts — fetching more docs adds latency without visual gain.
+_TREND_SCAN_LIMIT = 2800
+_TREND_SCAN_SLICES = 3
+_TREND_SCAN_MAX_MS = 10000
+_LONG_WINDOW_SECONDS = 6 * 3600
 
 # Cache TTL (seconds). Past shifts frozen → long. Today live → short.
 _CACHE_TTL_PAST = 1800  # 30 min
-_CACHE_TTL_TODAY = 45  # 45 s
+_CACHE_TTL_TODAY = 30  # 30 s — matches auto-refresh interval
+
+_MEM_CACHE = {}
+_MEM_CACHE_MAX = 48
+
+
+def _cache_get_safe(key):
+    try:
+        value = cache.get(key)
+        if value is not None:
+            return value
+    except Exception:
+        pass
+    entry = _MEM_CACHE.get(key)
+    if not entry:
+        return None
+    expires_at, payload = entry
+    if time_mod.time() > expires_at:
+        _MEM_CACHE.pop(key, None)
+        return None
+    return payload
+
+
+def _cache_set_safe(key, value, ttl):
+    try:
+        cache.set(key, value, ttl)
+    except Exception:
+        pass
+    if len(_MEM_CACHE) >= _MEM_CACHE_MAX:
+        oldest_key = min(_MEM_CACHE, key=lambda item: _MEM_CACHE[item][0])
+        _MEM_CACHE.pop(oldest_key, None)
+    _MEM_CACHE[key] = (time_mod.time() + ttl, value)
+
+
+def _scan_limit_for_duration(duration_seconds, total_limit=_TREND_SCAN_LIMIT):
+    """Scale Mongo doc cap to window length."""
+    if duration_seconds <= 3600:
+        return min(total_limit, 1800)
+    if duration_seconds <= 4 * 3600:
+        return min(total_limit, 2400)
+    return min(total_limit, 2800)
 
 
 def _trend_cache_key(plant_code, machine_id, range_start, range_end):
-    raw = f"ftd|v2|{plant_code}|{machine_id}|{range_start}|{range_end}"
+    # Round live range_end to the nearest 30-second bucket so consecutive
+    # auto-refresh calls within the same bucket return the cached result.
+    if range_end is not None:
+        import math
+
+        bucket = math.floor(range_end.timestamp() / 30) * 30
+    else:
+        bucket = None
+    raw = f"ftd|v3|{plant_code}|{machine_id}|{range_start}|{bucket}"
     return "ftd_" + hashlib.md5(raw.encode()).hexdigest()
 
 
@@ -180,30 +227,34 @@ def _scan_trend_docs_across_window(
     range_end,
     total_limit=_TREND_SCAN_LIMIT,
     slices=_TREND_SCAN_SLICES,
-    max_time_ms=10000,
+    max_time_ms=_TREND_SCAN_MAX_MS,
+    plant_code=None,
 ):
     """
-    Sample Mongo docs across the full filter window.
-    Newest-only limit was clipping charts to the last ~hour (e.g. 12:45–13:40).
+    Fetch SQF docs for the filter window with minimal round-trips.
+    One indexed _id-range query handles typical shift windows; 3 slices only
+    for very long ranges (full day / overnight).
     """
     if not range_start or not range_end or range_end <= range_start:
         return []
 
     duration = (range_end - range_start).total_seconds()
-    n = max(2, int(slices))
-    # Short windows: one scan is enough
-    if duration <= 3600:
+    doc_limit = _scan_limit_for_duration(duration, total_limit)
+
+    if duration <= _LONG_WINDOW_SECONDS:
         return _scan_machine_docs_in_range(
             collection,
             machine_id,
             range_start,
             range_end,
-            limit=min(total_limit, 4000),
+            limit=doc_limit,
             max_time_ms=max_time_ms,
+            plant_code=plant_code,
         )
 
-    per_slice = max(400, total_limit // n)
-    slice_ms = max(2500, max_time_ms // n + 1500)
+    n = min(max(2, int(slices)), 3)
+    per_slice = max(350, doc_limit // n)
+    slice_ms = max(3000, max_time_ms // n)
     seen = set()
     docs = []
 
@@ -220,11 +271,9 @@ def _scan_trend_docs_across_window(
                 t1,
                 limit=per_slice,
                 max_time_ms=slice_ms,
+                plant_code=plant_code,
             )
         except Exception:
-            log_traceability(
-                f"Trend slice scan failed {t0}..{t1}: {traceback.format_exc()}"
-            )
             continue
         for doc in batch or []:
             oid = doc.get("_id")
@@ -232,7 +281,7 @@ def _scan_trend_docs_across_window(
                 continue
             seen.add(oid)
             docs.append(doc)
-            if len(docs) >= total_limit:
+            if len(docs) >= doc_limit:
                 return docs
     return docs
 
@@ -588,15 +637,6 @@ def furnace_trend_dashboard_page(request):
 @require_GET
 def furnace_trend_dashboard_data(request):
     """GET trend grid data for one SQF furnace."""
-    try:
-        log_traceability(
-            request=request,
-            message=f"furnace_trend_dashboard_data called with GET={dict(request.GET)}",
-            level=1,
-        )
-    except Exception:
-        pass
-
     plant_code = resolve_plant_code(
         (request.GET.get("plant_code") or request.GET.get("plant") or "").strip()
     )
@@ -616,12 +656,12 @@ def furnace_trend_dashboard_data(request):
         cache_ttl = _CACHE_TTL_PAST if is_past else _CACHE_TTL_TODAY
         cache_key = _trend_cache_key(plant_code, machine_id, range_start, range_end)
 
-        cached = cache.get(cache_key)
+        cached = _cache_get_safe(cache_key)
         if cached:
             return JsonResponse(cached, safe=False)
 
         db = get_db_connection_machine(plant_code)
-        sqf_data = _get_sqf_collection(db)
+        sqf_data = _get_sqf_collection(db, plant_code=plant_code)
         machine_topics = _machine_topics(machine_id)
         metric_variants = _furnace_metric_tag_variants(machine_id)
 
@@ -633,7 +673,6 @@ def furnace_trend_dashboard_data(request):
         alarm_tags = ["Alarm1", "Alarm2", "Alarm3", "Alarm4"]
 
         tag_lookup = {}
-        canonical_tags = _flatten_tag_variants(metric_variants)
         for metric_key, variants in metric_variants.items():
             suffix = FURNACE_CANONICAL_SUFFIX.get(metric_key)
             if suffix:
@@ -644,12 +683,10 @@ def furnace_trend_dashboard_data(request):
         for suffix, variants in auxiliary_tag_suffixes.items():
             names = _machine_tag_variants(machine_id, variants)
             tag_lookup[f"{machine_id}_{suffix}"] = names
-            canonical_tags.extend(names)
 
         for alarm in alarm_tags:
             canonical = f"{machine_id}_{alarm}"
             tag_lookup[canonical] = [canonical, alarm]
-            canonical_tags.extend([canonical, alarm])
 
         if range_start and range_end:
             trend_docs = _scan_trend_docs_across_window(
@@ -657,22 +694,16 @@ def furnace_trend_dashboard_data(request):
                 machine_id,
                 range_start,
                 range_end,
-                total_limit=_TREND_SCAN_LIMIT,
-                slices=_TREND_SCAN_SLICES,
-                max_time_ms=12000,
+                plant_code=plant_code,
             )
         else:
             trend_docs = _scan_machine_docs(
-                sqf_data, machine_id, limit=2000, max_time_ms=8000
+                sqf_data,
+                machine_id,
+                limit=1500,
+                max_time_ms=8000,
+                plant_code=plant_code,
             )
-
-        records = _extract_latest_from_scan(
-            trend_docs,
-            canonical_tags,
-            machine_id=machine_id,
-            topics=machine_topics,
-        )
-        _, matched_metrics = resolve_furnace_tags(records, machine_id)
 
         if not range_start or not range_end:
             range_start, range_end = _live_hour_range()
@@ -703,7 +734,7 @@ def furnace_trend_dashboard_data(request):
             machine_id,
             trend_cache,
             metric_variants,
-            matched_metrics,
+            {},
             tag_lookup,
         )
 
@@ -733,8 +764,17 @@ def furnace_trend_dashboard_data(request):
             },
             "charts": charts,
         }
-        cache.set(cache_key, payload, cache_ttl)
+        _cache_set_safe(cache_key, payload, cache_ttl)
         return JsonResponse(payload)
 
     except Exception as exc:
+        try:
+            log_traceability(
+                request=request,
+                message=f"furnace_trend_dashboard_data failed: {traceback.format_exc()}",
+                level=0,
+                plant_code=plant_code,
+            )
+        except Exception:
+            pass
         return JsonResponse({"error": str(exc)}, status=500)

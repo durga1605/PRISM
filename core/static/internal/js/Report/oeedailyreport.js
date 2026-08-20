@@ -128,7 +128,6 @@ $(document).ready(function () {
   }
 
   renderRows(readInitialData());
-  $("#filterBtn").trigger("click");
 
   $("#filterBtn").click(function () {
     $("#loading").removeClass("d-none");
@@ -167,6 +166,8 @@ $(document).ready(function () {
       },
     });
   });
+
+  $("#filterBtn").trigger("click");
 
   $("#clearBtn").click(function () {
     $("#filterForm")[0].reset();

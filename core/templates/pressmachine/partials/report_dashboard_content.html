@@ -11,6 +11,12 @@
         <input type="date" id="rd-to" class="form-control form-control-sm" value="{{ default_to }}">
       </label>
       <label class="rd-date-field">
+        <span>Machine</span>
+        <select id="rd-machine" class="form-select form-select-sm">
+          <option value="">All</option>
+        </select>
+      </label>
+      <label class="rd-date-field">
         <span>Shift</span>
         <select id="rd-shift" class="form-select form-select-sm">
           {% include 'pressmachine/partials/shift_options.html' %}

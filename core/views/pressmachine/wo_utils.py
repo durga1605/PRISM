@@ -6,14 +6,14 @@ No hardcoded shift timings in Press module logic.
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from core.utility.shift_utils import (
     get_business_day,
-    get_daily_window,
-    get_shift_windows_for_business_day,
+    get_report_day_window,
+    get_shift_windows_for_report_date,
 )
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -88,10 +88,11 @@ def shift_window(
     *,
     plant_code: str | None = None,
 ) -> tuple[datetime, datetime]:
-    """Return (start, end) IST for shift on business day *selected*.
+    """Return (start, end) IST for the UI calendar date *selected*.
 
-    ALL / FULL / '' → full production day [Shift1 start on D-1, Shift1 start on D)
-    Named shift     → exact DB-driven window within that business day
+    Date pickers pass calendar date D. Production window is:
+    ALL / FULL / '' → [Shift 1 start on D, Shift 1 start on D+1)
+    Named shift     → that shift inside the same 24h window
     """
     if not plant_code:
         plant_code = ""
@@ -99,10 +100,10 @@ def shift_window(
     shift_key = (shift or "ALL").strip().upper()
 
     if shift_key in ("ALL", "FULL", ""):
-        start, end, _ = get_daily_window(selected, plant_code)
+        start, end, _ = get_report_day_window(selected, plant_code)
         return start, end
 
-    windows = get_shift_windows_for_business_day(selected, plant_code)
+    windows = get_shift_windows_for_report_date(selected, plant_code)
     for name, start_dt, end_dt in windows:
         if name.strip().upper() == shift_key:
             return start_dt, end_dt
@@ -113,7 +114,7 @@ def shift_window(
         if idx < len(windows):
             return windows[idx][1], windows[idx][2]
 
-    start, end, _ = get_daily_window(selected, plant_code)
+    start, end, _ = get_report_day_window(selected, plant_code)
     return start, end
 
 
@@ -193,6 +194,45 @@ def naive_bounds(start: datetime, end: datetime) -> tuple[datetime, datetime]:
     return start.replace(tzinfo=None), end.replace(tzinfo=None)
 
 
+def _as_ist(dt: datetime) -> datetime:
+    """Normalize a datetime to timezone-aware IST."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=IST)
+    return dt.astimezone(IST)
+
+
+def mongo_field_bounds(start: datetime, end: datetime, *fields: str) -> dict[str, Any]:
+    """Match datetime fields whether stored as IST-naive, UTC-naive, or aware BSON.
+
+    Plants differ: some write wall-clock IST as naive, others write true UTC.
+    PyMongo treats naive query values as UTC, so a single naive-IST window
+    misses true-UTC documents (e.g. Annur 003 morning shift rows).
+    """
+    start_ist = _as_ist(start)
+    end_ist = _as_ist(end)
+    start_utc = start_ist.astimezone(timezone.utc)
+    end_utc = end_ist.astimezone(timezone.utc)
+    start_naive_ist = start_ist.replace(tzinfo=None)
+    end_naive_ist = end_ist.replace(tzinfo=None)
+    start_naive_utc = start_utc.replace(tzinfo=None)
+    end_naive_utc = end_utc.replace(tzinfo=None)
+    start_str = start_naive_ist.strftime("%Y-%m-%d %H:%M:%S")
+    end_str = end_naive_ist.strftime("%Y-%m-%d %H:%M:%S")
+
+    bounds: list[dict[str, Any]] = []
+    for field in fields:
+        bounds.extend(
+            [
+                {field: {"$gte": start_ist, "$lt": end_ist}},
+                {field: {"$gte": start_naive_ist, "$lt": end_naive_ist}},
+                {field: {"$gte": start_utc, "$lt": end_utc}},
+                {field: {"$gte": start_naive_utc, "$lt": end_naive_utc}},
+                {field: {"$gte": start_str, "$lt": end_str}},
+            ]
+        )
+    return {"$or": bounds}
+
+
 def date_range_bounds(
     from_date: date,
     to_date: date,
@@ -213,24 +253,192 @@ def date_range_bounds(
     return start, end
 
 
-def wo_time_match(start_n: datetime, end_n: datetime) -> dict[str, Any]:
+def wo_window_match(start: datetime, end: datetime) -> dict[str, Any]:
+    """Match records whose timestamp or work_start_time falls in [start, end).
+
+    Does not include open/overlapping jobs from other shifts.
+    Handles IST-naive and UTC BSON storage used across plants.
+    """
+    return mongo_field_bounds(start, end, "timestamp", "work_start_time")
+
+
+def wo_time_match(start: datetime, end: datetime) -> dict[str, Any]:
     """Match work_order_entry rows overlapping the time window."""
-    return {
-        "$or": [
-            {"timestamp": {"$gte": start_n, "$lt": end_n}},
-            {"work_start_time": {"$gte": start_n, "$lt": end_n}},
+    in_window = mongo_field_bounds(start, end, "timestamp", "work_start_time")
+    start_ist = _as_ist(start)
+    end_ist = _as_ist(end)
+    start_utc = start_ist.astimezone(timezone.utc)
+    end_utc = end_ist.astimezone(timezone.utc)
+    start_naive_ist = start_ist.replace(tzinfo=None)
+    end_naive_ist = end_ist.replace(tzinfo=None)
+    start_naive_utc = start_utc.replace(tzinfo=None)
+    end_naive_utc = end_utc.replace(tzinfo=None)
+    overlap_starts = [
+        start_ist,
+        start_naive_ist,
+        start_utc,
+        start_naive_utc,
+    ]
+    overlap_ends = [
+        end_ist,
+        end_naive_ist,
+        end_utc,
+        end_naive_utc,
+    ]
+    overlap_parts: list[dict[str, Any]] = []
+    for s, e in zip(overlap_starts, overlap_ends):
+        overlap_parts.append(
             {
                 "$and": [
-                    {"work_start_time": {"$lte": end_n}},
+                    {"work_start_time": {"$lte": e}},
                     {
                         "$or": [
-                            {"work_end_time": {"$gte": start_n}},
+                            {"work_end_time": {"$gte": s}},
                             {"work_end_time": None},
                             {"work_end_time": {"$exists": False}},
                         ]
                     },
                 ]
+            }
+        )
+    return {"$or": [in_window, *overlap_parts]}
+
+
+def production_event_key(row: dict[str, Any]) -> Any:
+    """Stable id for one production event across plants (reference_id / reference / _id)."""
+    for field in ("reference_id", "reference"):
+        value = row.get(field)
+        if value is not None and value != "":
+            return value
+    return row.get("_id")
+
+
+def flag_allows_dashboard(flag: Any) -> bool:
+    """Keep almost all rows; exclude only clearly deleted/inactive markers."""
+    if flag is None:
+        return True
+    if isinstance(flag, bool):
+        return flag is not False
+    if isinstance(flag, (int, float)):
+        return int(flag) not in (-1, 9, 99)
+    text = str(flag).strip().lower()
+    return text not in {"false", "inactive", "deleted", "disabled", "-1", "9", "99"}
+
+
+def parse_event_ts(value: Any) -> datetime | None:
+    """Parse timestamp / work_start_time from datetime or common string forms."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        pass
+    for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text[:26], fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def event_in_window(value: Any, start: datetime, end: datetime) -> bool:
+    """True if event time falls in [start, end) under IST-naive or UTC storage."""
+    ts = parse_event_ts(value)
+    if ts is None:
+        return False
+    start_ist = _as_ist(start)
+    end_ist = _as_ist(end)
+    if ts.tzinfo is not None:
+        ts_ist = ts.astimezone(IST)
+        return start_ist <= ts_ist < end_ist
+
+    start_naive_ist = start_ist.replace(tzinfo=None)
+    end_naive_ist = end_ist.replace(tzinfo=None)
+    start_naive_utc = start_ist.astimezone(timezone.utc).replace(tzinfo=None)
+    end_naive_utc = end_ist.astimezone(timezone.utc).replace(tzinfo=None)
+    return (start_naive_ist <= ts < end_naive_ist) or (
+        start_naive_utc <= ts < end_naive_utc
+    )
+
+
+def event_on_calendar_day(value: Any, selected: date) -> bool:
+    """True if event falls on UI calendar date D (IST or UTC date part)."""
+    ts = parse_event_ts(value)
+    if ts is None:
+        # last-resort: string prefix YYYY-MM-DD
+        text = str(value or "").strip()
+        return text.startswith(selected.strftime("%Y-%m-%d"))
+    if ts.tzinfo is not None:
+        return (
+            ts.astimezone(IST).date() == selected
+            or ts.astimezone(timezone.utc).date() == selected
+        )
+    return ts.date() == selected
+
+
+def event_matches_dashboard(
+    value: Any,
+    selected: date,
+    start: datetime,
+    end: datetime,
+    shift: str = "ALL",
+) -> bool:
+    """Filter fetched rows to the selected date/shift for dashboard display."""
+    shift_key = (shift or "ALL").strip().upper()
+    if shift_key in ("ALL", "FULL", ""):
+        return event_on_calendar_day(value, selected)
+    return event_in_window(value, start, end)
+
+
+def wo_calendar_day_match(selected: date) -> dict[str, Any]:
+    """Wide Mongo match for UI calendar date D (handles UTC / IST / string dates).
+
+    Fetches a generous day±1 window, then callers should filter with event_in_window().
+    """
+    day = selected.strftime("%Y-%m-%d")
+    d0 = datetime(selected.year, selected.month, selected.day)
+    d_prev = d0 - timedelta(days=1)
+    d_next = d0 + timedelta(days=2)
+    ts_or_start = {"$ifNull": ["$timestamp", "$work_start_time"]}
+    return {
+        "$or": [
+            {"timestamp": {"$gte": d_prev, "$lt": d_next}},
+            {"work_start_time": {"$gte": d_prev, "$lt": d_next}},
+            {
+                "$expr": {
+                    "$eq": [
+                        {
+                            "$dateToString": {
+                                "format": "%Y-%m-%d",
+                                "date": {"$toDate": ts_or_start},
+                                "timezone": "Asia/Kolkata",
+                            }
+                        },
+                        day,
+                    ]
+                }
             },
+            {
+                "$expr": {
+                    "$eq": [
+                        {
+                            "$dateToString": {
+                                "format": "%Y-%m-%d",
+                                "date": {"$toDate": ts_or_start},
+                                "timezone": "UTC",
+                            }
+                        },
+                        day,
+                    ]
+                }
+            },
+            {"timestamp": {"$regex": f"^{day}"}},
+            {"work_start_time": {"$regex": f"^{day}"}},
         ]
     }
 

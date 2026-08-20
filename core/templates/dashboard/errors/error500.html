@@ -1,96 +1,66 @@
 {% load static %}
-
-
 <!doctype html>
-<html lang="en" dir="ltr">
+<html lang="en">
 
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-  <title>Hope UI | Responsive Bootstrap 5 Admin Dashboard Template</title>
-
-  <!-- Favicon -->
-  <link rel="shortcut icon" href="{% static 'assets/images/favicon.ico' %} ">
-
-  <!-- Library / Plugin Css Build -->
-  <link rel="stylesheet" href="{% static 'assets/css/core/libs.min.css' %} ">
-
-
-  <!-- Hope Ui Design System Css -->
-  <link rel="stylesheet" href="{% static 'assets/css/hope-ui.min.css' %} ">
-
-  <!-- Custom Css -->
-  <link rel="stylesheet" href="{% static 'assets/css/custom.min.css' %} ">
-
-  <!-- Dark Css -->
-  <link rel="stylesheet" href="{% static 'assets/css/dark.min.css' %} ">
-
-  <!-- Customizer Css -->
-  <link rel="stylesheet" href="{% static 'assets/css/customizer.min.css' %} ">
-
-  <!-- RTL Css -->
-  <link rel="stylesheet" href="{% static 'assets/css/rtl.min.css' %} ">
-
-
+  <title>{{ title|default:"500 — Internal Server Error" }} | Prism</title>
+  <link rel="shortcut icon" href="{% static 'assets/images/favicon.ico' %}">
+  <link rel="stylesheet" href="{% static 'internal/css/error500.css' %}">
 </head>
 
-<body class=" " data-bs-spy="scroll" data-bs-target="#elements-section" data-bs-offset="0" tabindex="0">
+<body class="error-500-page">
+  <div class="error-500-shell">
+    <div class="error-500-hero">
+      <div class="error-500-code">{% if is_db_disconnected %}DB OFFLINE{% else %}HTTP 500{% endif %}</div>
+      <h1>{% if is_db_disconnected %}Database Disconnected{% else %}Internal Server Error{% endif %}</h1>
+      <p>{{ summary }}</p>
+    </div>
 
-
-  <div class="wrapper">
-    <div class="gradient">
-      <div class="container">
-        <img src="{% static 'assets/images/error/500.png' %}" class="img-fluid mb-4 w-50" alt="">
-        <h2 class="mb-0 mt-4 text-white">Oops! This Page is Not Found.</h2>
-        <p class="mt-2 text-white">The requested page dose not exist.</p>
-        <a class="btn bg-white text-primary d-inline-flex align-items-center" href="../index.html ">Back to Home</a>
+    {% if is_db_disconnected %}
+    <div class="error-500-card">
+      <h2>Connection status</h2>
+      <div class="error-500-row error-500-lost">
+        <span class="error-500-label">Status</span>
+        <div class="error-500-value is-lost">Disconnected</div>
       </div>
-      <div class="box">
-        <div class="c xl-circle">
-          <div class="c lg-circle">
-            <div class="c md-circle">
-              <div class="c sm-circle">
-                <div class="c xs-circle">
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+      {% if db_host %}
+      <div class="error-500-row">
+        <span class="error-500-label">Host</span>
+        <div class="error-500-value">{{ db_host }}{% if db_port %}:{{ db_port }}{% endif %}</div>
+      </div>
+      {% endif %}
+      {% if db_label %}
+      <div class="error-500-row">
+        <span class="error-500-label">Database</span>
+        <div class="error-500-value">{{ db_label }}</div>
+      </div>
+      {% endif %}
+      {% if db_plant %}
+      <div class="error-500-row">
+        <span class="error-500-label">Plant</span>
+        <div class="error-500-value">{{ db_plant }}</div>
+      </div>
+      {% endif %}
+      <div class="error-500-row">
+        <span class="error-500-label">Ping</span>
+        <div class="error-500-value">{% if host_reachable == False %}Failed — host unreachable{% elif host_reachable %}Host reachable, database service unavailable{% else %}Not checked{% endif %}</div>
       </div>
     </div>
+    {% else %}
+    <div class="error-500-card error-500-card-simple">
+      <p class="error-500-simple-text">
+        An unexpected error occurred while processing your request.
+        Please go back and try again.
+      </p>
+    </div>
+    {% endif %}
+
+    <div class="error-500-actions">
+      <a class="error-500-home" href="{{ home_url|default:'/' }}">Back to Home</a>
+    </div>
   </div>
-
-  <!-- Library Bundle Script -->
-  <script src="{% static 'assets/js/core/libs.min.js' %} "></script>
-
-  <!-- External Library Bundle Script -->
-  <script src="{% static 'assets/js/core/external.min.js' %} "></script>
-
-  <!-- Widgetchart Script -->
-  <script src="{% static 'assets/js/charts/widgetcharts.js' %} "></script>
-
-  <!-- mapchart Script -->
-  <script src="{% static 'assets/js/charts/vectore-chart.js' %} "></script>
-  <script src="{% static 'assets/js/charts/dashboard.js' %} "></script>
-
-  <!-- fslightbox Script -->
-  <script src="{% static 'assets/js/plugins/fslightbox.js' %} "></script>
-
-  <!-- Settings Script -->
-  <script src="{% static 'assets/js/plugins/setting.js' %} "></script>
-
-  <!-- Slider-tab Script -->
-  <script src="{% static 'assets/js/plugins/slider-tabs.js' %} "></script>
-
-  <!-- Form Wizard Script -->
-  <script src="{% static 'assets/js/plugins/form-wizard.js' %} "></script>
-
-  <!-- AOS Animation Plugin-->
-
-  <!-- App Script -->
-  <script src="{% static 'assets/js/hope-ui.js' %} " defer></script>
-
-
 </body>
 
 </html>

@@ -1,0 +1,66 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+  <title>{{ title|default:"500 — Internal Server Error" }} | Prism</title>
+  <link rel="shortcut icon" href="{% static 'assets/images/favicon.ico' %}">
+  <link rel="stylesheet" href="{% static 'internal/css/error500.css' %}">
+</head>
+
+<body class="error-500-page">
+  <div class="error-500-shell">
+    <div class="error-500-hero">
+      <div class="error-500-code">{% if is_db_disconnected %}DB OFFLINE{% else %}HTTP 500{% endif %}</div>
+      <h1>{% if is_db_disconnected %}Database Disconnected{% else %}Internal Server Error{% endif %}</h1>
+      <p>{{ summary }}</p>
+    </div>
+
+    {% if is_db_disconnected %}
+    <div class="error-500-card">
+      <h2>Connection status</h2>
+      <div class="error-500-row error-500-lost">
+        <span class="error-500-label">Status</span>
+        <div class="error-500-value is-lost">Disconnected</div>
+      </div>
+      {% if db_host %}
+      <div class="error-500-row">
+        <span class="error-500-label">Host</span>
+        <div class="error-500-value">{{ db_host }}{% if db_port %}:{{ db_port }}{% endif %}</div>
+      </div>
+      {% endif %}
+      {% if db_label %}
+      <div class="error-500-row">
+        <span class="error-500-label">Database</span>
+        <div class="error-500-value">{{ db_label }}</div>
+      </div>
+      {% endif %}
+      {% if db_plant %}
+      <div class="error-500-row">
+        <span class="error-500-label">Plant</span>
+        <div class="error-500-value">{{ db_plant }}</div>
+      </div>
+      {% endif %}
+      <div class="error-500-row">
+        <span class="error-500-label">Ping</span>
+        <div class="error-500-value">{% if host_reachable == False %}Failed — host unreachable{% elif host_reachable %}Host reachable, database service unavailable{% else %}Not checked{% endif %}</div>
+      </div>
+    </div>
+    {% else %}
+    <div class="error-500-card error-500-card-simple">
+      <p class="error-500-simple-text">
+        An unexpected error occurred while processing your request.
+        Please go back and try again.
+      </p>
+    </div>
+    {% endif %}
+
+    <div class="error-500-actions">
+      <a class="error-500-home" href="{{ home_url|default:'/' }}">Back to Home</a>
+    </div>
+  </div>
+</body>
+
+</html>

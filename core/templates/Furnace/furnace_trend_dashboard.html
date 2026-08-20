@@ -17,7 +17,7 @@
                 <label for="plant">Plant</label>
                 <select id="plant" class="form-select form-select-sm" name="plant_code">
                     {% for option in plant_options %}
-                    <option value="{{ option.code }}" '{% if option.code == default_plant_code %}' selected{% endif %}>{{ option.code }} — {{ option.name }}</option>
+                    <option value="{{ option.code }}" {% if option.code == default_plant_code %}selected{% endif %}>{{ option.code }} — {{ option.name }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -26,7 +26,7 @@
                 <label for="machine">Furnace</label>
                 <select id="machine" class="form-select form-select-sm" name="machine">
                     {% for option in furnace_options %}
-                    <option value="{{ option.id }}" '{% if option.id == default_machine %}' selected{% endif %}>{{ option.label }}</option>
+                    <option value="{{ option.id }}" {% if option.id == default_machine %}selected{% endif %}>{{ option.label }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -50,7 +50,7 @@
                 <label for="shift">Shift</label>
                 <select id="shift" class="form-select form-select-sm" name="shift">
                     {% for option in shift_options %}
-                    <option value="{{ option.code }}" '{% if option.code == "A" %}' selected{% endif %}>{{ option.label }}</option>
+                    <option value="{{ option.code }}" {% if option.code == "A" %}selected{% endif %}>{{ option.label }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -59,7 +59,7 @@
                 <button type="submit" class="btn btn-primary btn-sm">Apply</button>
                 <div class="form-check form-switch auto-refresh-toggle">
                     <input class="form-check-input" type="checkbox" id="auto_refresh" checked>
-                    <label class="form-check-label" for="auto_refresh">Auto Refresh (10s)</label>
+                    <label class="form-check-label" for="auto_refresh">Auto Refresh (30s)</label>
                 </div>
             </div>
         </form>

@@ -176,6 +176,37 @@ class OeeReportSourceTests(SimpleTestCase):
         counts = _fanuc_mtlink_counts_for_window(db, ["KM-TU-25"], start, end)
         self.assertEqual(counts.get("KM-TU-25"), 2)
 
+    def test_fanuc_mtlink_counts_counter_gaps(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        ist = ZoneInfo("Asia/Kolkata")
+        start = datetime(2026, 8, 20, 8, 0, tzinfo=ist)
+        end = datetime(2026, 8, 20, 16, 30, tzinfo=ist)
+        mtlink_docs = [
+            {
+                "machine": "KM-TU-30",
+                "source": "PartCounter",
+                "start": "2026-08-20T08:05:00.000+05:30",
+                "value": 1,
+            },
+            {
+                "machine": "KM-TU-30",
+                "source": "PartCounter",
+                "start": "2026-08-20T08:10:00.000+05:30",
+                "value": 2,
+            },
+            {
+                "machine": "KM-TU-30",
+                "source": "PartCounter",
+                "start": "2026-08-20T10:20:00.000+05:30",
+                "value": 66,
+            },
+        ]
+        db = _FakeMtlinkDB(MACHINES, mtlink_docs)
+        counts = _fanuc_mtlink_counts_for_window(db, ["KM-TU-30"], start, end)
+        self.assertEqual(counts.get("KM-TU-30"), 66)
+
     def test_fanuc_mtlink_cycle_time_from_start_end(self):
         from datetime import datetime
         from zoneinfo import ZoneInfo
@@ -205,3 +236,51 @@ class OeeReportSourceTests(SimpleTestCase):
         )
         self.assertEqual(counts.get("KM-TU-17"), 2)
         self.assertEqual(cycle_times.get("KM-TU-17"), 180)
+
+    def test_focas_day_count_uses_produced_delta(self):
+        """Same logic as Mongo: sum(curr - prev) across the day window."""
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        from core.oee_report_source import (
+            _focas_delta_snapshot_from_docs,
+            _focas_produced_from_series,
+        )
+
+        ist = ZoneInfo("Asia/Kolkata")
+        start = datetime(2026, 8, 19, 8, 0, tzinfo=ist)
+        end = datetime(2026, 8, 20, 8, 0, tzinfo=ist)
+
+        # Baseline just before window: 100
+        # In window: 200 (+100), 500 (+300), 50 reset (+50), 200 (+150) = 600
+        self.assertEqual(_focas_produced_from_series(100, [200, 500, 50, 200]), 600)
+
+        docs = [
+            {
+                "machine_name": "GR-TU-68",
+                "cycle_start": "2026-08-19 07:59:00",
+                "total_part_count": 100,
+            },
+            {
+                "machine_name": "GR-TU-68",
+                "cycle_start": "2026-08-19 09:00:00",
+                "total_part_count": 200,
+            },
+            {
+                "machine_name": "GR-TU-68",
+                "cycle_start": "2026-08-19 18:00:00",
+                "total_part_count": 500,
+            },
+            {
+                "machine_name": "GR-TU-68",
+                "cycle_start": "2026-08-20 02:00:00",
+                "total_part_count": 50,
+            },
+            {
+                "machine_name": "GR-TU-68",
+                "cycle_start": "2026-08-20 07:00:00",
+                "total_part_count": 200,
+            },
+        ]
+        out = _focas_delta_snapshot_from_docs(docs, ["GR-TU-68"], start, end)
+        self.assertEqual(out["GR-TU-68"]["total_part_count"], 600)
