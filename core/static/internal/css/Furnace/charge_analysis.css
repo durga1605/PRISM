@@ -325,3 +325,128 @@
 .log-table col.ca-col-8 {
     width: 36%;
 }
+
+/* ── Single Report modal ─────────────────────────────────────────────────── */
+.single-report-modal-content {
+    background: #0b1220;
+    color: #e2e8f0;
+}
+
+.single-report-modal-header {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 0.85rem 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.single-report-modal-header .modal-title {
+    color: #f1f5f9;
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+
+.single-report-subtitle {
+    font-size: 0.8rem;
+    color: #94a3b8;
+    margin-top: 0.15rem;
+}
+
+.single-report-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-shrink: 0;
+}
+
+.single-report-modal-body {
+    padding: 0.75rem 1rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-height: calc(100vh - 4.5rem);
+}
+
+.single-report-chart-wrap {
+    flex: 1;
+    min-height: 400px;
+    width: 100%;
+}
+
+.single-report-legend {
+    flex-shrink: 0;
+}
+
+.single-report-legend-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.76rem;
+    color: #94a3b8;
+    background: #0f1621;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 0.3rem;
+    overflow: hidden;
+}
+
+.single-report-legend-table td {
+    padding: 5px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    white-space: nowrap;
+}
+
+.srlt-info {
+    color: #cbd5e1 !important;
+    font-size: 0.78rem;
+}
+
+.srlt-series-cell {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    padding: 4px 8px;
+    white-space: nowrap;
+}
+
+.srlt-swatch {
+    display: inline-block;
+    width: 18px;
+    height: 0;
+    border-top-width: 2px;
+    border-top-style: solid;
+    margin-right: 5px;
+    vertical-align: middle;
+}
+
+.srlt-swatch--dash {
+    border-top-style: dashed;
+}
+
+.srlt-label {
+    vertical-align: middle;
+    font-size: 0.76rem;
+}
+
+/* Print: hide everything except printable area */
+@media print {
+    body>*:not(#charge-report-printable) {
+        display: none !important;
+    }
+
+    #charge-report-printable {
+        display: block !important;
+        background: white;
+        color: black;
+    }
+
+    .single-report-modal-header,
+    .single-report-header-actions {
+        display: none !important;
+    }
+}
+
+.analysis-row-clickable {
+    cursor: pointer;
+}
+
+.analysis-row-clickable:hover {
+    background-color: rgba(56, 189, 248, 0.08);
+}

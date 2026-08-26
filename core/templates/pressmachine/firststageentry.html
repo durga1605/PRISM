@@ -10,7 +10,12 @@
 <div class="container-fluid content-inner py-3">
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
-    <h3 class="text-center mb-3">FIRST STAGE ENTRY</h3>
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <h3 class="mb-0">FIRST STAGE ENTRY</h3>
+        <button type="button" class="btn btn-success" id="open-work-order-master" data-bs-toggle="modal" data-bs-target="#work-order-master-modal">
+            Work Order Master
+        </button>
+    </div>
 
     <form id="filterForm" method="get" class="row g-2 align-items-end mb-3">
         <div class="col-md-3">
@@ -60,14 +65,19 @@
             </thead>
             <tbody>
                 {% for wo in work_orders %}
-                <tr data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.work_order }}" data-work-center="{{ wo.machine_id }}" data-approved="{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}">
+                <tr data-entry-id="{{ wo.id }}" data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.sap.WO_ORDER }}" data-work-center="{{ wo.sap.WORK_CENTER }}" data-db-work-order="{{ wo.work_order|default:wo.sap.WO_ORDER }}" data-db-coil-code="{{ wo.coil_code|default:wo.sap.RM_COIL_BATCH }}" data-db-input-material="{{ wo.input_material|default:wo.sap.INP_MAT }}" data-db-inp-prodloc="{{ wo.inp_prodloc|default:wo.sap.INP_LOC }}" data-db-inp-mat-stock="{{ wo.inp_mat_stock|default:wo.sap.INP_STK_QTY }}" data-db-output-material="{{ wo.output_material|default:wo.sap.OP_MAT }}" data-db-alt-bom="{{ wo.alt_bom|default:wo.sap.ALT_BOM }}" data-db-tool-code="{{ wo.tool_code|default:wo.sap.TOOL_CODE }}" data-db-machine-id="{{ wo.machine_id|default:wo.sap.WORK_CENTER }}" data-db-operator-id="{{ wo.operator_id|default:wo.sap.EMPNO }}" data-db-work-order-count="{{ wo.work_order_count|default:wo.sap.PROD_QTY }}" data-db-planned-qty="{{ wo.planned_qty|default:wo.sap.LOT_QTY }}" data-db-rejected-count="{{ wo.rejected_count|default:wo.sap.REJ_QTY }}" data-approved="{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}">
                     <td class="d-none wo-approved-sort">{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}</td>
                     <td>{{ wo.sap.ENT_TYPE }}</td>
                     <td>{{ wo.sap.STAGE }}</td>
                     <td>{{ wo.sap.PLANT }}</td>
                     <td>{{ wo.sap.DATE }}</td>
                     <td>{{ wo.sap.TIME }}</td>
-                    <td>{{ wo.sap.WO_ORDER }}</td>
+                    <td>
+                        {{ wo.sap.WO_ORDER }}
+                        {% if not wo.flag == 1 and not wo.approved %}
+                        <button type="button" class="btn btn-sm btn-outline-secondary edit-master-btn" title="Edit work order" aria-label="Edit work order">&#9998;</button>
+                        {% endif %}
+                    </td>
                     <td>{{ wo.sap.RM_COIL_BATCH }}</td>
                     <td>{{ wo.sap.INP_MAT }}</td>
                     <td class="inp-prodloc-cell">
@@ -107,7 +117,7 @@
                         {% if wo.flag == 1 %}
                         <span class="badge bg-success">Approved</span>
                         {% else %}
-                        <button type="button" class="btn btn-sm btn-primary wo-approve-btn" data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.work_order }}" data-work-center="{{ wo.machine_id }}">Approve</button>
+                        <button type="button" class="btn btn-sm btn-primary wo-approve-btn" data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.sap.WO_ORDER }}" data-work-center="{{ wo.sap.WORK_CENTER }}">Approve</button>
                         {% endif %}
                     </td>
                 </tr>
@@ -121,8 +131,52 @@
     </div>
 </div>
 
+<div class="modal fade" id="work-order-master-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Work Order Entry Master</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="work-order-master-form">
+                <div class="modal-body">
+                    <input type="hidden" name="entry_id" id="master-entry-id">
+                    <div class="row g-3">
+                        <div class="col-md-3"><label class="form-label">Ent Type</label><input class="form-control" value="{{ master_ent_type }}" readonly></div>
+                        <div class="col-md-3"><label class="form-label">Stage</label><input class="form-control" value="{{ master_stage }}" readonly></div>
+                        <div class="col-md-3"><label class="form-label">Plant</label><input class="form-control" value="{{ master_plant }}" readonly></div>
+                        <div class="col-md-3"><label class="form-label">Flag</label><input class="form-control" value="{{ master_flag }}" readonly></div>
+                        <div class="col-md-3"><label class="form-label">Date</label><input name="DATE" class="form-control" value="{{ master_date }}" readonly></div>
+                        <div class="col-md-3"><label class="form-label">Time</label><input name="TIME" class="form-control" value="{{ master_time }}" readonly></div>
+                        <div class="col-md-3"><label class="form-label">WO Order</label><input name="work_order" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">RM Coil Batch</label><input name="coil_code" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">Inp Mat</label><input name="input_material" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">Inp Prod Loc</label><input name="inp_prodloc" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">Inp Batch</label><input class="form-control" data-inp-batch readonly></div>
+                        <div class="col-md-3"><label class="form-label">Inp Mat Stock</label><input name="inp_mat_stock" type="number" min="0" step="any" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">OP Mat</label><input name="output_material" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">Alt Bom</label><input name="alt_bom" class="form-control"></div>
+                        <div class="col-md-3"><label class="form-label">Tool Code</label><input name="tool_code" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">Work Center</label><input name="machine_id" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">EmpNo</label><input name="operator_id" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">Prod Qty</label><input name="work_order_count" type="number" min="0" step="any" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">Wo Qty</label><input name="planned_qty" type="number" min="0" step="any" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">Rej Qty</label><input name="rejected_count" type="number" min="0" step="any" class="form-control"></div>
+                    </div>
+                    <div class="alert alert-info mt-3 mb-0">Date and time are set when you save.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="reset" class="btn btn-outline-secondary">Clear</button>
+                    <button type="submit" class="btn btn-primary">Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <script src="{% static 'internal/js/csrf.js' %}"></script>
 <script src="{% static 'assets/js/jquerydatatable/jquery.dataTables.min.js' %}"></script>
 <script src="{% static 'assets/js/jquerydatatable/dataTables.bootstrap5.min.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
 <script src="{% static 'internal/js/pressmachine/firststageentry.js' %}?v=20250818a"></script>
 {% endblock %}

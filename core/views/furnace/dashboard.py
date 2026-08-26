@@ -483,7 +483,7 @@ def _scan_limit_for_range(range_start, range_end):
     if not range_start or not range_end:
         return 2500
     hours = max((range_end - range_start).total_seconds() / 3600.0, 1.0)
-    return min(100000, max(15000, int(hours * 3500)))
+    return min(100000, max(30000, int(hours * 15000)))
 
 
 def _record_from_doc(doc):
@@ -574,6 +574,27 @@ def _latest_machine_timestamp(
         ts = _timestamp_from_doc(doc)
         if ts:
             return ts
+
+    # Some plants store topic or timestamp fields in legacy shapes that do
+    # not support the indexed lookup above. Use the same machine resolver as
+    # the data scan, then choose newest parsed timestamp.
+    try:
+        recent_docs = _scan_machine_docs(
+            collection,
+            machine_id,
+            limit=500,
+            max_time_ms=min(max_time_ms, 8000),
+            plant_code=plant_code,
+        )
+        timestamps = [_timestamp_from_doc(doc) for doc in recent_docs]
+        timestamps = [ts for ts in timestamps if ts]
+        return max(timestamps) if timestamps else None
+    except Exception:
+        log_traceability(
+            level=0,
+            message=f"Error in latest timestamp fallback: {traceback.format_exc()}",
+            plant_code=plant_code,
+        )
     return None
 
 
@@ -1049,8 +1070,20 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
             plant_code=plant_code,
         )
 
-    # 2. Timestamp-field range — only when _id path empty (MQTT buffer skew).
-    if not docs:
+    _id_earliest_ms = None
+    if docs:
+        try:
+            earliest_doc = min(docs, key=lambda d: _doc_chart_ms(d) or float("inf"))
+            _id_earliest_ms = _doc_chart_ms(earliest_doc)
+        except ValueError:
+            _id_earliest_ms = None
+
+    _run_ts_scan = not docs or (
+        _id_earliest_ms is not None
+        and range_start is not None
+        and _id_earliest_ms > int(range_start.timestamp() * 1000) + 5 * 60 * 1000
+    )
+    if _run_ts_scan:
         try:
             ts_range = _time_range_or_clause(range_start, range_end)
             topics = list(_machine_topics(machine_id))
@@ -1085,6 +1118,35 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
             log_traceability(
                 level=0,
                 message=f"Error building timestamp-range queries: {traceback.format_exc()}",
+                plant_code=plant_code,
+            )
+
+    # Timestamp fields can be stored as strings in older telemetry rows.
+    # If indexed paths still leave a gap at range start, scan a wider recent
+    # window and apply the exact range check in Python.
+    if (
+        _id_earliest_ms is not None
+        and range_start is not None
+        and _id_earliest_ms > int(range_start.timestamp() * 1000) + 5 * 60 * 1000
+    ):
+        try:
+            wide_docs = _scan_recent_docs(
+                collection,
+                limit=min(max(limit * 20, 30000), 100000),
+                max_time_ms=max_time_ms,
+            )
+            for doc in wide_docs:
+                oid = doc.get("_id")
+                if oid in seen_ids or not _doc_in_time_range(
+                    doc, range_start, range_end
+                ):
+                    continue
+                seen_ids.add(oid)
+                docs.append(doc)
+        except Exception:
+            log_traceability(
+                level=0,
+                message=f"Error scanning wide telemetry range: {traceback.format_exc()}",
                 plant_code=plant_code,
             )
 
@@ -1465,6 +1527,15 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
         latest_doc_dt = _latest_machine_timestamp(sqf_data, machine_id)
         server_name = "-"
 
+        for doc in trend_docs:
+            doc_dt = _timestamp_from_doc(doc)
+            if doc_dt and (latest_doc_dt is None or doc_dt > latest_doc_dt):
+                latest_doc_dt = doc_dt
+            record = _record_from_doc(doc) or {}
+            doc_server = record.get("server") or doc.get("server")
+            if doc_server and server_name == "-":
+                server_name = str(doc_server)
+
         for tag in matched_tags.values():
             record = records.get(tag)
             if record:
@@ -1488,6 +1559,27 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                     msg_dt = _record_timestamp(record)
                     if msg_dt and (latest_doc_dt is None or msg_dt > latest_doc_dt):
                         latest_doc_dt = msg_dt
+
+        if server_name == "-":
+            try:
+                for doc in _scan_machine_docs(
+                    sqf_data,
+                    machine_id,
+                    limit=500,
+                    max_time_ms=8000,
+                    plant_code=plant_code,
+                ):
+                    record = _record_from_doc(doc) or {}
+                    server = record.get("server") or doc.get("server")
+                    if server:
+                        server_name = str(server)
+                        break
+            except Exception:
+                log_traceability(
+                    level=0,
+                    message=f"Error finding server fallback: {traceback.format_exc()}",
+                    plant_code=plant_code,
+                )
 
         charge_from_tag, charge_tag = _pick_tag_value(
             records,
@@ -1646,6 +1738,8 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 "date_filter": {
                     "window_start": _format_dt(shift_start),
                     "window_end": _format_dt(shift_end),
+                    "window_start_ms": int(shift_start.timestamp() * 1000),
+                    "window_end_ms": int(shift_end.timestamp() * 1000),
                 },
             }
             return JsonResponse(payload)
@@ -1702,6 +1796,8 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 "end_date": request.GET.get("end_date", ""),
                 "window_start": _format_dt(shift_start),
                 "window_end": _format_dt(shift_end),
+                "window_start_ms": int(shift_start.timestamp() * 1000),
+                "window_end_ms": int(shift_end.timestamp() * 1000),
             }
 
         if debug_mode:

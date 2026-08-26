@@ -157,7 +157,7 @@ def _resolve_period_range(selected_date, period, hour_value=None):
 
 def _normalize_furnace_number(value):
     """Return SQF furnace number or None for ALL."""
-    raw = (value or "ALL").strip().upper()
+    raw = str(value or "ALL").strip().upper()
     if raw in ("ALL", ""):
         return None
     if raw.startswith("SQF"):
@@ -442,15 +442,10 @@ def _furnace_number_from_doc(doc):
 def _build_heat_treatment_query(
     range_start, range_end, furnace_number=None, charge_number=None
 ):
-    """Mongo filter for heat_treatment cycles overlapping the report window."""
+    """Mongo filter for charges active during the report window."""
     query = {
         "start_time": {"$lt": range_end},
-        "$or": [
-            {"end_time": {"$gte": range_start}},
-            {"updatedat": {"$gte": range_start}},
-            {"end_time": None},
-            {"end_time": {"$exists": False}},
-        ],
+        "end_time": {"$gte": range_start},
     }
     if furnace_number:
         scanned = f"SQF-{int(furnace_number):02d}"
@@ -502,9 +497,7 @@ def _normalize_ist_datetime(value):
 def _row_from_heat_treatment_doc(doc):
     """Map one heat_treatment document to a table row."""
     start = _normalize_ist_datetime(doc.get("start_time"))
-    end = _normalize_ist_datetime(doc.get("end_time")) or _normalize_ist_datetime(
-        doc.get("updatedat")
-    )
+    end = _normalize_ist_datetime(doc.get("end_time"))
     furnace_number = _sqf_number_from_scanned(doc.get("scanned_machine"))
     return {
         "charge_number": (doc.get("chargeno") or "").strip() or "-",
@@ -522,6 +515,9 @@ def _row_from_heat_treatment_doc(doc):
         "duration": _cycle_duration_display(start, end),
         "work_orders": _format_nested_list(doc.get("work_orders"), "workorder_no"),
         "start_sort": start.isoformat() if start else "",
+        "start_iso": start.isoformat() if start else "",
+        "end_iso": end.isoformat() if end else "",
+        "furnace_number": furnace_number,
     }
 
 
@@ -550,7 +546,6 @@ def _fetch_heat_treatment_rows(filters):
         "process_name": 1,
         "start_time": 1,
         "end_time": 1,
-        "updatedat": 1,
         "work_orders": 1,
     }
 
@@ -575,47 +570,44 @@ def _fetch_heat_treatment_rows(filters):
 
 def _load_charge_windows(db, range_start, range_end, furnace_number=None):
     """Load heat_treatment charge windows overlapping the query range."""
-    if "heat_treatment" not in db.list_collection_names():
-        return []
-
     query = _build_heat_treatment_query(range_start, range_end, furnace_number)
 
     rows = []
-    cursor = (
-        db["heat_treatment"]
-        .find(
-            query,
-            {
-                "_id": 0,
-                "chargeno": 1,
-                "scanned_machine": 1,
-                "start_time": 1,
-                "end_time": 1,
-                "updatedat": 1,
-            },
+    try:
+        cursor = (
+            db["heat_treatment"]
+            .find(
+                query,
+                {
+                    "_id": 0,
+                    "chargeno": 1,
+                    "scanned_machine": 1,
+                    "start_time": 1,
+                    "end_time": 1,
+                },
+            )
+            .max_time_ms(5000)
+            .limit(200)
         )
-        .max_time_ms(10000)
-        .limit(500)
-    )
 
-    for doc in cursor:
-        start = _normalize_ist_datetime(doc.get("start_time"))
-        end = _normalize_ist_datetime(doc.get("end_time")) or _normalize_ist_datetime(
-            doc.get("updatedat")
-        )
-        if not start:
-            continue
-        if not end:
-            end = start + timedelta(hours=12)
-        number = _sqf_number_from_scanned(doc.get("scanned_machine"))
-        rows.append(
-            {
-                "charge_no": (doc.get("chargeno") or "").strip(),
-                "furnace_number": number,
-                "start": start,
-                "end": end,
-            }
-        )
+        for doc in cursor:
+            start = _normalize_ist_datetime(doc.get("start_time"))
+            end = _normalize_ist_datetime(doc.get("end_time"))
+            if not start:
+                continue
+            if not end:
+                continue
+            number = _sqf_number_from_scanned(doc.get("scanned_machine"))
+            rows.append(
+                {
+                    "charge_no": (doc.get("chargeno") or "").strip(),
+                    "furnace_number": number,
+                    "start": start,
+                    "end": end,
+                }
+            )
+    except Exception:
+        return []
     return rows
 
 
@@ -664,6 +656,14 @@ def _parse_filters(payload):
         page_size = DEFAULT_PAGE_SIZE
 
     range_start, range_end = _resolve_period_range(selected_date, period, hour_value)
+    charge_start = _parse_timestamp(data.get("charge_start"))
+    charge_end = _parse_timestamp(data.get("charge_end"))
+    if charge_start and charge_end and charge_end >= charge_start:
+        range_start = charge_start.astimezone(IST)
+        range_end = charge_end.astimezone(IST) + timedelta(microseconds=1)
+        if not furnace_number:
+            furnace_number = _normalize_furnace_number(data.get("charge_furnace"))
+        charge_number = (data.get("charge_number") or "").strip()
     return {
         "plant_code": plant_code,
         "furnace_number": furnace_number,
@@ -686,14 +686,17 @@ def _build_fast_query(filters):
     """
     range_start = filters["range_start"]
     range_end = filters["range_end"]
-    oid_start = ObjectId.from_datetime(
-        range_start.astimezone(timezone.utc).replace(tzinfo=None)
-    )
-    oid_end = ObjectId.from_datetime(
-        range_end.astimezone(timezone.utc).replace(tzinfo=None)
-    )
-
-    clauses = [{"_id": {"$gte": oid_start, "$lt": oid_end}}]
+    clauses = []
+    try:
+        oid_start = ObjectId.from_datetime(
+            range_start.astimezone(timezone.utc).replace(tzinfo=None)
+        )
+        oid_end = ObjectId.from_datetime(
+            range_end.astimezone(timezone.utc).replace(tzinfo=None)
+        )
+        clauses.append({"_id": {"$gte": oid_start, "$lt": oid_end}})
+    except (TypeError, ValueError):
+        clauses.append(_timestamp_ist_query(range_start, range_end))
 
     furnace_number = filters["furnace_number"]
     if furnace_number:
@@ -762,7 +765,7 @@ def _collapse_to_variations(rows):
 
         if not _values_equal(previous, value):
             row = dict(row)
-            row["remarks"] = f"Changed from {previous}"
+            row["remarks"] = "Changed"
             collapsed.append(row)
             last_values[key] = value
 
@@ -971,9 +974,15 @@ def data_logger_report_query(request):
 
     try:
         rows, total, truncated = _fetch_logger_rows(filters, paginate=True)
-        heat_treatment_rows = _fetch_heat_treatment_rows(filters)
     except Exception as exc:
+        log_traceability(f"Data logger query failed: {traceback.format_exc()}")
         return JsonResponse({"error": str(exc)}, status=500)
+
+    try:
+        heat_treatment_rows = _fetch_heat_treatment_rows(filters)
+    except Exception:
+        log_traceability(f"Heat treatment lookup failed: {traceback.format_exc()}")
+        heat_treatment_rows = []
 
     total_pages = max(1, (total + filters["page_size"] - 1) // filters["page_size"])
     return JsonResponse(

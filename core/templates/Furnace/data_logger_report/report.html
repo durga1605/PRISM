@@ -77,7 +77,7 @@
                     <label class="form-label d-block">Period</label>
                     <div class="btn-group fdl-period-group" role="group" aria-label="Period selection">
                         {% for period in period_choices %}
-                        <input type="radio" class="btn-check" name="period" id="period-{{ period }}" value="{{ period }}" '{% if period == ' day' %}' checked{% endif %}>
+                        <input type="radio" class="btn-check" name="period" id="period-{{ period }}" value="{{ period }}" '{% if period == 'day' %}' checked{% endif %}>
                         <label class="btn btn-outline-primary btn-sm text-capitalize" for="period-{{ period }}">{{ period }}</label>
                         {% endfor %}
                     </div>

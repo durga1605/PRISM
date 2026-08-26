@@ -1,13 +1,19 @@
 """MongoDB connection utility for the Production Management System."""
 
+from datetime import timezone
+
 from django.conf import settings
 from pymongo import MongoClient
+
+_CLIENTS = {}
 
 
 def get_db_connection_machine(plant_code):
     """
-    Establish and return a secure connection to the MongoDB 'trace' database based on plant code.
+    Establish and return a secure connection to the MongoDB database
+    based on plant code.
     """
+
     if plant_code == "002":
         print("im into COE (002) database")
         uri = settings.COE_CONNECTION
@@ -40,26 +46,32 @@ def get_db_connection_machine(plant_code):
 
     elif plant_code == "041":
         print("im into k-palayam (041) database")
+
         username = settings.MONGO_USERNAME
         password = settings.MONGO_PASSWORD
         auth_db = settings.MONGO_AUTH_DB
         host = settings.MONGO_HOST
-        uri = f"mongodb://{username}:{password}@{host}:27017/trace?authSource={auth_db}"
+
+        uri = (
+            f"mongodb://{username}:{password}"
+            f"@{host}:27017/trace?authSource={auth_db}"
+        )
+
         db_name = "trace"
-        # db_name = "kpmqa_trace"
 
     else:
         raise ValueError(f"Unsupported plant code: {plant_code}")
 
-    client = MongoClient(uri, serverSelectionTimeoutMS=15000)
+    if uri not in _CLIENTS:
+        _CLIENTS[uri] = MongoClient(
+            uri,
+            serverSelectionTimeoutMS=15000,
+            tz_aware=True,
+            tzinfo=timezone.utc,
+        )
+
+    client = _CLIENTS[uri]
+
     client.admin.command("ping")
-    db = client[db_name]
-    return db
 
-
-# def connect_mtlinki():
-#       uri = "mongodb://OTBMW01:KpmBmw01@10.100.5.2/MTLINKi"
-#       client = MongoClient(uri, serverSelectionTimeoutMS=2000)
-#       db = client["MTLINKi"]
-#       print(db,"connected")
-#       return db
+    return client[db_name]

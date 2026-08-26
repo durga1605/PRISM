@@ -1,45 +1,26 @@
-const _meta = document.getElementById("prepacking-master-meta").dataset;
-const URL_FETCH = _meta.urlFetch;
-const URL_SAVE = _meta.urlSave;
-const CSRF = _meta.csrfToken;
-
 document.addEventListener("DOMContentLoaded", function () {
-  const tbody = document.getElementById("bapi_table_body");
-  const processTableBody = document.querySelector("#process_table tbody");
-  const saveBtn = document.getElementById("submit_sequence");
+  console.log("Prepacking JS loaded");
 
-  let viewMode = false;
-  let currentSequence = [];
+  const fetchBtn = document.getElementById("fetch_sap");
 
-  function populateSequenceTable(data) {
-    tbody.innerHTML = "";
+  console.log("Fetch button:", fetchBtn);
 
-    if (!data || data.length === 0) {
-      document.getElementById("bapi_table_container").classList.add("d-none");
-      document.getElementById("empty_msg").style.display = "block";
-      return;
-    }
-
-    currentSequence = data;
-
-    data.forEach((r, i) => {
-      tbody.innerHTML += `
-        <tr>
-          <td>${i + 1}</td>
-          <td>${r.MATERIAL}</td>
-          <td>${r.WORK_CENTER}</td>
-          <td>${r.DESCRIPTION}</td>
-        </tr>`;
-    });
-
-    document.getElementById("bapi_table_container").classList.remove("d-none");
-    document.getElementById("empty_msg").style.display = "none";
-    saveBtn.style.display = viewMode ? "none" : "inline-block";
+  if (!fetchBtn) {
+    console.error("fetch_sap button NOT found");
+    return;
   }
 
-  document.getElementById("fetch_sap").onclick = function () {
+  fetchBtn.addEventListener("click", function (event) {
+    event.preventDefault();
+
+    console.log("FETCH BUTTON CLICKED");
+
     const process = document.getElementById("process_select").value;
+
     const material = document.getElementById("material_code").value;
+
+    console.log("Process:", process);
+    console.log("Material:", material);
 
     if (!process || !material) {
       Swal.fire({
@@ -47,10 +28,16 @@ document.addEventListener("DOMContentLoaded", function () {
         title: "Missing Data",
         text: "Please select process and enter material code",
       });
+
       return;
     }
 
-    viewMode = false;
+    const meta = document.getElementById("prepacking-master-meta").dataset;
+
+    const URL_FETCH = meta.urlFetch;
+    const CSRF = meta.csrfToken;
+
+    console.log("URL_FETCH:", URL_FETCH);
 
     fetch(URL_FETCH, {
       method: "POST",
@@ -63,92 +50,38 @@ document.addEventListener("DOMContentLoaded", function () {
         material_code: material,
       }),
     })
-      .then((r) => r.json())
-      .then((data) => populateSequenceTable(data.bapi_result));
-  };
+      .then(function (response) {
+        console.log("Response status:", response.status);
 
-  saveBtn.onclick = function () {
-    const process = document.getElementById("process_select").value;
-    if (!currentSequence.length) return;
+        if (!response.ok) {
+          throw new Error("HTTP Error: " + response.status);
+        }
 
-    fetch(URL_SAVE, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRFToken": CSRF,
-      },
-      body: JSON.stringify({
-        process_name: process,
-        processseq: currentSequence,
-      }),
-    })
-      .then((r) => r.json())
-      .then((res) => {
-        if (res.success) {
-          Swal.fire({
-            icon: "success",
-            title: "Saved",
-            text: "Pre-packing process saved successfully",
-          });
+        return response.json();
+      })
+      .then(function (data) {
+        console.log("SAP RESPONSE:", data);
 
-          document.getElementById("bapi_table_container").classList.add("d-none");
-          saveBtn.style.display = "none";
-          document.getElementById("empty_msg").style.display = "block";
-
-          let row = Array.from(processTableBody.rows).find(
-            (r) => r.querySelector(".process-name").innerText === process,
-          );
-
-          if (row) {
-            row.querySelector(".process-count").innerText = currentSequence.length;
-          } else {
-            const newRow = document.createElement("tr");
-            newRow.innerHTML = `
-            <td>${processTableBody.rows.length + 1}</td>
-            <td class="process-name">${process}</td>
-            <td class="process-count">${currentSequence.length}</td>
-            <td>
-              <button class="btn btn-info btn-sm view-sequence"
-                      data-process="${process}">
-                View Sequence
-              </button>
-            </td>`;
-            processTableBody.appendChild(newRow);
-            attachViewButtons();
-          }
+        if (data.bapi_result && data.bapi_result.length > 0) {
+          console.log("SAP records received:", data.bapi_result.length);
         } else {
+          console.warn("SAP returned empty bapi_result");
+
           Swal.fire({
-            icon: "error",
-            title: "Error",
-            text: res.error,
+            icon: "info",
+            title: "No Data",
+            text: "No sequence found for this process and material.",
           });
         }
+      })
+      .catch(function (error) {
+        console.error("FETCH ERROR:", error);
+
+        Swal.fire({
+          icon: "error",
+          title: "Fetch Failed",
+          text: error.message,
+        });
       });
-  };
-
-  function attachViewButtons() {
-    document.querySelectorAll(".view-sequence").forEach((btn) => {
-      btn.onclick = function () {
-        const processName = this.dataset.process;
-        document.getElementById("process_select").value = processName;
-        viewMode = true;
-
-        fetch(URL_FETCH, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CSRFToken": CSRF,
-          },
-          body: JSON.stringify({
-            process_name: processName,
-            material_code: "",
-          }),
-        })
-          .then((r) => r.json())
-          .then((data) => populateSequenceTable(data.bapi_result));
-      };
-    });
-  }
-
-  attachViewButtons();
+  });
 });

@@ -3,6 +3,26 @@ document.addEventListener("DOMContentLoaded", () => {
   const API_URL = _meta.urlApi;
   const PLANT_CODE = _meta.plantCode || "";
   const DEFAULT_MONTH = _meta.defaultMonth || "";
+  const TREND_URL = _meta.trendUrl || "";
+
+  // Charge Single Report renderer — shared module, same multi-axis chart as the
+  // furnace trend dashboard "Single Report".
+  const chargeReport =
+    typeof SingleReportChart !== "undefined"
+      ? SingleReportChart.create({
+          containerId: "charge_report_chart_container",
+          legendId: "charge_report_legend",
+          loadingId: "charge_report_loading",
+          excelBtnId: "charge-report-excel-btn",
+          imgBtnId: "charge-report-img-btn",
+          printBtnId: "charge-report-print-btn",
+          modalId: "chargeSingleReportModal",
+          titleId: "chargeSingleReportTitle",
+          subtitleId: "chargeSingleReportSubtitle",
+          emptyMessage: "No telemetry data for this charge window.",
+          imgBtnLabel: "Image",
+        })
+      : null;
   const runBtn = document.getElementById("runAnalysisBtn");
   const monthFilter = document.getElementById("monthFilter");
   const machineFilter = document.getElementById("machineFilter");
@@ -43,7 +63,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const violated = (row.violated_kpis || []).join(", ") || "-";
     const workOrders = formatWorkOrders(row.work_orders);
     return `
-                <tr>
+                <tr class="analysis-row-clickable" data-charge-no="${row.charge_no || ""}" data-machine-id="${row.machine_id || ""}" data-machine="${row.machine || ""}" data-start-date="${row.start_date || ""}" data-start-time="${row.start_time || ""}" data-end-date="${row.end_date || ""}" data-end-time="${row.end_time || ""}">
                     <td>${row.charge_no || "-"}</td>
                     <td>${row.machine || "-"}</td>
                     <td>${row.start || "-"}</td>
@@ -128,5 +148,115 @@ document.addEventListener("DOMContentLoaded", () => {
   monthFilter.addEventListener("change", runAnalysis);
   machineFilter.addEventListener("change", runAnalysis);
   statusFilter.addEventListener("change", runAnalysis);
+
+  document.getElementById("analysisRows")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (btn && btn.classList.contains("detail-btn")) {
+      return;
+    }
+    const row = e.target.closest("tr");
+    if (!row) return;
+    const chargeNo = row.dataset.chargeNo;
+    const machineId = row.dataset.machineId;
+    const startDate = row.dataset.startDate;
+    const startTime = row.dataset.startTime;
+    const endDate = row.dataset.endDate;
+    const endTime = row.dataset.endTime;
+    if (chargeNo && machineId) {
+      navigateToChargeReport(chargeNo, machineId);
+    }
+  });
+
+  if (chargeReport) {
+    document
+      .getElementById("chargeSingleReportModal")
+      ?.addEventListener("hidden.bs.modal", () => chargeReport.destroy());
+    document
+      .getElementById("charge-report-print-btn")
+      ?.addEventListener("click", () => window.print());
+    document
+      .getElementById("charge-report-img-btn")
+      ?.addEventListener("click", () => chargeReport.downloadImage());
+    document
+      .getElementById("charge-report-excel-btn")
+      ?.addEventListener("click", () => chargeReport.downloadExcel());
+  }
+
+  function navigateToChargeReport(chargeNo, machineId) {
+    const url = `/furnace/charge/${encodeURIComponent(machineId || "")}/${encodeURIComponent(chargeNo || "")}/report/`;
+    window.location.href = url;
+  }
+
+  async function openChargeSingleReportModal(
+    chargeNo,
+    machineId,
+    startDate,
+    startTime,
+    endDate,
+    endTime,
+  ) {
+    const modalEl = document.getElementById("chargeSingleReportModal");
+    if (!modalEl || !chargeReport || typeof bootstrap === "undefined") return;
+
+    chargeReport.setLoading(true);
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    modal.show();
+
+    const params = new URLSearchParams();
+    if (PLANT_CODE) params.set("plant_code", PLANT_CODE);
+    params.set("machine", machineId || "SQF1");
+    if (startDate) params.set("start_date", startDate);
+    if (endDate) params.set("end_date", endDate);
+    if (startTime) params.set("time_from", startTime);
+    if (endTime) params.set("time_to", endTime);
+
+    let payload = null;
+    try {
+      const resp = await fetch(`${TREND_URL}?${params}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+      });
+      const text = await resp.text();
+      const data = text ? JSON.parse(text) : {};
+      if (resp.ok && !data.error) payload = data;
+    } catch (e) {
+      payload = null;
+    }
+
+    await SingleReportChart.waitForModalShown(modalEl);
+    chargeReport.setLoading(false);
+
+    const machine = machineId || "—";
+    const dateRange =
+      startDate && endDate && startDate !== endDate
+        ? `${startDate} → ${endDate}`
+        : startDate || "—";
+    const timeRange =
+      startTime && endTime ? ` | ${startTime} – ${endTime} IST` : "";
+    const chargeInfo = chargeNo ? ` | Charge: ${chargeNo}` : "";
+    chargeReport.setTitle(
+      `${machine} — Charge Single Report`,
+      `${dateRange}${timeRange}${chargeInfo}`,
+    );
+
+    if (payload) {
+      chargeReport.build(payload, {
+        machine: machine,
+        chargeno: chargeNo,
+        startDate: startDate,
+        endDate: endDate,
+        timeFrom: startTime,
+        timeTo: endTime,
+      });
+      requestAnimationFrame(() => chargeReport.state.chart?.reflow());
+    } else {
+      const c = document.getElementById("charge_report_chart_container");
+      if (c)
+        c.innerHTML =
+          '<p class="chart-empty" style="padding:3rem;text-align:center;">No telemetry data for this charge window.</p>';
+    }
+  }
+
   runAnalysis();
 });

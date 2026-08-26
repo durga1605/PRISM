@@ -10,11 +10,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from core.utility.shift_utils import (
-    get_business_day,
-    get_report_day_window,
-    get_shift_windows_for_report_date,
-)
+from core.utility.shift_utils import (get_business_day, get_report_day_window,
+                                      get_shift_windows_for_report_date)
 
 IST = ZoneInfo("Asia/Kolkata")
 WO_COL = "work_order_entry"

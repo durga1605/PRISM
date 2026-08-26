@@ -54,6 +54,8 @@ from core.views.Email import (
     email_page,
 )
 from core.views.furnace import (
+    charge_report,
+    cmbaf,
     cycle_time_analysis,
     dashboard,
     furnace_part_spec,
@@ -136,6 +138,11 @@ Dashboard_OEEproject = [
         "furnace/trend-dashboard/data/",
         furnace_trend_dashboard.furnace_trend_dashboard_data,
         name="furnace_trend_dashboard_data",
+    ),
+    path(
+        "furnace/ajax/charge-nos/",
+        furnace_trend_dashboard.furnace_trend_charge_nos,
+        name="furnace_trend_charge_nos",
     ),
     path("project/", project.ProjectCreation, name="project"),
     path("customer_select/", project.customer_select, name="customer_select"),
@@ -276,6 +283,16 @@ Dashboard_OEEproject = [
         name="furnace_charge",
     ),
     path(
+        "furnace/charge/<str:machine>/<str:charge_no>/report/",
+        charge_report.charge_report,
+        name="furnace_charge_report",
+    ),
+    path(
+        "furnace/ajax/charge-report/",
+        charge_report.charge_report_data,
+        name="charge_report_data",
+    ),
+    path(
         "furnace/loading-time/",
         loading_time_analysis.loading_time_analysis,
         name="furnace_loading",
@@ -320,6 +337,8 @@ Dashboard_OEEproject = [
         dashboard.furnace_dashboard_data,
         name="furnace_dashboard_data",
     ),
+    path("cmbaf/", cmbaf.cmbaf_dashboard, name="cmbaf_dashboard"),
+    path("cmbaf/api/data/", cmbaf.cmbaf_data, name="cmbaf_data"),
     path(
         "furnace/data-logger/",
         furnace_report.data_logger_report_page,
@@ -956,6 +975,11 @@ Dashboard_OEEproject = [
         "pressmachine/firststage/approve/",
         pressmachine_firststage.first_stage_approve,
         name="first_stage_approve",
+    ),
+    path(
+        "pressmachine/firststage/master/save/",
+        pressmachine_firststage.work_order_master_save,
+        name="work_order_master_save",
     ),
     path(
         "pressmachine/reports/",

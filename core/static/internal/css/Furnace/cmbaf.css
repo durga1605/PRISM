@@ -1,0 +1,282 @@
+:root {
+    --cm-bg: #071525;
+    --cm-card: #102338;
+    --cm-line: #203850;
+    --cm-text: #d8e7f5;
+    --cm-dim: #8ba2b8;
+    --cm-green: #39d486;
+    --cm-blue: #62a8ff;
+}
+
+.cmbaf-shell.light {
+    --cm-card: #ffffff;
+    --cm-line: #cbd5e1;
+    --cm-text: #122033;
+    --cm-dim: #334155;
+    --cm-green: #087443;
+    background: linear-gradient(135deg, #f8fafc, #e8f0f8);
+}
+
+.cmbaf-shell {
+    min-height: 100vh;
+    padding: 18px;
+    color: var(--cm-text);
+    background: radial-gradient(circle at top right, #15334b 0, #071525 45%, #050d18 100%);
+    font-family: "Segoe UI", sans-serif;
+}
+
+.cmbaf-shell.light {
+    color: var(--cm-text);
+}
+
+.cmbaf-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: center;
+    padding: 14px 18px;
+    border: 1px solid var(--cm-line);
+    border-radius: 8px;
+    background: rgba(16, 35, 56, .9);
+}
+
+.cmbaf-head h1 {
+    margin: 0 0 5px;
+    font-size: 22px;
+}
+
+.cmbaf-head h1,
+.cmbaf-shell h2,
+.cmbaf-chart h3,
+.cmbaf-kpi b,
+.cmbaf-controls label {
+    color: #ffffff;
+}
+
+.cmbaf-shell.light .cmbaf-head h1,
+.cmbaf-shell.light h2,
+.cmbaf-shell.light .cmbaf-chart h3,
+.cmbaf-shell.light .cmbaf-kpi b,
+.cmbaf-shell.light .cmbaf-controls label {
+    color: var(--cm-text);
+}
+
+.cmbaf-head span {
+    color: var(--cm-green);
+    font-size: 12px;
+}
+
+.cmbaf-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: end;
+}
+
+.cmbaf-controls label {
+    display: grid;
+    gap: 4px;
+    color: var(--cm-dim);
+    font-size: 11px;
+}
+
+.cmbaf-controls input,
+.cmbaf-controls select,
+.cmbaf-controls button {
+    min-height: 32px;
+    border: 1px solid var(--cm-line);
+    border-radius: 4px;
+    padding: 5px 9px;
+    background: #0b1b2d;
+    color: var(--cm-text);
+}
+
+#cmbaf-theme {
+    background: #334155;
+}
+
+.cmbaf-controls button {
+    background: #2563d8;
+    cursor: pointer;
+}
+
+.cmbaf-shell section {
+    margin-top: 14px;
+}
+
+.cmbaf-shell h2 {
+    margin: 0 0 8px;
+    color: #69b4ff;
+    font-size: 14px;
+    text-transform: uppercase;
+}
+
+.cmbaf-kpis {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(100px, 1fr));
+    gap: 7px;
+}
+
+.cmbaf-kpi,
+.cmbaf-chart {
+    border: 1px solid var(--cm-line);
+    border-radius: 6px;
+    background: rgba(16, 35, 56, .9);
+}
+
+.cmbaf-kpi {
+    min-height: 70px;
+    padding: 10px;
+}
+
+.cmbaf-kpi b {
+    display: block;
+    color: var(--cm-dim);
+    font-size: 11px;
+}
+
+.cmbaf-kpi strong {
+    display: block;
+    margin-top: 8px;
+    color: var(--cm-green);
+    font-size: 20px;
+}
+
+.cmbaf-section {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 7px;
+}
+
+.cmbaf-section h2 {
+    grid-column: 1/-1;
+    margin-top: 5px;
+}
+
+.cmbaf-chart {
+    position: relative;
+    min-height: 190px;
+    padding: 5px;
+}
+
+.cmbaf-expand {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    z-index: 2;
+    width: 25px;
+    height: 25px;
+    border: 1px solid var(--cm-line);
+    border-radius: 4px;
+    background: #183554;
+    color: #fff;
+    cursor: pointer;
+}
+
+.cmbaf-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    padding: 18px 24px;
+    background: #071525;
+    color: #fff;
+}
+
+.cmbaf-modal.open {
+    display: block;
+}
+
+.cmbaf-modal-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: start;
+    border-bottom: 1px solid #203850;
+    padding-bottom: 12px;
+}
+
+.cmbaf-modal-head h2 {
+    margin: 0;
+    color: #fff;
+}
+
+.cmbaf-modal-head span {
+    color: #fff;
+    font-size: 12px;
+}
+
+.cmbaf-modal-head button {
+    border: 0;
+    background: transparent;
+    color: #fff;
+    font-size: 22px;
+    cursor: pointer;
+}
+
+.cmbaf-modal-chart {
+    width: 100%;
+    height: calc(100vh - 95px);
+}
+
+.cmbaf-shell.light .cmbaf-modal {
+    background: #f8fafc;
+    color: #122033;
+}
+
+.cmbaf-shell.light .cmbaf-modal-head {
+    border-color: #cbd5e1;
+}
+
+.cmbaf-shell.light .cmbaf-modal-head h2 {
+    color: #122033;
+}
+
+.cmbaf-chart h3 {
+    margin: 4px 7px 0;
+    font-size: 12px;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.cmbaf-chart>div {
+    min-height: 160px;
+}
+
+.cmbaf-loading {
+    display: grid;
+    place-items: center;
+    min-height: 150px;
+    color: var(--cm-dim);
+    font-size: 12px;
+}
+
+.cmbaf-shell.light .cmbaf-loading {
+    color: var(--cm-dim);
+}
+
+@media (max-width:900px) {
+    .cmbaf-head {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .cmbaf-kpis,
+    .cmbaf-section {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width:520px) {
+
+    .cmbaf-kpis,
+    .cmbaf-section {
+        grid-template-columns: 1fr;
+    }
+
+    .cmbaf-controls label,
+    .cmbaf-controls input,
+    .cmbaf-controls select,
+    .cmbaf-controls button {
+        width: 100%;
+    }
+}

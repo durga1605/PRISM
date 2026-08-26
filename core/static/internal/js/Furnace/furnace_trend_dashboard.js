@@ -5,6 +5,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
   const meta = document.getElementById("furnace-trend-meta");
   const API_URL = meta?.dataset.apiUrl || "/furnace/trend-dashboard/data/";
+  const CHARGE_NOS_URL =
+    meta?.dataset.chargeNosUrl || "/furnace/ajax/charge-nos/";
   const DEFAULT_PLANT = meta?.dataset.plantCode || "";
   const DEFAULT_MACHINE = meta?.dataset.defaultMachine || "SQF1";
   const DEFAULT_DATE = meta?.dataset.defaultDate || "";
@@ -30,6 +32,7 @@ document.addEventListener("DOMContentLoaded", function () {
   let lastPayload = null;
   let modalChart = null;
   let pendingModalKey = null;
+  let chargeMap = {}; // chargeno → {start_time, end_time}
 
   const SHIFT_TIMES = {
     A: { from: "08:00", to: "16:00" },
@@ -44,6 +47,28 @@ document.addEventListener("DOMContentLoaded", function () {
     grid: "rgba(255, 255, 255, 0.08)",
   };
 
+  function getChartTheme() {
+    const isDark = !document
+      .querySelector(".trend-dashboard")
+      ?.classList.contains(THEME_LIGHT);
+    if (isDark) {
+      return {
+        bg: "transparent",
+        text: "#94a3b8",
+        grid: "rgba(255, 255, 255, 0.08)",
+        tooltipBg: "#1a1f26",
+        tooltipText: "#e2e8f0",
+      };
+    }
+    return {
+      bg: "transparent",
+      text: "#334155",
+      grid: "rgba(0, 0, 0, 0.1)",
+      tooltipBg: "#ffffff",
+      tooltipText: "#0f172a",
+    };
+  }
+
   const CHART_LAYOUT = [
     { key: "temp", fallbackTitle: "Furnace Temperature", unit: "°C" },
     { key: "cp", fallbackTitle: "Carbon Potential", unit: "%" },
@@ -53,9 +78,56 @@ document.addEventListener("DOMContentLoaded", function () {
     { key: "alarms", fallbackTitle: "Alarm Status", unit: "" },
   ];
 
-  /** True when selected date is strictly before today (IST). */
+  const THEME_KEY = "furnace_trend_theme";
+  const THEME_DARK = "theme-dark";
+  const THEME_LIGHT = "theme-light";
+
+  function _applyTheme(theme) {
+    const root = document.querySelector(".trend-dashboard");
+    if (!root) return;
+    root.classList.remove(THEME_DARK, THEME_LIGHT);
+    root.classList.add(theme);
+
+    ["chartExpandModal", "singleReportModal"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.remove(THEME_DARK, THEME_LIGHT);
+      el.classList.add(theme);
+    });
+
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch (_) {}
+  }
+
+  function _initTheme() {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === THEME_LIGHT || saved === THEME_DARK) {
+        _applyTheme(saved);
+        return;
+      }
+    } catch (_) {}
+    _applyTheme(THEME_DARK);
+  }
+
+  function toggleTheme() {
+    const root = document.querySelector(".trend-dashboard");
+    const isDark = root && root.classList.contains(THEME_DARK);
+    _applyTheme(isDark ? THEME_LIGHT : THEME_DARK);
+    if (singleReportChart && lastPayload) {
+      buildSingleReportChart(lastPayload);
+      requestAnimationFrame(() => singleReportChart?.reflow());
+    }
+    if (modalChart && lastPayload && pendingModalKey) {
+      renderModalChart(pendingModalKey, lastPayload);
+      requestAnimationFrame(() => modalChart?.reflow());
+    }
+  }
+
+  /** True when selected start date is strictly before today (IST). */
   function isHistoricalDate() {
-    const dateVal = document.getElementById("date")?.value || "";
+    const dateVal = _getStartDate();
     if (!dateVal) return false;
     const todayIst = new Date().toLocaleDateString("en-CA", {
       timeZone: "Asia/Kolkata",
@@ -72,23 +144,182 @@ document.addEventListener("DOMContentLoaded", function () {
       </div>`;
   }
 
-  function init() {
-    if (DEFAULT_DATE) {
-      const dateEl = document.getElementById("date");
-      if (dateEl && !dateEl.value) dateEl.value = DEFAULT_DATE;
+  // ── Charge No helpers ─────────────────────────────────────────────────────
+
+  async function fetchChargeNos() {
+    const plant = document.getElementById("plant")?.value || DEFAULT_PLANT;
+    const machine =
+      document.getElementById("machine")?.value || DEFAULT_MACHINE;
+    const startDate = _getStartDate();
+    const endDate = _getEndDate() || startDate;
+    if (!startDate) {
+      populateChargeNos([]);
+      return;
     }
-    const fromEl = document.getElementById("time_from");
-    const toEl = document.getElementById("time_to");
-    if (fromEl && !fromEl.value) fromEl.value = DEFAULT_TIME_FROM;
-    if (toEl && !toEl.value) toEl.value = DEFAULT_TIME_TO || nowTimeIst();
+    const $spin = document.getElementById("charge_loading");
+    if ($spin) $spin.classList.remove("d-none");
+    try {
+      const params = new URLSearchParams();
+      if (plant) params.set("plant_code", plant);
+      params.set("machine", machine);
+      params.set("start_date", startDate);
+      if (endDate) params.set("end_date", endDate);
+      const resp = await fetch(`${CHARGE_NOS_URL}?${params}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+      });
+      const data = await resp.json();
+      populateChargeNos(data.charges || []);
+    } catch (_) {
+      populateChargeNos([]);
+    } finally {
+      if ($spin) $spin.classList.add("d-none");
+    }
+  }
+
+  function populateChargeNos(charges) {
+    const $sel = document.getElementById("charge_no");
+    if (!$sel) return;
+    chargeMap = {};
+    const prev = $sel.value;
+    $sel.innerHTML = '<option value="">— Select —</option>';
+    charges.forEach((c) => {
+      chargeMap[c.chargeno] = c;
+      const opt = document.createElement("option");
+      opt.value = c.chargeno;
+      const timeRange =
+        c.start_time && c.end_time
+          ? ` (${c.start_time}–${c.end_time})`
+          : c.start_time
+            ? ` (${c.start_time})`
+            : "";
+      opt.textContent = `${c.chargeno}${timeRange}`;
+      $sel.appendChild(opt);
+    });
+    // restore prev if still available
+    if (prev && chargeMap[prev]) $sel.value = prev;
+  }
+
+  function applyChargeNoTimes(chargeno) {
+    const c = chargeMap[chargeno];
+    if (!c) return;
+    function toHHMM(val) {
+      if (!val) return "";
+      if (val.includes("T")) return val.split("T")[1].slice(0, 5);
+      return val.slice(0, 5);
+    }
+    function toDatePart(val) {
+      if (!val) return "";
+      if (val.includes("T")) return val.split("T")[0];
+      return "";
+    }
+    if (c.start_dt) {
+      _fpSetDatetime(
+        fpDatetimeFrom,
+        toDatePart(c.start_dt),
+        toHHMM(c.start_dt),
+      );
+    }
+    if (c.end_dt) {
+      _fpSetDatetime(fpDatetimeTo, toDatePart(c.end_dt), toHHMM(c.end_dt));
+    } else if (c.start_dt) {
+      _fpSetDatetime(fpDatetimeTo, toDatePart(c.start_dt), toHHMM(c.start_dt));
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Flatpickr instances (module-scoped so applyChargeNoTimes can set values)
+  let fpDatetimeFrom = null;
+  let fpDatetimeTo = null;
+
+  function _fpDatetimeVal(fp) {
+    // Returns { date: "YYYY-MM-DD", time: "HH:MM" } from a datetime flatpickr instance
+    if (!fp || !fp.selectedDates.length) return { date: "", time: "" };
+    const d = fp.selectedDates[0];
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    return { date, time };
+  }
+
+  function _fpSetDatetime(fp, dateStr, timeStr) {
+    // dateStr = "YYYY-MM-DD", timeStr = "HH:MM"
+    if (!fp) return;
+    const [y, mo, day] = (dateStr || "").split("-").map(Number);
+    const [h, mi] = (timeStr || "00:00").split(":").map(Number);
+    if (!y) return;
+    const d = new Date(y, mo - 1, day, h || 0, mi || 0, 0, 0);
+    fp.setDate(d, false);
+  }
+
+  function _getStartDate() {
+    return _fpDatetimeVal(fpDatetimeFrom).date;
+  }
+  function _getEndDate() {
+    return _fpDatetimeVal(fpDatetimeTo).date;
+  }
+  function _getTimeFrom() {
+    return _fpDatetimeVal(fpDatetimeFrom).time;
+  }
+  function _getTimeTo() {
+    return _fpDatetimeVal(fpDatetimeTo).time;
+  }
+
+  function init() {
+    _initTheme();
+    // ── Flatpickr: combined datetime pickers ─────────────────────────────
+    const commonDatetimeCfg = {
+      enableTime: true,
+      dateFormat: "Y-m-d H:i",
+      time_24hr: true,
+      disableMobile: true,
+      allowInput: false,
+    };
+
+    const onFromChange = () => {
+      fetchChargeNos();
+      if (refreshTimer) {
+        clearInterval(refreshTimer);
+        refreshTimer = null;
+      }
+      requestTrendData(true);
+    };
+    const onToChange = () => {
+      if (refreshTimer) {
+        clearInterval(refreshTimer);
+        refreshTimer = null;
+      }
+      requestTrendData(true);
+    };
+
+    // Build default datetime strings: "YYYY-MM-DD HH:MM"
+    const defaultFromDt = DEFAULT_DATE
+      ? `${DEFAULT_DATE} ${DEFAULT_TIME_FROM || "08:00"}`
+      : undefined;
+    const defaultToDt = DEFAULT_DATE
+      ? `${DEFAULT_DATE} ${DEFAULT_TIME_TO || nowTimeIst()}`
+      : undefined;
+
+    fpDatetimeFrom = flatpickr("#datetime_from", {
+      ...commonDatetimeCfg,
+      defaultDate: defaultFromDt,
+      onChange: onFromChange,
+    });
+    fpDatetimeTo = flatpickr("#datetime_to", {
+      ...commonDatetimeCfg,
+      defaultDate: defaultToDt,
+      onChange: onToChange,
+    });
 
     $form?.addEventListener("submit", (e) => {
       e.preventDefault();
       requestTrendData(true);
     });
 
-    ["plant", "machine", "date", "time_from", "time_to"].forEach((id) => {
+    // plant / machine → reload charge nos + data
+    ["plant", "machine"].forEach((id) => {
       document.getElementById(id)?.addEventListener("change", () => {
+        fetchChargeNos();
         if (refreshTimer) {
           clearInterval(refreshTimer);
           refreshTimer = null;
@@ -106,10 +337,64 @@ document.addEventListener("DOMContentLoaded", function () {
       requestTrendData(true);
     });
 
+    // Charge no select → fill dates + times + apply
+    document.getElementById("charge_no")?.addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (val) {
+        applyChargeNoTimes(val);
+        if (refreshTimer) {
+          clearInterval(refreshTimer);
+          refreshTimer = null;
+        }
+        requestTrendData(true);
+      }
+    });
+
     $autoRefresh?.addEventListener("change", setupAutoRefresh);
+    document
+      .getElementById("theme-toggle")
+      ?.addEventListener("click", toggleTheme);
     initChartExpandModal();
+
+    // Single Report button
+    document
+      .getElementById("single-report-btn")
+      ?.addEventListener("click", openSingleReport);
+    document
+      .getElementById("single-report-print-btn")
+      ?.addEventListener("click", () => window.print());
+    document
+      .getElementById("single-report-img-btn")
+      ?.addEventListener("click", downloadSingleReportImage);
+    document
+      .getElementById("single-report-excel-btn")
+      ?.addEventListener("click", downloadSingleReportExcel);
+    document
+      .getElementById("singleReportModal")
+      ?.addEventListener("hidden.bs.modal", () => {
+        if (singleReportChart) {
+          try {
+            singleReportChart.destroy();
+          } catch (_) {}
+          singleReportChart = null;
+        }
+        lastSingleReportSeriesData = [];
+        lastSingleReportMeta = {};
+        document
+          .getElementById("single-report-excel-btn")
+          ?.setAttribute("disabled", "");
+        document
+          .getElementById("single-report-img-btn")
+          ?.setAttribute("disabled", "");
+        const c = document.getElementById("single_report_chart_container");
+        if (c) c.innerHTML = "";
+        const l = document.getElementById("single_report_legend");
+        if (l) l.innerHTML = "";
+      });
+
     startClock();
     ensureChartShells(true);
+    fetchChargeNos();
     requestTrendData(true);
   }
 
@@ -152,24 +437,24 @@ document.addEventListener("DOMContentLoaded", function () {
   function applyShiftTimes() {
     const shift = document.getElementById("shift")?.value || "A";
     const times = SHIFT_TIMES[shift] || SHIFT_TIMES.A;
-    const fromEl = document.getElementById("time_from");
-    const toEl = document.getElementById("time_to");
-    if (fromEl) fromEl.value = times.from;
-    if (toEl) {
-      const todayIst = new Date().toLocaleDateString("en-CA", {
-        timeZone: "Asia/Kolkata",
-      });
-      const dateVal = document.getElementById("date")?.value || "";
-      if (
-        dateVal === todayIst &&
-        times.to !== "00:00" &&
-        times.to > nowTimeIst()
-      ) {
-        toEl.value = nowTimeIst();
-      } else {
-        toEl.value = times.to;
-      }
+    const todayIst = new Date().toLocaleDateString("en-CA", {
+      timeZone: "Asia/Kolkata",
+    });
+    // Use the current From date as the base, or today
+    const fromDate = _getStartDate() || todayIst;
+    let toDate = fromDate;
+    let toTime = times.to;
+    // If shift crosses midnight (C shift), "to" date is next day
+    if (times.from > times.to && times.to !== "00:00") {
+      const d = new Date(fromDate);
+      d.setDate(d.getDate() + 1);
+      toDate = d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
     }
+    if (fromDate === todayIst && toTime !== "00:00" && toTime > nowTimeIst()) {
+      toTime = nowTimeIst();
+    }
+    _fpSetDatetime(fpDatetimeFrom, fromDate, times.from);
+    _fpSetDatetime(fpDatetimeTo, toDate, toTime);
   }
 
   function requestTrendData(isFilterChange = false) {
@@ -215,24 +500,25 @@ document.addEventListener("DOMContentLoaded", function () {
     const plant = document.getElementById("plant")?.value || DEFAULT_PLANT;
     const machine =
       document.getElementById("machine")?.value || DEFAULT_MACHINE;
-    const date = document.getElementById("date")?.value || "";
+    const startDate = _getStartDate();
+    const endDate = _getEndDate() || startDate;
     const shift = document.getElementById("shift")?.value || "A";
-    const timeFrom = document.getElementById("time_from")?.value || "";
-    const timeTo = document.getElementById("time_to")?.value || "";
+    const timeFrom = _getTimeFrom();
+    const timeTo = _getTimeTo();
     const params = new URLSearchParams();
     if (plant) params.set("plant_code", plant);
     params.set("machine", machine);
-
     const todayIst = new Date().toLocaleDateString("en-CA", {
       timeZone: "Asia/Kolkata",
     });
-
-    if (date) {
-      params.set("date", date);
+    if (startDate) {
+      params.set("start_date", startDate);
+      if (endDate && endDate !== startDate) params.set("end_date", endDate);
+      params.set("date", startDate);
       params.set("shift", shift);
       if (timeFrom) params.set("time_from", timeFrom);
       if (timeTo) params.set("time_to", timeTo);
-      if (date === todayIst) params.set("today_shift", "1");
+      if (startDate === todayIst) params.set("today_shift", "1");
     } else {
       params.set("today_shift", "1");
     }
@@ -400,18 +686,33 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function baseOptions(height = 210, xMin, xMax) {
+    const theme = getChartTheme();
     const xAxis = {
       type: "datetime",
-      labels: { style: { color: CHART_THEME.text, fontSize: "10px" } },
-      gridLineColor: CHART_THEME.grid,
-      lineColor: CHART_THEME.grid,
+      ordinal: false,
+      startOnTick: false,
+      endOnTick: false,
+      minPadding: 0,
+      maxPadding: 0,
+      tickPositioner() {
+        const ticks = Array.isArray(this.tickPositions)
+          ? this.tickPositions.slice()
+          : [];
+        if (this.min != null) ticks.push(this.min);
+        if (this.max != null) ticks.push(this.max);
+        return [...new Set(ticks)].sort((left, right) => left - right);
+      },
+      labels: { style: { color: theme.text, fontSize: "10px" } },
+      gridLineColor: theme.grid,
+      lineColor: theme.grid,
     };
     if (xMin != null) xAxis.min = xMin;
     if (xMax != null) xAxis.max = xMax;
+    if (xMin != null && xMax != null) xAxis.minRange = xMax - xMin;
     return {
       chart: {
         type: "line",
-        backgroundColor: CHART_THEME.bg,
+        backgroundColor: theme.bg,
         height,
         spacing: [8, 8, 8, 8],
       },
@@ -422,26 +723,37 @@ document.addEventListener("DOMContentLoaded", function () {
       time: { timezoneOffset: IST_OFFSET_MIN },
       legend: {
         enabled: true,
-        itemStyle: { color: CHART_THEME.text, fontSize: "10px" },
+        itemStyle: { color: theme.text, fontSize: "10px" },
       },
       xAxis,
       yAxis: {
         title: { text: null },
-        labels: { style: { color: CHART_THEME.text, fontSize: "10px" } },
-        gridLineColor: CHART_THEME.grid,
+        labels: { style: { color: theme.text, fontSize: "10px" } },
+        gridLineColor: theme.grid,
       },
       tooltip: {
         shared: true,
-        backgroundColor: "#1a1f26",
-        style: { color: "#e2e8f0", fontSize: "11px" },
+        backgroundColor: theme.tooltipBg,
+        style: { color: theme.tooltipText, fontSize: "11px" },
       },
     };
   }
 
-  function seriesFromChartData(chartData, isAlarm) {
+  function seriesFromChartData(chartData, isAlarm, startMs, endMs) {
     return (chartData.series || []).map((s) => ({
       name: s.name,
-      data: (s.data || []).map((pt) => [pt.x ?? pt[0], pt.y ?? pt[1]]),
+      data: (s.data || [])
+        .map((pt) => {
+          const rawX = pt.x ?? pt[0];
+          const x = typeof rawX === "number" ? rawX : Date.parse(rawX);
+          return [x, pt.y ?? pt[1]];
+        })
+        .filter(
+          ([x]) =>
+            Number.isFinite(x) &&
+            (startMs == null || x >= startMs) &&
+            (endMs == null || x <= endMs),
+        ),
       color: s.color,
       dashStyle: s.dashStyle || "Solid",
       marker: { enabled: false, radius: 2 },
@@ -500,8 +812,12 @@ document.addEventListener("DOMContentLoaded", function () {
           max: isAlarm ? 1 : undefined,
           tickInterval: isAlarm ? 1 : undefined,
         },
-        series: seriesFromChartData(chartData, isAlarm),
+        series: seriesFromChartData(chartData, isAlarm, startMs, endMs),
       });
+      if (startMs != null && endMs != null) {
+        chartInstances[layout.key].xAxis[0].setExtremes(startMs, endMs, false);
+        chartInstances[layout.key].redraw();
+      }
     });
   }
 
@@ -584,7 +900,7 @@ document.addEventListener("DOMContentLoaded", function () {
         max: isAlarm ? 1 : undefined,
         tickInterval: isAlarm ? 1 : undefined,
       },
-      series: seriesFromChartData(chartData, isAlarm),
+      series: seriesFromChartData(chartData, isAlarm, startMs, endMs),
     });
   }
 
@@ -652,6 +968,641 @@ document.addEventListener("DOMContentLoaded", function () {
       requestAnimationFrame(() => modalChart?.reflow());
     });
   }
+
+  // ── Single Report ─────────────────────────────────────────────────────────
+
+  const SINGLE_REPORT_SERIES = [
+    // key, label, yAxis (0=temp/left, 1=cp/right), color, dash
+    {
+      chartKey: "temp",
+      seriesName: "Temp PV",
+      yAxis: 0,
+      color: "#f5a623",
+      dash: "Solid",
+    },
+    {
+      chartKey: "temp",
+      seriesName: "Temp SP",
+      yAxis: 0,
+      color: "#94a3b8",
+      dash: "Dash",
+    },
+    {
+      chartKey: "cp",
+      seriesName: "CP PV",
+      yAxis: 1,
+      color: "#26d07c",
+      dash: "Solid",
+    },
+    {
+      chartKey: "cp",
+      seriesName: "CP SP",
+      yAxis: 1,
+      color: "#e2e8f0",
+      dash: "Dash",
+    },
+    {
+      chartKey: "oil_temp",
+      seriesName: "Oil L PV",
+      yAxis: 2,
+      color: "#22d3ee",
+      dash: "Solid",
+    },
+    {
+      chartKey: "oil_temp",
+      seriesName: "Oil R PV",
+      yAxis: 2,
+      color: "#38bdf8",
+      dash: "Dash",
+    },
+    {
+      chartKey: "agit",
+      seriesName: "Agit PV",
+      yAxis: 3,
+      color: "#a78bfa",
+      dash: "Solid",
+    },
+    {
+      chartKey: "agit",
+      seriesName: "Agit SP",
+      yAxis: 3,
+      color: "#7c3aed",
+      dash: "Dash",
+    },
+    {
+      chartKey: "rpm",
+      seriesName: "RPM",
+      yAxis: 3,
+      color: "#f472b6",
+      dash: "Solid",
+    },
+  ];
+
+  let singleReportChart = null;
+  let lastSingleReportSeriesData = [];
+  let lastSingleReportMeta = {};
+
+  function setSingleReportLoading(show) {
+    document
+      .getElementById("single_report_loading")
+      ?.classList.toggle("d-none", !show);
+  }
+
+  function buildSingleReportChart(data) {
+    const container = document.getElementById("single_report_chart_container");
+    if (!container || typeof Highcharts === "undefined") return;
+
+    if (singleReportChart) {
+      try {
+        singleReportChart.destroy();
+      } catch (_) {}
+      singleReportChart = null;
+    }
+    container.innerHTML = "";
+
+    const chartMap = chartMapFromPayload(data?.charts);
+    const { startMs, endMs } = windowBounds(data);
+
+    // Build series by matching names to source chart keys
+    const seriesData = [];
+    SINGLE_REPORT_SERIES.forEach((cfg) => {
+      const chartData = chartMap[cfg.chartKey];
+      if (!chartData) return;
+      const src =
+        (chartData.series || []).find(
+          (s) =>
+            s.name
+              ?.toLowerCase()
+              .includes(cfg.seriesName.split(" ")[0].toLowerCase()) &&
+            (cfg.dash === "Dash"
+              ? s.dashStyle === "Dash"
+              : s.dashStyle !== "Dash"),
+        ) ||
+        (chartData.series || [])[
+          SINGLE_REPORT_SERIES.filter(
+            (c) => c.chartKey === cfg.chartKey && c.dash === cfg.dash,
+          ).indexOf(cfg)
+        ];
+      if (!src?.data?.length) return;
+      seriesData.push({
+        name: cfg.seriesName,
+        data: src.data
+          .map((pt) => {
+            const rawX = pt.x ?? pt[0];
+            const x = typeof rawX === "number" ? rawX : Date.parse(rawX);
+            return [x, pt.y ?? pt[1]];
+          })
+          .filter(
+            ([x]) =>
+              Number.isFinite(x) &&
+              (startMs == null || x >= startMs) &&
+              (endMs == null || x <= endMs),
+          ),
+        color: cfg.color,
+        dashStyle: cfg.dash,
+        yAxis: cfg.yAxis,
+        lineWidth: 1.5,
+        marker: { enabled: false },
+      });
+    });
+
+    // Also add alarms on yAxis 4
+    const alarmChart = chartMap["alarms"];
+    const alarmColors = ["#f87171", "#fb923c", "#60a5fa", "#4ade80"];
+    (alarmChart?.series || []).forEach((s, i) => {
+      if (!s.data?.length) return;
+      seriesData.push({
+        name: s.name,
+        data: s.data
+          .map((pt) => {
+            const rawX = pt.x ?? pt[0];
+            const x = typeof rawX === "number" ? rawX : Date.parse(rawX);
+            return [x, pt.y ?? pt[1]];
+          })
+          .filter(
+            ([x]) =>
+              Number.isFinite(x) &&
+              (startMs == null || x >= startMs) &&
+              (endMs == null || x <= endMs),
+          ),
+        color: alarmColors[i] || "#f87171",
+        yAxis: 4,
+        step: "left",
+        lineWidth: 2,
+        marker: { enabled: false },
+        dashStyle: "Solid",
+      });
+    });
+
+    if (!seriesData.length) {
+      container.innerHTML =
+        '<p class="chart-empty" style="padding:3rem;text-align:center;">No data available</p>';
+      return;
+    }
+
+    const modalBody = container.closest(".single-report-modal-body");
+    const chartH = Math.max(
+      440,
+      (modalBody?.clientHeight || window.innerHeight * 0.72) - 180,
+    );
+    const theme = getChartTheme();
+    const textColor = theme.text;
+    const gridColor = theme.grid;
+
+    const yAxes = [
+      {
+        title: {
+          text: "Temperature (°C)",
+          style: { color: "#f5a623", fontSize: "10px" },
+        },
+        labels: { style: { color: "#f5a623", fontSize: "10px" } },
+        gridLineColor: gridColor,
+        opposite: false,
+      },
+      {
+        title: {
+          text: "CP (%)",
+          style: { color: "#26d07c", fontSize: "10px" },
+        },
+        labels: { style: { color: "#26d07c", fontSize: "10px" } },
+        gridLineWidth: 0,
+        opposite: true,
+        min: 0,
+        max: 1.5,
+      },
+      {
+        title: {
+          text: "Oil Temp (°C)",
+          style: { color: "#22d3ee", fontSize: "10px" },
+        },
+        labels: { style: { color: "#22d3ee", fontSize: "10px" } },
+        gridLineWidth: 0,
+        opposite: false,
+      },
+      {
+        title: {
+          text: "Speed (RPM)",
+          style: { color: "#a78bfa", fontSize: "10px" },
+        },
+        labels: { style: { color: "#a78bfa", fontSize: "10px" } },
+        gridLineWidth: 0,
+        opposite: true,
+      },
+      {
+        title: { text: "Alarm", style: { color: "#f87171", fontSize: "10px" } },
+        labels: { style: { color: "#f87171", fontSize: "10px" } },
+        gridLineWidth: 0,
+        opposite: true,
+        min: 0,
+        max: 1,
+        tickInterval: 1,
+        visible: false,
+      },
+    ];
+
+    const xAxis = {
+      type: "datetime",
+      ordinal: false,
+      startOnTick: false,
+      endOnTick: false,
+      minPadding: 0,
+      maxPadding: 0,
+      tickPositioner() {
+        const ticks = Array.isArray(this.tickPositions)
+          ? this.tickPositions.slice()
+          : [];
+        if (this.min != null) ticks.push(this.min);
+        if (this.max != null) ticks.push(this.max);
+        return [...new Set(ticks)].sort((left, right) => left - right);
+      },
+      labels: { style: { color: textColor, fontSize: "10px" } },
+      gridLineColor: gridColor,
+      lineColor: gridColor,
+    };
+    if (startMs != null) xAxis.min = startMs;
+    if (endMs != null) xAxis.max = endMs;
+    if (startMs != null && endMs != null) {
+      xAxis.minRange = endMs - startMs;
+    }
+
+    singleReportChart = Highcharts.chart(container, {
+      chart: {
+        type: "line",
+        backgroundColor: "transparent",
+        height: chartH,
+        spacing: [12, 16, 8, 8],
+      },
+      title: { text: null },
+      credits: { enabled: false },
+      exporting: {
+        enabled: false,
+      },
+      accessibility: { enabled: true },
+      time: { timezoneOffset: IST_OFFSET_MIN },
+      legend: {
+        enabled: true,
+        itemStyle: { color: textColor, fontSize: "10px", fontWeight: "normal" },
+        layout: "horizontal",
+        align: "center",
+        verticalAlign: "bottom",
+      },
+      xAxis,
+      yAxis: yAxes,
+      tooltip: {
+        shared: true,
+        backgroundColor: theme.tooltipBg,
+        style: { color: theme.tooltipText, fontSize: "11px" },
+      },
+      series: seriesData,
+      plotOptions: { series: { states: { hover: { lineWidthPlus: 0 } } } },
+    });
+    if (startMs != null && endMs != null) {
+      singleReportChart.xAxis[0].setExtremes(startMs, endMs, false);
+      singleReportChart.redraw();
+    }
+
+    // Build legend table
+    buildSingleReportLegend(data, seriesData);
+
+    // Store for Excel / Image export
+    lastSingleReportSeriesData = seriesData;
+    lastSingleReportMeta = {
+      chargeno: document.getElementById("charge_no")?.value || "",
+      machine: document.getElementById("machine")?.value || "",
+      startDate: _getStartDate(),
+      endDate: _getEndDate(),
+      timeFrom: _getTimeFrom(),
+      timeTo: _getTimeTo(),
+      window: data?.window || {},
+    };
+    document
+      .getElementById("single-report-excel-btn")
+      ?.removeAttribute("disabled");
+    document
+      .getElementById("single-report-img-btn")
+      ?.removeAttribute("disabled");
+  }
+
+  function buildSingleReportLegend(data, seriesData) {
+    const el = document.getElementById("single_report_legend");
+    if (!el) return;
+    const chargeno = document.getElementById("charge_no")?.value || "—";
+    const machine = document.getElementById("machine")?.value || "—";
+    const win = data?.window || {};
+
+    // Build using DOM — no inline styles (CSP blocks them)
+    const table = document.createElement("table");
+    table.className = "single-report-legend-table";
+
+    // Info row
+    const infoRow = table.insertRow();
+    [
+      `Charge: ${chargeno}`,
+      `Machine: ${machine}`,
+      `Window: ${win.start || "—"} → ${win.end || "—"} IST`,
+    ].forEach((text) => {
+      const td = infoRow.insertCell();
+      td.className = "srlt-info";
+      td.textContent = text;
+    });
+
+    // Series row
+    const seriesRow = table.insertRow();
+    seriesData.forEach((s) => {
+      const td = seriesRow.insertCell();
+      td.className = "srlt-series-cell";
+      td.dataset.color = s.color; // set via JS property (not style attr)
+      td.style.setProperty("--series-color", s.color); // CSS var OK with self src
+
+      const swatch = document.createElement("span");
+      swatch.className = `srlt-swatch${s.dashStyle === "Dash" ? " srlt-swatch--dash" : ""}`;
+      swatch.dataset.color = s.color;
+
+      const label = document.createElement("span");
+      label.className = "srlt-label";
+      const last = s.data?.length ? s.data[s.data.length - 1][1] : null;
+      label.textContent = `${s.name}${last != null ? ` ${last.toFixed(2)}` : ""}`;
+
+      td.appendChild(swatch);
+      td.appendChild(label);
+
+      // Apply color via JS (not inline style attr — bypasses CSP attr restriction)
+      td.style.color = s.color;
+      swatch.style.borderTopColor = s.color;
+    });
+
+    el.innerHTML = "";
+    el.appendChild(table);
+  }
+
+  // ── Single Report — Image download via Highcharts SVG → Canvas → PNG ──────
+  function downloadSingleReportImage() {
+    const meta = lastSingleReportMeta;
+    const charge = meta.chargeno ? `_${meta.chargeno}` : "";
+    const filename = `${meta.machine || "furnace"}_single_report${charge}_${meta.startDate || "report"}.png`;
+
+    const btn = document.getElementById("single-report-img-btn");
+    const resetBtn = () => {
+      if (btn) {
+        btn.removeAttribute("disabled");
+        btn.innerHTML =
+          '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px;vertical-align:-1px"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg> Image';
+      }
+    };
+
+    if (!singleReportChart) {
+      alert("No chart to export.");
+      return;
+    }
+
+    if (btn) {
+      btn.setAttribute("disabled", "");
+      btn.textContent = "Capturing…";
+    }
+
+    try {
+      const svgStr = singleReportChart.getSVG({
+        chart: { backgroundColor: "#0b1220" },
+      });
+
+      let svg = svgStr;
+      if (!svg.trim().startsWith("<?xml")) {
+        svg = '<?xml version="1.0" encoding="UTF-8"?>\n' + svg;
+      }
+      if (!svg.includes('xmlns="http://www.w3.org/2000/svg"')) {
+        svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+      }
+      svg = svg.replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "");
+
+      const svgBase64 = btoa(unescape(encodeURIComponent(svg)));
+      const svgUrl = "data:image/svg+xml;base64," + svgBase64;
+
+      const parser = new DOMParser();
+      const svgDoc = parser.parseFromString(svg, "image/svg+xml");
+      const svgEl = svgDoc.documentElement;
+      const svgW = parseFloat(svgEl.getAttribute("width")) || 1200;
+      const svgH = parseFloat(svgEl.getAttribute("height")) || 600;
+      const scale = 2;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = svgW * scale;
+      canvas.height = svgH * scale;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = "#0b1220";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(scale, scale);
+
+      const img = new Image();
+
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0);
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            console.error("Canvas toBlob returned null");
+            resetBtn();
+            return;
+          }
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+          resetBtn();
+        }, "image/png");
+      };
+
+      img.onerror = (err) => {
+        console.error("SVG render failed:", err);
+        resetBtn();
+        alert("Image export failed — SVG could not be rendered.");
+      };
+
+      img.src = svgUrl;
+    } catch (err) {
+      console.error("Image export failed:", err);
+      resetBtn();
+      alert("Image export failed: " + (err.message || err));
+    }
+  }
+
+  // ── Single Report — Excel download ────────────────────────────────────────
+  function downloadSingleReportExcel() {
+    if (!lastSingleReportSeriesData.length) return;
+    if (typeof XLSX === "undefined") {
+      alert("Excel library not loaded. Check your internet connection.");
+      return;
+    }
+
+    const meta = lastSingleReportMeta;
+    const seriesData = lastSingleReportSeriesData;
+
+    // Merge all timestamps across all series into a sorted unique list
+    const allTsSet = new Set();
+    seriesData.forEach((s) => s.data.forEach(([ts]) => allTsSet.add(ts)));
+    const allTs = Array.from(allTsSet).sort((a, b) => a - b);
+
+    // Build lookup: seriesName → Map<ts, value>
+    const seriesMap = {};
+    seriesData.forEach((s) => {
+      seriesMap[s.name] = new Map(s.data.map(([ts, val]) => [ts, val]));
+    });
+
+    const seriesNames = seriesData.map((s) => s.name);
+
+    // ── Sheet 1: Info ──────────────────────────────────────────────────────
+    const infoRows = [
+      ["Furnace Single Report"],
+      [],
+      ["Machine", meta.machine || "—"],
+      ["Charge No", meta.chargeno || "—"],
+      ["Start Date", meta.startDate || "—"],
+      ["End Date", meta.endDate || "—"],
+      ["From (IST)", meta.timeFrom || "—"],
+      ["To (IST)", meta.timeTo || "—"],
+      ["Window Start", meta.window.start || "—"],
+      ["Window End", meta.window.end || "—"],
+      [],
+      [
+        "Generated",
+        new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) +
+          " IST",
+      ],
+    ];
+    const wsInfo = XLSX.utils.aoa_to_sheet(infoRows);
+    wsInfo["!cols"] = [{ wch: 18 }, { wch: 30 }];
+
+    // ── Sheet 2: Time-series data ──────────────────────────────────────────
+    const header = ["Timestamp (IST)", "Date", "Time", ...seriesNames];
+    const dataRows = allTs.map((ts) => {
+      const dt = new Date(ts);
+      const istStr = dt.toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      });
+      const datePart = dt.toLocaleDateString("en-CA", {
+        timeZone: "Asia/Kolkata",
+      });
+      const timePart = dt.toLocaleTimeString("en-GB", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      });
+      const vals = seriesNames.map((name) => {
+        const v = seriesMap[name]?.get(ts);
+        return v != null ? Math.round(v * 1000) / 1000 : "";
+      });
+      return [istStr, datePart, timePart, ...vals];
+    });
+
+    const wsData = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+
+    // Style header row bold (basic)
+    const headerRange = XLSX.utils.decode_range(wsData["!ref"] || "A1");
+    for (let c = headerRange.s.c; c <= headerRange.e.c; c++) {
+      const addr = XLSX.utils.encode_cell({ r: 0, c });
+      if (!wsData[addr]) continue;
+      wsData[addr].s = {
+        font: { bold: true },
+        fill: { fgColor: { rgb: "1A2230" } },
+      };
+    }
+
+    // Column widths
+    const colWidths = [{ wch: 22 }, { wch: 12 }, { wch: 10 }];
+    seriesNames.forEach(() => colWidths.push({ wch: 14 }));
+    wsData["!cols"] = colWidths;
+
+    // Freeze top row
+    wsData["!freeze"] = { xSplit: 0, ySplit: 1 };
+
+    // ── Workbook ───────────────────────────────────────────────────────────
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, wsInfo, "Report Info");
+    XLSX.utils.book_append_sheet(wb, wsData, "Time Series Data");
+
+    const charge = meta.chargeno ? `_${meta.chargeno}` : "";
+    const date = meta.startDate || "report";
+    XLSX.writeFile(
+      wb,
+      `${meta.machine || "furnace"}_single_report${charge}_${date}.xlsx`,
+    );
+  }
+
+  async function openSingleReport() {
+    const modalEl = document.getElementById("singleReportModal");
+    if (!modalEl || typeof bootstrap === "undefined") return;
+
+    setSingleReportLoading(true);
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    modal.show();
+
+    // Always fetch fresh using current filter state.
+    // charge_no selection already fills datetime_from/datetime_to
+    // via applyChargeNoTimes, so queryParams() captures the exact window.
+    let payload = null;
+    try {
+      const resp = await fetch(`${API_URL}?${queryParams()}`, {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+      });
+      const data = await parseJsonResponse(resp);
+      if (resp.ok && !data.error) {
+        payload = data;
+        lastPayload = data;
+      }
+    } catch (_) {
+      payload = null;
+    }
+
+    await waitForModalShown(modalEl);
+    setSingleReportLoading(false);
+
+    const machine = document.getElementById("machine")?.value || "—";
+    const chargeno = document.getElementById("charge_no")?.value || "";
+    const startDate = _getStartDate();
+    const endDate = _getEndDate() || startDate;
+    const timeFrom = _getTimeFrom();
+    const timeTo = _getTimeTo();
+
+    const titleEl = document.getElementById("singleReportTitle");
+    if (titleEl) titleEl.textContent = `${machine} — Single Report`;
+
+    const subtitle = document.getElementById("singleReportSubtitle");
+    if (subtitle) {
+      const dateRange =
+        startDate && endDate && startDate !== endDate
+          ? `${startDate} → ${endDate}`
+          : startDate || "";
+      const timeRange =
+        timeFrom && timeTo ? ` | ${timeFrom} – ${timeTo} IST` : "";
+      const chargeInfo = chargeno ? ` | Charge: ${chargeno}` : "";
+      subtitle.textContent = `${dateRange}${timeRange}${chargeInfo}`;
+    }
+
+    if (payload) {
+      buildSingleReportChart(payload);
+      requestAnimationFrame(() => singleReportChart?.reflow());
+    } else {
+      const c = document.getElementById("single_report_chart_container");
+      if (c)
+        c.innerHTML =
+          '<p class="chart-empty" style="padding:3rem;text-align:center;">No data — check filters and try again</p>';
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
 
   init();
 });

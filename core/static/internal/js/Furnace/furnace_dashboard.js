@@ -82,6 +82,41 @@ document.addEventListener("DOMContentLoaded", function () {
         fetchData({ showChartLoading: true });
       });
     }
+
+    document
+      .getElementById("single-report-btn")
+      ?.addEventListener("click", openSingleReport);
+    document
+      .getElementById("single-report-print-btn")
+      ?.addEventListener("click", () => window.print());
+    document
+      .getElementById("single-report-img-btn")
+      ?.addEventListener("click", downloadSingleReportImage);
+    document
+      .getElementById("single-report-excel-btn")
+      ?.addEventListener("click", downloadSingleReportExcel);
+    const singleModal = document.getElementById("singleReportModal");
+    singleModal?.addEventListener("hidden.bs.modal", () => {
+      if (singleReportChart) {
+        try {
+          singleReportChart.destroy();
+        } catch (_) {}
+        singleReportChart = null;
+      }
+      lastSingleReportSeriesData = [];
+      lastSingleReportMeta = {};
+      document
+        .getElementById("single-report-excel-btn")
+        ?.setAttribute("disabled", "");
+      document
+        .getElementById("single-report-img-btn")
+        ?.setAttribute("disabled", "");
+      const c = document.getElementById("single_report_chart_container");
+      if (c) c.innerHTML = "";
+      const l = document.getElementById("single_report_legend");
+      if (l) l.innerHTML = "";
+    });
+
     fetchData({ showChartLoading: true });
     setInterval(() => fetchData({ background: true }), REFRESH_INTERVAL);
   }
@@ -304,7 +339,8 @@ document.addEventListener("DOMContentLoaded", function () {
       const plantQuery = PLANT_CODE
         ? `&plant_code=${encodeURIComponent(PLANT_CODE)}`
         : "";
-      const url = `${API_URL}?machine=${encodeURIComponent(currentMachine)}${plantQuery}${getDateFilterQuery()}`;
+      const rangeQuery = getDateFilterQuery() || "&today_shift=1";
+      const url = `${API_URL}?machine=${encodeURIComponent(currentMachine)}${plantQuery}${rangeQuery}`;
       const response = await fetch(url, { credentials: "same-origin" });
       const data = await response.json();
 
@@ -353,43 +389,66 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function updateTrendChartsAll(data) {
     const trends = data.trends || {};
+    const filter = data.date_filter || {};
+    const startMs = Number(filter.window_start_ms);
+    const endMs = Number(filter.window_end_ms);
 
-    updateLineChart("oil_line_chart", "Oil Temperature (°C)", [
-      {
-        name: "Left Oil PV",
-        data: trends.oil?.[0]?.data || [],
-        color: CHART_THEME.oilL,
-      },
-      {
-        name: "Right Oil PV",
-        data: trends.oil?.[1]?.data || [],
-        color: CHART_THEME.oilR,
-      },
-      {
-        name: "Setpoint",
-        data: trends.oil?.[2]?.data || [],
-        color: CHART_THEME.sp,
-        dashStyle: "Dash",
-      },
-    ]);
+    updateLineChart(
+      "oil_line_chart",
+      "Oil Temperature (°C)",
+      [
+        {
+          name: "Left Oil PV",
+          data: trends.oil?.[0]?.data || [],
+          color: CHART_THEME.oilL,
+        },
+        {
+          name: "Right Oil PV",
+          data: trends.oil?.[1]?.data || [],
+          color: CHART_THEME.oilR,
+        },
+        {
+          name: "Setpoint",
+          data: trends.oil?.[2]?.data || [],
+          color: CHART_THEME.sp,
+          dashStyle: "Dash",
+        },
+      ],
+      startMs,
+      endMs,
+    );
     updateTrendChart(
       "temp_trend_chart",
       "Furnace Temp (°C)",
       trends.temp || [],
       trends.temp_sp || [],
+      startMs,
+      endMs,
     );
     updateTrendChart(
       "cp_trend_chart",
       "Carbon Potential (%)",
       trends.cp || [],
       trends.cp_sp || [],
+      startMs,
+      endMs,
     );
     updateTrendChart(
       "oil_trend_chart",
       "Oil Temp (°C)",
       trends.oil?.[0]?.data || [],
+      [],
+      startMs,
+      endMs,
     );
-    updateTrendChart("rpm_trend_chart", "RPM", trends.rpm || []);
+    updateTrendChart(
+      "rpm_trend_chart",
+      "RPM",
+      trends.rpm || [],
+      [],
+      startMs,
+      endMs,
+    );
   }
 
   function showFetchError(message) {
@@ -766,7 +825,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
-  function updateLineChart(elementId, title, seriesData) {
+  function updateLineChart(elementId, title, seriesData, startMs, endMs) {
     if (
       !document.getElementById(elementId) ||
       typeof Highcharts === "undefined"
@@ -797,6 +856,10 @@ document.addEventListener("DOMContentLoaded", function () {
         },
         series: mappedSeries,
       });
+      if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+        charts[elementId].xAxis[0].setExtremes(startMs, endMs, false);
+        charts[elementId].redraw(false);
+      }
       return;
     }
 
@@ -805,10 +868,13 @@ document.addEventListener("DOMContentLoaded", function () {
       chart.series[0].remove(false);
     }
     mappedSeries.forEach((series) => chart.addSeries(series, false));
+    if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+      chart.xAxis[0].setExtremes(startMs, endMs, false);
+    }
     chart.redraw(false);
   }
 
-  function updateTrendChart(elementId, title, pvData, spData) {
+  function updateTrendChart(elementId, title, pvData, spData, startMs, endMs) {
     if (
       !document.getElementById(elementId) ||
       typeof Highcharts === "undefined"
@@ -851,6 +917,10 @@ document.addEventListener("DOMContentLoaded", function () {
         },
         series,
       });
+      if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+        charts[elementId].xAxis[0].setExtremes(startMs, endMs, false);
+        charts[elementId].redraw(false);
+      }
       return;
     }
 
@@ -859,6 +929,9 @@ document.addEventListener("DOMContentLoaded", function () {
       chart.series[0].remove(false);
     }
     series.forEach((item) => chart.addSeries(item, false));
+    if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+      chart.xAxis[0].setExtremes(startMs, endMs, false);
+    }
     chart.redraw(false);
   }
 
@@ -1148,6 +1221,449 @@ document.addEventListener("DOMContentLoaded", function () {
       requestAnimationFrame(() => modalChart?.reflow());
     });
   }
+
+  // ── Single Report ─────────────────────────────────────────────────────────
+
+  let singleReportChart = null;
+  let lastSingleReportSeriesData = [];
+  let lastSingleReportMeta = {};
+
+  function setSingleReportLoading(show) {
+    document
+      .getElementById("single_report_loading")
+      ?.classList.toggle("d-none", !show);
+  }
+
+  function buildSingleReportChart(data) {
+    const container = document.getElementById("single_report_chart_container");
+    if (!container || typeof Highcharts === "undefined") return;
+
+    if (singleReportChart) {
+      try {
+        singleReportChart.destroy();
+      } catch (_) {}
+      singleReportChart = null;
+    }
+    container.innerHTML = "";
+
+    const trends = data?.trends || {};
+    const seriesData = [];
+
+    const addSeries = (name, points, color, dash, yAxis) => {
+      if (!points || !points.length) return;
+      seriesData.push({
+        name,
+        data: points.map((pt) => [pt.x ?? pt[0], pt.y ?? pt[1]]),
+        color,
+        dashStyle: dash || "Solid",
+        yAxis,
+        lineWidth: 1.5,
+        marker: { enabled: false },
+      });
+    };
+
+    addSeries("Temp PV", trends.temp, "#f5a623", "Solid", 0);
+    addSeries("Temp SP", trends.temp_sp, "#e2e8f0", "Dash", 0);
+    addSeries("CP PV", trends.cp, "#26d07c", "Solid", 1);
+    addSeries("CP SP", trends.cp_sp, "#e2e8f0", "Dash", 1);
+    addSeries("Oil L PV", trends.oil?.[0]?.data, "#22d3ee", "Solid", 2);
+    addSeries("Oil R PV", trends.oil?.[1]?.data, "#38bdf8", "Dash", 2);
+    addSeries("RPM", trends.rpm, "#f472b6", "Solid", 3);
+
+    if (!seriesData.length) {
+      container.innerHTML =
+        '<p class="chart-empty" style="padding:3rem;text-align:center;">No data available</p>';
+      return;
+    }
+
+    const modalBody = container.closest(".single-report-modal-body");
+    const chartH = Math.max(
+      440,
+      (modalBody?.clientHeight || window.innerHeight * 0.72) - 180,
+    );
+
+    const yAxes = [
+      {
+        title: {
+          text: "Temperature (°C)",
+          style: { color: "#f5a623", fontSize: "10px" },
+        },
+        labels: { style: { color: "#f5a623", fontSize: "10px" } },
+        gridLineColor: "rgba(255,255,255,0.07)",
+        opposite: false,
+      },
+      {
+        title: {
+          text: "CP (%)",
+          style: { color: "#26d07c", fontSize: "10px" },
+        },
+        labels: { style: { color: "#26d07c", fontSize: "10px" } },
+        gridLineWidth: 0,
+        opposite: true,
+        min: 0,
+        max: 1.5,
+      },
+      {
+        title: {
+          text: "Oil Temp (°C)",
+          style: { color: "#22d3ee", fontSize: "10px" },
+        },
+        labels: { style: { color: "#22d3ee", fontSize: "10px" } },
+        gridLineWidth: 0,
+        opposite: false,
+      },
+      {
+        title: {
+          text: "Speed (RPM)",
+          style: { color: "#a78bfa", fontSize: "10px" },
+        },
+        labels: { style: { color: "#a78bfa", fontSize: "10px" } },
+        gridLineWidth: 0,
+        opposite: true,
+      },
+      {
+        title: { text: "Alarm", style: { color: "#f87171", fontSize: "10px" } },
+        labels: { style: { color: "#f87171", fontSize: "10px" } },
+        gridLineWidth: 0,
+        opposite: true,
+        min: 0,
+        max: 1,
+        tickInterval: 1,
+        visible: false,
+      },
+    ];
+
+    const xAxis = {
+      type: "datetime",
+      labels: { style: { color: "#94a3b8", fontSize: "10px" } },
+      gridLineColor: "rgba(255,255,255,0.07)",
+      lineColor: "rgba(255,255,255,0.07)",
+    };
+
+    singleReportChart = Highcharts.chart(container, {
+      chart: {
+        type: "line",
+        backgroundColor: "transparent",
+        height: chartH,
+        spacing: [12, 16, 8, 8],
+      },
+      title: { text: null },
+      credits: { enabled: false },
+      exporting: { enabled: false },
+      accessibility: { enabled: true },
+      time: { timezoneOffset: -330 },
+      legend: {
+        enabled: true,
+        itemStyle: { color: "#94a3b8", fontSize: "10px", fontWeight: "normal" },
+        layout: "horizontal",
+        align: "center",
+        verticalAlign: "bottom",
+      },
+      xAxis,
+      yAxis: yAxes,
+      tooltip: {
+        shared: true,
+        backgroundColor: "#1a1f26",
+        style: { color: "#e2e8f0", fontSize: "11px" },
+      },
+      series: seriesData,
+      plotOptions: { series: { states: { hover: { lineWidthPlus: 0 } } } },
+    });
+
+    buildSingleReportLegend(data, seriesData);
+    lastSingleReportSeriesData = seriesData;
+    lastSingleReportMeta = {
+      machine: document.getElementById("machine_select")?.value || "",
+      startDate: document.getElementById("filter_start_date")?.value || "",
+      endDate: document.getElementById("filter_end_date")?.value || "",
+      window: data?.window || {},
+    };
+    document
+      .getElementById("single-report-excel-btn")
+      ?.removeAttribute("disabled");
+    document
+      .getElementById("single-report-img-btn")
+      ?.removeAttribute("disabled");
+  }
+
+  function buildSingleReportLegend(data, seriesData) {
+    const el = document.getElementById("single_report_legend");
+    if (!el) return;
+    const machine = document.getElementById("machine_select")?.value || "—";
+    const win = data?.window || {};
+
+    const table = document.createElement("table");
+    table.className = "single-report-legend-table";
+
+    const infoRow = table.insertRow();
+    [
+      `Machine: ${machine}`,
+      `Window: ${win.start || "—"} → ${win.end || "—"} IST`,
+    ].forEach((text) => {
+      const td = infoRow.insertCell();
+      td.className = "srlt-info";
+      td.textContent = text;
+    });
+
+    const seriesRow = table.insertRow();
+    seriesData.forEach((s) => {
+      const td = seriesRow.insertCell();
+      td.className = "srlt-series-cell";
+      td.dataset.color = s.color;
+      td.style.setProperty("--series-color", s.color);
+
+      const swatch = document.createElement("span");
+      swatch.className = `srlt-swatch${s.dashStyle === "Dash" ? " srlt-swatch--dash" : ""}`;
+      swatch.dataset.color = s.color;
+
+      const label = document.createElement("span");
+      label.className = "srlt-label";
+      const last = s.data?.length ? s.data[s.data.length - 1][1] : null;
+      label.textContent = `${s.name}${last != null ? ` ${last.toFixed(2)}` : ""}`;
+
+      td.appendChild(swatch);
+      td.appendChild(label);
+
+      td.style.color = s.color;
+      swatch.style.borderTopColor = s.color;
+    });
+
+    el.innerHTML = "";
+    el.appendChild(table);
+  }
+
+  async function openSingleReport() {
+    const modalEl = document.getElementById("singleReportModal");
+    if (!modalEl || typeof bootstrap === "undefined") return;
+
+    setSingleReportLoading(true);
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    modal.show();
+
+    let payload = null;
+    if (lastDashboardPayload) {
+      payload = lastDashboardPayload;
+    }
+
+    await new Promise((resolve) => {
+      if (modalEl.classList.contains("show")) {
+        resolve();
+      } else {
+        modalEl.addEventListener("shown.bs.modal", resolve, { once: true });
+      }
+    });
+
+    setSingleReportLoading(false);
+
+    const machine = document.getElementById("machine_select")?.value || "—";
+    const titleEl = document.getElementById("singleReportTitle");
+    if (titleEl) titleEl.textContent = `${machine} — Single Report`;
+
+    const subtitle = document.getElementById("singleReportSubtitle");
+    if (subtitle && payload?.window) {
+      subtitle.textContent = `${payload.window.start || "—"} → ${payload.window.end || "—"} IST`;
+    } else if (subtitle) {
+      subtitle.textContent = "";
+    }
+
+    if (payload) {
+      buildSingleReportChart(payload);
+      requestAnimationFrame(() => singleReportChart?.reflow());
+    } else {
+      const c = document.getElementById("single_report_chart_container");
+      if (c)
+        c.innerHTML =
+          '<p class="chart-empty" style="padding:3rem;text-align:center;">No data — check filters and try again</p>';
+    }
+  }
+
+  function downloadSingleReportImage() {
+    const meta = lastSingleReportMeta;
+    const filename = `${meta.machine || "furnace"}_single_report_${meta.startDate || "report"}.png`;
+
+    const btn = document.getElementById("single-report-img-btn");
+    const resetBtn = () => {
+      if (btn) {
+        btn.removeAttribute("disabled");
+        btn.innerHTML =
+          '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px;vertical-align:-1px"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg> Image';
+      }
+    };
+
+    if (!singleReportChart) {
+      alert("No chart to export.");
+      return;
+    }
+
+    if (btn) {
+      btn.setAttribute("disabled", "");
+      btn.textContent = "Capturing…";
+    }
+
+    try {
+      const svgStr = singleReportChart.getSVG({
+        chart: { backgroundColor: "#0b1220" },
+      });
+
+      let svg = svgStr;
+      if (!svg.trim().startsWith("<?xml")) {
+        svg = '<?xml version="1.0" encoding="UTF-8"?>\n' + svg;
+      }
+      if (!svg.includes('xmlns="http://www.w3.org/2000/svg"')) {
+        svg = svg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+      }
+      svg = svg.replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "");
+
+      const svgBase64 = btoa(unescape(encodeURIComponent(svg)));
+      const svgUrl = "data:image/svg+xml;base64," + svgBase64;
+
+      const parser = new DOMParser();
+      const svgDoc = parser.parseFromString(svg, "image/svg+xml");
+      const svgEl = svgDoc.documentElement;
+      const svgW = parseFloat(svgEl.getAttribute("width")) || 1200;
+      const svgH = parseFloat(svgEl.getAttribute("height")) || 600;
+      const scale = 2;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = svgW * scale;
+      canvas.height = svgH * scale;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = "#0b1220";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(scale, scale);
+
+      const img = new Image();
+
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0);
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            console.error("Canvas toBlob returned null");
+            resetBtn();
+            return;
+          }
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+          resetBtn();
+        }, "image/png");
+      };
+
+      img.onerror = (err) => {
+        console.error("SVG render failed:", err);
+        resetBtn();
+        alert("Image export failed — SVG could not be rendered.");
+      };
+
+      img.src = svgUrl;
+    } catch (err) {
+      console.error("Image export failed:", err);
+      resetBtn();
+      alert("Image export failed: " + (err.message || err));
+    }
+  }
+
+  function downloadSingleReportExcel() {
+    if (!lastSingleReportSeriesData.length) return;
+    if (typeof XLSX === "undefined") {
+      alert("Excel library not loaded. Check your internet connection.");
+      return;
+    }
+
+    const meta = lastSingleReportMeta;
+    const seriesData = lastSingleReportSeriesData;
+
+    const allTsSet = new Set();
+    seriesData.forEach((s) => s.data.forEach(([ts]) => allTsSet.add(ts)));
+    const allTs = Array.from(allTsSet).sort((a, b) => a - b);
+
+    const seriesMap = {};
+    seriesData.forEach((s) => {
+      seriesMap[s.name] = new Map(s.data.map(([ts, val]) => [ts, val]));
+    });
+
+    const seriesNames = seriesData.map((s) => s.name);
+
+    const infoRows = [
+      ["Furnace Single Report"],
+      [],
+      ["Machine", meta.machine || "—"],
+      ["Window Start", meta.window.start || "—"],
+      ["Window End", meta.window.end || "—"],
+      [],
+      [
+        "Generated",
+        new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) +
+          " IST",
+      ],
+    ];
+    const wsInfo = XLSX.utils.aoa_to_sheet(infoRows);
+    wsInfo["!cols"] = [{ wch: 18 }, { wch: 30 }];
+
+    const header = ["Timestamp (IST)", "Date", "Time", ...seriesNames];
+    const dataRows = allTs.map((ts) => {
+      const dt = new Date(ts);
+      const istStr = dt.toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      });
+      const datePart = dt.toLocaleDateString("en-CA", {
+        timeZone: "Asia/Kolkata",
+      });
+      const timePart = dt.toLocaleTimeString("en-GB", {
+        timeZone: "Asia/Kolkata",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      });
+      const vals = seriesNames.map((name) => {
+        const v = seriesMap[name]?.get(ts);
+        return v != null ? Math.round(v * 1000) / 1000 : "";
+      });
+      return [istStr, datePart, timePart, ...vals];
+    });
+
+    const wsData = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
+
+    const headerRange = XLSX.utils.decode_range(wsData["!ref"] || "A1");
+    for (let c = headerRange.s.c; c <= headerRange.e.c; c++) {
+      const addr = XLSX.utils.encode_cell({ r: 0, c });
+      if (!wsData[addr]) continue;
+      wsData[addr].s = {
+        font: { bold: true },
+        fill: { fgColor: { rgb: "1A2230" } },
+      };
+    }
+
+    const colWidths = [{ wch: 22 }, { wch: 12 }, { wch: 10 }];
+    seriesNames.forEach(() => colWidths.push({ wch: 14 }));
+    wsData["!cols"] = colWidths;
+    wsData["!freeze"] = { xSplit: 0, ySplit: 1 };
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, wsInfo, "Report Info");
+    XLSX.utils.book_append_sheet(wb, wsData, "Time Series Data");
+
+    const date = meta.startDate || "report";
+    XLSX.writeFile(
+      wb,
+      `${meta.machine || "furnace"}_single_report_${date}.xlsx`,
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
 
   init();
 });

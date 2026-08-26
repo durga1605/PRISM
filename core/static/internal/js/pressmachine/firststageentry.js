@@ -2,6 +2,7 @@
   "use strict";
 
   const approveUrl = "/pressmachine/firststage/approve/";
+  const masterSaveUrl = "/pressmachine/firststage/master/save/";
   const approvedSortCol = 0;
   const dateCol = 4;
 
@@ -49,7 +50,148 @@
         confirmApprove(btn, ids);
       });
     }
+
+    setupMaster();
   });
+
+  function setupMaster() {
+    const openButton = document.getElementById("open-work-order-master");
+    const form = document.getElementById("work-order-master-form");
+    const modalElement = document.getElementById("work-order-master-modal");
+    if (!openButton || !form || !modalElement) {
+      return;
+    }
+
+    const modal = window.bootstrap
+      ? bootstrap.Modal.getOrCreateInstance(modalElement)
+      : null;
+    openButton.addEventListener("click", function () {
+      resetMasterMode(form);
+      if (modal) {
+        modal.show();
+      }
+    });
+
+    document.addEventListener("click", function (event) {
+      const editButton = event.target.closest(".edit-master-btn");
+      if (!editButton) {
+        return;
+      }
+      fillMasterForm(form, editButton.closest("tr"));
+      if (modal) {
+        modal.show();
+      }
+    });
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (!form.checkValidity()) {
+        form.reportValidity();
+        return;
+      }
+
+      const saveButton = form.querySelector('button[type="submit"]');
+      saveButton.disabled = true;
+      showMasterLoading();
+      fetch(masterSaveUrl, {
+        method: "POST",
+        headers: {
+          "X-CSRFToken": getCSRFToken(),
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams(new FormData(form)).toString(),
+      })
+        .then(function (res) {
+          return res.json().then(function (data) {
+            return { ok: res.ok, data: data };
+          });
+        })
+        .then(function (result) {
+          saveButton.disabled = false;
+          if (!result.ok || !result.data.success) {
+            showMasterAlert(false, result.data.error || "Save failed.");
+            return;
+          }
+          form.reset();
+          resetMasterMode(form);
+          if (modal) {
+            modal.hide();
+          }
+          showMasterAlert(true, result.data.message || "Work order saved.");
+        })
+        .catch(function () {
+          saveButton.disabled = false;
+          showMasterAlert(false, "Save failed. Try again.");
+        });
+    });
+  }
+
+  function resetMasterMode(form) {
+    form.reset();
+    const entryId = form.querySelector("#master-entry-id");
+    if (entryId) {
+      entryId.value = "";
+    }
+    const saveButton = form.querySelector('button[type="submit"]');
+    if (saveButton) {
+      saveButton.textContent = "Save";
+    }
+  }
+
+  function fillMasterForm(form, row) {
+    const values = {
+      work_order: row.dataset.dbWorkOrder,
+      coil_code: row.dataset.dbCoilCode,
+      input_material: row.dataset.dbInputMaterial,
+      inp_prodloc: row.dataset.dbInpProdloc,
+      inp_mat_stock: row.dataset.dbInpMatStock,
+      output_material: row.dataset.dbOutputMaterial,
+      alt_bom: row.dataset.dbAltBom,
+      tool_code: row.dataset.dbToolCode,
+      machine_id: row.dataset.dbMachineId,
+      operator_id: row.dataset.dbOperatorId,
+      work_order_count: row.dataset.dbWorkOrderCount,
+      planned_qty: row.dataset.dbPlannedQty,
+      rejected_count: row.dataset.dbRejectedCount,
+    };
+    resetMasterMode(form);
+    Object.keys(values).forEach(function (name) {
+      const field = form.elements[name];
+      if (field) {
+        field.value = values[name];
+      }
+    });
+    form.querySelector("[data-inp-batch]").value = values.coil_code;
+    form.elements.entry_id.value = row.getAttribute("data-entry-id") || "";
+    form.querySelector('button[type="submit"]').textContent = "Update";
+  }
+
+  function showMasterLoading() {
+    if (typeof Swal !== "undefined") {
+      Swal.fire({
+        title: "Saving",
+        text: "Please wait.",
+        allowOutsideClick: false,
+        showConfirmButton: false,
+        didOpen: function () {
+          Swal.showLoading();
+        },
+      });
+    }
+  }
+
+  function showMasterAlert(ok, text) {
+    if (typeof Swal === "undefined") {
+      window.alert(text);
+      return;
+    }
+    Swal.fire({
+      icon: ok ? "success" : "error",
+      title: ok ? "Saved" : "Save Error",
+      text: text,
+      confirmButtonColor: ok ? "#198754" : "#dc3545",
+    });
+  }
 
   function cellText(row, index) {
     if (!row) {

@@ -10,24 +10,17 @@ from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect
 
-from core.mbd_cycle_utils import (
-    normalize_machine_cycle_seconds,
-    parse_hhmmss_to_seconds,
-    shift_scoped_machine_runtime_seconds,
-    structured_doc_cycle_seconds,
-)
+from core.mbd_cycle_utils import (normalize_machine_cycle_seconds,
+                                  parse_hhmmss_to_seconds,
+                                  shift_scoped_machine_runtime_seconds,
+                                  structured_doc_cycle_seconds)
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
-from core.utility.shift_utils import (
-    get_report_day_window,
-    get_shift_windows_for_report_date,
-)
-from core.views.machinedashboard import (
-    _clamp_oee_pct,
-    _count_counter_values,
-    get_daily_planned_qty_map,
-    get_unplanned_downtime_map,
-)
+from core.utility.shift_utils import (get_report_day_window,
+                                      get_shift_windows_for_report_date)
+from core.views.machinedashboard import (_clamp_oee_pct, _count_counter_values,
+                                         get_daily_planned_qty_map,
+                                         get_unplanned_downtime_map)
 
 IST = ZoneInfo("Asia/Kolkata")
 FANUC_CATEGORIES = {"fanuc"}
@@ -777,12 +770,10 @@ _latest_focas_snapshot_from_docs = _focas_delta_snapshot_from_docs
 
 
 def _mbd_cycle_time_from_tag_values(tag_values, plant_code=None):
-    from core.mbd_cycle_utils import (
-        finalize_mbd_cycle_time,
-        mbd_aggregate_cycle_time_seconds,
-        mbd_station_index_from_tag,
-        mbd_value_to_seconds,
-    )
+    from core.mbd_cycle_utils import (finalize_mbd_cycle_time,
+                                      mbd_aggregate_cycle_time_seconds,
+                                      mbd_station_index_from_tag,
+                                      mbd_value_to_seconds)
 
     ct_map = {}
     for source, vals in tag_values.items():
@@ -1157,12 +1148,10 @@ def _mbd_cycle_time_for_window(db, machines, start_ist, end_ist, plant_code=None
     Average MACHINE CYCLE TIME per machine from Mbd for the window.
     Handles station-sum machines (e.g. KM-BN-01).
     """
-    from core.mbd_cycle_utils import (
-        finalize_mbd_cycle_time,
-        mbd_aggregate_cycle_time_seconds,
-        mbd_station_index_from_tag,
-        mbd_value_to_seconds,
-    )
+    from core.mbd_cycle_utils import (finalize_mbd_cycle_time,
+                                      mbd_aggregate_cycle_time_seconds,
+                                      mbd_station_index_from_tag,
+                                      mbd_value_to_seconds)
 
     if not machines:
         return {}

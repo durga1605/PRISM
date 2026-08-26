@@ -41,8 +41,8 @@ from core.views.mainviews import mongo_login_required, resolve_plant_code
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
-# Charts downsample to 400 pts — fetching more docs adds latency without visual gain.
-_TREND_SCAN_LIMIT = 2800
+# Charts downsample to 400 pts, but raw docs must cover full time window first.
+_TREND_SCAN_LIMIT = 100000
 _TREND_SCAN_SLICES = 3
 _TREND_SCAN_MAX_MS = 10000
 _LONG_WINDOW_SECONDS = 6 * 3600
@@ -86,10 +86,10 @@ def _cache_set_safe(key, value, ttl):
 def _scan_limit_for_duration(duration_seconds, total_limit=_TREND_SCAN_LIMIT):
     """Scale Mongo doc cap to window length."""
     if duration_seconds <= 3600:
-        return min(total_limit, 1800)
+        return min(total_limit, 12000)
     if duration_seconds <= 4 * 3600:
-        return min(total_limit, 2400)
-    return min(total_limit, 2800)
+        return min(total_limit, 48000)
+    return min(total_limit, 100000)
 
 
 def _trend_cache_key(plant_code, machine_id, range_start, range_end):
@@ -101,7 +101,7 @@ def _trend_cache_key(plant_code, machine_id, range_start, range_end):
         bucket = math.floor(range_end.timestamp() / 30) * 30
     else:
         bucket = None
-    raw = f"ftd|v3|{plant_code}|{machine_id}|{range_start}|{bucket}"
+    raw = f"ftd|v4|{plant_code}|{machine_id}|{range_start}|{bucket}"
     return "ftd_" + hashlib.md5(raw.encode()).hexdigest()
 
 
@@ -171,9 +171,6 @@ def _range_from_date_times(selected_date, start_t, end_t):
     if range_end <= range_start:
         range_end += timedelta(days=1)
 
-    now_ist = datetime.now(IST)
-    if selected_date >= now_ist.date():
-        range_end = min(range_end, now_ist)
     if range_start >= range_end:
         return None, None
     return range_start, range_end
@@ -194,7 +191,13 @@ def _live_hour_range():
 
 
 def _resolve_trend_window(request):
-    selected_date = _parse_date_param(request.GET.get("date"))
+    # Support both single `date` and explicit `start_date`/`end_date` (charge no mode)
+    start_date = _parse_date_param(
+        request.GET.get("start_date") or request.GET.get("date")
+    )
+    end_date = _parse_date_param(request.GET.get("end_date")) or start_date
+    selected_date = start_date  # backward compat alias
+
     shift_code = (request.GET.get("shift") or "A").strip().upper()
     time_from = _parse_time_param(
         request.GET.get("time_from") or request.GET.get("from_time")
@@ -203,10 +206,25 @@ def _resolve_trend_window(request):
         request.GET.get("time_to") or request.GET.get("to_time")
     )
 
-    # Date + explicit times win over shift presets.
-    if selected_date and time_from is not None and time_to is not None:
-        return _range_from_date_times(selected_date, time_from, time_to)
+    # 1. start_date + end_date + explicit times: cross-date window (charge no)
+    if start_date and end_date and time_from is not None and time_to is not None:
+        range_start = datetime.combine(start_date, time_from, tzinfo=IST)
+        range_end = datetime.combine(end_date, time_to, tzinfo=IST)
+        if range_end <= range_start:
+            range_end += timedelta(days=1)
+        if range_start >= range_end:
+            return None, None
+        return range_start, range_end
 
+    # 2. Explicit date range (multi-day or full day) without specific times
+    if start_date and end_date and start_date != end_date:
+        range_start = datetime.combine(start_date, time(0, 0, 0), tzinfo=IST)
+        range_end = datetime.combine(end_date, time(23, 59, 59), tzinfo=IST)
+        if range_start >= range_end:
+            return None, None
+        return range_start, range_end
+
+    # 3. Single date + shift preset
     if selected_date:
         return _shift_range_from_date_shift(selected_date, shift_code)
 
@@ -565,6 +583,119 @@ def _build_chart_grid(
     )
 
     return [chart for chart in charts if chart and chart["series"]]
+
+
+@mongo_login_required
+@require_GET
+def furnace_trend_charge_nos(request):
+    """Return charge nos from heat_treatment for a given date range and machine."""
+    plant_code = resolve_plant_code(
+        (request.GET.get("plant_code") or request.GET.get("plant") or "").strip()
+    )
+    if not plant_code:
+        plant_code = (request.session.get("plant_code") or "").strip()
+    if not plant_code:
+        return JsonResponse({"error": "Plant required."}, status=400)
+
+    start_date = _parse_date_param(
+        request.GET.get("start_date") or request.GET.get("date")
+    )
+    end_date = _parse_date_param(request.GET.get("end_date")) or start_date
+    machine_id = (request.GET.get("machine") or "").strip()
+
+    if not start_date:
+        return JsonResponse({"charges": []})
+
+    try:
+        import re as _re
+
+        db = get_db_connection_machine(plant_code)
+        collection = db["heat_treatment"]
+
+        # start_time is stored as UTC datetime (MongoDB $date).
+        # Convert IST day window → UTC for the query.
+        # IST = UTC + 5:30, so midnight IST = UTC 18:30 previous day.
+        ist_offset = timedelta(hours=5, minutes=30)
+        day_start_utc = datetime.combine(start_date, time(0, 0, 0)) - ist_offset
+        day_end_utc = datetime.combine(end_date, time(23, 59, 59)) - ist_offset
+
+        query: dict = {"start_time": {"$gte": day_start_utc, "$lte": day_end_utc}}
+
+        docs = list(
+            collection.find(
+                query,
+                {
+                    "chargeno": 1,
+                    "start_time": 1,
+                    "end_time": 1,
+                    "scanned_machine": 1,
+                    "_id": 0,
+                },
+            )
+            .sort("start_time", 1)
+            .limit(500)
+        )
+
+        # Build machine number variants for soft-filtering.
+        # machine_id from UI: "SQF1","SQF4" etc.
+        # DB stores: "SQF-01","SQF-04","SQF-1" etc.
+        def _machine_variants(mid):
+            if not mid:
+                return set()
+            mid_up = mid.upper().replace("-", "").replace("_", "")
+            variants = {mid_up}
+            m = _re.search(r"([A-Z]+)(\d+)$", mid_up)
+            if m:
+                prefix, digits = m.group(1), m.group(2)
+                num = int(digits)
+                for pfx in [prefix, prefix + "-", prefix + "_"]:
+                    variants.add(f"{pfx}{num}")
+                    variants.add(f"{pfx}{num:02d}")
+            return variants
+
+        machine_variants = _machine_variants(machine_id)
+
+        def _matches_machine(scanned_raw):
+            if not scanned_raw:
+                return True  # no field → include all
+            if not machine_variants:
+                return True  # no filter → include all
+            scanned_norm = scanned_raw.upper().replace("-", "").replace("_", "")
+            return any(v in scanned_norm or scanned_norm in v for v in machine_variants)
+
+        def _utc_to_ist(v):
+            """Naive UTC datetime → naive IST datetime."""
+            if not isinstance(v, datetime):
+                return None
+            return v + ist_offset
+
+        charges = []
+        seen: set = set()
+        for doc in docs:
+            cno = str(doc.get("chargeno") or "").strip()
+            if not cno or cno in seen:
+                continue
+            if not _matches_machine(doc.get("scanned_machine")):
+                continue
+            seen.add(cno)
+
+            st_ist = _utc_to_ist(doc.get("start_time"))
+            et_ist = _utc_to_ist(doc.get("end_time"))
+
+            charges.append(
+                {
+                    "chargeno": cno,
+                    "start_time": st_ist.strftime("%H:%M") if st_ist else "",
+                    "end_time": et_ist.strftime("%H:%M") if et_ist else "",
+                    "start_dt": st_ist.strftime("%Y-%m-%dT%H:%M:%S") if st_ist else "",
+                    "end_dt": et_ist.strftime("%Y-%m-%dT%H:%M:%S") if et_ist else "",
+                }
+            )
+
+        return JsonResponse({"charges": charges, "total": len(charges)})
+
+    except Exception as exc:
+        return JsonResponse({"error": str(exc), "charges": []}, status=500)
 
 
 @mongo_login_required

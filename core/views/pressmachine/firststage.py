@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from bson import ObjectId
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
@@ -46,6 +47,7 @@ TABLE_SAP_FIELDS = (
     ("REJ_QTY", "Rej Qty"),
     ("FLAG", "Flag"),
 )
+
 TABLE_SAP_KEYS = tuple(key for key, _ in TABLE_SAP_FIELDS)
 NUMERIC_TABLE_SAP_KEYS = frozenset({"INP_STK_QTY", "PROD_QTY", "LOT_QTY", "REJ_QTY"})
 OPTIONAL_TABLE_SAP_KEYS = frozenset({"ALT_BOM", "REJ_QTY"})
@@ -189,7 +191,7 @@ def _stk_qty(value):
 def _build_prodent_row(doc, sap_plant, inp_prodloc="", inp_mat_stock="", alt_bom=""):
     """Map work_order_entry → ZBAPI_PRODENT_OT INPUT2 row."""
     sap_date, sap_time = _sap_date_time(doc.get("timestamp"))
-    coil_code = _txt(doc.get("coil_code"))
+    coil_code = _pick_field((doc, "coil_code"), (doc, "RM_COIL_BATCH"))
     stk_text = _txt(inp_mat_stock)
     stk = _stk_qty(inp_mat_stock) if stk_text else None
     return {
@@ -198,20 +200,24 @@ def _build_prodent_row(doc, sap_plant, inp_prodloc="", inp_mat_stock="", alt_bom
         "PLANT": sap_plant,
         "DATE": sap_date,
         "TIME": sap_time,
-        "WO_ORDER": _txt(doc.get("work_order")),
+        "WO_ORDER": _pick_field((doc, "work_order"), (doc, "WO_ORDER")),
         "RM_COIL_BATCH": coil_code,
-        "INP_MAT": _txt(doc.get("input_material")),
+        "INP_MAT": _pick_field((doc, "input_material"), (doc, "input_material")),
         "INP_LOC": _txt(inp_prodloc),
-        "INP_BATCH": coil_code,
+        "INP_BATCH": _pick_field(
+            (doc, "INP_BATCH"), (doc, "coil_code"), (doc, "RM_COIL_BATCH")
+        ),
         "INP_STK_QTY": stk,
-        "OP_MAT": _txt(doc.get("material")),
+        "OP_MAT": _pick_field(
+            (doc, "output_material"), (doc, "material"), (doc, "OP_MAT")
+        ),
         "ALT_BOM": _txt(alt_bom),
-        "TOOL_CODE": _txt(doc.get("tool_code")),
-        "WORK_CENTER": _txt(doc.get("machine_id")),
-        "EMPNO": _sap_empno(doc.get("operator_id")),
-        "PROD_QTY": _qty(doc.get("work_order_count")),
-        "LOT_QTY": _qty(doc.get("planned_qty")),
-        "REJ_QTY": _sap_rej_qty(doc.get("rejected_count")),
+        "TOOL_CODE": _pick_field((doc, "tool_code"), (doc, "TOOL_CODE")),
+        "WORK_CENTER": _pick_field((doc, "machine_id"), (doc, "WORK_CENTER")),
+        "EMPNO": _sap_empno(_pick_field((doc, "operator_id"), (doc, "EMPNO"))),
+        "PROD_QTY": _qty(_pick_field((doc, "work_order_count"), (doc, "PROD_QTY"))),
+        "LOT_QTY": _qty(_pick_field((doc, "planned_qty"), (doc, "LOT_QTY"))),
+        "REJ_QTY": _sap_rej_qty(_pick_field((doc, "rejected_count"), (doc, "REJ_QTY"))),
         "FLAG": SAP_FLAG,
     }
 
@@ -242,6 +248,61 @@ def _validate_table_sap_row(row):
     return True, None
 
 
+MASTER_FIELDS = (
+    ("work_order", "WO Order"),
+    ("coil_code", "RM Coil Batch"),
+    ("input_material", "Inp Mat"),
+    ("inp_prodloc", "Inp Prod Loc"),
+    ("coil_code", "Inp Batch"),
+    ("inp_mat_stock", "Inp Mat Stock"),
+    ("output_material", "OP Mat"),
+    ("alt_bom", "Alt Bom"),
+    ("tool_code", "Tool Code"),
+    ("machine_id", "Work Center"),
+    ("operator_id", "EmpNo"),
+    ("work_order_count", "Prod Qty"),
+    ("planned_qty", "Wo Qty"),
+    ("rejected_count", "Rej Qty"),
+)
+MASTER_REQUIRED_FIELDS = frozenset(
+    key for key, _ in MASTER_FIELDS if key not in {"alt_bom", "rejected_count"}
+)
+MASTER_NUMERIC_FIELDS = frozenset(
+    {"inp_mat_stock", "work_order_count", "planned_qty", "rejected_count"}
+)
+
+
+def _master_value(request, key):
+    return _txt(request.POST.get(key))
+
+
+def _master_doc(request, sap_plant):
+    """Build one manual row with DB field names only."""
+    now = datetime.now(ist)
+    values = {key: _master_value(request, key) for key, _ in MASTER_FIELDS}
+    values["timestamp"] = now
+    return values
+
+
+def _validate_master_doc(doc):
+    missing = [
+        label
+        for key, label in MASTER_FIELDS
+        if key in MASTER_REQUIRED_FIELDS and not doc[key]
+    ]
+    if missing:
+        return "Missing required fields: " + ", ".join(missing)
+    for key in MASTER_NUMERIC_FIELDS:
+        if not doc[key]:
+            continue
+        try:
+            if float(doc[key]) < 0:
+                return f"{key} must be zero or more."
+        except ValueError:
+            return f"{key} must be a number."
+    return None
+
+
 def _find_work_order_entry(collection, reference_id="", work_order="", work_center=""):
     """Find WO row by reference_id, else WO + work center."""
     ref_text = _txt(reference_id)
@@ -257,7 +318,12 @@ def _find_work_order_entry(collection, reference_id="", work_order="", work_cent
     wc = _txt(work_center)
     if wo and wc:
         return collection.find_one(
-            {"work_order": wo, "machine_id": wc},
+            {
+                "$or": [
+                    {"work_order": wo, "machine_id": wc},
+                    {"WO_ORDER": wo, "WORK_CENTER": wc},
+                ]
+            },
             sort=[("timestamp", -1)],
         )
     return None
@@ -381,6 +447,7 @@ def first_stage_entry(request):
     query = {"timestamp": {"$gte": start, "$lt": end_exclusive}}
 
     sap_plant = _sap_plant_code(db, plant_code)
+    master_date, master_time = _sap_date_time(datetime.now(ist))
     raw_docs = list(collection.find(query).sort("timestamp", -1))
     quality_map = _quality_lookup(
         db,
@@ -417,8 +484,58 @@ def first_stage_entry(request):
             "from_date": from_date,
             "to_date": to_date,
             "total_count": len(records),
+            "master_ent_type": SAP_ENT_TYPE,
+            "master_stage": SAP_STAGE,
+            "master_plant": sap_plant,
+            "master_date": master_date,
+            "master_time": master_time,
+            "master_flag": SAP_FLAG,
         },
     )
+
+
+@mongo_login_required
+def work_order_master_save(request):
+    """Insert or update a manual SAP production row in work_order_entry."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Invalid request method."}, status=405)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"error": "Your session has expired."}, status=400)
+
+    db = get_db_connection_machine(plant_code)
+    sap_plant = _sap_plant_code(db, plant_code)
+    if not sap_plant:
+        return JsonResponse(
+            {"error": "SAP plant not found for this login."}, status=400
+        )
+
+    doc = _master_doc(request, sap_plant)
+    error = _validate_master_doc(doc)
+    if error:
+        return JsonResponse({"error": error}, status=400)
+
+    entry_id = _txt(request.POST.get("entry_id"))
+    try:
+        if entry_id:
+            if not ObjectId.is_valid(entry_id):
+                return JsonResponse({"error": "Invalid work order id."}, status=400)
+            result = db[WORK_ORDER_ENTRY].update_one(
+                {"_id": ObjectId(entry_id)}, {"$set": doc}
+            )
+            if result.matched_count != 1:
+                return JsonResponse({"error": "Work order not found."}, status=404)
+            log_event(request, 1, f"Manual work order updated: id={entry_id}")
+            return JsonResponse({"success": True, "message": "Work order updated."})
+
+        result = db[WORK_ORDER_ENTRY].insert_one(doc)
+    except Exception:
+        logger.exception("Manual work order master save failed")
+        return JsonResponse({"error": "Database save failed."}, status=400)
+
+    log_event(request, 1, f"Manual work order saved: id={result.inserted_id}")
+    return JsonResponse({"success": True, "message": "Work order saved."})
 
 
 @mongo_login_required
@@ -521,12 +638,16 @@ def first_stage_approve(request):
     )
     _save_first_stage_quality(db, doc, row, approved_by=approved_by)
 
+    saved_work_order = _pick_field((doc, "work_order"), (doc, "WO_ORDER"))
+    saved_work_center = _pick_field((doc, "machine_id"), (doc, "WORK_CENTER"))
     wo_filter = (
         {"reference_id": ref_id}
         if ref_id is not None
         else {
-            "work_order": _txt(doc.get("work_order")),
-            "machine_id": _txt(doc.get("machine_id")),
+            "$or": [
+                {"work_order": saved_work_order, "machine_id": saved_work_center},
+                {"WO_ORDER": saved_work_order, "WORK_CENTER": saved_work_center},
+            ],
             "timestamp": doc.get("timestamp"),
         }
     )

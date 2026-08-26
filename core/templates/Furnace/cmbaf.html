@@ -1,0 +1,33 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/cmbaf.css' %}">{% endblock %}
+{% block body %}
+<main id="cmbaf-dashboard" class="cmbaf-shell" data-api-url="{% url 'cmbaf_data' %}">
+    <header class="cmbaf-head">
+        <div>
+            <h1>CMBAF Monitoring Dashboard</h1><span id="cmbaf-state">Live</span>
+        </div>
+        <div class="cmbaf-controls"><label>Machine <select id="cmbaf-machine">
+                    <option>CMBAF-1</option>
+                </select></label><label>From <input id="cmbaf-from" type="text"></label><label>To <input id="cmbaf-to" type="text"></label><button id="cmbaf-load" type="button">Load</button><button id="cmbaf-theme" type="button">Light</button></div>
+    </header>
+    <section>
+        <h2>Current Values</h2>
+        <div id="cmbaf-kpis" class="cmbaf-kpis"></div>
+    </section>
+    <div id="cmbaf-sections"></div>
+</main>
+<div id="cmbaf-chart-modal" class="cmbaf-modal" aria-hidden="true">
+    <div class="cmbaf-modal-head">
+        <div>
+            <h2 id="cmbaf-modal-title">Chart</h2><span id="cmbaf-modal-window"></span>
+        </div><button id="cmbaf-modal-close" type="button" aria-label="Close">&#10005;</button>
+    </div>
+    <div id="cmbaf-modal-chart" class="cmbaf-modal-chart"></div>
+</div>
+<script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
+<script src="{% static 'assets/js/flatpickr.js' %}"></script>
+<script src="{% static 'internal/js/Furnace/cmbaf.js' %}"></script>
+{% endblock %}

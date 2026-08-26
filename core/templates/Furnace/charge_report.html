@@ -1,0 +1,212 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/charge_report.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="container-fluid charge-report-page">
+    <div class="charge-report-shell">
+        <div class="report-header">
+            <a href="{% url 'furnace_charge' %}" class="btn btn-back">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;vertical-align:-2px">
+                    <line x1="19" y1="12" x2="5" y2="12" />
+                    <polyline points="12 19 5 12 12 5" />
+                </svg>
+                Back to Charge Analysis
+            </a>
+            <h1 class="report-title">Charge Report</h1>
+        </div>
+
+        <div class="panel">
+            <h2 class="section-title">Charge Header</h2>
+            <div class="charge-meta-grid">
+                <div class="meta-item">
+                    <label>Charge No</label>
+                    <div class="meta-value">{{ charge_no }}</div>
+                </div>
+                <div class="meta-item">
+                    <label>Machine</label>
+                    <div class="meta-value">{{ machine_label }}</div>
+                </div>
+                <div class="meta-item">
+                    <label>Status</label>
+                    <div class="meta-value">
+                        <span class="pill {{ status|lower }}">{{ status }}</span>
+                    </div>
+                </div>
+                <div class="meta-item">
+                    <label>Start Date/Time</label>
+                    <div class="meta-value">{{ start }}</div>
+                </div>
+                <div class="meta-item">
+                    <label>End Date/Time</label>
+                    <div class="meta-value">{{ end }}</div>
+                </div>
+                <div class="meta-item">
+                    <label>Duration</label>
+                    <div class="meta-value">{{ duration }}</div>
+                </div>
+                <div class="meta-item">
+                    <label>Work Orders</label>
+                    <div class="meta-value">{{ work_orders|length }}</div>
+                </div>
+                <div class="meta-item">
+                    <label>Batch Qty</label>
+                    <div class="meta-value">{{ batch_qty }}</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="status-cards-row">
+            <div class="status-card card-charge">
+                <div class="status-label">Charge Number</div>
+                <div class="status-value">{{ charge_no }}</div>
+            </div>
+            <div class="status-card card-machine">
+                <div class="status-label">Machine</div>
+                <div class="status-value">{{ machine_label }}</div>
+            </div>
+            <div class="status-card card-status {{ status|lower }}">
+                <div class="status-label">Status</div>
+                <div class="status-value">{{ status }}</div>
+            </div>
+            <div class="status-card card-duration">
+                <div class="status-label">Duration</div>
+                <div class="status-value">{{ duration }}</div>
+            </div>
+            <div class="status-card card-violations">
+                <div class="status-label">Violations</div>
+                <div class="status-value">{{ violations }}</div>
+            </div>
+            <div class="status-card card-workorders">
+                <div class="status-label">Work Orders</div>
+                <div class="status-value">{{ work_orders|length }}</div>
+            </div>
+        </div>
+
+        {% if status == 'RED' %}
+        <div class="panel panel-danger">
+            <h2 class="section-title">Violations</h2>
+            <div class="violation-detail">
+                <p class="violation-why">{{ why }}</p>
+                {% if violated_kpis %}
+                <ul class="violation-list">
+                    {% for kpi in violated_kpis %}
+                    <li>{{ kpi }}</li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+            </div>
+        </div>
+        {% else %}
+        <div class="panel panel-success">
+            <h2 class="section-title">Violations</h2>
+            <p class="no-violations">No violation detected. Charge is within allowed limits.</p>
+        </div>
+        {% endif %}
+
+        <div class="panel">
+            <h2 class="section-title">Furnace Parameters</h2>
+            {% if params %}
+            <div class="table-responsive">
+                <table class="params-table">
+                    <thead>
+                        <tr>
+                            <th>Parameter</th>
+                            <th>Min</th>
+                            <th>Max</th>
+                            <th>Actual</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in params %}
+                        <tr class="{% if p.status == 'VIOLATION' %}row-violation{% endif %}">
+                            <td>{{ p.name }}</td>
+                            <td>{{ p.min }}</td>
+                            <td>{{ p.max }}</td>
+                            <td>{{ p.actual }}</td>
+                            <td>
+                                <span class="pill {{ p.status|lower }}">{{ p.status }}</span>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="no-data">No parameter data available for this charge window.</p>
+            {% endif %}
+        </div>
+
+        {% if work_orders %}
+        <div class="panel">
+            <h2 class="section-title">Work Orders</h2>
+            <div class="table-responsive">
+                <table class="wo-table">
+                    <thead>
+                        <tr>
+                            <th>Work Order No</th>
+                            <th>Part No</th>
+                            <th>Quantity</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for wo in work_orders %}
+                        <tr>
+                            <td>{{ wo.workorder_no }}</td>
+                            <td>{{ wo.op_oldmaterial }}</td>
+                            <td>{{ wo.wo_qty }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="panel">
+            <h2 class="section-title">Furnace Trend</h2>
+            <div id="trend-charts">
+                {% if trend_charts %}
+                {% for chart in trend_charts %}
+                <div class="chart-card" id="card-{{ chart.key }}">
+                    <div class="chart-card-header">
+                        <div class="chart-card-title">{{ chart.title }} ({{ chart.unit }})</div>
+                    </div>
+                    <div class="chart-card-body" id="chart-{{ chart.key }}"></div>
+                </div>
+                {% endfor %}
+                {% else %}
+                <p class="no-data">No trend data available for this charge window.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="action-row">
+            <a href="{% url 'furnace_trend_dashboard' %}?machine={{ machine_label }}&start_date={{ start_date }}&end_date={{ end_date }}&time_from={{ start_time }}&time_to={{ end_time }}" class="btn btn-outline-light">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px;vertical-align:-2px">
+                    <polyline points="15 3 21 3 21 9" />
+                    <line x1="21" y1="3" x2="14" y2="10" />
+                    <line x1="21" y1="21" x2="3" y2="21" />
+                    <path d="M21 15v6h-6" />
+                    <path d="M21 9v6h-6" />
+                    <polyline points="3 3 3 9 9 9" />
+                </svg>
+                Open Full Furnace Trend
+            </a>
+        </div>
+    </div>
+</div>
+
+<div id="charge-report-meta" hidden data-charge-no="{{ charge_no }}" data-machine="{{ machine }}" data-start="{{ start_date }}" data-end="{{ end_date }}" data-start-time="{{ start_time }}" data-end-time="{{ end_time }}" data-api-url="{% url 'charge_report_data' %}" data-plant-code="{{ plant_code }}" data-csrf-token="{{ csrf_token }}" data-window-start="{{ start_date }}" data-window-end="{{ end_date }}">
+</div>
+
+<script>
+    window.__CHARGE_REPORT_INITIAL_CHARTS = {{ trend_charts_json | safe }};
+</script>
+
+<script src="{% static 'internal/js/Furnace/charge_report.js' %}"></script>
+{% endblock body %}

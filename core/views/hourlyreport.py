@@ -227,16 +227,31 @@ def _canon_machine(alias, raw):
 def _cycle_time_query(start_ist, end_ist):
     """
     Match docs whose cycle_start OR cycle_stop falls within the window.
-    Handles both aware-datetime and naive-datetime storage styles.
+    Handles IST-aware datetime, IST-naive datetime, and IST string in both
+    space-separated ("YYYY-MM-DD HH:MM:SS") and T-separated ("YYYY-MM-DDTHH:MM:SS") formats.
     """
     start_naive = start_ist.replace(tzinfo=None)
     end_naive = end_ist.replace(tzinfo=None)
+    start_str_space = start_naive.strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )  # DB format: "2026-08-21 09:49:31"
+    end_str_space = end_naive.strftime("%Y-%m-%d %H:%M:%S")
+    start_str_iso = start_naive.strftime(
+        "%Y-%m-%dT%H:%M:%S"
+    )  # ISO format: "2026-08-21T09:49:31"
+    end_str_iso = end_naive.strftime("%Y-%m-%dT%H:%M:%S")
     bounds = []
     for field in ("cycle_start", "cycle_stop"):
         bounds.extend(
             [
-                {field: {"$gte": start_ist, "$lt": end_ist}},
-                {field: {"$gte": start_naive, "$lt": end_naive}},
+                {field: {"$gte": start_ist, "$lt": end_ist}},  # IST-aware datetime
+                {field: {"$gte": start_naive, "$lt": end_naive}},  # IST-naive datetime
+                {
+                    field: {"$gte": start_str_space, "$lt": end_str_space}
+                },  # "YYYY-MM-DD HH:MM:SS"
+                {
+                    field: {"$gte": start_str_iso, "$lt": end_str_iso}
+                },  # "YYYY-MM-DDTHH:MM:SS"
             ]
         )
     return {"$or": bounds}
@@ -305,6 +320,7 @@ def _get_hourly_from_machine_data(machines, start_utc, end_utc, ist, db, alias):
     """
     fanuc_focas category: count each machine_data cycle doc as 1 part.
     Bucket by cycle_start (prefer) or cycle_stop IST hour.
+    Handles datetime and ISO-string stored IST timestamps.
     """
     start_ist = start_utc.astimezone(ist)
     end_ist = end_utc.astimezone(ist)
@@ -436,7 +452,7 @@ def _get_hourly_data(machines, start_utc, end_utc, db, ist):
 
     pms_machines = list(machines)
     cache_key = (
-        f"hourly:v9:{','.join(sorted(pms_machines))}:"
+        f"hourly:v10:{','.join(sorted(pms_machines))}:"
         f"{start_utc.isoformat()}:{end_utc.isoformat()}"
     )
     try:

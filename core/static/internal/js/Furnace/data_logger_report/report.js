@@ -23,6 +23,7 @@
   let currentPage = 1;
   let totalPages = 1;
   let lastFilters = null;
+  let selectedCharge = null;
 
   function getCsrfToken() {
     return document.getElementById("csrfToken")?.value || "";
@@ -97,8 +98,8 @@
 
     heatTreatmentTableBody.innerHTML = rows
       .map(
-        (row) => `
-          <tr>
+        (row, index) => `
+          <tr data-charge-index="${index}" tabindex="0" role="button">
             <td>${row.row_num ?? "-"}</td>
             <td>${row.charge_number ?? "-"}</td>
             <td>${row.batch_numbers ?? "-"}</td>
@@ -113,6 +114,19 @@
         `,
       )
       .join("");
+
+    heatTreatmentTableBody
+      .querySelectorAll("tr[data-charge-index]")
+      .forEach((tr) => {
+        const row = rows[Number(tr.dataset.chargeIndex)];
+        tr.addEventListener("click", () => fetchChargeTelemetry(row, tr));
+        tr.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            fetchChargeTelemetry(row, tr);
+          }
+        });
+      });
 
     if (heatTreatmentSummary) {
       heatTreatmentSummary.textContent = `${rows.length.toLocaleString()} charge${rows.length === 1 ? "" : "s"}`;
@@ -181,7 +195,16 @@
       btn.textContent = label;
       btn.disabled = disabled;
       if (!disabled && !active) {
-        btn.addEventListener("click", () => fetchRows(targetPage));
+        btn.addEventListener("click", () => {
+          const nextFilters = lastFilters
+            ? { ...lastFilters, page: targetPage }
+            : null;
+          fetchRows(
+            targetPage,
+            nextFilters,
+            Boolean(nextFilters?.charge_start),
+          );
+        });
       }
       li.appendChild(btn);
       paginationControls.appendChild(li);
@@ -203,12 +226,16 @@
     loadingSpinner?.classList.toggle("d-none", !isLoading);
   }
 
-  async function fetchRows(page = 1) {
+  async function fetchRows(
+    page = 1,
+    requestFilters = null,
+    preserveCharges = false,
+  ) {
     if (!QUERY_URL) {
       return;
     }
 
-    const filters = collectFilters(page);
+    const filters = requestFilters || collectFilters(page);
     lastFilters = filters;
     setLoading(true);
 
@@ -242,7 +269,9 @@
         throw new Error(data.error || `Request failed (${response.status})`);
       }
 
-      renderHeatTreatmentRows(data.heat_treatment_rows || []);
+      if (!preserveCharges) {
+        renderHeatTreatmentRows(data.heat_treatment_rows || []);
+      }
       renderRows(data.rows || []);
       renderPagination(data.page || 1, data.total_pages || 1, data.total || 0);
       const label = data.variation_mode ? "changes" : "results";
@@ -270,6 +299,26 @@
     }
   }
 
+  function fetchChargeTelemetry(charge, rowElement) {
+    if (!charge?.start_iso || !charge?.end_iso || !charge.charge_number) {
+      return;
+    }
+    selectedCharge = charge;
+    heatTreatmentTableBody
+      ?.querySelectorAll("tr[data-charge-index]")
+      .forEach((row) => row.classList.remove("is-selected"));
+    rowElement?.classList.add("is-selected");
+
+    const filters = {
+      ...collectFilters(1),
+      charge_number: charge.charge_number === "-" ? "" : charge.charge_number,
+      charge_start: charge.start_iso,
+      charge_end: charge.end_iso,
+      charge_furnace: charge.furnace_number || charge.machine,
+    };
+    fetchRows(1, filters, true);
+  }
+
   function resetFilters() {
     form.reset();
     if (DEFAULT_DATE) {
@@ -285,6 +334,7 @@
     }
     toggleHourField();
     currentPage = 1;
+    selectedCharge = null;
     if (heatTreatmentTableBody) {
       heatTreatmentTableBody.innerHTML =
         '<tr><td colspan="10" class="text-center text-muted py-4">Use Search to load heat treatment charge details.</td></tr>';
@@ -440,4 +490,5 @@
   });
 
   toggleHourField();
+  fetchRows(1);
 })();
