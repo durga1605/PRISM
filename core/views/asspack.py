@@ -656,180 +656,224 @@ def packing_report_page(request):
 @require_POST
 def packing_report_filter(request):
     """AJAX POST filter for packing report (returns JSON)."""
-    plant_code = request.session.get("plant_code")
-    if not plant_code:
-        return JsonResponse({"error": "Session expired"}, status=401)
+    try:
 
-    db = get_db_connection_machine(plant_code)
-    collection = db["Packing_Trace"]
+        plant_code = request.session.get("plant_code")
+        if not plant_code:
+            return JsonResponse({"error": "Session expired"}, status=401)
 
-    # Fetch raw data and normalize datetimes (same as page logic)
-    raw_docs = list(collection.find({}, {"_id": 0}))
+        db = get_db_connection_machine(plant_code)
+        collection = db["Packing_Trace"]
 
-    for doc in raw_docs:
-        dt = doc.get("created_date") or doc.get("submitted_at")
+        # Fetch raw data and normalize datetimes (same as page logic)
+        raw_docs = list(collection.find({}, {"_id": 0}))
 
-        if isinstance(dt, dict) and "$date" in dt:
-            try:
-                doc["created_date"] = datetime.fromisoformat(
-                    dt["$date"].replace("Z", "+00:00")
-                )
-            except Exception:
-                doc["created_date"] = None
+        for doc in raw_docs:
+            dt = doc.get("created_date") or doc.get("submitted_at")
 
-        elif isinstance(dt, str):
-            try:
-                doc["created_date"] = datetime.fromisoformat(dt)
-            except Exception:
-                doc["created_date"] = None
+            if isinstance(dt, dict) and "$date" in dt:
+                try:
+                    dt = datetime.fromisoformat(dt["$date"].replace("Z", "+00:00"))
+                except (TypeError, ValueError):
+                    dt = None
 
-    operator_id = request.POST.get("operator_id", "").strip()
-    process_name = request.POST.get("process_name", "").strip()
-    start_date = request.POST.get("start_date", "").strip()
-    end_date = request.POST.get("end_date", "").strip()
-    qr_search = request.POST.get("qr_search", "").strip()
+            elif isinstance(dt, str):
+                try:
+                    dt = datetime.fromisoformat(dt.replace("Z", "+00:00"))
+                except (TypeError, ValueError):
+                    dt = None
 
-    # Parse dates
-    start_dt = None
-    end_dt = None
+            if isinstance(dt, datetime):
+                if dt.tzinfo is not None:
+                    dt = timezone.localtime(dt).replace(tzinfo=None)
 
-    if start_date:
-        parsed = parse_date(start_date)
-        if parsed:
-            start_dt = datetime.combine(parsed, datetime.min.time())
-    if end_date:
-        parsed = parse_date(end_date)
-        if parsed:
-            end_dt = datetime.combine(parsed, datetime.max.time())
+            doc["created_date"] = dt
 
-    # Default to today's data when no filters are provided (matches page behavior)
-    if (
-        start_dt is None
-        and end_dt is None
-        and not any([operator_id, process_name, qr_search])
-    ):
-        today = timezone.localdate()
-        start_dt = datetime.combine(today, datetime.min.time())
-        end_dt = datetime.combine(today, datetime.max.time())
+        operator_id = request.POST.get("operator_id", "").strip()
+        process_name = request.POST.get("process_name", "").strip()
+        start_date = request.POST.get("start_date", "").strip()
+        end_date = request.POST.get("end_date", "").strip()
+        qr_search = request.POST.get("qr_search", "").strip()
 
-    # Base filter
-    def base_match(doc):
-        """Base Match."""
-        if operator_id and operator_id not in str(doc.get("operator_id", "")):
-            return False
+        # Parse dates
+        start_dt = None
+        end_dt = None
 
+        if start_date:
+            parsed = parse_date(start_date)
+            if parsed:
+                start_dt = datetime.combine(parsed, datetime.min.time())
+        if end_date:
+            parsed = parse_date(end_date)
+            if parsed:
+                end_dt = datetime.combine(parsed, datetime.max.time())
+
+        # Default to today's data when no filters are provided (matches page behavior)
         if (
-            process_name
-            and process_name.lower() not in str(doc.get("process_name", "")).lower()
+            start_dt is None
+            and end_dt is None
+            and not any([operator_id, process_name, qr_search])
         ):
-            return False
+            today = timezone.localdate()
+            start_dt = datetime.combine(today, datetime.min.time())
+            end_dt = datetime.combine(today, datetime.max.time())
 
-        created = doc.get("created_date")
-        if created:
-            if start_dt and created < start_dt:
+        # Base filter
+        def base_match(doc):
+            """Base Match."""
+            if operator_id and operator_id not in str(doc.get("operator_id", "")):
                 return False
-            if end_dt and created > end_dt:
+
+            if (
+                process_name
+                and process_name.lower() not in str(doc.get("process_name", "")).lower()
+            ):
                 return False
 
-        return True
+            created = doc.get("created_date")
+            if created:
+                if start_dt and created < start_dt:
+                    return False
+                if end_dt and created > end_dt:
+                    return False
 
-    filtered_docs = [doc for doc in raw_docs if base_match(doc)]
+            return True
 
-    # Sort
-    filtered_docs.sort(
-        key=lambda x: x.get("created_date") or datetime.min, reverse=True
-    )
+        filtered_docs = [doc for doc in raw_docs if base_match(doc)]
 
-    # Build QR maps
-    qr_map, parent_map = _packing_build_qr_maps(filtered_docs)
+        # Sort
+        filtered_docs.sort(
+            key=lambda x: x.get("created_date") or datetime.min, reverse=True
+        )
 
-    # QR search
-    if qr_search:
-        included_qrs = set()
+        # Build QR maps
+        qr_map, parent_map = _packing_build_qr_maps(filtered_docs)
 
-        def collect_descendants(qr):
-            """Collect Descendants."""
-            included_qrs.add(qr)
-            doc = qr_map.get(qr)
-            if not doc:
-                return
-            for child_qr in _packing_iter_scanned_qrs(doc):
-                if child_qr not in included_qrs:
-                    collect_descendants(child_qr)
+        # QR search
+        if qr_search:
+            included_qrs = set()
 
-        if qr_search in qr_map:
-            collect_descendants(qr_search)
-            current = parent_map.get(qr_search)
-            while current:
-                included_qrs.add(current)
-                current = parent_map.get(current)
+            def collect_descendants(qr):
+                """Collect Descendants."""
+                included_qrs.add(qr)
+                doc = qr_map.get(qr)
+                if not doc:
+                    return
+                for child_qr in _packing_iter_scanned_qrs(doc):
+                    if child_qr not in included_qrs:
+                        collect_descendants(child_qr)
 
-        for doc in filtered_docs:
-            if _packing_doc_has_scanned_qr(doc, qr_search):
-                current = _packing_qr_key(doc.get("gen_label_qr"))
+            if qr_search in qr_map:
+                collect_descendants(qr_search)
+                current = parent_map.get(qr_search)
                 while current:
                     included_qrs.add(current)
                     current = parent_map.get(current)
 
-        filtered_docs = [
-            doc
-            for doc in filtered_docs
-            if _packing_qr_key(doc.get("gen_label_qr")) in included_qrs
-        ]
-        qr_map, parent_map = _packing_build_qr_maps(filtered_docs)
+            for doc in filtered_docs:
+                if _packing_doc_has_scanned_qr(doc, qr_search):
+                    current = _packing_qr_key(doc.get("gen_label_qr"))
+                    while current:
+                        included_qrs.add(current)
+                        current = parent_map.get(current)
 
-    # Recursive build
-    def build_tree(doc):
-        """Build Tree."""
-        children = []
-        for code in _packing_iter_scanned_qrs(doc):
-            child = qr_map.get(code)
-            if child:
-                children.append(build_tree(child))
+            filtered_docs = [
+                doc
+                for doc in filtered_docs
+                if _packing_qr_key(doc.get("gen_label_qr")) in included_qrs
+            ]
+            qr_map, parent_map = _packing_build_qr_maps(filtered_docs)
 
-        children.sort(key=lambda d: d.get("created_date") or datetime.min, reverse=True)
-        node = {
-            "gen_label_qr": doc.get("gen_label_qr"),
-            "packing_type": doc.get("packing_type"),
-            "process_name": doc.get("process_name"),
-            "operator_id": doc.get("operator_id"),
-            "created_date": doc.get("created_date"),
-            "scanned_codes": doc.get("scanned_codes", []),
-            "children": children,
-        }
-        return node
+        # Recursive build
+        def build_tree(doc, visited=None):
+            if visited is None:
+                visited = set()
 
-    all_gen = set(qr_map.keys())
-    all_scanned = set()
-    for d in filtered_docs:
-        all_scanned.update(_packing_iter_scanned_qrs(d))
+            current_qr = _packing_qr_key(doc.get("gen_label_qr"))
 
-    root_qrs = all_gen - all_scanned
-    nested_docs = [build_tree(qr_map[qr]) for qr in root_qrs]
+            if current_qr in visited:
+                return {
+                    "gen_label_qr": doc.get("gen_label_qr"),
+                    "packing_type": doc.get("packing_type"),
+                    "process_name": doc.get("process_name"),
+                    "operator_id": doc.get("operator_id"),
+                    "created_date": doc.get("created_date"),
+                    "scanned_codes": doc.get("scanned_codes", []),
+                    "children": [],
+                }
 
-    nested_docs.sort(key=lambda d: d.get("created_date") or datetime.min, reverse=True)
+            visited.add(current_qr)
 
-    # Convert datetimes to strings
-    def format_node(node):
-        """Format Node."""
-        out = {
-            "gen_label_qr": node.get("gen_label_qr"),
-            "packing_type": node.get("packing_type"),
-            "process_name": node.get("process_name"),
-            "operator_id": node.get("operator_id"),
-            "created_date": (
-                node.get("created_date").strftime("%d-%m-%Y %H:%M")
-                if node.get("created_date")
-                else ""
-            ),
-            "scanned_codes": node.get("scanned_codes", []),
-            "children": [format_node(c) for c in node.get("children", [])],
-        }
-        return out
+            children = []
 
-    formatted = [format_node(n) for n in nested_docs]
+            for code in _packing_iter_scanned_qrs(doc):
+                child = qr_map.get(code)
 
-    return JsonResponse({"nested_docs": _json_safe_docs(formatted)})
+                if child:
+                    children.append(build_tree(child, visited.copy()))
+
+            children.sort(
+                key=lambda d: d.get("created_date") or datetime.min, reverse=True
+            )
+
+            return {
+                "gen_label_qr": doc.get("gen_label_qr"),
+                "packing_type": doc.get("packing_type"),
+                "process_name": doc.get("process_name"),
+                "operator_id": doc.get("operator_id"),
+                "created_date": doc.get("created_date"),
+                "scanned_codes": doc.get("scanned_codes", []),
+                "children": children,
+            }
+
+        all_gen = set(qr_map.keys())
+        all_scanned = set()
+        for d in filtered_docs:
+            all_scanned.update(_packing_iter_scanned_qrs(d))
+
+        root_qrs = all_gen - all_scanned
+        nested_docs = [build_tree(qr_map[qr]) for qr in root_qrs]
+
+        nested_docs.sort(
+            key=lambda d: d.get("created_date") or datetime.min, reverse=True
+        )
+
+        # Convert datetimes to strings
+        def format_node(node):
+            """Format Node."""
+            out = {
+                "gen_label_qr": node.get("gen_label_qr"),
+                "packing_type": node.get("packing_type"),
+                "process_name": node.get("process_name"),
+                "operator_id": node.get("operator_id"),
+                "created_date": (
+                    node.get("created_date").strftime("%d-%m-%Y %H:%M")
+                    if node.get("created_date")
+                    else ""
+                ),
+                "scanned_codes": node.get("scanned_codes", []),
+                "children": [format_node(c) for c in node.get("children", [])],
+            }
+            return out
+
+        formatted = [format_node(n) for n in nested_docs]
+
+        return JsonResponse({"nested_docs": _json_safe_docs(formatted)})
+    except Exception as e:
+
+        print("PACKING REPORT FILTER ERROR:")
+        log_traceability(
+            request=request,
+            level=3,
+            message=f"Error in packing_report_filter: {str(e)}",
+        )
+        return JsonResponse(
+            {
+                "error": str(e),
+                log_traceability.__name__: "Error in packing_report_filter",
+            },
+            status=500,
+        )
 
 
 def packing_report_excel(request):  # pylint: disable=too-many-statements

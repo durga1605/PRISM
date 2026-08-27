@@ -1,4 +1,9 @@
 (function () {
+  if (typeof window.jQuery === "undefined") {
+    console.warn("Packing report script skipped: jQuery is not loaded.");
+    return;
+  }
+
   console.log("Load Data");
   const metaEl = document.getElementById("packing-report-meta");
 
@@ -311,6 +316,9 @@
   const excelBtn = document.getElementById("generateExcelpacking");
 
   function toggleExcelButton() {
+    if (!processInput || !excelBtn) {
+      return;
+    }
     const hasValue = processInput.value.trim() !== "";
 
     if (hasValue) {
@@ -321,23 +329,27 @@
   }
 
   // trigger while typing
-  processInput.addEventListener("input", toggleExcelButton);
+  if (processInput) {
+    processInput.addEventListener("input", toggleExcelButton);
+  }
 
   // trigger on page load
   toggleExcelButton();
 
   // Excel Download logic
-  excelBtn.addEventListener("click", function (e) {
-    e.preventDefault();
-    const form = document.getElementById("packingFilterForm");
-    const formData = new FormData(form);
-    const params = new URLSearchParams(formData).toString();
+  if (excelBtn) {
+    excelBtn.addEventListener("click", function (e) {
+      e.preventDefault();
+      const form = document.getElementById("packingFilterForm");
+      const formData = new FormData(form);
+      const params = new URLSearchParams(formData).toString();
 
-    // Get the base URL from the meta tag or construct it
-    // Since we don't have a direct way to get the name from template in JS easily without extra meta,
-    // we'll use the relative path.
-    const excelUrl = "/packing_report_excel/?" + params;
+      // Get the base URL from the meta tag or construct it
+      // Since we don't have a direct way to get the name from template in JS easily without extra meta,
+      // we'll use the relative path.
+      const excelUrl = "/packing_report_excel/?" + params;
 
-    window.location.href = excelUrl;
-  });
+      window.location.href = excelUrl;
+    });
+  }
 })();

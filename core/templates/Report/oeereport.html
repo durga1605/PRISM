@@ -3,25 +3,45 @@
 
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=6">
+<link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=7">
 {% endblock %}
 
 {% block body %}
 <div class="container-fluid content-inner oeedaily-page">
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
-    <h3 class="oeedaily-page-title">OEE Shiftwise Report</h3>
+    <h3 class="oeedaily-page-title">OEE / Production Report</h3>
 
     <div class="oeedaily-toolbar">
         <form id="filterForm" class="row g-2 oeedaily-filter-form">
             {% csrf_token %}
-            <div class="col-md-3">
+            <div class="col-md-2">
+                <label class="form-label fw-semibold mb-1">Report Type</label>
+                <select name="report_type" id="report-type" class="form-control">
+                    <option value="shift" '{% if report_type == 'shift' %}' selected{% endif %}>Shift-wise OEE Report</option>
+                    <option value="machine" '{% if report_type == 'machine' %}' selected{% endif %}>Machine-wise OEE Report</option>
+                    <option value="partcount" '{% if report_type == 'partcount' %}' selected{% endif %}>Detailed Part Count Report</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label fw-semibold mb-1">From Date</label>
                 <input type="date" name="start_date" id="start-date" class="form-control" value="{{ start_date }}">
             </div>
-            <div class="col-md-3">
+            <div class="col-md-2">
+                <label class="form-label fw-semibold mb-1">To Date</label>
                 <input type="date" name="end_date" id="end-date" class="form-control" value="{{ end_date }}">
             </div>
             <div class="col-md-2">
+                <label class="form-label fw-semibold mb-1">Line</label>
+                <select name="line" id="line-select" class="form-control">
+                    <option value="">All Lines</option>
+                    {% for line in all_lines %}
+                    <option value="{{ line }}" '{% if line == selected_line %}' selected{% endif %}>{{ line }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label fw-semibold mb-1">Machine</label>
                 <select name="machine" id="machine-select" class="form-control">
                     <option value="">All Machines</option>
                     {% for machine in all_machines %}
@@ -30,19 +50,22 @@
                 </select>
             </div>
             <div class="col-md-2">
+                <label class="form-label fw-semibold mb-1">Shift</label>
                 <select name="shift" id="shift-select" class="form-control">
                     <option value="">All Shifts</option>
                     {% for shift_id, shift_label in all_shifts %}
-                    <option value="{{ shift_id }}" {% if shift_id == selected_shift %}selected{% endif %}>{{ shift_label }}</option>
+                    <option value="{{ shift_id }}" '{% if shift_id == selected_shift %}' selected{% endif %}>{{ shift_label }}</option>
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-md-2 d-flex flex-wrap gap-2">
-                <button type="button" id="filterBtn" class="btn btn-outline-primary">Filter</button>
-                <button type="button" id="clearBtn" class="btn btn-outline-danger">Clear</button>
-            </div>
         </form>
         <div class="oeedaily-export-btns">
+            <button class="btn btn-sm btn-outline-primary" id="filterBtn" type="button">
+                <i class="bi bi-funnel"></i> Filter
+            </button>
+            <button class="btn btn-sm btn-outline-danger" id="clearBtn" type="button">
+                <i class="bi bi-arrow-counterclockwise"></i> Clear
+            </button>
             <button class="btn btn-sm btn-danger" id="generatePdf" type="button">
                 <i class="bi bi-file-earmark-pdf"></i> PDF
             </button>
@@ -58,14 +81,17 @@
     </div>
     {% endif %}
 
-    <div id="loading" class="text-center fw-bold mb-3 d-none">Loading shiftwise report...</div>
+    <div id="loading" class="text-center fw-bold mb-3 d-none">Loading report...</div>
 
     <div id="report-section">
-        <div class="oeedaily-report-header">
+        <div class="oeedaily-report-header" id="report-header">
             <div class="logo-normal">
                 <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid report-img-max-h-30">
             </div>
-            <h3 class="oeedaily-table-title mb-0">OEE SHIFTWISE REPORT</h3>
+            <div class="text-center">
+                <h3 class="oeedaily-table-title mb-0" id="report-title">SHIFT-WISE OEE REPORT</h3>
+                <small class="text-muted" id="report-subtitle"></small>
+            </div>
             <div class="logo-normal">
                 <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid report-img-max-h-30">
             </div>
@@ -83,6 +109,13 @@
 <script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
 
 <div id="oeeshift-meta" data-url-oeereport="{% url 'oeereport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" hidden></div>
-{{ oee_results|json_script:"oee-shift-initial-data" }}
-<script src="{% static 'internal/js/Report/oeereport.js' %}?v=5"></script>
+<script>
+window.__oeereportInitialData = {{ oee_results | safe }};
+window.__oeereportReportType = "{{ report_type }}";
+window.__oeereportAllLines = {{ all_lines | safe }};
+window.__oeereportAllMachines = {{ all_machines | safe }};
+window.__oeereportAllShifts = {{ all_shifts | safe }};
+window.__oeereportSelectedMachine = "{{ selected_machine|default:'' }}";
+</script>
+<script src="{% static 'internal/js/Report/oeereport.js' %}?v=6"></script>
 {% endblock %}

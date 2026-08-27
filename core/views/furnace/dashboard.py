@@ -51,8 +51,20 @@ def _get_sqf_collection(db, plant_code=None):
     """
     Return the Mongo collection that holds SQF telemetry for this plant.
     Plant 034 uses sqf_data; plant 004 (factory_db) typically uses mqtt_data/opcua_data.
+    The discovery logic must be tolerant of failed regex probes and alternate
+    collection naming, otherwise the dashboard silently ends up empty even when
+    telemetry exists.
     """
-    names = set(db.list_collection_names())
+    try:
+        names = set(db.list_collection_names())
+    except Exception:
+        log_traceability(
+            level=0,
+            message=f"Error listing Mongo collections for SQF discovery: {traceback.format_exc()}",
+            plant_code=plant_code,
+        )
+        names = set()
+
     preferred = [
         "sqf_data",
         "sfq_data",
@@ -65,18 +77,23 @@ def _get_sqf_collection(db, plant_code=None):
     ]
     probe = _sqf_probe_filter()
 
-    for name in preferred:
+    def _collection_matches(name):
         if name not in names:
-            continue
+            return False
         try:
-            if db[name].find_one(probe, {"_id": 1}, maxTimeMS=2500):
-                return db[name]
+            return bool(db[name].find_one(probe, {"_id": 1}, maxTimeMS=2500))
         except Exception:
             log_traceability(
                 level=0,
                 message=f"Error finding SQF collection: {traceback.format_exc()}",
                 plant_code=plant_code,
             )
+            return False
+
+    for name in preferred:
+        if _collection_matches(name):
+            return db[name]
+
     for name in sorted(names):
         lower = name.lower()
         if not any(
@@ -84,25 +101,26 @@ def _get_sqf_collection(db, plant_code=None):
             for token in ("sqf", "sfq", "opc", "mqtt", "telemetry", "furnace")
         ):
             continue
-        try:
-            if db[name].find_one(probe, {"_id": 1}, maxTimeMS=2500):
-                return db[name]
-        except Exception:
-            log_traceability(
-                level=0,
-                message=f"Error finding SQF collection: {traceback.format_exc()}",
-                plant_code=plant_code,
-            )
+        if _collection_matches(name):
+            return db[name]
 
-    if "sqf_data" in names:
-        return db["sqf_data"]
-    if "sfq_data" in names:
-        return db["sfq_data"]
-    if "mqtt_data" in names:
-        return db["mqtt_data"]
-    if "opcua_data" in names:
-        return db["opcua_data"]
-    return db["sqf_data"]
+    # Final fallback: return the first likely SQF/MQTT/OPCUA collection instead of
+    # forcing sqf_data and failing silently when the real telemetry lives elsewhere.
+    for name in preferred:
+        if name in names:
+            return db[name]
+    for name in sorted(names):
+        lower = name.lower()
+        if any(
+            token in lower
+            for token in ("sqf", "sfq", "opc", "mqtt", "telemetry", "furnace")
+        ):
+            return db[name]
+    return (
+        db["sqf_data"]
+        if "sqf_data" in names
+        else (db[next(iter(names))] if names else db["sqf_data"])
+    )
 
 
 def _normalize_machine_id(machine_id):
@@ -687,7 +705,13 @@ def _with_value_filter(query):
 
 
 def _machine_tag_queries(machine_id):
-    """Mongo name/message.name filters for one SQF machine."""
+    """Mongo name/message.name filters for one SQF machine.
+
+    Real plant telemetry often stores the canonical furnace tags without the
+    machine prefix (for example FURNACE_TEMP_PV, FURNACE_CP_PV, OIL_TEMP_L_PV).
+    Those bare names must still be considered valid when the topic already
+    narrows the documents to the selected machine.
+    """
     machine_id = _normalize_machine_id(machine_id)
     prefix = f"{machine_id}_"
     queries = [
@@ -700,6 +724,35 @@ def _machine_tag_queries(machine_id):
             [
                 {"message.name": {"$regex": f"^{re.escape(legacy)}", "$options": "i"}},
                 {"name": {"$regex": f"^{re.escape(legacy)}", "$options": "i"}},
+            ]
+        )
+
+    bare_metric_names = [
+        "FURNACE_TEMP_PV",
+        "FURNACE_TEMP_SP",
+        "FURNACE_CP_PV",
+        "FURNACE_CP_SP",
+        "OIL_TEMP_L_PV",
+        "OIL_TEMP_R_PV",
+        "OIL_TEMP_SP",
+        "OIL_TEMP_PV",
+        "AGIT_SPEED_PV",
+        "AGIT_SPEED_SP",
+        "IDEAL_AGIT_SPEED",
+        "Agt1_RPM",
+        "Agt2_RPM",
+        "Furnace_RPM",
+        "Alarm1",
+        "Alarm2",
+        "Alarm3",
+        "Alarm4",
+    ]
+    bare_pattern = "|".join(re.escape(tag) for tag in bare_metric_names)
+    if bare_pattern:
+        queries.extend(
+            [
+                {"message.name": {"$regex": f"^(?:{bare_pattern})$", "$options": "i"}},
+                {"name": {"$regex": f"^(?:{bare_pattern})$", "$options": "i"}},
             ]
         )
     return queries
@@ -1121,10 +1174,7 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
                 plant_code=plant_code,
             )
 
-    # Timestamp fields can be stored as strings in older telemetry rows.
-    # If indexed paths still leave a gap at range start, scan a wider recent
-    # window and apply the exact range check in Python.
-    if (
+    if not docs or (
         _id_earliest_ms is not None
         and range_start is not None
         and _id_earliest_ms > int(range_start.timestamp() * 1000) + 5 * 60 * 1000
@@ -1153,11 +1203,13 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
     # 3. Last-resort recent scan — only when both Mongo paths empty.
     if not docs:
         try:
+            recent_limit = min(limit, 2500)
             for doc in _scan_machine_docs(
                 collection,
                 machine_id,
-                limit=min(limit, 2500),
+                limit=recent_limit,
                 max_time_ms=min(max_time_ms, 8000),
+                plant_code=plant_code,
             ):
                 if _doc_in_time_range(doc, range_start, range_end):
                     oid = doc.get("_id")
@@ -1170,6 +1222,28 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
             log_traceability(
                 level=0,
                 message=f"Error discovering SQF machines from recent docs: {traceback.format_exc()}",
+                plant_code=plant_code,
+            )
+
+    # 4. Final safety net: when the collection is valid but every regex/time-range
+    #    probe fails, scan the most recent telemetry for the plant and filter in Python.
+    if not docs and collection is not None:
+        try:
+            for doc in _scan_recent_docs(
+                collection, limit=min(limit, 20000), max_time_ms=max_time_ms
+            ):
+                if not _doc_in_time_range(doc, range_start, range_end):
+                    continue
+                oid = doc.get("_id")
+                if oid not in seen_ids:
+                    seen_ids.add(oid)
+                    docs.append(doc)
+                    if len(docs) >= limit:
+                        break
+        except Exception:
+            log_traceability(
+                level=0,
+                message=f"Error in final wide fallback scan: {traceback.format_exc()}",
                 plant_code=plant_code,
             )
 
@@ -1505,13 +1579,14 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
         kpi_docs = recent_docs
         if shift_start and shift_end:
             scan_limit = _scan_limit_for_range(shift_start, shift_end)
-            trend_docs = _scan_machine_docs_in_range(
+            range_docs = _scan_machine_docs_in_range(
                 sqf_data,
                 machine_id,
                 shift_start,
                 shift_end,
                 limit=scan_limit,
             )
+            trend_docs = range_docs or recent_docs
             kpi_docs = trend_docs or recent_docs
         records = _extract_latest_from_scan(
             kpi_docs,
@@ -1730,19 +1805,6 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
         }
         if not (shift_start and shift_end):
             trends = _downsample_trends(trends)
-
-        if lite and request.GET.get("today_shift") == "1":
-            payload = {
-                "trends": trends,
-                "machine_id": machine_id,
-                "date_filter": {
-                    "window_start": _format_dt(shift_start),
-                    "window_end": _format_dt(shift_end),
-                    "window_start_ms": int(shift_start.timestamp() * 1000),
-                    "window_end_ms": int(shift_end.timestamp() * 1000),
-                },
-            }
-            return JsonResponse(payload)
 
         agitator_details = [
             {

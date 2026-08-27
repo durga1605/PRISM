@@ -121,31 +121,60 @@ document.addEventListener("DOMContentLoaded", function () {
     setInterval(() => fetchData({ background: true }), REFRESH_INTERVAL);
   }
 
+  function normalizeMachineId(machineId) {
+    return String(machineId || "")
+      .trim()
+      .toUpperCase();
+  }
+
+  function machineDisplayLabel(machineId) {
+    const machine = normalizeMachineId(machineId);
+    if (!machine) return "-";
+    if (/^SQF\d+$/i.test(machine)) {
+      const value = machine.replace(/^SQF/i, "");
+      const num = Number(value);
+      if (Number.isFinite(num)) {
+        return `SQF-${String(num).padStart(2, "0")}`;
+      }
+    }
+    return machine;
+  }
+
   function syncMachineSelect(machines) {
     const select = document.getElementById("machine_select");
     if (!select || !machines.length) return;
 
-    const prev = select.value || currentMachine;
+    const preferred =
+      normalizeMachineId(currentMachine) ||
+      normalizeMachineId(select.value) ||
+      normalizeMachineId(machines[0].id);
     const ids = machines.map(function (m) {
-      return m.id;
+      return normalizeMachineId(m.id);
     });
+    const fallback = ids.includes(preferred) ? preferred : ids[0];
+    const selectedValue = ids.includes(preferred) ? preferred : fallback;
+
     const same =
       select.options.length === machines.length &&
       Array.from(select.options).every(function (opt, i) {
-        return opt.value === machines[i].id;
+        return normalizeMachineId(opt.value) === ids[i];
       });
     if (same) {
-      if (prev && ids.indexOf(prev) >= 0) select.value = prev;
+      if (selectedValue && ids.indexOf(selectedValue) >= 0) {
+        select.value = selectedValue;
+        currentMachine = selectedValue;
+      }
       return;
     }
 
     select.innerHTML = machines
       .map(function (m) {
-        const selected = m.id === prev ? " selected" : "";
-        const label = m.label || m.id;
+        const value = normalizeMachineId(m.id);
+        const selected = value === selectedValue ? " selected" : "";
+        const label = m.label || machineDisplayLabel(value);
         return (
           '<option value="' +
-          String(m.id).replace(/"/g, "&quot;") +
+          String(value).replace(/"/g, "&quot;") +
           '"' +
           selected +
           ">" +
@@ -155,12 +184,13 @@ document.addEventListener("DOMContentLoaded", function () {
       })
       .join("");
 
-    if (prev && ids.indexOf(prev) >= 0) {
-      select.value = prev;
-      currentMachine = prev;
+    if (selectedValue && ids.indexOf(selectedValue) >= 0) {
+      select.value = selectedValue;
+      currentMachine = selectedValue;
     } else {
       select.selectedIndex = 0;
-      currentMachine = select.value || currentMachine;
+      currentMachine =
+        normalizeMachineId(select.value || currentMachine) || ids[0];
     }
   }
 
@@ -264,8 +294,17 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function setDashboardFetching(show) {
     const el = document.getElementById("dashboard_fetch_status");
+    const loading = document.getElementById("dashboard_loading");
+    const content = document.getElementById("dashboard_content");
     if (el) {
       el.classList.toggle("d-none", !show);
+    }
+    if (loading) {
+      loading.hidden = !show;
+      loading.setAttribute("aria-hidden", String(!show));
+    }
+    if (content) {
+      content.classList.toggle("is-loading", show);
     }
   }
 
@@ -329,6 +368,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const { showChartLoading = false, background = false } = options;
     const seq = ++dataSeq;
     const uiSeq = ++fetchSeq;
+    const requestedMachine = normalizeMachineId(currentMachine);
 
     if (showChartLoading) {
       setDashboardFetching(true);
@@ -340,11 +380,14 @@ document.addEventListener("DOMContentLoaded", function () {
         ? `&plant_code=${encodeURIComponent(PLANT_CODE)}`
         : "";
       const rangeQuery = getDateFilterQuery() || "&today_shift=1";
-      const url = `${API_URL}?machine=${encodeURIComponent(currentMachine)}${plantQuery}${rangeQuery}`;
+      const url = `${API_URL}?machine=${encodeURIComponent(requestedMachine)}${plantQuery}${rangeQuery}`;
       const response = await fetch(url, { credentials: "same-origin" });
       const data = await response.json();
 
-      if (seq !== dataSeq) {
+      if (
+        seq !== dataSeq ||
+        normalizeMachineId(currentMachine) !== requestedMachine
+      ) {
         return;
       }
 
@@ -355,8 +398,18 @@ document.addEventListener("DOMContentLoaded", function () {
         return;
       }
 
+      const responseMachine = normalizeMachineId(
+        data.machine_id || requestedMachine,
+      );
+      if (responseMachine && responseMachine !== requestedMachine) {
+        return;
+      }
+
       clearFetchError();
       syncMachineSelect(data.available_machines || []);
+      if (normalizeMachineId(currentMachine) !== requestedMachine) {
+        return;
+      }
       updateShiftWindowLabel(data.date_filter || null);
       applyDashboardData(data, seq, uiSeq);
     } catch (error) {
@@ -531,6 +584,9 @@ document.addEventListener("DOMContentLoaded", function () {
     const batch = data.batch || {};
     const metrics = data.metrics || {};
     const kpis = data.kpis || {};
+    const defaultFurnaceName = machineDisplayLabel(
+      currentMachine || data.machine_id,
+    );
 
     const setText = (id, value) => {
       const el = document.getElementById(id);
@@ -541,7 +597,10 @@ document.addEventListener("DOMContentLoaded", function () {
       "batch_charge_no",
       batch.charge_number || data.charge_number || "N/A",
     );
-    setText("batch_furnace_name", batch.furnace_name || "-");
+    setText(
+      "batch_furnace_name",
+      batch.furnace_name || defaultFurnaceName || "-",
+    );
     setText("batch_start_time", batch.start_time || "-");
     setText("batch_end_time", batch.end_time || "-");
     setText("batch_details", batch.batch_details || "-");

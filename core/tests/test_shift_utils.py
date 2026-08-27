@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from django.test import SimpleTestCase
 
 from core.utility.shift_utils import get_shift_windows_for_report_date
+from core.views.oeereport import get_plant_shift_options
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -108,3 +109,18 @@ class ShiftReportDateLabelTests(SimpleTestCase):
         self.assertIn(("2026-08-20", "Shift 3"), labels)
         self.assertNotIn(("2026-08-19", "Shift 3"), labels)
         self.assertEqual(labels.count(("2026-08-20", "Shift 3")), 1)
+
+
+class OEEPlantShiftDropdownTests(SimpleTestCase):
+    @patch("core.views.oeereport.get_shift_dropdown_options")
+    def test_get_plant_shift_options_uses_saved_plant_times(self, mock_options):
+        mock_options.return_value = [
+            ("Shift 1", "Shift 1 (08:00 AM – 16:40 PM)"),
+            ("Shift 2", "Shift 2 (16:40 PM – 01:20 AM)"),
+            ("Shift 3", "Shift 3 (01:20 AM – 08:00 AM)"),
+        ]
+
+        options = get_plant_shift_options("123", db=None)
+
+        self.assertEqual(options, mock_options.return_value)
+        mock_options.assert_called_once_with("123", db=None)
