@@ -15,13 +15,14 @@
     <div class="oeedaily-toolbar">
         <form id="filterForm" class="row g-2 oeedaily-filter-form">
             {% csrf_token %}
-            <div class="col-md-2">
+            <div class="col-12">
                 <label class="form-label fw-semibold mb-1">Report Type</label>
-                <select name="report_type" id="report-type" class="form-control">
-                    <option value="shift" '{% if report_type == 'shift' %}' selected{% endif %}>Shift-wise OEE Report</option>
-                    <option value="machine" '{% if report_type == 'machine' %}' selected{% endif %}>Machine-wise OEE Report</option>
-                    <option value="partcount" '{% if report_type == 'partcount' %}' selected{% endif %}>Detailed Part Count Report</option>
-                </select>
+                <input type="hidden" name="report_type" id="report-type" value="{{ report_type }}">
+                <div class="btn-group w-50 oeedaily-report-tabs" role="tablist" aria-label="Report type">
+                    <button type="button" class="btn btn-outline-primary report-tab" data-report-type="shift" role="tab">Shift-wise OEE</button>
+                    <button type="button" class="btn btn-outline-primary report-tab" data-report-type="machine" role="tab">Machine-wise OEE</button>
+                    <button type="button" class="btn btn-outline-primary report-tab" data-report-type="partcount" role="tab">Detailed Part Count</button>
+                </div>
             </div>
             <div class="col-md-2">
                 <label class="form-label fw-semibold mb-1">From Date</label>
@@ -90,7 +91,7 @@
             </div>
             <div class="text-center">
                 <h3 class="oeedaily-table-title mb-0" id="report-title">SHIFT-WISE OEE REPORT</h3>
-                <small class="text-muted" id="report-subtitle"></small>
+                {% comment %} <small class="text-muted" id="report-subtitle"></small> {% endcomment %}
             </div>
             <div class="logo-normal">
                 <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid report-img-max-h-30">
@@ -109,13 +110,5 @@
 <script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
 
 <div id="oeeshift-meta" data-url-oeereport="{% url 'oeereport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" hidden></div>
-<script>
-window.__oeereportInitialData = {{ oee_results | safe }};
-window.__oeereportReportType = "{{ report_type }}";
-window.__oeereportAllLines = {{ all_lines | safe }};
-window.__oeereportAllMachines = {{ all_machines | safe }};
-window.__oeereportAllShifts = {{ all_shifts | safe }};
-window.__oeereportSelectedMachine = "{{ selected_machine|default:'' }}";
-</script>
-<script src="{% static 'internal/js/Report/oeereport.js' %}?v=6"></script>
+<script src="{% static 'internal/js/Report/oeereport.js' %}?v=7"></script>
 {% endblock %}

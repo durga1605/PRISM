@@ -59,6 +59,98 @@ def _get_machine_line_map(db):
         return {}
 
 
+def _plan_machine_key(value):
+    return "".join(char for char in str(value or "").upper() if char.isalnum())
+
+
+def _report_date_key(value):
+    text = str(value or "")[:10]
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        return text
+
+
+def _get_daily_planning_targets(db, dates, machines):
+    """Return daily target by date and machine from planning Date_Values."""
+    targets = {
+        (date, _plan_machine_key(machine)): 0 for date in dates for machine in machines
+    }
+    grouped = {}
+    for date in dates:
+        try:
+            parsed = datetime.strptime(date, "%Y-%m-%d")
+        except ValueError:
+            continue
+        grouped.setdefault((parsed.year, parsed.strftime("%B").upper()), []).append(
+            (date, parsed.day, parsed.strftime("%b").title())
+        )
+
+    planning = db["PMS_timing_sprocket_planning"]
+    for (year, month), month_dates in grouped.items():
+        try:
+            plans = list(
+                planning.find(
+                    {
+                        "planning_year": {"$in": [year, str(year)]},
+                        "planning_month": {
+                            "$in": [month, month[:3], month.title(), month[:3].title()]
+                        },
+                    }
+                ).sort("uploaded_at", -1)
+            )
+            if not plans:
+                continue
+            for date, day, month_title in month_dates:
+                keys = {str(day), f"{day:02d}-{month_title}".upper()}
+                for plan in plans[:1]:
+                    for row in plan.get("data", []):
+                        machine = (
+                            row.get("Machine_Number")
+                            or row.get("Machine_ID")
+                            or row.get("machine")
+                        )
+                        key = (date, _plan_machine_key(machine))
+                        if key not in targets:
+                            continue
+                        date_values = row.get("Date_Values", {}) or {}
+                        value = 0
+                        for raw_key, raw in date_values.items():
+                            key_text = str(raw_key).strip().upper()
+                            if key_text in keys or key_text.lstrip("0") in keys:
+                                value = raw
+                                break
+                        if not value:
+                            value = (
+                                row.get("Output_Per_Day")
+                                or row.get("planned_qty_per_day")
+                                or row.get("Schedule_Qty")
+                                or row.get("Scheduled_Qty")
+                                or row.get("Total_Qty")
+                                or row.get("total_planned_qty")
+                                or 0
+                            )
+                        try:
+                            targets[key] += float(value or 0)
+                        except (TypeError, ValueError):
+                            continue
+        except Exception:
+            continue
+    return {
+        key: int(value) if value.is_integer() else value
+        for key, value in targets.items()
+    }
+
+
+def _get_report_dates(start_date, end_date):
+    start = datetime.strptime(start_date, "%Y-%m-%d").date()
+    end = datetime.strptime(end_date, "%Y-%m-%d").date()
+    return [
+        (start + timedelta(days=offset)).strftime("%Y-%m-%d")
+        for offset in range((end - start).days + 1)
+    ]
+
+
 def _get_day_name(date_str):
     """Return day name like MONDAY, TUESDAY etc."""
     try:
@@ -158,15 +250,17 @@ def _fetch_oee_records(machine_report, query):
     return [_serialize_record(r) for r in records], truncated
 
 
-def _build_shift_wise_rows(raw_rows, machine_line_map):
+def _build_shift_wise_rows(raw_rows, machine_line_map, daily_targets=None):
     """Enrich raw OEE rows with line, day, target, actual, variance for shift-wise report."""
     enriched = []
     for r in raw_rows:
         machine = r.get("machine", "")
         line = machine_line_map.get(machine, "")
-        date_str = r.get("date", "") or r.get("created_at", "")
+        date_str = _report_date_key(r.get("date", "") or r.get("created_at", ""))
         day = _get_day_name(date_str)
-        target = r.get("planned", 0) or 0
+        target = (daily_targets or {}).get(
+            (date_str, _plan_machine_key(machine)), r.get("planned", 0)
+        ) or 0
         actual = r.get("actual", 0) or r.get("total_count", 0) or 0
         variance = actual - target
         enriched.append(
@@ -190,15 +284,17 @@ def _build_shift_wise_rows(raw_rows, machine_line_map):
     return enriched
 
 
-def _build_machine_wise_rows(raw_rows, machine_line_map):
+def _build_machine_wise_rows(raw_rows, machine_line_map, daily_targets=None):
     """Group and sort rows for machine-wise OEE report."""
     enriched = []
     for r in raw_rows:
         machine = r.get("machine", "")
         line = machine_line_map.get(machine, "")
-        date_str = r.get("date", "") or r.get("created_at", "")
+        date_str = _report_date_key(r.get("date", "") or r.get("created_at", ""))
         day = _get_day_name(date_str)
-        target = r.get("planned", 0) or 0
+        target = (daily_targets or {}).get(
+            (date_str, _plan_machine_key(machine)), r.get("planned", 0)
+        ) or 0
         actual = r.get("actual", 0) or r.get("total_count", 0) or 0
         variance = actual - target
         enriched.append(
@@ -259,22 +355,7 @@ def _build_detailed_part_count_data(
     except Exception:
         shifts = ["Shift 1", "Shift 2", "Shift 3"]
 
-    try:
-        from core.views.machinedashboard import get_daily_planned_qty_map
-    except Exception:
-        get_daily_planned_qty_map = None
-
-    all_targets = {}
-    if get_daily_planned_qty_map:
-        for date in dates:
-            try:
-                planned_map = get_daily_planned_qty_map(
-                    db, machines, date, plant_code=plant_code
-                )
-                for m, qty in planned_map.items():
-                    all_targets[(date, m)] = qty or 0
-            except Exception:
-                pass
+    daily_targets = _get_daily_planning_targets(db, dates, machines)
 
     enriched = []
     for date in dates:
@@ -292,7 +373,7 @@ def _build_detailed_part_count_data(
                     cnc1 = 0
                     cnc2 = 0
                     total = 0
-                target = all_targets.get((date, machine), 0) or 0
+                target = daily_targets.get((date, _plan_machine_key(machine)), 0) or 0
                 actual = total
                 variance = actual - target
                 remarks = ""
@@ -386,15 +467,35 @@ def oeereport(request):
                     selected_shift=selected_shift,
                 )
                 raw_rows = fanuc_rows + live_rows
+                if selected_line:
+                    allowed_machines = set(machines_for_query)
+                    raw_rows = [
+                        row
+                        for row in raw_rows
+                        if row.get("machine") in allowed_machines
+                    ]
                 raw_rows, truncated = merge_and_cap(
                     raw_rows, MAX_ROWS, include_shift=True
                 )
 
                 machine_line_map = _get_machine_line_map(db)
+                target_machines = set(machines_for_query)
+                target_machines.update(
+                    row.get("machine") for row in raw_rows if row.get("machine")
+                )
+                daily_targets = _get_daily_planning_targets(
+                    db,
+                    _get_report_dates(start_date, end_date),
+                    target_machines,
+                )
                 if report_type == "shift":
-                    results = _build_shift_wise_rows(raw_rows, machine_line_map)
+                    results = _build_shift_wise_rows(
+                        raw_rows, machine_line_map, daily_targets
+                    )
                 elif report_type == "machine":
-                    results = _build_machine_wise_rows(raw_rows, machine_line_map)
+                    results = _build_machine_wise_rows(
+                        raw_rows, machine_line_map, daily_targets
+                    )
                 else:
                     results = _build_detailed_part_count_data(
                         machines_for_query,
@@ -439,13 +540,25 @@ def oeereport(request):
         selected_shift=selected_shift,
     )
     raw_rows = fanuc_rows + live_rows
+    if selected_line:
+        allowed_machines = set(_get_machines_by_line(db, selected_line))
+        raw_rows = [row for row in raw_rows if row.get("machine") in allowed_machines]
     raw_rows, truncated = merge_and_cap(raw_rows, MAX_ROWS, include_shift=True)
 
     machine_line_map = _get_machine_line_map(db)
+    target_machines = set(all_machines)
+    target_machines.update(row.get("machine") for row in raw_rows if row.get("machine"))
+    daily_targets = _get_daily_planning_targets(
+        db,
+        _get_report_dates(start_date, end_date),
+        target_machines,
+    )
     if report_type == "shift":
-        oee_results = _build_shift_wise_rows(raw_rows, machine_line_map)
+        oee_results = _build_shift_wise_rows(raw_rows, machine_line_map, daily_targets)
     elif report_type == "machine":
-        oee_results = _build_machine_wise_rows(raw_rows, machine_line_map)
+        oee_results = _build_machine_wise_rows(
+            raw_rows, machine_line_map, daily_targets
+        )
     else:
         oee_results = _build_detailed_part_count_data(
             _get_machines_by_line(db, selected_line),

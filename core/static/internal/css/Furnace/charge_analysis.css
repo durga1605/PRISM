@@ -332,6 +332,11 @@
     color: #e2e8f0;
 }
 
+#chargeSingleReportModal.theme-light .single-report-modal-content {
+    background: #f8fafc;
+    color: #0f172a;
+}
+
 .single-report-modal-header {
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     padding: 0.85rem 1.25rem;
@@ -341,16 +346,28 @@
     gap: 1rem;
 }
 
+#chargeSingleReportModal.theme-light .single-report-modal-header {
+    border-bottom-color: rgba(0, 0, 0, 0.08);
+}
+
 .single-report-modal-header .modal-title {
     color: #f1f5f9;
     font-size: 1.1rem;
     font-weight: 700;
 }
 
+#chargeSingleReportModal.theme-light .single-report-modal-header .modal-title {
+    color: #0f172a;
+}
+
 .single-report-subtitle {
     font-size: 0.8rem;
     color: #94a3b8;
     margin-top: 0.15rem;
+}
+
+#chargeSingleReportModal.theme-light .single-report-subtitle {
+    color: #64748b;
 }
 
 .single-report-header-actions {
@@ -389,10 +406,20 @@
     overflow: hidden;
 }
 
+#chargeSingleReportModal.theme-light .single-report-legend-table {
+    background: #ffffff;
+    border-color: #e2e8f0;
+    color: #334155;
+}
+
 .single-report-legend-table td {
     padding: 5px 10px;
     border: 1px solid rgba(255, 255, 255, 0.08);
     white-space: nowrap;
+}
+
+#chargeSingleReportModal.theme-light .single-report-legend-table td {
+    border-color: #e2e8f0;
 }
 
 .srlt-info {
@@ -400,10 +427,18 @@
     font-size: 0.78rem;
 }
 
+#chargeSingleReportModal.theme-light .srlt-info {
+    color: #334155 !important;
+}
+
 .srlt-series-cell {
     border: 1px solid rgba(255, 255, 255, 0.12);
     padding: 4px 8px;
     white-space: nowrap;
+}
+
+#chargeSingleReportModal.theme-light .srlt-series-cell {
+    border-color: #e2e8f0;
 }
 
 .srlt-swatch {
@@ -423,6 +458,45 @@
 .srlt-label {
     vertical-align: middle;
     font-size: 0.76rem;
+}
+
+.sr-btn-icon {
+    margin-right: 4px;
+    vertical-align: -1px;
+}
+
+#chargeSingleReportModal .btn-close {
+    opacity: 1;
+    filter: invert(1) grayscale(100%) brightness(200%);
+}
+
+#chargeSingleReportModal.theme-light .btn-close {
+    filter: invert(0) grayscale(100%) brightness(0%);
+}
+
+.charge-status-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    height: 18px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 0 8px;
+    text-transform: uppercase;
+}
+
+.charge-status-badge.status-red {
+    background: #fee2e2;
+    color: #b91c1c;
+    border: 1px solid #fca5a5;
+}
+
+.charge-status-badge.status-green {
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #86efac;
 }
 
 /* Print: hide everything except printable area */

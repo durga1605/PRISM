@@ -65,7 +65,7 @@
             </thead>
             <tbody>
                 {% for wo in work_orders %}
-                <tr data-entry-id="{{ wo.id }}" data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.sap.WO_ORDER }}" data-work-center="{{ wo.sap.WORK_CENTER }}" data-db-work-order="{{ wo.work_order|default:wo.sap.WO_ORDER }}" data-db-coil-code="{{ wo.coil_code|default:wo.sap.RM_COIL_BATCH }}" data-db-input-material="{{ wo.input_material|default:wo.sap.INP_MAT }}" data-db-inp-prodloc="{{ wo.inp_prodloc|default:wo.sap.INP_LOC }}" data-db-inp-mat-stock="{{ wo.inp_mat_stock|default:wo.sap.INP_STK_QTY }}" data-db-output-material="{{ wo.output_material|default:wo.sap.OP_MAT }}" data-db-alt-bom="{{ wo.alt_bom|default:wo.sap.ALT_BOM }}" data-db-tool-code="{{ wo.tool_code|default:wo.sap.TOOL_CODE }}" data-db-machine-id="{{ wo.machine_id|default:wo.sap.WORK_CENTER }}" data-db-operator-id="{{ wo.operator_id|default:wo.sap.EMPNO }}" data-db-work-order-count="{{ wo.work_order_count|default:wo.sap.PROD_QTY }}" data-db-planned-qty="{{ wo.planned_qty|default:wo.sap.LOT_QTY }}" data-db-rejected-count="{{ wo.rejected_count|default:wo.sap.REJ_QTY }}" data-approved="{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}">
+                <tr data-entry-id="{{ wo.id }}" data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.sap.WO_ORDER }}" data-work-center="{{ wo.sap.WORK_CENTER }}" data-entry-date="{{ wo.entry_date }}" data-entry-time="{{ wo.entry_time }}" data-db-work-order="{{ wo.work_order|default:wo.sap.WO_ORDER }}" data-db-coil-code="{{ wo.coil_code|default:wo.sap.RM_COIL_BATCH }}" data-db-input-material="{{ wo.input_material|default:wo.sap.INP_MAT }}" data-db-inp-prodloc="{{ wo.inp_prodloc|default:wo.sap.INP_LOC }}" data-db-inp-mat-stock="{{ wo.inp_mat_stock|default:wo.sap.INP_STK_QTY }}" data-db-output-material="{{ wo.output_material|default:wo.sap.OP_MAT }}" data-db-alt-bom="{{ wo.alt_bom|default:wo.sap.ALT_BOM }}" data-db-tool-code="{{ wo.tool_code|default:wo.sap.TOOL_CODE }}" data-db-machine-id="{{ wo.machine_id|default:wo.sap.WORK_CENTER }}" data-db-operator-id="{{ wo.operator_id|default:wo.sap.EMPNO }}" data-db-work-order-count="{{ wo.work_order_count|default:wo.sap.PROD_QTY }}" data-db-planned-qty="{{ wo.planned_qty|default:wo.sap.LOT_QTY }}" data-db-rejected-count="{{ wo.rejected_count|default:wo.sap.REJ_QTY }}" data-approved="{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}">
                     <td class="d-none wo-approved-sort">{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}</td>
                     <td>{{ wo.sap.ENT_TYPE }}</td>
                     <td>{{ wo.sap.STAGE }}</td>
@@ -146,8 +146,21 @@
                         <div class="col-md-3"><label class="form-label">Stage</label><input class="form-control" value="{{ master_stage }}" readonly></div>
                         <div class="col-md-3"><label class="form-label">Plant</label><input class="form-control" value="{{ master_plant }}" readonly></div>
                         <div class="col-md-3"><label class="form-label">Flag</label><input class="form-control" value="{{ master_flag }}" readonly></div>
-                        <div class="col-md-3"><label class="form-label">Date</label><input name="DATE" class="form-control" value="{{ master_date }}" readonly></div>
-                        <div class="col-md-3"><label class="form-label">Time</label><input name="TIME" class="form-control" value="{{ master_time }}" readonly></div>
+                        <div class="col-md-3">
+                            <label for="master-entry-date" class="form-label">
+                                Date
+                            </label>
+
+                            <input type="date" name="entry_date" id="master-entry-date" class="form-control" value="{{ master_date }}" required>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label for="master-entry-time" class="form-label">
+                                Time
+                            </label>
+
+                            <input type="time" name="entry_time" id="master-entry-time" class="form-control" value="{{ master_time }}" step="1" required>
+                        </div>
                         <div class="col-md-3"><label class="form-label">WO Order</label><input name="work_order" class="form-control" required></div>
                         <div class="col-md-3"><label class="form-label">RM Coil Batch</label><input name="coil_code" class="form-control" required></div>
                         <div class="col-md-3"><label class="form-label">Inp Mat</label><input name="input_material" class="form-control" required></div>

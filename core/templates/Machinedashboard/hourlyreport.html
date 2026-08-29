@@ -4,13 +4,24 @@
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'internal/css/Dashboard/machinedashboard.css' %}">
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator_bootstrap5.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Dashboard/hourlyreport_header.css' %}">
 {% endblock %}
 
 {% block body %}
 <div class="container-fluid content-inner py-3">
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
-    <h3 class="text-center mb-3">HOURLY MACHINE REPORT</h3>
+    <div class="report-header-wrapper">
+        <div class="report-logo-container left-logo">
+            <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="LGB Logo" class="report-img">
+        </div>
+        <div class="report-title-container">
+            <h3 class="report-title">HOURLY MACHINE REPORT</h3>
+        </div>
+        <div class="report-logo-container right-logo">
+            <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Rolon Logo" class="report-img">
+        </div>
+    </div>
 
     <div id="filterForm" class="row g-2 align-items-end mb-3">
         <div class="col-md-3">

@@ -1,0 +1,58 @@
+.report-header-wrapper {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 20px;
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+    margin-bottom: 20px;
+}
+
+.report-logo-container {
+    flex: 0 0 150px;
+}
+
+.report-logo-container.left-logo {
+    text-align: left;
+}
+
+.report-logo-container.right-logo {
+    text-align: right;
+}
+
+.report-img {
+    max-height: 60px;
+    width: auto;
+    object-fit: contain;
+}
+
+.report-title-container {
+    flex: 1;
+    text-align: center;
+}
+
+.report-title {
+    margin: 0;
+    font-weight: 700;
+    color: #333;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    font-size: 1.5rem;
+}
+
+@media (max-width: 768px) {
+    .report-header-wrapper {
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .report-logo-container {
+        flex: 0 0 auto;
+    }
+
+    .report-logo-container.left-logo,
+    .report-logo-container.right-logo {
+        text-align: center;
+    }
+}

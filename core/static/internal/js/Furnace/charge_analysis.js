@@ -2,11 +2,55 @@ document.addEventListener("DOMContentLoaded", () => {
   const _meta = document.getElementById("charge-analysis-meta").dataset;
   const API_URL = _meta.urlApi;
   const PLANT_CODE = _meta.plantCode || "";
-  const DEFAULT_MONTH = _meta.defaultMonth || "";
+  const DEFAULT_START = _meta.defaultStart || "";
+  const DEFAULT_END = _meta.defaultEnd || "";
   const TREND_URL = _meta.trendUrl || "";
 
-  // Charge Single Report renderer — shared module, same multi-axis chart as the
-  // furnace trend dashboard "Single Report".
+  function parseYMD(str) {
+    if (!str) return null;
+    const parts = str.split("-");
+    if (parts.length !== 3) return null;
+    const y = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10) - 1;
+    const d = parseInt(parts[2], 10);
+    if ([y, m, d].some((v) => Number.isNaN(v))) return null;
+    return new Date(y, m, d);
+  }
+
+  function toISODate(dt) {
+    if (!dt) return "";
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const d = String(dt.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  function toISOTime(dt) {
+    if (!dt) return "";
+    const h = String(dt.getHours()).padStart(2, "0");
+    const m = String(dt.getMinutes()).padStart(2, "0");
+    const s = String(dt.getSeconds()).padStart(2, "0");
+    return `${h}:${m}:${s}`;
+  }
+
+  function currentISTDate() {
+    const now = new Date();
+    return new Date(now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
+  }
+
+  function defaultStartDate() {
+    const parsed = parseYMD(DEFAULT_START);
+    if (parsed) return parsed;
+    const dt = currentISTDate();
+    return new Date(dt.getFullYear(), dt.getMonth(), 1);
+  }
+
+  function defaultEndDate() {
+    const parsed = parseYMD(DEFAULT_END);
+    if (parsed) return parsed;
+    return currentISTDate();
+  }
+
   const chargeReport =
     typeof SingleReportChart !== "undefined"
       ? SingleReportChart.create({
@@ -24,7 +68,8 @@ document.addEventListener("DOMContentLoaded", () => {
         })
       : null;
   const runBtn = document.getElementById("runAnalysisBtn");
-  const monthFilter = document.getElementById("monthFilter");
+  const startDateFilter = document.getElementById("startDateFilter");
+  const endDateFilter = document.getElementById("endDateFilter");
   const machineFilter = document.getElementById("machineFilter");
   const statusFilter = document.getElementById("statusFilter");
   const cpSetpoints = () =>
@@ -63,7 +108,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const violated = (row.violated_kpis || []).join(", ") || "-";
     const workOrders = formatWorkOrders(row.work_orders);
     return `
-                <tr class="analysis-row-clickable" data-charge-no="${row.charge_no || ""}" data-machine-id="${row.machine_id || ""}" data-machine="${row.machine || ""}" data-start-date="${row.start_date || ""}" data-start-time="${row.start_time || ""}" data-end-date="${row.end_date || ""}" data-end-time="${row.end_time || ""}">
+                <tr class="analysis-row-clickable" data-charge-no="${row.charge_no || ""}" data-machine-id="${row.machine_id || ""}" data-machine="${row.machine || ""}" data-status="${row.status || ""}" data-start-date="${row.start_date || ""}" data-start-time="${row.start_time || ""}" data-end-date="${row.end_date || ""}" data-end-time="${row.end_time || ""}" data-has-end-time="${row.has_end_time ? "true" : "false"}">
                     <td>${row.charge_no || "-"}</td>
                     <td>${row.machine || "-"}</td>
                     <td>${row.start || "-"}</td>
@@ -79,9 +124,31 @@ document.addEventListener("DOMContentLoaded", () => {
   async function runAnalysis() {
     runBtn.classList.add("running");
     runBtn.textContent = "Running...";
+    ruleNote.textContent = "(init) loading...";
     try {
+      const startVal = (startDateFilter.value || "").trim();
+      const endVal = (endDateFilter.value || "").trim();
+
+      if (!startVal) {
+        ruleNote.textContent = "(failed) Please select Start Date.";
+        analysisRows.innerHTML = "";
+        return;
+      }
+      if (!endVal) {
+        ruleNote.textContent = "(failed) Please select End Date.";
+        analysisRows.innerHTML = "";
+        return;
+      }
+      if (startVal > endVal) {
+        ruleNote.textContent =
+          "(failed) Start Date cannot be greater than End Date.";
+        analysisRows.innerHTML = "";
+        return;
+      }
+
       const payload = {
-        month: monthFilter.value,
+        start_date: startVal,
+        end_date: endVal,
         machine: machineFilter.value,
         status: statusFilter.value,
         cp_threshold: 90,
@@ -118,7 +185,8 @@ document.addEventListener("DOMContentLoaded", () => {
       redCount.textContent = summary.red ?? 0;
       greenCount.textContent = summary.green ?? 0;
       redPercent.textContent = `${summary.red_pct ?? 0}%`;
-      ruleNote.textContent = `(done) machine=${machineFilter.value} processed=${meta.processed ?? 0} written=${meta.written ?? 0} skipped invalid=${meta.skipped_invalid ?? 0} failed=${meta.failed ?? 0} source=${meta.opc_collection || "-"}`;
+      const dateRange = `${startVal} → ${endVal}`;
+      ruleNote.textContent = `(done) ${dateRange} machine=${machineFilter.value} status=${statusFilter.value} processed=${meta.processed ?? 0} written=${meta.written ?? 0} skipped invalid=${meta.skipped_invalid ?? 0} failed=${meta.failed ?? 0} source=${meta.opc_collection || "-"}`;
       analysisRows.innerHTML = rows.map(rowHtml).join("");
     } catch (error) {
       const msg =
@@ -133,19 +201,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function currentMonthKey() {
-    if (DEFAULT_MONTH) {
-      return DEFAULT_MONTH;
-    }
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    return `${y}-${m}`;
-  }
-
-  monthFilter.value = currentMonthKey();
+  startDateFilter.value = toISODate(defaultStartDate());
+  endDateFilter.value = toISODate(defaultEndDate());
   runBtn.addEventListener("click", runAnalysis);
-  monthFilter.addEventListener("change", runAnalysis);
+  startDateFilter.addEventListener("change", runAnalysis);
+  endDateFilter.addEventListener("change", runAnalysis);
   machineFilter.addEventListener("change", runAnalysis);
   statusFilter.addEventListener("change", runAnalysis);
 
@@ -158,12 +218,22 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!row) return;
     const chargeNo = row.dataset.chargeNo;
     const machineId = row.dataset.machineId;
+    const machine = row.dataset.machine;
+    const status = row.dataset.status;
     const startDate = row.dataset.startDate;
     const startTime = row.dataset.startTime;
     const endDate = row.dataset.endDate;
     const endTime = row.dataset.endTime;
     if (chargeNo && machineId) {
-      navigateToChargeReport(chargeNo, machineId);
+      openChargeSingleReportModal(
+        chargeNo,
+        machineId,
+        startDate,
+        startTime,
+        endDate,
+        endTime,
+        status,
+      );
     }
   });
 
@@ -178,15 +248,80 @@ document.addEventListener("DOMContentLoaded", () => {
       .getElementById("charge-report-img-btn")
       ?.addEventListener("click", () => chargeReport.downloadImage());
     document
+      .getElementById("charge-report-theme-btn")
+      ?.addEventListener("click", () => {
+        const modalEl = document.getElementById("chargeSingleReportModal");
+        if (modalEl) {
+          modalEl.classList.toggle("theme-light");
+          if (chargeReport && chargeReport.state.data) {
+            chargeReport.reload();
+          }
+        }
+      });
+    document
       .getElementById("charge-report-excel-btn")
-      ?.addEventListener("click", () => chargeReport.downloadExcel());
+      ?.addEventListener("click", async () => {
+        const meta = chargeReport.state.meta || {};
+        const chargeNo = meta.chargeno || "";
+        const machine = meta.machine || "";
+        const status = meta.status || "";
+        if (!chargeNo || !machine) {
+          alert("Charge details not loaded yet.");
+          return;
+        }
+        const btn = document.getElementById("charge-report-excel-btn");
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = "Generating...";
+        }
+        const startDate = meta.startDate || "";
+        const startTime = meta.timeFrom || "";
+        const endDate = meta.endDate || "";
+        const endTime = meta.timeTo || "";
+        const params = new URLSearchParams();
+        params.set("plant_code", PLANT_CODE);
+        params.set("machine", machine);
+        params.set("charge_no", chargeNo);
+        if (status) params.set("status", status);
+        if (startDate) params.set("start_date", startDate);
+        if (startTime) params.set("start_time", startTime);
+        if (endDate) params.set("end_date", endDate);
+        if (endTime) params.set("end_time", endTime);
+        try {
+          const resp = await fetch(
+            `/furnace/ajax/charge-report/excel/?${params.toString()}`,
+            { credentials: "same-origin" },
+          );
+          if (!resp.ok) {
+            const err = await resp.json().catch(() => ({}));
+            alert(err.error || "Failed to download Excel.");
+            return;
+          }
+          const blob = await resp.blob();
+          const blobUrl = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = blobUrl;
+          a.download = `Charge_${chargeNo}_${machine}.xlsx`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(blobUrl);
+        } catch (e) {
+          alert("Download failed: " + (e.message || e));
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML =
+              '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="sr-btn-icon"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Excel';
+          }
+        }
+      });
   }
 
   function navigateToChargeReport(chargeNo, machineId) {
     const url = `/furnace/charge/${encodeURIComponent(machineId || "")}/${encodeURIComponent(chargeNo || "")}/report/`;
     window.location.href = url;
   }
-
   async function openChargeSingleReportModal(
     chargeNo,
     machineId,
@@ -194,6 +329,7 @@ document.addEventListener("DOMContentLoaded", () => {
     startTime,
     endDate,
     endTime,
+    status,
   ) {
     const modalEl = document.getElementById("chargeSingleReportModal");
     if (!modalEl || !chargeReport || typeof bootstrap === "undefined") return;
@@ -202,15 +338,32 @@ document.addEventListener("DOMContentLoaded", () => {
     const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
     modal.show();
 
+    const badge = document.getElementById("chargeStatusBadge");
+    if (badge && status) {
+      badge.textContent = status;
+      badge.className =
+        "charge-status-badge " +
+        (status === "RED" ? "status-red" : "status-green");
+    } else if (badge) {
+      badge.textContent = "";
+      badge.className = "charge-status-badge";
+    }
+
+    const hasEnd = !!(endDate && endTime);
+    const effectiveEndDate = endDate || toISODate(currentISTDate());
+    const effectiveEndTime = endTime || toISOTime(currentISTDate());
+
     const params = new URLSearchParams();
     if (PLANT_CODE) params.set("plant_code", PLANT_CODE);
     params.set("machine", machineId || "SQF1");
+    params.set("charge_no", chargeNo || "");
     if (startDate) params.set("start_date", startDate);
-    if (endDate) params.set("end_date", endDate);
+    if (effectiveEndDate) params.set("end_date", effectiveEndDate);
     if (startTime) params.set("time_from", startTime);
-    if (endTime) params.set("time_to", endTime);
+    if (effectiveEndTime) params.set("time_to", effectiveEndTime);
 
     let payload = null;
+    let fetchError = null;
     try {
       const resp = await fetch(`${TREND_URL}?${params}`, {
         credentials: "same-origin",
@@ -220,8 +373,9 @@ document.addEventListener("DOMContentLoaded", () => {
       const text = await resp.text();
       const data = text ? JSON.parse(text) : {};
       if (resp.ok && !data.error) payload = data;
+      else fetchError = data.error || resp.statusText || "Request failed";
     } catch (e) {
-      payload = null;
+      fetchError = e.message || "Network error";
     }
 
     await SingleReportChart.waitForModalShown(modalEl);
@@ -229,34 +383,42 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const machine = machineId || "—";
     const dateRange =
-      startDate && endDate && startDate !== endDate
-        ? `${startDate} → ${endDate}`
+      startDate && effectiveEndDate && startDate !== effectiveEndDate
+        ? `${startDate} → ${effectiveEndDate}`
         : startDate || "—";
     const timeRange =
-      startTime && endTime ? ` | ${startTime} – ${endTime} IST` : "";
-    const chargeInfo = chargeNo ? ` | Charge: ${chargeNo}` : "";
+      startTime && effectiveEndTime
+        ? ` | ${startTime} – ${effectiveEndTime} IST`
+        : "";
+    const ongoingTag = hasEnd ? "" : " (Ongoing)";
+    const chargeInfo = chargeNo ? ` | Charge: ${chargeNo}${ongoingTag}` : "";
     chargeReport.setTitle(
       `${machine} — Charge Single Report`,
       `${dateRange}${timeRange}${chargeInfo}`,
     );
 
-    if (payload) {
+    const c = document.getElementById("charge_report_chart_container");
+    if (!payload) {
+      if (c)
+        c.innerHTML = `<p class="chart-empty">${fetchError ? "Error: " + fetchError : "No telemetry data for this charge window."}</p>`;
+      return;
+    }
+
+    try {
       chargeReport.build(payload, {
         machine: machine,
         chargeno: chargeNo,
-        startDate: startDate,
-        endDate: endDate,
-        timeFrom: startTime,
-        timeTo: endTime,
+        startDate: startDate || "",
+        endDate: effectiveEndDate || "",
+        timeFrom: startTime || "",
+        timeTo: effectiveEndTime || "",
+        status: status || "",
+        window: payload && payload.window ? payload.window : {},
       });
       requestAnimationFrame(() => chargeReport.state.chart?.reflow());
-    } else {
-      const c = document.getElementById("charge_report_chart_container");
-      if (c)
-        c.innerHTML =
-          '<p class="chart-empty" style="padding:3rem;text-align:center;">No telemetry data for this charge window.</p>';
+    } catch (buildError) {
+      if (c) c.innerHTML = '<p class="chart-empty">Failed to render chart.</p>';
     }
   }
-
   runAnalysis();
 });

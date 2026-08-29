@@ -14,29 +14,25 @@ from django.views.decorators.http import require_GET
 from core.mongo_connection import get_db_connection_machine
 from core.plants import PLANT_NAMES, get_plant_display
 from core.utility.log import log_traceability
-from core.views.furnace.dashboard import (
-    FURNACE_CANONICAL_SUFFIX,
-    TREND_DOWNSAMPLE_MAX,
-    _bare_tag_suffixes,
-    _canonical_tag_name,
-    _doc_chart_ms,
-    _downsample_points,
-    _format_dt,
-    _furnace_metric_tag_variants,
-    _get_sqf_collection,
-    _legacy_tag_prefix,
-    _machine_display_label,
-    _machine_tag_variants,
-    _machine_topics,
-    _normalize_machine_id,
-    _record_from_doc,
-    _record_numeric_value,
-    _scan_machine_docs,
-    _scan_machine_docs_in_range,
-    _topic_matches_machine,
-    get_plant_code,
-    get_plant_sqf_options,
-)
+from core.views.furnace.dashboard import (FURNACE_CANONICAL_SUFFIX,
+                                          TREND_DOWNSAMPLE_MAX,
+                                          _bare_tag_suffixes,
+                                          _canonical_tag_name, _doc_chart_ms,
+                                          _downsample_points, _format_dt,
+                                          _furnace_metric_tag_variants,
+                                          _get_sqf_collection,
+                                          _legacy_tag_prefix,
+                                          _machine_display_label,
+                                          _machine_tag_variants,
+                                          _machine_topics,
+                                          _normalize_machine_id,
+                                          _record_from_doc,
+                                          _record_numeric_value,
+                                          _scan_machine_docs,
+                                          _scan_machine_docs_in_range,
+                                          _topic_matches_machine,
+                                          get_plant_code,
+                                          get_plant_sqf_options)
 from core.views.mainviews import mongo_login_required, resolve_plant_code
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -85,11 +81,15 @@ def _cache_set_safe(key, value, ttl):
 
 def _scan_limit_for_duration(duration_seconds, total_limit=_TREND_SCAN_LIMIT):
     """Scale Mongo doc cap to window length."""
+    if duration_seconds <= 600:
+        return min(total_limit, 500)
+    if duration_seconds <= 1800:
+        return min(total_limit, 1000)
     if duration_seconds <= 3600:
-        return min(total_limit, 12000)
+        return min(total_limit, 2000)
     if duration_seconds <= 4 * 3600:
-        return min(total_limit, 48000)
-    return min(total_limit, 100000)
+        return min(total_limit, 5000)
+    return min(total_limit, 10000)
 
 
 def _trend_cache_key(plant_code, machine_id, range_start, range_end):

@@ -15,7 +15,6 @@ from core.views.mainviews import mongo_login_required
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)
 
-# Category constants — normalised lower-case
 _CAT_FANUC = "fanuc"
 _CAT_MBD = "mbd"
 _CAT_FANUC_FOCAS = "fanuc_focas"
@@ -23,11 +22,6 @@ _CAT_FANUC_FOCAS = "fanuc_focas"
 
 def _norm_category(raw):
     return str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
-
-
-# ---------------------------------------------------------------------------
-# Shared helpers
-# ---------------------------------------------------------------------------
 
 
 def _hour_key_in_range(hour_key, min_hour, end_ist):

@@ -5,92 +5,46 @@ from django.conf.urls.static import static
 from django.urls import path
 
 from core.oee_report_source import oee_report_source as oee_report_source_view
-from core.views import (
-    addmachine,
-    asspack,
-    cell,
-    cellmaster,
-    dailyplan,
-    demandmaster,
-    devicestatus,
-    downtime,
-    errors,
-    finalassembly,
-    heattreatment,
-    home,
-    hourlyreport,
-    machinecost,
-    machinedashboard,
-    mainviews,
-    oeedailyreport,
-    oeereport,
-    packing,
-    partcost,
-    partno,
-    planning,
-    powerconsumption,
-    prepacking,
-    project,
-    qualityfeeder,
-    reportdashboard,
-    revtracereport,
-    role,
-    setup_inspection,
-    toolmanagement,
-    wip_report,
-    wipdashboard,
-    wipreport,
-)
-from core.views.downtime import (
-    Planneddowntime,
-    Unplanneddowtime,
-    add_unplanned_downtime,
-    get_unplanned_downtime_data,
-)
-from core.views.Email import (
-    email_config_detail,
-    email_config_rows,
-    email_config_save,
-    email_page,
-)
-from core.views.furnace import (
-    charge_report,
-    cmbaf,
-    cycle_time_analysis,
-    dashboard,
-    furnace_part_spec,
-    furnace_report,
-    furnace_scada_params,
-    furnace_trend_dashboard,
-    loading_time_analysis,
-    utilization_analysis,
-)
-from core.views.module_settings import (
-    module_settings_list,
-    module_settings_page,
-    module_settings_toggle,
-)
-from core.views.pressmachine import (
-    combined_dashboard as pressmachine_combined_dashboard,
-)
-from core.views.pressmachine import daily_dashboard as pressmachine_daily_dashboard
+from core.views import (addmachine, asspack, cell, cellmaster, dailyplan,
+                        demandmaster, devicestatus, downtime, errors,
+                        finalassembly, heattreatment, home, hourlyreport,
+                        machinecost, machinedashboard, mainviews,
+                        oeedailyreport, oeereport, packing, partcost, partno,
+                        planning, powerconsumption, prepacking, project,
+                        qualityfeeder, reportdashboard, revtracereport, role,
+                        setup_inspection, toolmanagement, wip_report,
+                        wipdashboard, wipreport)
+from core.views.downtime import (Planneddowntime, Unplanneddowtime,
+                                 add_unplanned_downtime,
+                                 get_unplanned_downtime_data)
+from core.views.Email import (email_config_detail, email_config_rows,
+                              email_config_save, email_page)
+from core.views.furnace import (charge_report, cmbaf, cycle_time_analysis,
+                                dashboard, furnace_part_spec, furnace_report,
+                                furnace_scada_params, furnace_trend_dashboard,
+                                loading_time_analysis, utilization_analysis)
+from core.views.module_settings import (module_settings_list,
+                                        module_settings_page,
+                                        module_settings_toggle)
+from core.views.pressmachine import \
+    combined_dashboard as pressmachine_combined_dashboard
+from core.views.pressmachine import \
+    daily_dashboard as pressmachine_daily_dashboard
 from core.views.pressmachine import dashboard as pressmachine_dashboard
-from core.views.pressmachine import downtime_reports as pressmachine_downtime_reports
+from core.views.pressmachine import \
+    downtime_reports as pressmachine_downtime_reports
 from core.views.pressmachine import firststage as pressmachine_firststage
 from core.views.pressmachine import machine_board as pressmachine_machine_board
-from core.views.pressmachine import report_dashboard as pressmachine_report_dashboard
+from core.views.pressmachine import \
+    report_dashboard as pressmachine_report_dashboard
 from core.views.pressmachine import reports as pressmachine_reports
-from core.views.role_module_settings import (
-    role_module_settings_list,
-    role_module_settings_page,
-    role_module_settings_toggle,
-)
-from core.views.shift_settings import (
-    shift_settings_delete,
-    shift_settings_list,
-    shift_settings_page,
-    shift_settings_save,
-)
+from core.views.role_module_settings import (role_module_settings_list,
+                                             role_module_settings_page,
+                                             role_module_settings_toggle)
+from core.views.shift_settings import (shift_settings_delete,
+                                       shift_settings_list,
+                                       shift_settings_page,
+                                       shift_settings_save)
 from core.views.tool_calibration import calibration_views
 from core.views.tool_calibration import dashboard as tool_calib_dashboard
 from core.views.tool_calibration import fixture_master, masters, tool_pages
@@ -316,6 +270,11 @@ Dashboard_OEEproject = [
         "furnace/ajax/charge/",
         dashboard.furnace_charge_data,
         name="furnace_charge_data",
+    ),
+    path(
+        "furnace/ajax/charge-report/excel/",
+        dashboard.furnace_charge_report_excel,
+        name="furnace_charge_report_excel",
     ),
     path(
         "furnace/ajax/loading/",

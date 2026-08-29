@@ -67,6 +67,10 @@
       : null;
     openButton.addEventListener("click", function () {
       resetMasterMode(form);
+
+      // Set current date/time for NEW work order
+      setCurrentDateTime(form);
+
       if (modal) {
         modal.show();
       }
@@ -137,9 +141,37 @@
       saveButton.textContent = "Save";
     }
   }
+  function setCurrentDateTime(form) {
+    const now = new Date();
 
+    const dateField = form.elements.entry_date;
+
+    const timeField = form.elements.entry_time;
+
+    if (dateField) {
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, "0");
+
+      const day = String(now.getDate()).padStart(2, "0");
+
+      dateField.value = `${year}-${month}-${day}`;
+    }
+
+    if (timeField) {
+      const hours = String(now.getHours()).padStart(2, "0");
+
+      const minutes = String(now.getMinutes()).padStart(2, "0");
+
+      const seconds = String(now.getSeconds()).padStart(2, "0");
+
+      timeField.value = `${hours}:${minutes}:${seconds}`;
+    }
+  }
   function fillMasterForm(form, row) {
     const values = {
+      entry_date: row.dataset.entryDate || "",
+      entry_time: row.dataset.entryTime || "",
+
       work_order: row.dataset.dbWorkOrder,
       coil_code: row.dataset.dbCoilCode,
       input_material: row.dataset.dbInputMaterial,
@@ -154,15 +186,21 @@
       planned_qty: row.dataset.dbPlannedQty,
       rejected_count: row.dataset.dbRejectedCount,
     };
+
     resetMasterMode(form);
+
     Object.keys(values).forEach(function (name) {
       const field = form.elements[name];
+
       if (field) {
-        field.value = values[name];
+        field.value = values[name] || "";
       }
     });
-    form.querySelector("[data-inp-batch]").value = values.coil_code;
+
+    form.querySelector("[data-inp-batch]").value = values.coil_code || "";
+
     form.elements.entry_id.value = row.getAttribute("data-entry-id") || "";
+
     form.querySelector('button[type="submit"]').textContent = "Update";
   }
 

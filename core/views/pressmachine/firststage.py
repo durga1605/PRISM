@@ -63,6 +63,42 @@ def _parse_date(value):
     return datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=ist)
 
 
+def _parse_entry_datetime(date_value, time_value):
+    """Convert HTML date + time to IST-aware datetime."""
+    date_value = _txt(date_value)
+    time_value = _txt(time_value)
+
+    if not date_value or not time_value:
+        return None
+
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(f"{date_value} {time_value}", fmt).replace(
+                tzinfo=ist
+            )
+        except ValueError:
+            continue
+
+    return None
+
+
+def _html_date_time(value):
+    """Return timestamp as HTML date/time values."""
+    dt = _as_datetime(value)
+
+    if dt is None:
+        dt = datetime.now(ist)
+    elif dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ist)
+    else:
+        dt = dt.astimezone(ist)
+
+    return (
+        dt.strftime("%Y-%m-%d"),
+        dt.strftime("%H:%M:%S"),
+    )
+
+
 def _as_datetime(value):
     """Mongo datetime, `$date` dict, or ISO string → datetime."""
     if isinstance(value, datetime):
@@ -116,8 +152,8 @@ def _sap_rej_qty(value):
 
 
 def _sap_empno(value):
-    """Send only last 6 digits of employee number to SAP."""
-    return _txt(value)[-6:]
+    """Send only last 10 digits of employee number to SAP."""
+    return _txt(value)[-10:]
 
 
 def _sap_plant_code(db, session_plant):
@@ -277,10 +313,24 @@ def _master_value(request, key):
 
 
 def _master_doc(request, sap_plant):
-    """Build one manual row with DB field names only."""
-    now = datetime.now(ist)
+    """Build one manual row with user-selected Date and Time."""
+
+    entry_date = _txt(request.POST.get("entry_date"))
+
+    entry_time = _txt(request.POST.get("entry_time"))
+
+    timestamp = _parse_entry_datetime(entry_date, entry_time)
+
+    if timestamp is None:
+        raise ValueError("Invalid Date or Time.")
+
     values = {key: _master_value(request, key) for key, _ in MASTER_FIELDS}
-    values["timestamp"] = now
+
+    # IMPORTANT:
+    # Store selected Work Order Date + Time
+    # as the MongoDB timestamp.
+    values["timestamp"] = timestamp
+
     return values
 
 
@@ -467,6 +517,11 @@ def first_stage_entry(request):
         doc["has_inp_prodloc"] = loc != ""
         doc["has_inp_mat_stock"] = stk != ""
         doc["has_alt_bom"] = bom != ""
+        # ADD THIS
+        entry_date, entry_time = _html_date_time(doc.get("timestamp"))
+
+        doc["entry_date"] = entry_date
+        doc["entry_time"] = entry_time
         doc["id"] = str(doc.pop("_id"))
         records.append(doc)
 
@@ -510,8 +565,11 @@ def work_order_master_save(request):
         return JsonResponse(
             {"error": "SAP plant not found for this login."}, status=400
         )
+    try:
+        doc = _master_doc(request, sap_plant)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
 
-    doc = _master_doc(request, sap_plant)
     error = _validate_master_doc(doc)
     if error:
         return JsonResponse({"error": error}, status=400)

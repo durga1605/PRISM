@@ -9,7 +9,10 @@ let logosLoading = null;
 
 const OEE_ROWS_PER_PAGE = 20;
 
-let currentReportType = window.__oeereportReportType || "shift";
+let currentReportType =
+  window.__oeereportReportType ||
+  document.getElementById("report-type")?.value ||
+  "shift";
 let currentData = [];
 let allLines = window.__oeereportAllLines || [];
 let allMachines = window.__oeereportAllMachines || [];
@@ -186,7 +189,6 @@ const REPORT_COLUMNS = {
       width: 100,
     },
     { title: "Day", field: "day", width: 100 },
-    { title: "Line", field: "line", width: 120 },
     { title: "Machine", field: "machine", width: 120 },
     { title: "Shift", field: "shift", hozAlign: "center", width: 100 },
     {
@@ -375,7 +377,7 @@ function fetchReportData() {
 }
 
 function onReportTypeChange() {
-  const type = $("#report-type").val();
+  const type = $("#report-type").val() || "shift";
   if (type === currentReportType && oeeTable) {
     return;
   }
@@ -389,8 +391,16 @@ function onReportTypeChange() {
   fetchReportData();
 }
 
+function setActiveReportTab(type) {
+  $(".report-tab").each(function () {
+    const active = $(this).data("report-type") === type;
+    $(this).toggleClass("active", active).attr("aria-selected", active);
+  });
+}
+
 $(document).ready(function () {
   setDefaultDates();
+  setActiveReportTab(currentReportType);
   setReportTitle(currentReportType);
   updateMachineSubtitle();
 
@@ -407,21 +417,10 @@ $(document).ready(function () {
     columns: cols,
   });
 
-  function renderRows(data) {
-    try {
-      oeeTable.setData(data || []);
-    } catch (err) {
-      console.error("Report table update failed:", err);
-      alert("Could not update the report table.");
-    }
-  }
-
   oeeTable.on("tableBuilt", function () {
     tableBuilt = true;
     renderRows(pendingRows);
   });
-
-  renderRows(pendingRows);
 
   $("#filterBtn").click(function () {
     fetchReportData();
@@ -435,7 +434,10 @@ $(document).ready(function () {
     $("#filterBtn").click();
   });
 
-  $("#report-type").on("change", function () {
+  $(".report-tab").on("click", function () {
+    const type = $(this).data("report-type");
+    $("#report-type").val(type);
+    setActiveReportTab(type);
     onReportTypeChange();
   });
 
@@ -1015,7 +1017,8 @@ function generatePdf(rows, reportType) {
   };
   const reportName = titles[reportType] || "OEE REPORT";
   const line = document.getElementById("line-select")?.value || "All lines";
-  const machine = document.getElementById("machine-select")?.value || "All machines";
+  const machine =
+    document.getElementById("machine-select")?.value || "All machines";
   const shift = document.getElementById("shift-select")?.value || "All shifts";
 
   if (typeof doc.autoTable !== "function") {
@@ -1023,97 +1026,333 @@ function generatePdf(rows, reportType) {
     return;
   }
 
-  const headers = reportType === "shift"
-    ? ["Date", "Day", "Line", "Shift", "Machine", "OEE %", "Avail. %", "Perf. %", "Qual. %", "Target", "Actual", "Variance", "Down. min", "Remarks"]
-    : reportType === "machine"
-      ? ["Line", "Machine", "Date", "Day", "Shift", "Target", "Actual", "Variance", "OEE %", "Avail. %", "Perf. %", "Qual. %", "Down. min", "Remarks"]
-      : ["Date", "Day", "Shift", "CNC1 Count", "CNC2 Count", "Total", "Target", "Actual", "Remarks"];
+  const headers =
+    reportType === "shift"
+      ? [
+          "Date",
+          "Day",
+          "Line",
+          "Shift",
+          "Machine",
+          "OEE %",
+          "Avail. %",
+          "Perf. %",
+          "Qual. %",
+          "Target",
+          "Actual",
+          "Variance",
+          "Down. min",
+          "Remarks",
+        ]
+      : reportType === "machine"
+        ? [
+            "Line",
+            "Machine",
+            "Date",
+            "Day",
+            "Shift",
+            "Target",
+            "Actual",
+            "Variance",
+            "OEE %",
+            "Avail. %",
+            "Perf. %",
+            "Qual. %",
+            "Down. min",
+            "Remarks",
+          ]
+        : [
+            "Date",
+            "Day",
+            "Machine",
+            "Shift",
+            "Total",
+            "Target",
+            "Actual",
+            "Remarks",
+          ];
 
   const tableRows = [];
   const sectionRows = new Set();
   const totalRows = new Set();
   const addSection = (text, kind) => {
     sectionRows.add(tableRows.length);
-    tableRows.push({ kind, first: text });
+    const row = Array(headers.length).fill("");
+    row[0] = text;
+    row._kind = kind;
+    tableRows.push(row);
   };
   const addTotal = (label, values) => {
     totalRows.add(tableRows.length);
-    tableRows.push({ kind: "total", first: label, values });
+    const row = values.slice();
+    row[0] = label;
+    row._kind = "total";
+    tableRows.push(row);
   };
-  const rowValues = (r) => reportType === "shift"
-    ? [formatDateDisplay(r.date), r.day, r.line, r.shift, r.machine, r.oee, r.availability, r.performance, r.quality, r.target, r.actual, r.variance, r.downtime, r.remarks || ""]
-    : reportType === "machine"
-      ? [r.line, r.machine, formatDateDisplay(r.date), r.day, r.shift, r.target, r.actual, r.variance, r.oee, r.availability, r.performance, r.quality, r.downtime, r.remarks || ""]
-      : [formatDateDisplay(r.date), r.day, r.shift, r.cnc1, r.cnc2, r.total, r.target, r.actual, r.remarks || ""];
+  const rowValues = (r) =>
+    reportType === "shift"
+      ? [
+          formatDateDisplay(r.date),
+          r.day,
+          r.line,
+          r.shift,
+          r.machine,
+          r.oee,
+          r.availability,
+          r.performance,
+          r.quality,
+          r.target,
+          r.actual,
+          r.variance,
+          r.downtime,
+          r.remarks || "",
+        ]
+      : reportType === "machine"
+        ? [
+            r.line,
+            r.machine,
+            formatDateDisplay(r.date),
+            r.day,
+            r.shift,
+            r.target,
+            r.actual,
+            r.variance,
+            r.oee,
+            r.availability,
+            r.performance,
+            r.quality,
+            r.downtime,
+            r.remarks || "",
+          ]
+        : [
+            formatDateDisplay(r.date),
+            r.day,
+            r.machine,
+            r.shift,
+            r.total,
+            r.target,
+            r.actual,
+            r.remarks || "",
+          ];
 
-  const addData = (r) => tableRows.push(rowValues(r));
+  const addData = (r) =>
+    tableRows.push(rowValues(r).map((value) => String(value ?? "")));
   if (reportType === "shift") {
     buildShiftWiseGroups(rows).forEach((g) => {
-      if (g.type === "date_line") addSection(`${formatDateDisplay(g.date)}  ${g.day}   |   LINE: ${g.line}`, "date");
+      if (g.type === "date_line")
+        addSection(
+          `${formatDateDisplay(g.date)}  ${g.day}   |   LINE: ${g.line}`,
+          "date",
+        );
       else if (g.type === "shift") addSection(`SHIFT: ${g.shift}`, "shift");
       else if (g.type === "row") addData(g.data);
-      else if (g.type === "shift_total") addTotal(`SHIFT TOTAL (${g.shift})`, ["", "", "", "", "", "", "", "", g.target, g.actual, g.variance, "", ""]);
-      else if (g.type === "daily_total") addTotal("DAILY TOTAL", ["", "", "", "", "", "", "", "", g.target, g.actual, g.variance, "", ""]);
+      else if (g.type === "shift_total")
+        addTotal(`SHIFT TOTAL (${g.shift})`, [
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          g.target,
+          g.actual,
+          g.variance,
+          "",
+          "",
+        ]);
+      else if (g.type === "daily_total")
+        addTotal("DAILY TOTAL", [
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          g.target,
+          g.actual,
+          g.variance,
+          "",
+          "",
+        ]);
     });
   } else if (reportType === "machine") {
     buildMachineWiseGroups(rows).forEach((g) => {
       if (g.type === "line") addSection(`LINE: ${g.line}`, "line");
-      else if (g.type === "machine") addSection(`MACHINE: ${g.machine}`, "machine");
+      else if (g.type === "machine")
+        addSection(`MACHINE: ${g.machine}`, "machine");
       else if (g.type === "row") addData(g.data);
-      else if (g.type === "machine_summary") addTotal("MACHINE SUMMARY", ["", "", "", "", "", g.target, g.actual, g.variance, g.oee.toFixed(2), g.availability.toFixed(2), g.performance.toFixed(2), g.quality.toFixed(2), "", ""]);
+      else if (g.type === "machine_summary")
+        addTotal("MACHINE SUMMARY", [
+          "",
+          "",
+          "",
+          "",
+          "",
+          g.target,
+          g.actual,
+          g.variance,
+          g.oee.toFixed(2),
+          g.availability.toFixed(2),
+          g.performance.toFixed(2),
+          g.quality.toFixed(2),
+          "",
+          "",
+        ]);
     });
   } else {
+    let partDataRows = [];
+    let dateTargetShown = new Set();
     buildPartCountGroups(rows).forEach((g) => {
-      if (g.type === "date_line") addSection(`${formatDateDisplay(g.date)}  ${g.day}   |   LINE: ${g.line}`, "date");
-      else if (g.type === "machine") addSection(`MACHINE: ${g.machine}`, "machine");
-      else if (g.type === "row") addData(g.data);
-      else if (g.type === "machine_total") addTotal(`MACHINE TOTAL (${g.machine})`, ["", "", "", "", "", g.total, g.target, g.actual, ""]);
-      else if (g.type === "line_total") addTotal("LINE TOTAL", ["", "", "", "", "", g.total, g.target, g.actual, ""]);
+      if (g.type === "date_line")
+        addSection(
+          `${formatDateDisplay(g.date)}  ${g.day}   |   LINE: ${g.line}`,
+          "date",
+        );
+      else if (g.type === "machine")
+        addSection(`MACHINE: ${g.machine}`, "machine");
+      else if (g.type === "row") {
+        const row = rowValues(g.data).map((value) => String(value ?? ""));
+        const targetKey = `${g.data.date || ""}|${g.data.machine || ""}`;
+        if (dateTargetShown.has(targetKey)) row[5] = "";
+        else dateTargetShown.add(targetKey);
+        row[2] = g.data.machine || "";
+        partDataRows.push(tableRows.length);
+        tableRows.push(row);
+      } else if (g.type === "machine_total")
+        (() => {
+          if (partDataRows.length) {
+            const first = tableRows[partDataRows[0]];
+            partDataRows.slice(1).forEach((index) => {
+              tableRows[index][5] = "";
+            });
+          }
+          addTotal(`MACHINE TOTAL (${g.machine})`, [
+            "",
+            "",
+            "",
+            "",
+            g.total,
+            "",
+            g.actual,
+            "",
+          ]);
+          partDataRows = [];
+        })();
+      else if (g.type === "line_total")
+        addTotal("LINE TOTAL", [
+          "",
+          "",
+          "",
+          "",
+          "",
+          g.total,
+          g.target,
+          g.actual,
+        ]);
     });
   }
 
   const addPageHeader = (data) => {
     const page = data.doc;
-    if (leftLogoBase64) page.addImage(leftLogoBase64, "PNG", margin, 14, 88, 30);
-    if (rightLogoBase64) page.addImage(rightLogoBase64, "PNG", pageWidth - margin - 88, 14, 88, 30);
+    if (leftLogoBase64)
+      page.addImage(leftLogoBase64, "PNG", margin, 14, 88, 30);
+    if (rightLogoBase64)
+      page.addImage(
+        rightLogoBase64,
+        "PNG",
+        pageWidth - margin - 88,
+        14,
+        88,
+        30,
+      );
     page.setTextColor(20, 35, 50);
     page.setFontSize(15);
     page.setFont(undefined, "bold");
     page.text(reportName, pageWidth / 2, 24, { align: "center" });
     page.setFontSize(8);
     page.setFont(undefined, "normal");
-    page.text(`Report type: ${reportType.toUpperCase()}   |   Period: ${formatDateDisplay(start)} to ${formatDateDisplay(end)}`, pageWidth / 2, 38, { align: "center" });
-    page.text(`Line: ${line}   |   Machine: ${machine}   |   Shift: ${shift}`, pageWidth / 2, 49, { align: "center" });
+    page.text(
+      `Report type: ${reportType.toUpperCase()}   |   Period: ${formatDateDisplay(start)} to ${formatDateDisplay(end)}`,
+      pageWidth / 2,
+      38,
+      { align: "center" },
+    );
+    page.text(
+      `Line: ${line}   |   Machine: ${machine}   |   Shift: ${shift}`,
+      pageWidth / 2,
+      49,
+      { align: "center" },
+    );
     page.setDrawColor(70, 85, 100);
     page.line(margin, 57, pageWidth - margin, 57);
     page.setFontSize(8);
     page.setTextColor(90, 100, 110);
-    page.line(margin, page.internal.pageSize.getHeight() - 25, pageWidth - margin, page.internal.pageSize.getHeight() - 25);
-    page.text(`Generated: ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`, margin, page.internal.pageSize.getHeight() - 12);
-    page.text(`Page ${data.pageNumber}`, pageWidth - margin, page.internal.pageSize.getHeight() - 12, { align: "right" });
+    page.line(
+      margin,
+      page.internal.pageSize.getHeight() - 25,
+      pageWidth - margin,
+      page.internal.pageSize.getHeight() - 25,
+    );
+    page.text(
+      `Generated: ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`,
+      margin,
+      page.internal.pageSize.getHeight() - 12,
+    );
+    page.text(
+      `Page ${data.pageNumber}`,
+      pageWidth - margin,
+      page.internal.pageSize.getHeight() - 12,
+      { align: "right" },
+    );
   };
+
+  const pdfRows = tableRows.map((row) => {
+    const clean = Array.from({ length: headers.length }, (_, index) =>
+      String(row[index] ?? ""),
+    );
+    clean._kind = row._kind;
+    return clean;
+  });
 
   doc.autoTable({
     head: [headers],
-    body: tableRows,
+    body: pdfRows,
     startY: 66,
     margin: { left: margin, right: margin, top: 66, bottom: 32 },
     theme: "grid",
-    styles: { fontSize: reportType === "shift" || reportType === "machine" ? 6.5 : 7.5, cellPadding: 3, overflow: "linebreak", valign: "middle" },
-    headStyles: { fillColor: [31, 78, 121], textColor: 255, fontStyle: "bold", halign: "center" },
+    styles: {
+      fontSize: reportType === "shift" || reportType === "machine" ? 6.5 : 7.5,
+      cellPadding: 3,
+      overflow: "linebreak",
+      valign: "middle",
+    },
+    headStyles: {
+      fillColor: [31, 78, 121],
+      textColor: 255,
+      fontStyle: "bold",
+      halign: "center",
+    },
     alternateRowStyles: { fillColor: [244, 247, 250] },
     columnStyles: { 0: { cellWidth: "auto" } },
     didParseCell: function (data) {
       const raw = data.row.raw;
       if (sectionRows.has(data.row.index)) {
-        if (data.column.index === 0) {
-          data.cell.text = [raw.first];
-          data.cell.colSpan = headers.length;
-        } else data.cell.text = [];
-        data.cell.styles = { ...data.cell.styles, fillColor: raw.kind === "date" ? [221, 232, 242] : [235, 240, 244], fontStyle: "bold", textColor: [20, 35, 50] };
+        data.cell.styles = {
+          ...data.cell.styles,
+          fillColor: raw._kind === "date" ? [221, 232, 242] : [235, 240, 244],
+          fontStyle: "bold",
+          textColor: [20, 35, 50],
+        };
       } else if (totalRows.has(data.row.index)) {
-        if (data.column.index === 0) data.cell.text = [raw.first];
-        data.cell.styles = { ...data.cell.styles, fillColor: [217, 226, 234], fontStyle: "bold" };
+        data.cell.styles = {
+          ...data.cell.styles,
+          fillColor: [217, 226, 234],
+          fontStyle: "bold",
+        };
       }
     },
     didDrawPage: addPageHeader,

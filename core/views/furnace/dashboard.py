@@ -3,6 +3,7 @@
 # pylint: disable=too-many-lines
 
 import calendar
+import io
 import json
 import re
 import traceback
@@ -10,9 +11,12 @@ from datetime import datetime, time, timedelta, timezone
 
 from bson import ObjectId
 from django.core.cache import cache
-from django.http import JsonResponse
+from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
@@ -1895,13 +1899,22 @@ def energy_monitoring(request):
 def charge_analysis(request):
     """Render furnace charge analysis page."""
     plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
-    default_month = _current_month_key_ist()
+    now_ist = datetime.now(IST)
+    default_start = now_ist.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    default_end = now_ist
+    sqf_machines = (
+        get_plant_sqf_options(plant_code)
+        if plant_code
+        else [{"id": "SQF1", "label": "SQF-1", "selected": True}]
+    )
     return render(
         request,
         "Furnace/charge_analysis.html",
         {
             "plant_code": plant_code,
-            "default_month": default_month,
+            "sqf_machines": sqf_machines,
+            "default_start": default_start.strftime("%Y-%m-%d"),
+            "default_end": default_end.strftime("%Y-%m-%d"),
         },
     )
 
@@ -2067,17 +2080,26 @@ def _fetch_charge_cp_points(
 def _classify_charge_doc(doc, opc_collection, config):
     machine = _normalize_machine(doc.get("scanned_machine"))
     start_dt = _safe_datetime(doc.get("start_time"))
-    end_dt = _safe_datetime(doc.get("end_time")) or _safe_datetime(doc.get("updatedat"))
-    if start_dt and not end_dt:
-        end_dt = start_dt + timedelta(minutes=10)
+    end_dt = _safe_datetime(doc.get("end_time"))
+    has_end_time = end_dt is not None
     if start_dt and end_dt and end_dt < start_dt:
         end_dt = start_dt
 
     result = {
         "charge_no": (doc.get("chargeno") or "").strip(),
         "machine": machine or "-",
+        "machine_id": (
+            f"SQF{_sqf_number_from_scanned_name(machine)}"
+            if _sqf_number_from_scanned_name(machine)
+            else (machine or "-")
+        ),
         "start": _display_dt(start_dt),
-        "end": _display_dt(end_dt),
+        "end": _display_dt(end_dt) if has_end_time else "Not Completed",
+        "start_date": start_dt.strftime("%Y-%m-%d") if start_dt else "",
+        "start_time": start_dt.strftime("%H:%M:%S") if start_dt else "",
+        "end_date": end_dt.strftime("%Y-%m-%d") if has_end_time and end_dt else "",
+        "end_time": end_dt.strftime("%H:%M:%S") if has_end_time and end_dt else "",
+        "has_end_time": has_end_time,
         "status": "GREEN",
         "violations": 0,
         "violated_kpis": [],
@@ -2155,6 +2177,354 @@ def furnace_energy_data(request):
         return JsonResponse({"error": str(e)}, status=500)
 
 
+def _ist(dt):
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=IST)
+    return dt.astimezone(IST)
+
+
+def _as_ist_wall(dt):
+    """Reinterpret a datetime's wall-clock as IST without shifting the instant.
+
+    The project Mongo client is ``tz_aware=True`` (tzinfo=UTC), so a
+    ``heat_treatment`` start/end stored as a naive IST wall-clock comes back
+    labelled UTC. Telemetry documents record their ``timestamp_ist`` as real
+    IST. The working modal chart keeps the two aligned by treating the charge
+    wall-clock as IST (``datetime.combine(date, time, tzinfo=IST)`` in JS).
+    Reinterpret the same way here so the Excel telemetry window matches the
+    telemetry IST timestamps instead of being offset by the IST/UTC gap.
+    """
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=IST)
+
+
+def _build_2min_timeline(start_dt, end_dt):
+    start_dt = _ist(start_dt)
+    end_dt = _ist(end_dt)
+    if not start_dt or not end_dt or end_dt < start_dt:
+        return []
+    timeline = []
+    current = start_dt
+    max_points = 2000
+    step = 2
+    while current <= end_dt and len(timeline) < max_points:
+        timeline.append(current)
+        current += timedelta(minutes=step)
+    return timeline
+
+
+def _carry_forward_points(series, timeline):
+    """Last value at or before each timeline instant (step / carry-forward).
+
+    ``series`` is a list of ``(timestamp, value)`` pairs sorted ascending;
+    ``timeline`` is a list of ascending instants. The latest value seen at or
+    before a bucket is carried forward to every subsequent bucket until a newer
+    sample arrives. This is the same "last known value" interpretation the trend
+    charts use, applied onto the 2-minute grid.
+    """
+    out = []
+    idx = 0
+    latest = None
+    for tl_ts in timeline:
+        while idx < len(series) and series[idx][0] <= tl_ts:
+            latest = series[idx][1]
+            idx += 1
+        out.append(latest)
+    return out
+
+
+def _resample_telemetry(docs, params, timeline):
+    """Map raw telemetry docs onto a 2-minute grid (last value carried forward)."""
+    param_points = {p: [] for p in params}
+    for doc in docs:
+        record = _record_from_doc(doc)
+        if not record:
+            continue
+        tag = record.get("name") or ""
+        if tag not in param_points:
+            continue
+        ts = _ist(_timestamp_from_doc(doc))
+        if ts is None:
+            continue
+        try:
+            value = float(record.get("value"))
+        except (TypeError, ValueError):
+            continue
+        param_points[tag].append((ts, value))
+
+    for tag in param_points:
+        param_points[tag].sort(key=lambda x: x[0])
+
+    values_by_param = {
+        p: _carry_forward_points(param_points[p], timeline) for p in params
+    }
+    result = []
+    for i, tl_ts in enumerate(timeline):
+        row = {"timestamp": tl_ts}
+        for param in params:
+            row[param] = values_by_param[param][i]
+        result.append(row)
+    return result
+
+
+def _write_excel_sheet(ws, headers, rows, row_mapper, freeze=True):
+    header_fill = PatternFill("solid", fgColor="1F4E79")
+    header_font = Font(color="FFFFFF", bold=True)
+    header_align = Alignment(horizontal="center", vertical="center")
+    thin_border = Border(
+        left=Side(style="thin", color="CCCCCC"),
+        right=Side(style="thin", color="CCCCCC"),
+        top=Side(style="thin", color="CCCCCC"),
+        bottom=Side(style="thin", color="CCCCCC"),
+    )
+
+    for col, title in enumerate(headers, start=1):
+        cell = ws.cell(row=1, column=col, value=title)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = header_align
+        cell.border = thin_border
+
+    for row_idx, row in enumerate(rows, start=2):
+        mapped = row_mapper(row, row_idx)
+        for col_idx, value in enumerate(mapped, start=1):
+            cell = ws.cell(row=row_idx, column=col_idx, value=value)
+            cell.border = thin_border
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                cell.number_format = "0.00"
+
+    for col in ws.columns:
+        max_len = max(len(str(cell.value or "")) for cell in col)
+        ws.column_dimensions[col[0].column_letter].width = min(max_len + 2, 40)
+
+    if freeze:
+        ws.freeze_panes = "A2"
+    ws.print_title_rows = "1:1"
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+
+
+@require_GET
+def furnace_charge_report_excel(request):
+    plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
+    if not plant_code:
+        return JsonResponse({"error": "Plant code required."}, status=400)
+
+    try:
+        machine = (request.GET.get("machine") or "").strip()
+        charge_no = (request.GET.get("charge_no") or "").strip()
+        if not machine or not charge_no:
+            return JsonResponse(
+                {"error": "machine and charge_no required."}, status=400
+            )
+
+        db = get_db_connection_machine(plant_code)
+        opc_collection = _get_sqf_collection(db, plant_code=plant_code)
+
+        scanned_machine = _normalize_machine(machine)
+        num = _sqf_number_from_scanned_name(machine)
+
+        doc = None
+        for field in ("chargeno", "charge_no", "chargeNumber"):
+            doc = db["heat_treatment"].find_one(
+                {field: charge_no},
+                {"_id": 0},
+            )
+            if doc:
+                break
+
+        if doc:
+            doc_machine = doc.get("scanned_machine", "")
+            doc_num = _sqf_number_from_scanned_name(doc_machine)
+            if num is not None and doc_num is not None and doc_num != num:
+                doc = None
+
+        if not doc:
+            return JsonResponse({"error": "Charge not found."}, status=404)
+
+        machine_id = (
+            f"SQF{num}" if num is not None else _normalize_machine(scanned_machine)
+        )
+        start_dt = _safe_datetime(doc.get("start_time"))
+        raw_end_dt = _safe_datetime(doc.get("end_time"))
+        end_dt = raw_end_dt or (datetime.now(IST) if start_dt else None)
+        # heat_treatment start/end are an IST wall-clock returned tz-aware UTC by the
+        # tz_aware Mongo client; telemetry timestamp_ist is real IST. The modal
+        # chart stays aligned by interpreting this wall-clock as IST — mirror that
+        # here so the scan window matches the telemetry IST timestamps (otherwise
+        # the IST/UTC offset drops every doc and the telemetry columns come back
+        # empty while the chart still renders).
+        start_dt = _as_ist_wall(start_dt)
+        end_dt = _as_ist_wall(end_dt)
+
+        classification = _classify_charge_doc(
+            doc,
+            opc_collection,
+            {"cp_threshold": 90, "window_minutes": 10, "default_sp": 90},
+        )
+        work_orders, _ = _enrich_batch_work_orders(doc)
+
+        trend_docs = []
+        telemetry_rows = []
+        if start_dt and end_dt and opc_collection is not None:
+            window_minutes = max(1, (end_dt - start_dt).total_seconds() / 60.0)
+            # Cap scan: ~1 doc per 4s, max 15s timeout — fast path only.
+            scan_limit = min(20000, max(1000, int(window_minutes * 15)))
+            scan_timeout = 15000
+            try:
+                # Fast path: _id bounds + exact topic only. Skip wide fallbacks.
+                oid_start = ObjectId.from_datetime(
+                    start_dt.astimezone(timezone.utc).replace(tzinfo=None)
+                )
+                oid_end = ObjectId.from_datetime(
+                    end_dt.astimezone(timezone.utc).replace(tzinfo=None)
+                )
+                id_bounds = {"_id": {"$gte": oid_start, "$lt": oid_end}}
+                topics = list(_machine_topics(machine_id))
+                val_clause = _value_present_clause()
+                query = (
+                    {"$and": [{"topic": {"$in": topics}}, id_bounds, val_clause]}
+                    if topics
+                    else {"$and": [id_bounds, val_clause]}
+                )
+                trend_docs = list(
+                    opc_collection.find(query, _doc_projection())
+                    .sort("_id", 1)
+                    .limit(scan_limit)
+                    .max_time_ms(scan_timeout)
+                )
+                # If topic scan empty, try tag-name regex once.
+                if not trend_docs:
+                    for tag_q in _machine_tag_queries(machine_id)[:1]:
+                        trend_docs = list(
+                            opc_collection.find(
+                                {"$and": [tag_q, id_bounds, val_clause]},
+                                _doc_projection(),
+                            )
+                            .sort("_id", 1)
+                            .limit(scan_limit)
+                            .max_time_ms(scan_timeout)
+                        )
+                        if trend_docs:
+                            break
+            except Exception:
+                trend_docs = []
+            machine_topics = set(_machine_topics(machine_id))
+            # _id bounds already restrict to window — skip costly _doc_in_time_range re-filter
+            # (tz interpretation mismatch can falsely drop docs that are in range).
+            if trend_docs and machine_topics:
+                trend_docs = [
+                    d
+                    for d in trend_docs
+                    if not d.get("topic")
+                    or _topic_matches_machine(
+                        d.get("topic"), machine_id, machine_topics
+                    )
+                ]
+
+        params = sorted(
+            {
+                record.get("name")
+                for doc in trend_docs
+                if (record := _record_from_doc(doc)) and record.get("name")
+            }
+        )
+
+        wb = Workbook()
+        ws_details = wb.active
+        ws_details.title = "Charge Details"
+        ws_wo = wb.create_sheet("Work Order Details")
+
+        # Sheet 1: Charge Details
+        start_d = start_dt.strftime("%d/%m/%Y") if start_dt else "-"
+        start_t = start_dt.strftime("%H:%M:%S") if start_dt else "-"
+        end_d = end_dt.strftime("%d/%m/%Y") if end_dt else "-"
+        end_t = end_dt.strftime("%H:%M:%S") if end_dt else "-"
+        status = classification.get("status", "-")
+        violations = classification.get("violations", 0)
+        violated = ", ".join(classification.get("violated_kpis") or []) or "-"
+
+        details_data = [
+            ["CHARGE REPORT"],
+            [],
+            ["Charge No", doc.get("chargeno", "-")],
+            ["Machine", _machine_display_label(machine_id)],
+            ["Start Date", start_d],
+            ["Start Time", start_t],
+            ["End Date", end_d],
+            ["End Time", end_t],
+            ["Status", status],
+            ["Violations", violations],
+            ["Violated KPI", violated],
+        ]
+        for r_idx, row in enumerate(details_data, start=1):
+            for c_idx, val in enumerate(row, start=1):
+                cell = ws_details.cell(row=r_idx, column=c_idx, value=val)
+                if r_idx == 1:
+                    cell.font = Font(bold=True, size=14)
+                elif r_idx > 2 and c_idx == 1:
+                    cell.font = Font(bold=True)
+
+        ws_details.column_dimensions["A"].width = 18
+        ws_details.column_dimensions["B"].width = 30
+
+        # Sheet 2: Work Order Details
+        wo_headers = ["Work Order", "Material", "WO Quantity"]
+        _write_excel_sheet(
+            ws_wo,
+            wo_headers,
+            work_orders,
+            lambda row, row_idx: [
+                row.get("workorder_no", "-"),
+                row.get("op_oldmaterial", "-"),
+                row.get("wo_qty", "-"),
+            ],
+            freeze=False,
+        )
+
+        # Sheet 3: 2 Min Telemetry
+        if params and start_dt and end_dt:
+            timeline = _build_2min_timeline(start_dt, end_dt)
+            if timeline:
+                telemetry_rows = _resample_telemetry(trend_docs, params, timeline)
+                tel_headers = ["Timestamp", "Date", "Time"] + params
+                ws_telemetry = wb.create_sheet("2 Min Telemetry")
+                _write_excel_sheet(
+                    ws_telemetry,
+                    tel_headers,
+                    telemetry_rows,
+                    lambda row, row_idx: [
+                        row["timestamp"].strftime("%d/%m/%Y %H:%M:%S"),
+                        row["timestamp"].strftime("%d/%m/%Y"),
+                        row["timestamp"].strftime("%H:%M:%S"),
+                        *[row.get(p, "") for p in params],
+                    ],
+                )
+
+        stream = io.BytesIO()
+        wb.save(stream)
+        stream.seek(0)
+        filename = f"Charge_{charge_no}_{_machine_display_label(machine_id)}.xlsx"
+        response = HttpResponse(
+            stream.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+    except Exception as exc:
+        log_traceability(
+            request=request,
+            message=f"furnace_charge_report_excel failed: {traceback.format_exc()}",
+            level=0,
+            plant_code=plant_code,
+        )
+        return JsonResponse({"error": "Failed to generate Excel report."}, status=500)
+
+
 def furnace_charge_data(request):
     """Return furnace charge analysis JSON data."""
     plant_code = get_plant_code(request) or (request.session.get("plant_code") or "")
@@ -2175,9 +2545,15 @@ def furnace_charge_data(request):
         else:
             payload = request.GET.dict()
 
-        month_key = (payload.get("month") or "").strip()
-        if not month_key:
-            month_key = _current_month_key_ist()
+        start_date_str = (payload.get("start_date") or "").strip()
+        end_date_str = (payload.get("end_date") or "").strip()
+
+        if not start_date_str:
+            start_date_str = _current_month_key_ist() + "-01"
+        if not end_date_str:
+            end_date_str = (
+                _current_month_key_ist() + "-" + str(datetime.now(IST).day).zfill(2)
+            )
 
         machine_filter = _normalize_machine(payload.get("machine") or "ALL")
         status_filter = (payload.get("status") or "ALL").upper()
@@ -2191,9 +2567,18 @@ def furnace_charge_data(request):
         if machine_filter != "ALL":
             query["scanned_machine"] = machine_filter
 
-        start_dt, end_dt = _month_bounds(month_key)
+        try:
+            start_dt = datetime.strptime(start_date_str, "%Y-%m-%d").replace(
+                hour=0, minute=0, second=0, microsecond=0, tzinfo=IST
+            )
+            end_dt = datetime.strptime(end_date_str, "%Y-%m-%d").replace(
+                hour=0, minute=0, second=0, microsecond=0, tzinfo=IST
+            ) + timedelta(days=1)
+        except Exception:
+            start_dt, end_dt = _month_bounds(_current_month_key_ist())
+
         if start_dt and end_dt:
-            query["start_time"] = {"$gte": start_dt, "$lte": end_dt}
+            query["start_time"] = {"$gte": start_dt, "$lt": end_dt}
 
         docs = list(
             collection.find(
@@ -2204,7 +2589,7 @@ def furnace_charge_data(request):
                     "scanned_machine": 1,
                     "start_time": 1,
                     "end_time": 1,
-                    "updatedat": 1,
+                    # "updatedat": 1,
                     "work_orders": 1,
                 },
             )
@@ -2231,8 +2616,17 @@ def furnace_charge_data(request):
                 row = {
                     "charge_no": (doc.get("chargeno") or "").strip(),
                     "machine": machine or "-",
+                    "machine_id": (
+                        f"SQF{_sqf_number_from_scanned_name(machine)}"
+                        if _sqf_number_from_scanned_name(machine)
+                        else (machine or "-")
+                    ),
                     "start": _display_dt(start_dt),
                     "end": _display_dt(end_dt),
+                    "start_date": start_dt.strftime("%Y-%m-%d") if start_dt else "",
+                    "start_time": start_dt.strftime("%H:%M:%S") if start_dt else "",
+                    "end_date": end_dt.strftime("%Y-%m-%d") if end_dt else "",
+                    "end_time": end_dt.strftime("%H:%M:%S") if end_dt else "",
                     "status": "GREEN",
                     "violations": 0,
                     "violated_kpis": [],
@@ -2264,7 +2658,14 @@ def furnace_charge_data(request):
 
         return JsonResponse(
             {
-                "month": month_key,
+                "date_range": {
+                    "start": start_dt.strftime("%Y-%m-%d") if start_dt else "",
+                    "end": (
+                        (end_dt - timedelta(days=1)).strftime("%Y-%m-%d")
+                        if end_dt
+                        else ""
+                    ),
+                },
                 "summary": {
                     "red": red_count,
                     "green": green_count,
@@ -2275,6 +2676,12 @@ def furnace_charge_data(request):
             }
         )
     except Exception as e:
+        log_traceability(
+            request=request,
+            message=f"furnace_charge_data failed: {traceback.format_exc()}",
+            level=0,
+            plant_code=plant_code,
+        )
         return JsonResponse({"error": str(e)}, status=500)
 
 
