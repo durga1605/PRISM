@@ -1,5 +1,6 @@
 """Package/module `core.views.oeedailyreport`."""
 
+import re as _re
 from datetime import datetime
 from datetime import time as dtime
 from datetime import timedelta
@@ -38,6 +39,53 @@ OEE_PROJECTION = {
     "created_at": 1,
     "date": 1,
 }
+
+
+def _build_machine_line_map(db):
+    """Return {machine_name: cell_id} for all machines."""
+    try:
+        rows = db["PMS_machine_info"].find(
+            {}, {"machine_name": 1, "cell_id": 1, "_id": 0}
+        )
+        return {
+            str(r.get("machine_name", "")).strip(): r.get("cell_id", "")
+            for r in rows
+            if r.get("machine_name")
+        }
+    except Exception:
+        return {}
+
+
+def _get_project_scoped_machines(db, request):
+    """Return machines scoped to the session-stored project. Falls back to all."""
+    selected_project = (request.session.get("selected_project") or "").strip()
+    if not selected_project:
+        try:
+            return sorted(db["PMS_machine_info"].distinct("machine_name"))
+        except Exception:
+            return []
+
+    all_cells = sorted(db["PMS_machine_info"].distinct("cell_id"))
+
+    def _proj(cell_id):
+        cell = str(cell_id or "").strip().upper()
+        head = cell.split("-", 1)[0]
+        head = _re.sub(r"CELL.*$", "", head)
+        head = _re.sub(r"\d+$", "", head)
+        return head or cell
+
+    cells = [c for c in all_cells if _proj(c) == selected_project.upper()]
+    if not cells:
+        try:
+            return sorted(db["PMS_machine_info"].distinct("machine_name"))
+        except Exception:
+            return []
+    try:
+        return sorted(
+            db["PMS_machine_info"].distinct("machine_name", {"cell_id": {"$in": cells}})
+        )
+    except Exception:
+        return []
 
 
 def _default_yesterday_str():
@@ -254,6 +302,10 @@ def oeedailyreport(request):
     truncated = False
     oee_results = []
 
+    # Scoped to session project
+    all_machines = _get_project_scoped_machines(db, request)
+    allowed_set = set(all_machines)
+
     if request.method == "POST":
         start_date = request.POST.get("start_date") or start_date
         end_date = request.POST.get("end_date") or end_date
@@ -272,6 +324,9 @@ def oeedailyreport(request):
 
         if selected_machine:
             selected_machine = selected_machine.strip()
+            # Clamp to project scope
+            if selected_machine not in allowed_set:
+                selected_machine = None
         if selected_shift:
             query["shift"] = selected_shift
 
@@ -287,6 +342,13 @@ def oeedailyreport(request):
                     selected_machine,
                     request=request,
                 )
+                # Filter results to project machines and enrich with line
+                machine_line_map = _build_machine_line_map(db)
+                oee_results = [
+                    dict(r, line=machine_line_map.get(r.get("machine"), ""))
+                    for r in oee_results
+                    if not allowed_set or r.get("machine") in allowed_set
+                ]
             except Exception as exc:
                 return JsonResponse({"error": str(exc)}, status=500)
             payload = {"oee_results": oee_results}
@@ -303,9 +365,11 @@ def oeedailyreport(request):
             "oee_results": oee_results,
             "report_truncated": truncated,
             "max_rows": MAX_ROWS,
+            "all_machines": all_machines,
             "selected_machine": selected_machine,
             "selected_shift": selected_shift,
             "start_date": start_date,
             "end_date": end_date,
+            "selected_project": request.session.get("selected_project", ""),
         },
     )

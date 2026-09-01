@@ -3,7 +3,7 @@
 
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=9">
 {% endblock %}
 
 {% block body %}
@@ -18,10 +18,11 @@
             <div class="col-12">
                 <label class="form-label fw-semibold mb-1">Report Type</label>
                 <input type="hidden" name="report_type" id="report-type" value="{{ report_type }}">
-                <div class="btn-group w-50 oeedaily-report-tabs" role="tablist" aria-label="Report type">
+                <div class="btn-group w-75 oeedaily-report-tabs" role="tablist" aria-label="Report type">
                     <button type="button" class="btn btn-outline-primary report-tab" data-report-type="shift" role="tab">Shift-wise OEE</button>
-                    <button type="button" class="btn btn-outline-primary report-tab" data-report-type="machine" role="tab">Machine-wise OEE</button>
-                    <button type="button" class="btn btn-outline-primary report-tab" data-report-type="partcount" role="tab">Detailed Part Count</button>
+                    <!-- <button type="button" class="btn btn-outline-primary report-tab" data-report-type="machine" role="tab">Machine-wise OEE</button> -->
+                    <button type="button" class="btn btn-outline-primary report-tab" data-report-type="partcount" role="tab">Detailed Part Qty</button>
+                    <button type="button" class="btn btn-outline-primary report-tab" data-report-type="oeedaily" role="tab">OEE Daily</button>
                 </div>
             </div>
             <div class="col-md-2">
@@ -31,15 +32,6 @@
             <div class="col-md-2">
                 <label class="form-label fw-semibold mb-1">To Date</label>
                 <input type="date" name="end_date" id="end-date" class="form-control" value="{{ end_date }}">
-            </div>
-            <div class="col-md-2">
-                <label class="form-label fw-semibold mb-1">Line</label>
-                <select name="line" id="line-select" class="form-control">
-                    <option value="">All Lines</option>
-                    {% for line in all_lines %}
-                    <option value="{{ line }}" '{% if line == selected_line %}' selected{% endif %}>{{ line }}</option>
-                    {% endfor %}
-                </select>
             </div>
             <div class="col-md-2">
                 <label class="form-label fw-semibold mb-1">Machine</label>
@@ -85,17 +77,8 @@
     <div id="loading" class="text-center fw-bold mb-3 d-none">Loading report...</div>
 
     <div id="report-section">
-        <div class="oeedaily-report-header" id="report-header">
-            <div class="logo-normal">
-                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid report-img-max-h-30">
-            </div>
-            <div class="text-center">
-                <h3 class="oeedaily-table-title mb-0" id="report-title">SHIFT-WISE OEE REPORT</h3>
-                {% comment %} <small class="text-muted" id="report-subtitle"></small> {% endcomment %}
-            </div>
-            <div class="logo-normal">
-                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid report-img-max-h-30">
-            </div>
+        <div class="text-center mb-2">
+            <h4 class="fw-bold mb-0" id="report-title">SHIFT-WISE OEE REPORT</h4>
         </div>
         <div id="OeeShiftTable"></div>
     </div>
@@ -109,6 +92,6 @@
 <script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
 
-<div id="oeeshift-meta" data-url-oeereport="{% url 'oeereport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" hidden></div>
-<script src="{% static 'internal/js/Report/oeereport.js' %}?v=7"></script>
+<div id="oeeshift-meta" data-url-oeereport="{% url 'oeereport' %}" data-url-oeedaily="{% url 'oeedailyreport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" data-selected-project="{{ selected_project }}" hidden></div>
+<script src="{% static 'internal/js/Report/oeereport.js' %}?v=12"></script>
 {% endblock %}

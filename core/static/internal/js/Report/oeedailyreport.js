@@ -2,6 +2,7 @@ const _meta = document.getElementById("oeedaily-meta").dataset;
 const OEE_DAILY_URL = _meta.urlOeedaily;
 const LEFT_LOGO_URL = _meta.urlLogoLeft;
 const RIGHT_LOGO_URL = _meta.urlLogoRight;
+const SELECTED_PROJECT = _meta.selectedProject || "All";
 const CSRFToken = document.getElementById("csrfToken").value;
 let leftLogoBase64 = null;
 let rightLogoBase64 = null;
@@ -189,26 +190,92 @@ $(document).ready(function () {
       .then(function () {
         oeeTable.download("pdf", "OEE_Daily_Report.pdf", {
           orientation: "landscape",
-          title: " ",
-          autoTable: {
-            margin: { top: 65 },
-            styles: { fontSize: 8 },
-            headStyles: {
-              fillColor: [39, 55, 111],
-              textColor: 255,
-            },
-            didDrawPage: function (data) {
-              const doc = data.doc;
-              const pageWidth = doc.internal.pageSize.getWidth();
+          title: "",
+          autoTable: function (doc) {
+            return {
+              margin: { top: 62 },
+              styles: { fontSize: 8, halign: "center" },
+              headStyles: {
+                fillColor: [31, 78, 121],
+                textColor: 255,
+                halign: "center",
+              },
+              didDrawPage: function (data) {
+                var pageWidth = doc.internal.pageSize.getWidth();
+                var logoH = 22;
+                var logoW = 56;
+                var topY = 8;
 
-              doc.addImage(leftLogoBase64, "PNG", 20, 15, 55, 18);
-              doc.addImage(rightLogoBase64, "PNG", pageWidth - 75, 15, 55, 18);
+                // Left logo
+                doc.addImage(leftLogoBase64, "PNG", 14, topY, logoW, logoH);
 
-              doc.setFontSize(14);
-              doc.text("OEE DAILY REPORT", pageWidth / 2, 32, {
-                align: "center",
-              });
-            },
+                // Right logo
+                doc.addImage(
+                  rightLogoBase64,
+                  "PNG",
+                  pageWidth - logoW - 14,
+                  topY,
+                  logoW,
+                  logoH,
+                );
+
+                // Title
+                doc.setFontSize(14);
+                doc.setFont("helvetica", "bold");
+                doc.setTextColor(20, 35, 50);
+                doc.text("OEE DAILY REPORT", pageWidth / 2, topY + 10, {
+                  align: "center",
+                });
+
+                // Subtitle: project + period
+                const startVal =
+                  document.getElementById("start-date")?.value || "";
+                const endVal = document.getElementById("end-date")?.value || "";
+                const machineVal =
+                  document.getElementById("machine-select")?.value ||
+                  "All machines";
+                doc.setFontSize(8);
+                doc.setFont("helvetica", "normal");
+                doc.setTextColor(60, 70, 80);
+                doc.text(
+                  `Project: ${SELECTED_PROJECT}   |   Period: ${startVal} to ${endVal}`,
+                  pageWidth / 2,
+                  topY + logoH + 4,
+                  { align: "center" },
+                );
+                doc.text(
+                  `Machine: ${machineVal}`,
+                  pageWidth / 2,
+                  topY + logoH + 13,
+                  { align: "center" },
+                );
+
+                // Separator line
+                doc.setLineWidth(0.5);
+                doc.setDrawColor(31, 78, 121);
+                doc.line(
+                  14,
+                  topY + logoH + 18,
+                  pageWidth - 14,
+                  topY + logoH + 18,
+                );
+
+                // Footer
+                doc.setFontSize(7);
+                doc.setTextColor(90, 100, 110);
+                var ph = doc.internal.pageSize.getHeight();
+                doc.setLineWidth(0.3);
+                doc.line(14, ph - 22, pageWidth - 14, ph - 22);
+                doc.text(
+                  `Generated: ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`,
+                  14,
+                  ph - 10,
+                );
+                doc.text(`Page ${data.pageNumber}`, pageWidth - 14, ph - 10, {
+                  align: "right",
+                });
+              },
+            };
           },
         });
       })

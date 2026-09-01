@@ -1,7 +1,6 @@
-/* OEE Daily Report — layout matches dev reference (page title → toolbar → logo row → table) */
+/* OEE Daily Report */
 
-/* Hope UI pulls .content-inner up under .iq-banner (-3rem); keep title below banner */
-.iq-banner:not(.hide) + .content-inner.oeedaily-page {
+.iq-banner:not(.hide)+.content-inner.oeedaily-page {
     margin-top: 0 !important;
     padding-top: 1.5rem !important;
 }
@@ -158,4 +157,301 @@
     .oeedaily-export-btns {
         justify-content: flex-end;
     }
+}
+
+/* ═══════════════════════════════════════════════════════
+   PARTCOUNT GROUPED TABLE
+   ═══════════════════════════════════════════════════════ */
+
+.partcount-grouped-wrap {
+    width: 100%;
+    overflow-x: auto;
+    margin-top: 0.5rem;
+    border: 1px solid #b0c4d8;
+    border-radius: 4px;
+}
+
+.partcount-no-data {
+    text-align: center;
+    padding: 2.5rem;
+    color: #6c757d;
+    font-size: 0.9rem;
+    background: #fff;
+}
+
+/* ── table shell ── */
+.partcount-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+    background: #fff;
+    table-layout: fixed;
+}
+
+/* ── thead ── */
+.partcount-table thead tr th {
+    background-color: #1f4e79;
+    color: #fff;
+    font-weight: 700;
+    text-align: center;
+    padding: 0.6rem 0.5rem;
+    border: 1px solid #17406a;
+    white-space: nowrap;
+    font-size: 0.78rem;
+    letter-spacing: 0.02em;
+}
+
+/* column widths */
+.partcount-table th:nth-child(1) {
+    width: 88px;
+}
+
+/* Date */
+.partcount-table th:nth-child(2) {
+    width: 80px;
+}
+
+/* Day */
+.partcount-table th:nth-child(3) {
+    width: 90px;
+}
+
+/* Line */
+.partcount-table th:nth-child(4) {
+    width: 95px;
+}
+
+/* Machine */
+.partcount-table th:nth-child(5) {
+    width: 72px;
+}
+
+/* Shift */
+.partcount-table th:nth-child(6) {
+    width: 90px;
+}
+
+/* Shift-wise QTY */
+.partcount-table th:nth-child(7) {
+    width: 86px;
+}
+
+/* Day-wise QTY */
+.partcount-table th:nth-child(8) {
+    width: 80px;
+}
+
+/* Target QTY */
+.partcount-table th:nth-child(9) {
+    width: 76px;
+}
+
+/* Downtime */
+.partcount-table th:nth-child(10) {
+    width: auto;
+}
+
+/* Remarks */
+
+/* ── all td borders ── */
+.partcount-table td {
+    border: 1px solid #c8d8e8;
+    padding: 0.35rem 0.55rem;
+    vertical-align: middle;
+    font-size: 0.81rem;
+}
+
+/* ── data rows alternate stripe ── */
+.partcount-table tbody tr.partcount-data-row:nth-child(odd) td {
+    background-color: #ffffff;
+}
+
+.partcount-table tbody tr.partcount-data-row:nth-child(even) td {
+    background-color: #f4f7fb;
+}
+
+.partcount-table tbody tr.partcount-data-row:hover td {
+    background-color: #ddeaf8 !important;
+}
+
+/* ── Date cell ── */
+.partcount-cell-date {
+    font-weight: 700;
+    text-align: center;
+    background-color: #cfe2f3 !important;
+    color: #1a3a5c;
+    white-space: nowrap;
+    border-right: 2px solid #9dbbd8 !important;
+}
+
+/* ── Day cell ── */
+.partcount-cell-day {
+    text-align: center;
+    background-color: #cfe2f3 !important;
+    color: #1a3a5c;
+    font-weight: 600;
+    white-space: nowrap;
+    border-right: 2px solid #9dbbd8 !important;
+}
+
+/* ── Line cell ── */
+.partcount-cell-line {
+    text-align: center;
+    background-color: #daeaf7 !important;
+    font-weight: 600;
+    color: #1a3a5c;
+    border-right: 2px solid #9dbbd8 !important;
+}
+
+/* ── Machine cell ── */
+.partcount-cell-machine {
+    text-align: center;
+    font-weight: 700;
+    background-color: #e8f2fb !important;
+    color: #20356f;
+    border-right: 2px solid #9dbbd8 !important;
+}
+
+/* ── Shift cell ── */
+.partcount-cell-shift {
+    text-align: center;
+    white-space: nowrap;
+    color: #34495e;
+    font-weight: 500;
+    border-right: 1px solid #c8d8e8;
+}
+
+/* ── Numeric cells ── */
+.partcount-cell-num {
+    text-align: right;
+    padding-right: 0.7rem !important;
+    font-variant-numeric: tabular-nums;
+    color: #1a2a3a;
+}
+
+/* ── Remarks cell ── */
+.partcount-cell-remarks {
+    text-align: left;
+    color: #5a6a7a;
+    font-size: 0.77rem;
+    font-style: italic;
+}
+
+/* ── Machine total row ── */
+.partcount-machine-total td {
+    background-color: #c5d8ec !important;
+    font-weight: 700;
+    border-top: 2px solid #7ba7c9 !important;
+    border-bottom: 2px solid #7ba7c9 !important;
+    color: #0d2a45;
+}
+
+.partcount-total-label {
+    text-align: center !important;
+    font-size: 0.75rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #0d2a45 !important;
+    font-weight: 700 !important;
+}
+
+.partcount-total-val {
+    text-align: right !important;
+    padding-right: 0.7rem !important;
+}
+
+/* ── partcount grouped table (CSP-safe classes) ── */
+#partcount-grouped-wrap {
+    border: 1px solid #dee2e6;
+    border-radius: 3px;
+    overflow: hidden;
+    font-size: 0.82rem;
+}
+
+.pc-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: auto;
+}
+
+.pc-thead-row th {
+    background: #1f4e79;
+    color: #fff;
+    font-weight: 700;
+    font-size: 0.78rem;
+    padding: 0.6rem 0.5rem;
+    border-right: 1px solid rgba(255, 255, 255, 0.2);
+    white-space: nowrap;
+    text-align: center;
+    letter-spacing: 0.02em;
+    user-select: none;
+}
+
+.pc-thead-row th.pc-th-num {
+    text-align: right;
+}
+
+.pc-row-even {
+    background: #ffffff;
+}
+
+.pc-row-odd {
+    background: #f4f7fb;
+}
+
+.pc-row-even:hover td,
+.pc-row-odd:hover td {
+    background: #ddeaf8 !important;
+}
+
+.pc-td {
+    padding: 0.38rem 0.55rem;
+    border-bottom: 1px solid #dee2e6;
+    border-right: 1px solid #dee2e6;
+    vertical-align: middle;
+}
+
+.pc-td-date {
+    font-weight: 700;
+    text-align: center;
+    background: #cfe2f3 !important;
+    color: #1a3a5c;
+    white-space: nowrap;
+}
+
+.pc-td-day {
+    font-weight: 700;
+    text-align: center;
+    background: #cfe2f3 !important;
+    color: #1a3a5c;
+    white-space: nowrap;
+}
+
+.pc-td-line {
+    font-weight: 700;
+    text-align: center;
+    background: #daeaf7 !important;
+    color: #1a3a5c;
+}
+
+.pc-td-machine {
+    font-weight: 700;
+    text-align: center;
+    background: #e8f2fb !important;
+    color: #20356f;
+}
+
+.pc-td-shift {
+    text-align: center;
+}
+
+.pc-td-num {
+    text-align: right;
+    padding-right: 0.7rem;
+}
+
+.pc-td-remark {
+    text-align: left;
+    color: #5a6a7a;
+    font-size: 0.78rem;
 }

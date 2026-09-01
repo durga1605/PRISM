@@ -486,6 +486,29 @@ def first_stage_entry(request):
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
 
+    # Only from_date / to_date are valid GET params.
+    # Any other params mean the modal form submitted as GET (JS failed to
+    # intercept). Redirect to clean URL so form data never appears in the URL.
+    allowed_params = {"from_date", "to_date"}
+    if set(request.GET.keys()) - allowed_params:
+        from_date_clean = (request.GET.get("from_date") or "").strip()
+        to_date_clean = (request.GET.get("to_date") or "").strip()
+        from django.urls import reverse
+
+        base = reverse("first_stage_entry")
+        if from_date_clean or to_date_clean:
+            qs = "&".join(
+                filter(
+                    None,
+                    [
+                        f"from_date={from_date_clean}" if from_date_clean else "",
+                        f"to_date={to_date_clean}" if to_date_clean else "",
+                    ],
+                )
+            )
+            return redirect(f"{base}?{qs}" if qs else base)
+        return redirect(base)
+
     db = get_db_connection_machine(plant_code)
     collection = db[WORK_ORDER_ENTRY]
 
@@ -497,7 +520,9 @@ def first_stage_entry(request):
     query = {"timestamp": {"$gte": start, "$lt": end_exclusive}}
 
     sap_plant = _sap_plant_code(db, plant_code)
-    master_date, master_time = _sap_date_time(datetime.now(ist))
+    _now = datetime.now(ist)
+    master_date = _now.strftime("%Y-%m-%d")
+    master_time = _now.strftime("%H:%M:%S")
     raw_docs = list(collection.find(query).sort("timestamp", -1))
     quality_map = _quality_lookup(
         db,
@@ -588,11 +613,11 @@ def work_order_master_save(request):
             return JsonResponse({"success": True, "message": "Work order updated."})
 
         result = db[WORK_ORDER_ENTRY].insert_one(doc)
+        log_event(request, 1, f"Manual work order saved: id={result.inserted_id}")
     except Exception:
         logger.exception("Manual work order master save failed")
         return JsonResponse({"error": "Database save failed."}, status=400)
 
-    log_event(request, 1, f"Manual work order saved: id={result.inserted_id}")
     return JsonResponse({"success": True, "message": "Work order saved."})
 
 

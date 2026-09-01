@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re as _re
 from datetime import datetime, time
 
 from django.contrib import messages
@@ -34,6 +35,32 @@ def wipdasboard(request):  # pylint: disable=too-many-locals,too-many-statements
     daily_planning_collection = db["PMS_daily_planning"]
     pre_packing_collection = db["pre_packing"]
     packing_trace_collection = db["Packing_Trace"]
+
+    # Scope machines to session project
+    selected_project = (request.session.get("selected_project") or "").strip()
+
+    def _proj_from_cell(cell_id):
+        cell = str(cell_id or "").strip().upper()
+        head = cell.split("-", 1)[0]
+        head = _re.sub(r"CELL.*$", "", head)
+        head = _re.sub(r"\d+$", "", head)
+        return head or cell
+
+    if selected_project:
+        all_cells = sorted(db["PMS_machine_info"].distinct("cell_id"))
+        cells_for_project = [
+            c for c in all_cells if _proj_from_cell(c) == selected_project.upper()
+        ]
+        if cells_for_project:
+            all_machines = sorted(
+                db["PMS_machine_info"].distinct(
+                    "machine_name", {"cell_id": {"$in": cells_for_project}}
+                )
+            )
+        else:
+            all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
+    else:
+        all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
     if request.method == "POST":
         start_date = request.POST.get("start_date")
         end_date = request.POST.get("end_date")
@@ -162,9 +189,6 @@ def wipdasboard(request):  # pylint: disable=too-many-locals,too-many-statements
 
     # Calculate actual production qty for selected range shift
     today_start, today_end = selected_range_start_utc, selected_range_end_utc
-
-    # ✅ Get all machines
-    all_machines = sorted(db["PMS_machine_info"].distinct("machine_name"))
 
     today_actual_production = 0
     machine_total_count = 0

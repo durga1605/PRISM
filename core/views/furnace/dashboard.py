@@ -58,7 +58,22 @@ def _get_sqf_collection(db, plant_code=None):
     The discovery logic must be tolerant of failed regex probes and alternate
     collection naming, otherwise the dashboard silently ends up empty even when
     telemetry exists.
+
+    Result is cached in Django cache for 30 minutes to avoid repeated probe queries.
     """
+    # Fast path: check Django cache first (keyed by db name)
+    db_name = getattr(db, "name", str(db))
+    _cache_key = f"sqf_collection_name_{db_name}"
+    _cached_name = None
+    try:
+        _cached_name = cache.get(_cache_key)
+    except Exception:
+        pass
+    if _cached_name:
+        try:
+            return db[_cached_name]
+        except Exception:
+            pass
     try:
         names = set(db.list_collection_names())
     except Exception:
@@ -94,9 +109,17 @@ def _get_sqf_collection(db, plant_code=None):
             )
             return False
 
+    def _return_col(col_name):
+        """Cache the resolved collection name and return the collection."""
+        try:
+            cache.set(_cache_key, col_name, timeout=1800)
+        except Exception:
+            pass
+        return db[col_name]
+
     for name in preferred:
         if _collection_matches(name):
-            return db[name]
+            return _return_col(name)
 
     for name in sorted(names):
         lower = name.lower()
@@ -106,25 +129,26 @@ def _get_sqf_collection(db, plant_code=None):
         ):
             continue
         if _collection_matches(name):
-            return db[name]
+            return _return_col(name)
 
     # Final fallback: return the first likely SQF/MQTT/OPCUA collection instead of
     # forcing sqf_data and failing silently when the real telemetry lives elsewhere.
     for name in preferred:
         if name in names:
-            return db[name]
+            return _return_col(name)
     for name in sorted(names):
         lower = name.lower()
         if any(
             token in lower
             for token in ("sqf", "sfq", "opc", "mqtt", "telemetry", "furnace")
         ):
-            return db[name]
-    return (
-        db["sqf_data"]
+            return _return_col(name)
+    fallback = (
+        "sqf_data"
         if "sqf_data" in names
-        else (db[next(iter(names))] if names else db["sqf_data"])
+        else (next(iter(names)) if names else "sqf_data")
     )
+    return _return_col(fallback)
 
 
 def _normalize_machine_id(machine_id):
@@ -952,7 +976,7 @@ def _doc_projection():
     }
 
 
-def _scan_recent_docs(collection, limit=12000, max_time_ms=25000):
+def _scan_recent_docs(collection, limit=2000, max_time_ms=25000):
     return list(
         collection.find({}, _doc_projection())
         .sort("_id", -1)
@@ -962,7 +986,7 @@ def _scan_recent_docs(collection, limit=12000, max_time_ms=25000):
 
 
 def _scan_machine_docs(
-    collection, machine_id, limit=2500, max_time_ms=15000, plant_code=None
+    collection, machine_id, limit=500, max_time_ms=8000, plant_code=None
 ):
     """Fetch recent docs for one SQF — topic-filtered when possible (faster)."""
     machine_id = _normalize_machine_id(machine_id)
@@ -1186,7 +1210,7 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
         try:
             wide_docs = _scan_recent_docs(
                 collection,
-                limit=min(max(limit * 20, 30000), 100000),
+                limit=min(max(limit * 5, 5000), 20000),
                 max_time_ms=max_time_ms,
             )
             for doc in wide_docs:
@@ -1231,10 +1255,11 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
 
     # 4. Final safety net: when the collection is valid but every regex/time-range
     #    probe fails, scan the most recent telemetry for the plant and filter in Python.
+    #    Capped at 5000 to avoid multi-second scans.
     if not docs and collection is not None:
         try:
             for doc in _scan_recent_docs(
-                collection, limit=min(limit, 20000), max_time_ms=max_time_ms
+                collection, limit=min(limit, 5000), max_time_ms=max_time_ms
             ):
                 if not _doc_in_time_range(doc, range_start, range_end):
                     continue
@@ -1578,7 +1603,11 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
             canonical_tags.extend([canonical, a_tag])
 
         shift_start, shift_end = _shift_range_from_request(request)
-        recent_docs = _scan_machine_docs(sqf_data, machine_id)
+        # KPI scan: only need ~200 recent docs to get latest tag values.
+        # Trend scan: needs the full shift window but is separate.
+        recent_docs = _scan_machine_docs(
+            sqf_data, machine_id, limit=200, max_time_ms=5000
+        )
         trend_docs = recent_docs
         kpi_docs = recent_docs
         if shift_start and shift_end:
@@ -1589,9 +1618,12 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 shift_start,
                 shift_end,
                 limit=scan_limit,
+                max_time_ms=20000,
             )
             trend_docs = range_docs or recent_docs
-            kpi_docs = trend_docs or recent_docs
+            # KPIs come from latest values — use recent_docs (already fetched, fast)
+            # unless we have no recent docs at all.
+            kpi_docs = recent_docs if recent_docs else trend_docs
         records = _extract_latest_from_scan(
             kpi_docs,
             canonical_tags,
@@ -1603,7 +1635,13 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
         latest_values = _metrics_to_canonical_kpis(metrics, machine_id)
         matched_tags = dict(matched_metrics)
 
-        latest_doc_dt = _latest_machine_timestamp(sqf_data, machine_id)
+        # Derive latest timestamp from already-scanned docs — avoids a separate
+        # DB waterfall call to _latest_machine_timestamp.
+        latest_doc_dt = None
+        for _doc in (*kpi_docs, *(() if trend_docs is kpi_docs else trend_docs)):
+            ts = _timestamp_from_doc(_doc)
+            if ts and (latest_doc_dt is None or ts > latest_doc_dt):
+                latest_doc_dt = ts
         server_name = "-"
 
         for doc in trend_docs:
@@ -2563,6 +2601,23 @@ def furnace_charge_data(request):
             "default_sp": payload.get("default_cp_sp", 90),
         }
 
+        import hashlib as _hashlib
+
+        _cache_key = (
+            "charge_data_"
+            + _hashlib.md5(
+                f"{plant_code}|{start_date_str}|{end_date_str}|{machine_filter}|{status_filter}|"
+                f"{config['cp_threshold']}|{config['window_minutes']}|{config['default_sp']}".encode()
+            ).hexdigest()
+        )
+        _cached = None
+        try:
+            _cached = cache.get(_cache_key)
+        except Exception:
+            pass
+        if _cached is not None:
+            return JsonResponse(_cached)
+
         query = {}
         if machine_filter != "ALL":
             query["scanned_machine"] = machine_filter
@@ -2656,25 +2711,27 @@ def furnace_charge_data(request):
             "opc_collection": opc_collection.name if opc_collection is not None else "",
         }
 
-        return JsonResponse(
-            {
-                "date_range": {
-                    "start": start_dt.strftime("%Y-%m-%d") if start_dt else "",
-                    "end": (
-                        (end_dt - timedelta(days=1)).strftime("%Y-%m-%d")
-                        if end_dt
-                        else ""
-                    ),
-                },
-                "summary": {
-                    "red": red_count,
-                    "green": green_count,
-                    "red_pct": red_pct,
-                },
-                "meta": meta,
-                "rows": rows,
-            }
-        )
+        response_data = {
+            "date_range": {
+                "start": start_dt.strftime("%Y-%m-%d") if start_dt else "",
+                "end": (
+                    (end_dt - timedelta(days=1)).strftime("%Y-%m-%d") if end_dt else ""
+                ),
+            },
+            "summary": {
+                "red": red_count,
+                "green": green_count,
+                "red_pct": red_pct,
+            },
+            "meta": meta,
+            "rows": rows,
+        }
+        # Cache for 5 minutes — charge classification is expensive (80 × DB queries)
+        try:
+            cache.set(_cache_key, response_data, timeout=300)
+        except Exception:
+            pass
+        return JsonResponse(response_data)
     except Exception as e:
         log_traceability(
             request=request,

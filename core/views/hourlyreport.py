@@ -155,10 +155,6 @@ def _hour_spine(start_utc, end_utc, ist):
     return hours
 
 
-# ---------------------------------------------------------------------------
-# Category + alias helpers
-# ---------------------------------------------------------------------------
-
 
 def _get_machine_categories(db, machines):
     """Return {machine_name: normalised_category} from PMS_machine_info."""
@@ -253,60 +249,68 @@ def _cycle_time_query(start_ist, end_ist):
 
 def _get_hourly_from_mbd(machines, start_utc, end_utc, ist, db, alias):
     """
-    mbd category: count each Mbd cycle doc as 1 part.
-    Bucket by cycle_start (prefer) or cycle_stop IST hour.
+    mbd category: Mbd collection uses {source, tag, value, timestamp}.
+    Filter tag == 'TOTAL PART COUNT', bucket by timestamp IST hour.
+    Use counter-diff per hour to derive produced qty.
     """
     start_ist = start_utc.astimezone(ist)
     end_ist = end_utc.astimezone(ist)
     min_hour = start_ist.strftime("%Y-%m-%d %H:00")
     result = {m: {} for m in machines}
-    counts = {m: {} for m in machines}
+    hourly_values = {m: {} for m in machines}
     names = _source_names_for_query(alias, machines)
-    cycle_q = _cycle_time_query(start_ist, end_ist)
+
+    start_naive = start_ist.replace(tzinfo=None)
+    end_naive = end_ist.replace(tzinfo=None)
+    start_str = start_naive.strftime("%Y-%m-%d %H:%M:%S")
+    end_str = end_naive.strftime("%Y-%m-%d %H:%M:%S")
 
     try:
         for doc in (
             db["Mbd"]
             .find(
                 {
-                    "$and": [
-                        cycle_q,
-                        {
-                            "$or": [
-                                {"source": {"$in": names}},
-                                {"machine_name": {"$in": names}},
-                            ]
-                        },
-                        {
-                            "$or": [
-                                {"cycle_start": {"$exists": True, "$nin": [None, ""]}},
-                                {"cycle_stop": {"$exists": True, "$nin": [None, ""]}},
-                            ]
-                        },
-                    ]
+                    "source": {"$in": names},
+                    "tag": "TOTAL PART COUNT",
+                    "$or": [
+                        {"timestamp": {"$gte": start_ist, "$lt": end_ist}},
+                        {"timestamp": {"$gte": start_naive, "$lt": end_naive}},
+                        {"timestamp": {"$gte": start_str, "$lt": end_str}},
+                    ],
                 },
-                {"source": 1, "machine_name": 1, "cycle_start": 1, "cycle_stop": 1},
+                {"source": 1, "value": 1, "timestamp": 1},
             )
+            .sort("timestamp", 1)
             .limit(200000)
             .max_time_ms(15000)
         ):
-            name = doc.get("source") or doc.get("machine_name")
-            m = _canon_machine(alias, name)
-            if not m or m not in counts:
+            m = _canon_machine(alias, doc.get("source"))
+            if not m or m not in hourly_values:
                 continue
-            ts_raw = doc.get("cycle_start") or doc.get("cycle_stop")
-            dt = _as_ist_wall(ts_raw, ist)
+            dt = _as_ist_wall(doc.get("timestamp"), ist)
             if dt is None or dt < start_ist or dt >= end_ist:
+                continue
+            v = _parse_part_value(doc.get("value"))
+            if v is None or v < 0:
                 continue
             hk = dt.strftime("%Y-%m-%d %H:00")
             if not _hour_key_in_range(hk, min_hour, end_ist):
                 continue
-            counts[m][hk] = counts[m].get(hk, 0) + 1
+            hourly_values[m].setdefault(hk, []).append((dt, v))
     except Exception:
-        logger.debug("Mbd hourly cycle query failed", exc_info=True)
+        logger.debug("Mbd hourly query failed", exc_info=True)
+        return result
 
     for m in machines:
-        result[m] = {hk: v for hk, v in counts[m].items() if v}
+        hour_map = {}
+        for hk, entries in hourly_values[m].items():
+            if not entries:
+                continue
+            entries.sort(key=lambda item: item[0])
+            part_count = _count_counter_values([val for _, val in entries])
+            if part_count > 0:
+                hour_map[hk] = part_count
+        result[m] = hour_map
     return result
 
 
@@ -446,7 +450,7 @@ def _get_hourly_data(machines, start_utc, end_utc, db, ist):
 
     pms_machines = list(machines)
     cache_key = (
-        f"hourly:v10:{','.join(sorted(pms_machines))}:"
+        f"hourly:v11:{','.join(sorted(pms_machines))}:"
         f"{start_utc.isoformat()}:{end_utc.isoformat()}"
     )
     try:
@@ -652,7 +656,6 @@ def hourly_report_api(request):
                     "title": machine,
                     "field": machine,
                     "hozAlign": "center",
-                    "formatter": "number",
                     "width": 130,
                     "headerWordWrap": False,
                 }
@@ -662,7 +665,6 @@ def hourly_report_api(request):
                 "title": "Total",
                 "field": "_total",
                 "hozAlign": "center",
-                "formatter": "number",
                 "width": 100,
                 "frozen": True,
                 "headerHozAlign": "center",

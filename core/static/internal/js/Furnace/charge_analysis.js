@@ -203,11 +203,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   startDateFilter.value = toISODate(defaultStartDate());
   endDateFilter.value = toISODate(defaultEndDate());
+  // Only run on explicit button click — analysis is expensive (per-charge Mongo queries)
   runBtn.addEventListener("click", runAnalysis);
-  startDateFilter.addEventListener("change", runAnalysis);
-  endDateFilter.addEventListener("change", runAnalysis);
-  machineFilter.addEventListener("change", runAnalysis);
-  statusFilter.addEventListener("change", runAnalysis);
+
+  // Don't auto-run on page load — wait for explicit user action.
+  // The classification of 80 charges is expensive; only run when user clicks.
 
   document.getElementById("analysisRows")?.addEventListener("click", (e) => {
     const btn = e.target.closest("button");
@@ -218,7 +218,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!row) return;
     const chargeNo = row.dataset.chargeNo;
     const machineId = row.dataset.machineId;
-    const machine = row.dataset.machine;
     const status = row.dataset.status;
     const startDate = row.dataset.startDate;
     const startTime = row.dataset.startTime;
@@ -318,7 +317,8 @@ document.addEventListener("DOMContentLoaded", () => {
       });
   }
 
-  function navigateToChargeReport(chargeNo, machineId) {
+  function _unused_navigateToChargeReport(chargeNo, machineId) {
+    // kept for future use — navigates to full charge report page
     const url = `/furnace/charge/${encodeURIComponent(machineId || "")}/${encodeURIComponent(chargeNo || "")}/report/`;
     window.location.href = url;
   }
@@ -420,5 +420,4 @@ document.addEventListener("DOMContentLoaded", () => {
       if (c) c.innerHTML = '<p class="chart-empty">Failed to render chart.</p>';
     }
   }
-  runAnalysis();
 });

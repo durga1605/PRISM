@@ -1307,6 +1307,11 @@ def machine_dashboard(request):
     if not project_filter and not cell_filter:
         return redirect("project_select")
 
+    # Persist the selected project in session so other views (oeereport,
+    # oeedailyreport, wipdashboard) can scope their machine lists automatically.
+    if project_filter:
+        request.session["selected_project"] = project_filter
+
     master_key = f"machine_dashboard_master:{plant_code}"
     master_data = cache.get_or_set(
         master_key,

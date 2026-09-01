@@ -353,212 +353,170 @@
       return;
     }
 
+    // Declare outside try so didDrawPage closure can access them
+    let lgbB64 = null;
+    let rolonB64 = null;
+
     try {
       clearError();
 
       const { jsPDF } = window.jspdf;
 
+      // ── Transpose: machines = rows, hours = columns ──────────────────
+      const allCols = table.getColumns();
+      const machineFields = allCols
+        .map(function (c) {
+          return c.getField();
+        })
+        .filter(function (f) {
+          return f && f !== "hour" && f !== "_total";
+        });
+
+      const hourRows = rows.filter(function (r) {
+        return !r._isTotalRow;
+      });
+      const hourLabels = hourRows.map(function (r) {
+        return (r.hour || "").slice(-5) || r.hour;
+      });
+
+      const pdfHead = ["Machine"].concat(hourLabels).concat(["Total"]);
+
+      const pdfBody = machineFields.map(function (f) {
+        const vals = hourRows.map(function (r) {
+          return Number(r[f]) || 0;
+        });
+        const total = vals.reduce(function (s, v) {
+          return s + v;
+        }, 0);
+        return [f].concat(vals).concat([total]);
+      });
+
+      const grandTotals = hourRows.map(function (r) {
+        return machineFields.reduce(function (s, f) {
+          return s + (Number(r[f]) || 0);
+        }, 0);
+      });
+      const grandTotal = grandTotals.reduce(function (s, v) {
+        return s + v;
+      }, 0);
+      pdfBody.push(["Total"].concat(grandTotals).concat([grandTotal]));
+
+      // ── Load logos (use Django static URLs from meta) ─────────────────
+      const logoLeft = meta.logoLeft || "";
+      const logoRight = meta.logoRight || "";
+
+      const fetchB64 = async function (url) {
+        if (!url) return null;
+        try {
+          const blob = await fetch(url).then(function (r) {
+            return r.blob();
+          });
+          return await new Promise(function (res) {
+            const rd = new FileReader();
+            rd.onloadend = function () {
+              res(rd.result);
+            };
+            rd.readAsDataURL(blob);
+          });
+        } catch (e) {
+          console.warn("Logo load failed:", url);
+          return null;
+        }
+      };
+
+      [lgbB64, rolonB64] = await Promise.all([
+        fetchB64(logoLeft),
+        fetchB64(logoRight),
+      ]);
+
+      // ── Build PDF ─────────────────────────────────────────────────────
       const doc = new jsPDF({
         orientation: "landscape",
         unit: "pt",
         format: "a4",
       });
+      const pgW = doc.internal.pageSize.getWidth();
+      const LOGO_W = 55,
+        LOGO_H = 22,
+        LOGO_TOP = 8;
 
-      const lgbLogoUrl = "/static/assets/images/LGB_Logo.png";
-      const rolonLogoUrl = "/static/assets/images/Rolon Logo.png";
-
-      const addImageToPdf = async (url, x, y, width, height) => {
-        try {
-          const response = await fetch(url);
-          const blob = await response.blob();
-          const base64 = await new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(reader.result);
-            reader.readAsDataURL(blob);
-          });
-          doc.addImage(base64, "PNG", x, y, width, height);
-        } catch (e) {
-          console.warn("Could not add logo to PDF:", url, e);
-        }
-      };
-
-      // 1. Add logos to the corners
-      await addImageToPdf(lgbLogoUrl, 30, 30, 50, 25);
-      await addImageToPdf(rolonLogoUrl, 720, 30, 50, 25);
-
-      // 2. Professional Header Section
-      doc.setFontSize(22);
-      doc.setTextColor(39, 55, 111); // Professional dark blue
-      doc.text("HOURLY MACHINE REPORT", 380, 45, { align: "center" });
-
-      doc.setFontSize(10);
-      doc.setTextColor(100);
-      const generationTime = new Date().toLocaleString("en-IN", {
-        timeZone: "Asia/Kolkata",
-      });
-      doc.text(`Generated on: ${generationTime}`, 380, 60, { align: "center" });
-
-      // 3. Prepare Table Data
-      const columns = table.getColumns().map(function (c) {
-        return {
-          title: c.getDefinition().title,
-          dataKey: c.getField(),
-        };
-      });
-
-      const body = rows.map(function (row) {
-        return columns.map(function (col) {
-          const val = row[col.dataKey];
-          return val !== null && val !== undefined && val !== "" ? val : "";
+      function drawHeader() {
+        if (lgbB64) doc.addImage(lgbB64, "PNG", 20, LOGO_TOP, LOGO_W, LOGO_H);
+        if (rolonB64)
+          doc.addImage(
+            rolonB64,
+            "PNG",
+            pgW - LOGO_W - 20,
+            LOGO_TOP,
+            LOGO_W,
+            LOGO_H,
+          );
+        doc.setFontSize(13);
+        doc.setFont("helvetica", "bold");
+        doc.setTextColor(39, 55, 111);
+        doc.text("HOURLY MACHINE REPORT", pgW / 2, LOGO_TOP + LOGO_H / 2 + 3, {
+          align: "center",
         });
-      });
-
-      // 4. Generate the Table
-      doc.autoTable({
-        startY: 90,
-        head: [columns.map((c) => c.title)],
-        body: body,
-        theme: "grid",
-        styles: {
-          fontSize: 7,
-          cellPadding: 3,
-          valign: "middle",
-          overflow: "linebreak",
-        },
-        headStyles: {
-          fillColor: [39, 55, 111],
-          textColor: 255,
-          fontSize: 7,
-          halign: "center",
-          fontStyle: "bold",
-        },
-        alternateRowStyles: {
-          fillColor: [245, 247, 250],
-        },
-        margin: {
-          left: 30,
-          right: 30,
-        },
-        didParseCell: function (data) {
-          if (data.section === "head") {
-            data.cell.styles.halign = "center";
-          }
-        },
-      });
-
-      // 5. Footer
-      const pageCount = doc.internal.getNumberOfPages();
-      for (let i = 1; i <= pageCount; i++) {
-        doc.setPage(i);
         doc.setFontSize(8);
-        doc.setTextColor(150);
+        doc.setFont("helvetica", "normal");
+        doc.setTextColor(100);
         doc.text(
-          `Page ${i} of ${pageCount}`,
-          400,
-          doc.internal.pageSize.height - 20,
+          "Generated: " +
+            new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
+          pgW / 2,
+          LOGO_TOP + LOGO_H + 8,
           { align: "center" },
         );
+        doc.setDrawColor(39, 55, 111);
+        doc.setLineWidth(0.5);
+        doc.line(20, LOGO_TOP + LOGO_H + 14, pgW - 20, LOGO_TOP + LOGO_H + 14);
       }
 
-      doc.save("hourly_machine_report.pdf");
-    } catch (err) {
-      console.error("PDF export failed", err);
-      showError("Failed to generate PDF.");
-    }
-  }
-
-  async function exportPdf() {
-    const rows = table.getData();
-
-    if (!rows || !rows.length) {
-      showError("No data to export.");
-      return;
-    }
-
-    if (typeof window.jspdf === "undefined") {
-      showError("PDF export unavailable.");
-      return;
-    }
-
-    try {
-      clearError();
-
-      const { jsPDF } = window.jspdf;
-
-      const doc = new jsPDF({
-        orientation: "landscape",
-        unit: "pt",
-        format: "a4",
-      });
-
-      const lgbLogoUrl = "/static/assets/images/LGB_Logo.png";
-      const rolonLogoUrl = "/static/assets/images/Rolon Logo.png";
-
-      const addImageToPdf = async (url, x, y, width, height) => {
-        try {
-          const response = await fetch(url);
-          const blob = await response.blob();
-          const base64 = await new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(reader.result);
-            reader.readAsDataURL(blob);
-          });
-          doc.addImage(base64, "PNG", x, y, width, height);
-        } catch (e) {
-          console.warn("Could not add logo to PDF:", url, e);
-        }
-      };
-
-      // Add logos first
-      await addImageToPdf(lgbLogoUrl, 40, 30, 60, 30);
-      await addImageToPdf(rolonLogoUrl, 700, 30, 60, 30);
-
-      doc.setFontSize(16);
-      doc.text("Hourly Machine Report", 380, 50, { align: "center" });
-
-      doc.setFontSize(9);
-      doc.text(
-        "Generated: " +
-          new Date().toLocaleString("en-IN", {
-            timeZone: "Asia/Kolkata",
-          }),
-        40,
-        75,
-      );
-
-      const columns = table.getColumns().map(function (c) {
-        return {
-          title: c.getDefinition().title,
-          dataKey: c.getField(),
-        };
-      });
-
-      const body = rows.map(function (row) {
-        return columns.map(function (col) {
-          return row[col.dataKey] != null ? row[col.dataKey] : "";
-        });
-      });
+      drawHeader();
 
       doc.autoTable({
-        startY: 90,
-        head: [columns.map((c) => c.title)],
-        body: body,
+        startY: LOGO_TOP + LOGO_H + 18,
+        head: [pdfHead],
+        body: pdfBody,
         theme: "grid",
-        styles: {
-          fontSize: 8,
-          cellPadding: 4,
-        },
+        styles: { fontSize: 6.5, cellPadding: 2.5, halign: "center" },
         headStyles: {
           fillColor: [39, 55, 111],
           textColor: 255,
+          fontStyle: "bold",
+          halign: "center",
         },
-        alternateRowStyles: {
-          fillColor: [245, 247, 250],
+        columnStyles: {
+          0: { halign: "left", fontStyle: "bold", cellWidth: 80 },
         },
-        margin: {
-          left: 40,
-          right: 40,
+        alternateRowStyles: { fillColor: [245, 247, 250] },
+        didParseCell: function (data) {
+          if (
+            data.section === "body" &&
+            data.row.index === pdfBody.length - 1
+          ) {
+            data.cell.styles.fontStyle = "bold";
+            data.cell.styles.fillColor = [220, 230, 241];
+          }
         },
+        didDrawPage: function () {
+          // Logos on every page (page 2+)
+          if (doc.internal.getCurrentPageInfo().pageNumber > 1) {
+            drawHeader();
+          }
+          // Footer
+          const pg = doc.internal.getCurrentPageInfo().pageNumber;
+          const tot = doc.internal.getNumberOfPages();
+          doc.setFontSize(7);
+          doc.setTextColor(150);
+          doc.text(
+            "Page " + pg + " of " + tot,
+            pgW / 2,
+            doc.internal.pageSize.getHeight() - 10,
+            { align: "center" },
+          );
+        },
+        margin: { left: 20, right: 20, top: LOGO_TOP + LOGO_H + 18 },
       });
 
       doc.save("hourly_machine_report.pdf");

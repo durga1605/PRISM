@@ -19,6 +19,9 @@
           { orderable: false, targets: [9, 11, 13, -1] },
         ],
         scrollX: true,
+        language: {
+          emptyTable: "No work order entry data available.",
+        },
       });
     }
 
@@ -89,46 +92,72 @@
 
     form.addEventListener("submit", function (event) {
       event.preventDefault();
-      if (!form.checkValidity()) {
-        form.reportValidity();
-        return;
-      }
-
-      const saveButton = form.querySelector('button[type="submit"]');
-      saveButton.disabled = true;
-      showMasterLoading();
-      fetch(masterSaveUrl, {
-        method: "POST",
-        headers: {
-          "X-CSRFToken": getCSRFToken(),
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams(new FormData(form)).toString(),
-      })
-        .then(function (res) {
-          return res.json().then(function (data) {
-            return { ok: res.ok, data: data };
-          });
-        })
-        .then(function (result) {
-          saveButton.disabled = false;
-          if (!result.ok || !result.data.success) {
-            showMasterAlert(false, result.data.error || "Save failed.");
-            return;
-          }
-          form.reset();
-          resetMasterMode(form);
-          if (modal) {
-            modal.hide();
-          }
-          showMasterAlert(true, result.data.message || "Work order saved.");
-        })
-        .catch(function () {
-          saveButton.disabled = false;
-          showMasterAlert(false, "Save failed. Try again.");
-        });
+      handleMasterFormSubmit(event);
     });
   }
+
+  window.handleMasterFormSubmit = function (event) {
+    if (event && event.preventDefault) {
+      event.preventDefault();
+    }
+    const form = document.getElementById("work-order-master-form");
+    if (!form) {
+      return false;
+    }
+    if (!form.checkValidity()) {
+      form.reportValidity();
+      return false;
+    }
+
+    const saveButton = form.querySelector('button[type="submit"]');
+    if (saveButton) {
+      saveButton.disabled = true;
+    }
+    showMasterLoading();
+    fetch(masterSaveUrl, {
+      method: "POST",
+      headers: {
+        "X-CSRFToken": getCSRFToken(),
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams(new FormData(form)).toString(),
+    })
+      .then(function (res) {
+        return res.json().then(function (data) {
+          return { ok: res.ok, data: data };
+        });
+      })
+      .then(function (result) {
+        if (saveButton) {
+          saveButton.disabled = false;
+        }
+        if (!result.ok || !result.data.success) {
+          showMasterAlert(false, result.data.error || "Save failed.");
+          return;
+        }
+        form.reset();
+        resetMasterMode(form);
+        const modalElement = document.getElementById("work-order-master-modal");
+        if (modalElement && window.bootstrap) {
+          bootstrap.Modal.getOrCreateInstance(modalElement).hide();
+        }
+        Swal.fire({
+          icon: "success",
+          title: "Saved",
+          text: result.data.message || "Work order saved.",
+          confirmButtonColor: "#198754",
+        }).then(function () {
+          window.location.reload();
+        });
+      })
+      .catch(function () {
+        if (saveButton) {
+          saveButton.disabled = false;
+        }
+        showMasterAlert(false, "Save failed. Try again.");
+      });
+    return false;
+  };
 
   function resetMasterMode(form) {
     form.reset();
