@@ -768,6 +768,12 @@ document.addEventListener("DOMContentLoaded", function () {
     if ($windowLabel && data.window) {
       $windowLabel.textContent = `${data.window.start} → ${data.window.end}`;
     }
+    if (data.fallback && $windowLabel) {
+      $windowLabel.textContent = `${data.fallback_message || "Showing latest available data"} | ${$windowLabel.textContent}`;
+      $windowLabel.classList.add("fallback-warning");
+    } else if ($windowLabel) {
+      $windowLabel.classList.remove("fallback-warning");
+    }
 
     const chartMap = chartMapFromPayload(data.charts);
     const { startMs, endMs } = windowBounds(data);
@@ -1604,5 +1610,19 @@ document.addEventListener("DOMContentLoaded", function () {
 
   // ─────────────────────────────────────────────────────────────────────────
 
+  function initTheme() {
+    try {
+      const saved = localStorage.getItem("furnace_trend_theme");
+      if (saved === "theme-light" || saved === "theme-dark") {
+        const root = document.querySelector(".trend-dashboard");
+        if (root) root.classList.add(saved);
+        return;
+      }
+    } catch (_) {}
+    const root = document.querySelector(".trend-dashboard");
+    if (root) root.classList.add("theme-dark");
+  }
+
+  initTheme();
   init();
 });

@@ -50,9 +50,10 @@ CONTENT_SECURITY_POLICY = {
         "frame-src": ["'self'"],
         "img-src": ["'self'", "data:"],
         "object-src": ["'none'"],
-        "script-src": ["'self'"],
+        "script-src": ["'self'", "'nonce-{nonce}'"],
         "style-src": [
             "'self'",
+            "'nonce-{nonce}'",
         ],
     }
 }

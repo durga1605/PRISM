@@ -1,11 +1,13 @@
 """Furnace Trend Analysis Dashboard — SQF multi-chart grid for selected furnace."""
 
 import hashlib
+import re
 import time as time_mod
 import traceback
 from collections import defaultdict
 from datetime import datetime, time, timedelta, timezone
 
+from bson import ObjectId
 from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -14,25 +16,29 @@ from django.views.decorators.http import require_GET
 from core.mongo_connection import get_db_connection_machine
 from core.plants import PLANT_NAMES, get_plant_display
 from core.utility.log import log_traceability
-from core.views.furnace.dashboard import (FURNACE_CANONICAL_SUFFIX,
-                                          TREND_DOWNSAMPLE_MAX,
-                                          _bare_tag_suffixes,
-                                          _canonical_tag_name, _doc_chart_ms,
-                                          _downsample_points, _format_dt,
-                                          _furnace_metric_tag_variants,
-                                          _get_sqf_collection,
-                                          _legacy_tag_prefix,
-                                          _machine_display_label,
-                                          _machine_tag_variants,
-                                          _machine_topics,
-                                          _normalize_machine_id,
-                                          _record_from_doc,
-                                          _record_numeric_value,
-                                          _scan_machine_docs,
-                                          _scan_machine_docs_in_range,
-                                          _topic_matches_machine,
-                                          get_plant_code,
-                                          get_plant_sqf_options)
+from core.views.furnace.dashboard import (
+    FURNACE_CANONICAL_SUFFIX,
+    TREND_DOWNSAMPLE_MAX,
+    _bare_tag_suffixes,
+    _canonical_tag_name,
+    _doc_chart_ms,
+    _downsample_points,
+    _format_dt,
+    _furnace_metric_tag_variants,
+    _get_sqf_collection,
+    _legacy_tag_prefix,
+    _machine_display_label,
+    _machine_tag_variants,
+    _machine_topics,
+    _normalize_machine_id,
+    _record_from_doc,
+    _record_numeric_value,
+    _scan_machine_docs,
+    _scan_machine_docs_in_range,
+    _topic_matches_machine,
+    get_plant_code,
+    get_plant_sqf_options,
+)
 from core.views.mainviews import mongo_login_required, resolve_plant_code
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -103,6 +109,42 @@ def _trend_cache_key(plant_code, machine_id, range_start, range_end):
         bucket = None
     raw = f"ftd|v4|{plant_code}|{machine_id}|{range_start}|{bucket}"
     return "ftd_" + hashlib.md5(raw.encode()).hexdigest()
+
+
+def _is_today_window(range_start, range_end):
+    """True when the requested window includes today's IST date."""
+    if not range_start or not range_end:
+        return False
+    now_ist = datetime.now(IST)
+    return range_start.date() <= now_ist.date() <= range_end.date()
+
+
+def _has_any_data_today(collection, machine_id, max_time_ms=3000):
+    """Fast check: does this machine have any telemetry for today (IST)?"""
+    if collection is None or not machine_id:
+        return True
+    match = re.match(r"^SQF(\d+)$", _normalize_machine_id(machine_id))
+    n = int(match.group(1)) if match else 1
+    topics = {
+        f"factory/opcua/SQF{n}",
+        f"factory/opcua/SQF_{n}",
+        f"factory/opcua/SQF-{n:02d}",
+    }
+    now_ist = datetime.now(IST)
+    today_start = datetime.combine(now_ist.date(), time(0, 0, 0), tzinfo=IST)
+    today_end = today_start + timedelta(days=1)
+    query = {"topic": {"$in": list(topics)}}
+    try:
+        oid_start = ObjectId.from_datetime(
+            today_start.astimezone(timezone.utc).replace(tzinfo=None)
+        )
+        oid_end = ObjectId.from_datetime(
+            today_end.astimezone(timezone.utc).replace(tzinfo=None)
+        )
+        query["_id"] = {"$gte": oid_start, "$lt": oid_end}
+        return collection.count_documents(query, maxTimeMS=max_time_ms) > 0
+    except Exception:
+        return True
 
 
 SHIFT_LABELS = {
@@ -819,7 +861,18 @@ def furnace_trend_dashboard_data(request):
             canonical = f"{machine_id}_{alarm}"
             tag_lookup[canonical] = [canonical, alarm]
 
-        if range_start and range_end:
+        # Fast gate: if user asked for today and there is no data for today at all,
+        # skip the expensive window scan and go straight to latest telemetry.
+        skip_today_window_scan = False
+        if range_start and range_end and _is_today_window(range_start, range_end):
+            try:
+                if not _has_any_data_today(sqf_data, machine_id, max_time_ms=3000):
+                    skip_today_window_scan = True
+            except Exception:
+                pass
+
+        fallback = False
+        if range_start and range_end and not skip_today_window_scan:
             trend_docs = _scan_trend_docs_across_window(
                 sqf_data,
                 machine_id,
@@ -827,6 +880,58 @@ def furnace_trend_dashboard_data(request):
                 range_end,
                 plant_code=plant_code,
             )
+            if not trend_docs and _is_today_window(range_start, range_end):
+                try:
+                    latest_docs = _scan_machine_docs(
+                        sqf_data,
+                        machine_id,
+                        limit=400,
+                        max_time_ms=8000,
+                        plant_code=plant_code,
+                    )
+                    if latest_docs:
+                        trend_docs = latest_docs
+                        fallback = True
+                        valid_ms = [
+                            _doc_chart_ms(d)
+                            for d in latest_docs
+                            if _doc_chart_ms(d) is not None
+                        ]
+                        if valid_ms:
+                            range_start = datetime.fromtimestamp(
+                                min(valid_ms) / 1000.0, tz=timezone.utc
+                            ).astimezone(IST)
+                            range_end = datetime.fromtimestamp(
+                                max(valid_ms) / 1000.0, tz=timezone.utc
+                            ).astimezone(IST)
+                except Exception:
+                    pass
+        elif range_start and range_end and skip_today_window_scan:
+            try:
+                latest_docs = _scan_machine_docs(
+                    sqf_data,
+                    machine_id,
+                    limit=400,
+                    max_time_ms=8000,
+                    plant_code=plant_code,
+                )
+                if latest_docs:
+                    trend_docs = latest_docs
+                    fallback = True
+                    valid_ms = [
+                        _doc_chart_ms(d)
+                        for d in latest_docs
+                        if _doc_chart_ms(d) is not None
+                    ]
+                    if valid_ms:
+                        range_start = datetime.fromtimestamp(
+                            min(valid_ms) / 1000.0, tz=timezone.utc
+                        ).astimezone(IST)
+                        range_end = datetime.fromtimestamp(
+                            max(valid_ms) / 1000.0, tz=timezone.utc
+                        ).astimezone(IST)
+            except Exception:
+                pass
         else:
             trend_docs = _scan_machine_docs(
                 sqf_data,
@@ -894,7 +999,12 @@ def furnace_trend_dashboard_data(request):
                 "end_ms": int(range_end.timestamp() * 1000),
             },
             "charts": charts,
+            "fallback": fallback,
         }
+        if fallback:
+            payload["fallback_message"] = (
+                "No data for selected window — showing latest available telemetry."
+            )
         _cache_set_safe(cache_key, payload, cache_ttl)
         return JsonResponse(payload)
 

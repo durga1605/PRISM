@@ -20,13 +20,13 @@ from openpyxl.utils import get_column_letter
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
+from core.utility.shift_utils import get_business_day, get_daily_window
 
 FURNACE_STATUS_RUNNING = "RUNNING"
 FURNACE_STATUS_IDLE = "IDLE"
 FURNACE_STATUS_BREAKDOWN = "BREAKDOWN"
 DATA_STALE_HOURS = 48
 IST = timezone(timedelta(hours=5, minutes=30))
-SHIFT_START_HOUR = 8
 
 _TOPIC_SQF_RE = re.compile(r"factory/opcua/SQF[-_]?(\d+)", re.I)
 _TAG_SQF_RE = re.compile(r"^SQF(\d+)_", re.I)
@@ -53,12 +53,6 @@ def _sqf_probe_filter():
 
 def _get_sqf_collection(db, plant_code=None):
     """
-    Return the Mongo collection that holds SQF telemetry for this plant.
-    Plant 034 uses sqf_data; plant 004 (factory_db) typically uses mqtt_data/opcua_data.
-    The discovery logic must be tolerant of failed regex probes and alternate
-    collection naming, otherwise the dashboard silently ends up empty even when
-    telemetry exists.
-
     Result is cached in Django cache for 30 minutes to avoid repeated probe queries.
     """
     # Fast path: check Django cache first (keyed by db name)
@@ -452,21 +446,32 @@ def _parse_shift_date_param(value):
         return None
 
 
-def _shift_range_from_dates(start_date, end_date):
+def _shift_range_from_dates(start_date, end_date, plant_code=""):
     """
     IST shift window: start_date 08:00 → end_date 08:00.
-    Same start/end = one shift (08:00 that day → 08:00 next day).
+
+    Shift 1 start time comes from PMS_shift_config (per plant) when
+    available; otherwise falls back to 08:00.
     """
     if not start_date or not end_date:
         return None, None
     if start_date > end_date:
         start_date, end_date = end_date, start_date
 
-    range_start = datetime.combine(start_date, time(SHIFT_START_HOUR, 0, 0), tzinfo=IST)
+    shift_start_hour = 8
+    if plant_code:
+        try:
+            shifts = get_active_shifts(plant_code)
+            if shifts:
+                shift_start_hour = time.fromisoformat(shifts[0]["start_time"]).hour
+        except Exception:
+            shift_start_hour = 8
+
+    range_start = datetime.combine(start_date, time(shift_start_hour, 0, 0), tzinfo=IST)
     if start_date == end_date:
         range_end = range_start + timedelta(days=1)
     else:
-        range_end = datetime.combine(end_date, time(SHIFT_START_HOUR, 0, 0), tzinfo=IST)
+        range_end = datetime.combine(end_date, time(shift_start_hour, 0, 0), tzinfo=IST)
 
     now_ist = datetime.now(IST)
     range_end = min(range_end, now_ist)
@@ -476,22 +481,85 @@ def _shift_range_from_dates(start_date, end_date):
 
 
 def _today_shift_range_to_now():
-    """Current IST calendar day from 08:00 through now."""
+    """Fallback only — used when PMS_shift_config is empty."""
     now_ist = datetime.now(IST)
-    range_start = datetime.combine(
-        now_ist.date(), time(SHIFT_START_HOUR, 0, 0), tzinfo=IST
-    )
+    range_start = datetime.combine(now_ist.date(), time(8, 0, 0), tzinfo=IST)
     if now_ist < range_start:
         range_start -= timedelta(days=1)
     return range_start, now_ist
 
 
-def _shift_range_from_request(request):
-    if request.GET.get("today_shift") == "1":
+def _business_day_window_to_now(plant_code):
+    """
+    Active business-day window for the current IST moment.
+
+    Source of truth: PMS_shift_config (per plant). Pulls Shift 1 start time
+    (e.g. 08:00) and returns the full 24h cycle that contains `now`:
+
+        [shift1_start on D-1, shift1_start on D) ∩ (-inf, now]
+
+    so the dashboard always shows from the active Shift 1 start up to "now".
+    Shift 1 / Shift 2 / Shift 3 timings all come from the same config.
+    """
+    now_ist = datetime.now(IST)
+    try:
+        business_day = get_business_day(now_ist, plant_code)
+        start, end, _ = get_daily_window(business_day, plant_code)
+    except Exception:
         return _today_shift_range_to_now()
+    return start, min(end, now_ist)
+
+
+def _full_shift_range_to_now():
+    """Legacy 24h fallback."""
+    now_ist = datetime.now(IST)
+    range_start = datetime.combine(now_ist.date(), time(8, 0, 0), tzinfo=IST)
+    if now_ist < range_start:
+        range_start -= timedelta(days=1)
+    range_end = range_start + timedelta(days=1)
+    return range_start, min(range_end, now_ist)
+
+
+def _shift_range_from_request(request):
+    plant_code = (
+        request.GET.get("plant_code") or request.session.get("plant_code") or ""
+    ).strip()
+    if request.GET.get("today_shift") == "1":
+        return _business_day_window_to_now(plant_code)
     start = _parse_shift_date_param(request.GET.get("start_date"))
     end = _parse_shift_date_param(request.GET.get("end_date"))
-    return _shift_range_from_dates(start, end)
+    return _shift_range_from_dates(start, end, plant_code=plant_code)
+
+
+def _is_today_window(range_start, range_end):
+    """True when the requested window includes today's IST date."""
+    if not range_start or not range_end:
+        return False
+    now_ist = datetime.now(IST)
+    return range_start.date() <= now_ist.date() <= range_end.date()
+
+
+def _has_any_data_today(collection, machine_id, max_time_ms=3000):
+    """Fast check: does this machine have any telemetry for today (IST)?"""
+    if collection is None or not machine_id:
+        return True
+    machine_id = _normalize_machine_id(machine_id)
+    now_ist = datetime.now(IST)
+    today_start = datetime.combine(now_ist.date(), time(0, 0, 0), tzinfo=IST)
+    today_end = today_start + timedelta(days=1)
+    topics = list(_machine_topics(machine_id))
+    query = {"topic": {"$in": topics}} if topics else {}
+    try:
+        oid_start = ObjectId.from_datetime(
+            today_start.astimezone(timezone.utc).replace(tzinfo=None)
+        )
+        oid_end = ObjectId.from_datetime(
+            today_end.astimezone(timezone.utc).replace(tzinfo=None)
+        )
+        query["_id"] = {"$gte": oid_start, "$lt": oid_end}
+        return collection.count_documents(query, maxTimeMS=max_time_ms) > 0
+    except Exception:
+        return True
 
 
 def _time_range_or_clause(range_start, range_end):
@@ -527,9 +595,12 @@ def _doc_in_time_range(doc, range_start, range_end):
 
 def _scan_limit_for_range(range_start, range_end):
     if not range_start or not range_end:
-        return 2500
+        return 1000
     hours = max((range_end - range_start).total_seconds() / 3600.0, 1.0)
-    return min(100000, max(30000, int(hours * 15000)))
+    # High-volume plants (e.g. 034) ingest ~2000 docs/min across all tags.
+    # 24h × ~50k/hr ≈ 1.2M cap is too high; 50k is enough for 400-pt
+    # downsampling per series.
+    return min(50000, max(5000, int(hours * 5000)))
 
 
 def _record_from_doc(doc):
@@ -579,8 +650,7 @@ def _latest_machine_timestamp(
 ):
     """
     Newest timestamp for one SQF machine.
-    Plant 004 often ingests null-value heartbeats; KPI scan skips those but
-    last_update must still reflect the latest message time.
+
     """
     topic_query = _machine_topic_query(machine_id)
     if not topic_query:
@@ -621,9 +691,6 @@ def _latest_machine_timestamp(
         if ts:
             return ts
 
-    # Some plants store topic or timestamp fields in legacy shapes that do
-    # not support the indexed lookup above. Use the same machine resolver as
-    # the data scan, then choose newest parsed timestamp.
     try:
         recent_docs = _scan_machine_docs(
             collection,
@@ -733,13 +800,7 @@ def _with_value_filter(query):
 
 
 def _machine_tag_queries(machine_id):
-    """Mongo name/message.name filters for one SQF machine.
-
-    Real plant telemetry often stores the canonical furnace tags without the
-    machine prefix (for example FURNACE_TEMP_PV, FURNACE_CP_PV, OIL_TEMP_L_PV).
-    Those bare names must still be considered valid when the topic already
-    narrows the documents to the selected machine.
-    """
+    """Mongo name/message.name filters for one SQF machine."""
     machine_id = _normalize_machine_id(machine_id)
     prefix = f"{machine_id}_"
     queries = [
@@ -1078,34 +1139,65 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
             if len(docs) >= limit:
                 break
 
-    def _fetch(query, sort_field):
+    def _fetch(query, sort_field, sort_dir=-1):
         return list(
             collection.find(query, projection)
-            .sort(sort_field, -1)
+            .sort(sort_field, sort_dir)
             .limit(limit)
             .max_time_ms(max_time_ms)
         )
 
-    # 1. _id range + exact topic $in (indexed, fast). Skip regex tag scans
-    #    when topic path already returned data — those regexes were stacking
-    #    25s timeouts and freezing the trend dashboard for a minute+.
+    # 1. _id range alone (no topic filter) — most permissive. Different plants
+    #    use different topic strings; filter by topic in Python afterwards.
+    #    Sort ASC so oldest doc in window comes first; DESC + high-volume
+    #    plants would otherwise return only the latest 25k docs and miss
+    #    the start of the shift.
     try:
+        # Widen the ObjectId window by 12h on each side to absorb clock skew
+        # between the ingestion server and the dashboard's IST interpretation
+        # (different plants store _id with different clock sources).
         oid_start = ObjectId.from_datetime(
-            range_start.astimezone(timezone.utc).replace(tzinfo=None)
+            (range_start - timedelta(hours=12))
+            .astimezone(timezone.utc)
+            .replace(tzinfo=None)
         )
         oid_end = ObjectId.from_datetime(
-            range_end.astimezone(timezone.utc).replace(tzinfo=None)
+            (range_end + timedelta(hours=12))
+            .astimezone(timezone.utc)
+            .replace(tzinfo=None)
         )
         id_bounds = {"_id": {"$gte": oid_start, "$lt": oid_end}}
-        topics = list(_machine_topics(machine_id))
 
-        if topics:
+        # Same _id range, no topic filter — Python will filter by topic.
+        # Sort ASC by _id so we cover the full window, not just the latest.
+        _extend(
+            _fetch(
+                {
+                    "$and": [
+                        id_bounds,
+                        _value_present_clause(),
+                    ]
+                },
+                "_id",
+                1,
+            )
+        )
+    except Exception:
+        log_traceability(
+            level=0,
+            message=f"Error in topic+_id range query: {traceback.format_exc()}",
+            plant_code=plant_code,
+        )
+
+    # 2. Legacy fallback: one tag prefix query only (when topic path empty).
+    if not docs:
+        for tag_query in _machine_tag_queries(machine_id)[:1]:
             try:
                 _extend(
                     _fetch(
                         {
                             "$and": [
-                                {"topic": {"$in": topics}},
+                                tag_query,
                                 id_bounds,
                                 _value_present_clause(),
                             ]
@@ -1113,166 +1205,83 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
                         "_id",
                     )
                 )
+                if docs:
+                    break
             except Exception:
                 log_traceability(
                     level=0,
-                    message=f"Error in topic+_id range query: {traceback.format_exc()}",
+                    message=f"Error in tag-prefix range query: {traceback.format_exc()}",
                     plant_code=plant_code,
                 )
 
-        # Tag regex fallback only when topic path empty (legacy / no topic).
-        if not docs:
-            for tag_query in _machine_tag_queries(machine_id):
-                try:
-                    _extend(
-                        _fetch(
-                            {
-                                "$and": [
-                                    tag_query,
-                                    id_bounds,
-                                    _value_present_clause(),
-                                ]
-                            },
-                            "_id",
-                        )
-                    )
-                    if docs:
-                        break
-                except Exception:
-                    log_traceability(
-                        level=0,
-                        message=f"Error discovering SQF machines from id range queries: {traceback.format_exc()}",
-                        plant_code=plant_code,
-                    )
-    except Exception:
-        log_traceability(
-            level=0,
-            message=f"Error discovering SQF machines from id range queries: {traceback.format_exc()}",
-            plant_code=plant_code,
-        )
-
-    _id_earliest_ms = None
-    if docs:
+    # 3. Always run timestamp range query (independent of _id clock skew and
+    #    topic spelling). Sort ASC by _id so oldest doc in window comes
+    #    first; cap at limit. Without an index hint this is still cheap for
+    #    the 24h shift window and ensures we cover the whole window, not
+    #    just the most-recent 25k docs. This is the most reliable path
+    #    because it queries the actual timestamp fields, not _id.
+    if collection is not None:
         try:
-            earliest_doc = min(docs, key=lambda d: _doc_chart_ms(d) or float("inf"))
-            _id_earliest_ms = _doc_chart_ms(earliest_doc)
-        except ValueError:
-            _id_earliest_ms = None
-
-    _run_ts_scan = not docs or (
-        _id_earliest_ms is not None
-        and range_start is not None
-        and _id_earliest_ms > int(range_start.timestamp() * 1000) + 5 * 60 * 1000
-    )
-    if _run_ts_scan:
-        try:
-            ts_range = _time_range_or_clause(range_start, range_end)
+            ts_clauses = []
+            for field in (
+                "message.timestamp_ist",
+                "message.timestamp",
+                "timestamp_ist",
+                "timestamp",
+            ):
+                ts_clauses.append({field: {"$gte": range_start, "$lt": range_end}})
+            ts_or = {"$or": ts_clauses}
             topics = list(_machine_topics(machine_id))
-            ts_queries = []
+            base_clauses = [ts_or, _value_present_clause()]
             if topics:
-                ts_queries.append(
-                    {
-                        "$and": [
-                            {"topic": {"$in": topics}},
-                            ts_range,
-                            _value_present_clause(),
-                        ]
-                    }
-                )
-            # One prefix regex only — avoid stacking 4× slow sorts.
-            for tag_query in _machine_tag_queries(machine_id)[:1]:
-                ts_queries.append(
-                    {"$and": [tag_query, ts_range, _value_present_clause()]}
-                )
-            for query in ts_queries:
-                try:
-                    _extend(_fetch(query, "_id"))
-                    if docs:
-                        break
-                except Exception:
-                    log_traceability(
-                        level=0,
-                        message=f"Error in timestamp-range query: {traceback.format_exc()}",
-                        plant_code=plant_code,
-                    )
-        except Exception:
-            log_traceability(
-                level=0,
-                message=f"Error building timestamp-range queries: {traceback.format_exc()}",
-                plant_code=plant_code,
+                base_clauses.append({"topic": {"$in": topics}})
+            ts_query = {"$and": base_clauses}
+            ts_docs = list(
+                collection.find(ts_query, projection)
+                .sort("_id", 1)
+                .limit(limit)
+                .max_time_ms(min(max_time_ms, 15000))
             )
-
-    if not docs or (
-        _id_earliest_ms is not None
-        and range_start is not None
-        and _id_earliest_ms > int(range_start.timestamp() * 1000) + 5 * 60 * 1000
-    ):
-        try:
-            wide_docs = _scan_recent_docs(
-                collection,
-                limit=min(max(limit * 5, 5000), 20000),
-                max_time_ms=max_time_ms,
-            )
-            for doc in wide_docs:
-                oid = doc.get("_id")
-                if oid in seen_ids or not _doc_in_time_range(
-                    doc, range_start, range_end
-                ):
+            for d in ts_docs:
+                if not _doc_in_time_range(d, range_start, range_end):
+                    continue
+                oid = d.get("_id")
+                if oid in seen_ids:
                     continue
                 seen_ids.add(oid)
-                docs.append(doc)
+                docs.append(d)
+                if len(docs) >= limit:
+                    break
         except Exception:
             log_traceability(
                 level=0,
-                message=f"Error scanning wide telemetry range: {traceback.format_exc()}",
+                message=f"Error in timestamp-range fallback: {traceback.format_exc()}",
                 plant_code=plant_code,
             )
 
-    # 3. Last-resort recent scan — only when both Mongo paths empty.
-    if not docs:
-        try:
-            recent_limit = min(limit, 2500)
-            for doc in _scan_machine_docs(
-                collection,
-                machine_id,
-                limit=recent_limit,
-                max_time_ms=min(max_time_ms, 8000),
-                plant_code=plant_code,
-            ):
-                if _doc_in_time_range(doc, range_start, range_end):
-                    oid = doc.get("_id")
-                    if oid not in seen_ids:
-                        seen_ids.add(oid)
-                        docs.append(doc)
-                        if len(docs) >= limit:
-                            break
-        except Exception:
-            log_traceability(
-                level=0,
-                message=f"Error discovering SQF machines from recent docs: {traceback.format_exc()}",
-                plant_code=plant_code,
-            )
-
-    # 4. Final safety net: when the collection is valid but every regex/time-range
-    #    probe fails, scan the most recent telemetry for the plant and filter in Python.
-    #    Capped at 5000 to avoid multi-second scans.
+    # 4. Last-resort: large recent scan filtered in Python (no usable
+    #    time index). Larger cap (25k) so the chart still covers the
+    #    full 24h shift, not just the last few minutes.
     if not docs and collection is not None:
         try:
             for doc in _scan_recent_docs(
-                collection, limit=min(limit, 5000), max_time_ms=max_time_ms
+                collection,
+                limit=min(limit, 25000),
+                max_time_ms=min(max_time_ms, 8000),
             ):
                 if not _doc_in_time_range(doc, range_start, range_end):
                     continue
                 oid = doc.get("_id")
-                if oid not in seen_ids:
-                    seen_ids.add(oid)
-                    docs.append(doc)
-                    if len(docs) >= limit:
-                        break
+                if oid in seen_ids:
+                    continue
+                seen_ids.add(oid)
+                docs.append(doc)
+                if len(docs) >= limit:
+                    break
         except Exception:
             log_traceability(
                 level=0,
-                message=f"Error in final wide fallback scan: {traceback.format_exc()}",
+                message=f"Error in recent-docs fallback: {traceback.format_exc()}",
                 plant_code=plant_code,
             )
 
@@ -1413,6 +1422,108 @@ def _build_trends_from_scan(  # pylint: disable=too-many-arguments
         if not filtered and len(points) >= limit:
             break
     return sorted(points, key=lambda x: x["x"])
+
+
+def _build_trends_single_pass(  # pylint: disable=too-many-arguments
+    docs,
+    machine_id,
+    topics,
+    series_defs,
+    time_start=None,
+    time_end=None,
+    max_points=None,
+):
+    """Build all trend series in one pass over docs.
+
+    Each entry in series_defs is (key, tag_variants). Returns dict keyed by
+    `key` with list of {"x": ms, "y": float} points, downsampled to
+    `max_points` per series.
+    """
+    if not docs or not series_defs:
+        return {key: [] for key, _ in series_defs}
+
+    if max_points is None:
+        max_points = TREND_DOWNSAMPLE_MAX
+
+    machine_id = _normalize_machine_id(machine_id) if machine_id else None
+    topic_set = set(topics) if topics else None
+
+    # key -> (set of accepted tag variants, bucket list of (ts, val))
+    buckets = {key: (set(tags or []), []) for key, tags in series_defs}
+    all_tag_set = set()
+    for tag_set, _ in buckets.values():
+        all_tag_set |= tag_set
+
+    start_ms = int(time_start.timestamp() * 1000) if time_start else None
+    end_ms = int(time_end.timestamp() * 1000) if time_end else None
+    filtered = start_ms is not None and end_ms is not None
+
+    bare_suffixes = _bare_tag_suffixes(all_tag_set, machine_id) if machine_id else set()
+    legacy_prefix = _legacy_tag_prefix(machine_id) if machine_id else None
+    machine_prefix = f"{machine_id}_" if machine_id else ""
+
+    for doc in docs:
+        doc_topic = doc.get("topic")
+        if (
+            doc_topic
+            and topic_set
+            and not _topic_matches_machine(doc_topic, machine_id, topic_set)
+        ):
+            continue
+
+        record = _record_from_doc(doc)
+        if not record:
+            continue
+
+        tag = record.get("name") or ""
+        if not tag:
+            continue
+
+        # Resolve to canonical and check if it matches any series.
+        matched_key = None
+        for key, (tag_set, _) in buckets.items():
+            if tag in tag_set:
+                matched_key = key
+                break
+        if matched_key is None and machine_id:
+            canonical = _canonical_tag_name(tag, machine_id, all_tag_set, bare_suffixes)
+            if not canonical:
+                continue
+            # Drop bare names that don't belong to this machine when no topic.
+            if (
+                not doc_topic
+                and tag in bare_suffixes
+                and not tag.startswith(machine_prefix)
+                and not (legacy_prefix and str(tag).startswith(legacy_prefix))
+            ):
+                continue
+            for key, (tag_set, _) in buckets.items():
+                if canonical in tag_set or tag in tag_set:
+                    matched_key = key
+                    break
+        if matched_key is None:
+            continue
+
+        ts = _doc_chart_ms(doc)
+        val = _record_numeric_value(record)
+        if ts is None or val is None:
+            continue
+        if filtered and (ts < start_ms or ts >= end_ms):
+            continue
+
+        buckets[matched_key][1].append((ts, val))
+
+    out = {}
+    for key, (_, points) in buckets.items():
+        points.sort(key=lambda p: p[0])
+        if max_points and len(points) > max_points:
+            step = max(1, len(points) // max_points)
+            sampled = points[::step]
+            if sampled[-1] != points[-1]:
+                sampled.append(points[-1])
+            points = sampled
+        out[key] = [{"x": ts, "y": val} for ts, val in points]
+    return out
 
 
 TREND_LIVE_LIMIT = 80
@@ -1603,14 +1714,22 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
             canonical_tags.extend([canonical, a_tag])
 
         shift_start, shift_end = _shift_range_from_request(request)
+        is_today_window = _is_today_window(shift_start, shift_end)
+        # Range scan is required for the full 8AM→8AM trend window. Do not
+        # skip it based on the today-data probe — that probe can return False
+        # when _id vs timestamp ranges are off by an hour, leaving only the
+        # ~200 latest docs and cutting the chart to the last few minutes.
+        skip_range_scan = False
         # KPI scan: only need ~200 recent docs to get latest tag values.
         # Trend scan: needs the full shift window but is separate.
         recent_docs = _scan_machine_docs(
-            sqf_data, machine_id, limit=200, max_time_ms=5000
+            sqf_data, machine_id, limit=200, max_time_ms=3000
         )
         trend_docs = recent_docs
         kpi_docs = recent_docs
-        if shift_start and shift_end:
+        range_docs = []
+        had_range_docs = False
+        if shift_start and shift_end and not skip_range_scan:
             scan_limit = _scan_limit_for_range(shift_start, shift_end)
             range_docs = _scan_machine_docs_in_range(
                 sqf_data,
@@ -1618,18 +1737,47 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 shift_start,
                 shift_end,
                 limit=scan_limit,
-                max_time_ms=20000,
+                max_time_ms=8000 if is_today_window else 15000,
             )
-            trend_docs = range_docs or recent_docs
-            # KPIs come from latest values — use recent_docs (already fetched, fast)
-            # unless we have no recent docs at all.
-            kpi_docs = recent_docs if recent_docs else trend_docs
+        had_range_docs = bool(range_docs)
+        if not range_docs and is_today_window:
+            # Range scan returned no docs. Fall back to a *large* recent scan
+            # (matching the 24h window) and filter to the shift window so the
+            # trend chart always shows data from shift1_start onwards — not
+            # just the last few minutes from the small KPI scan.
+            try:
+                big_recent = _scan_machine_docs(
+                    sqf_data,
+                    machine_id,
+                    limit=min(scan_limit, 25000),
+                    max_time_ms=8000,
+                )
+                range_docs = [
+                    d
+                    for d in big_recent
+                    if _doc_in_time_range(d, shift_start, shift_end)
+                ]
+            except Exception:
+                range_docs = [
+                    d
+                    for d in recent_docs
+                    if _doc_in_time_range(d, shift_start, shift_end)
+                ]
+        trend_docs = range_docs or recent_docs
+        kpi_docs = recent_docs if recent_docs else trend_docs
+
         records = _extract_latest_from_scan(
             kpi_docs,
             canonical_tags,
             machine_id=machine_id,
             topics=machine_topics,
         )
+
+        use_recent_fallback = False
+        if is_today_window and shift_start and shift_end and not had_range_docs:
+            use_recent_fallback = True
+            # Keep the original 08:00→08:00 window so the x-axis shows the
+            # full shift; only the trend series will be sparse.
 
         metrics, matched_metrics = resolve_furnace_tags(records, machine_id)
         latest_values = _metrics_to_canonical_kpis(metrics, machine_id)
@@ -1682,8 +1830,8 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 for doc in _scan_machine_docs(
                     sqf_data,
                     machine_id,
-                    limit=500,
-                    max_time_ms=8000,
+                    limit=200,
+                    max_time_ms=2500,
                     plant_code=plant_code,
                 ):
                     record = _record_from_doc(doc) or {}
@@ -1812,39 +1960,49 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
 
         rpm_tags = tag_lookup.get(f"{machine_id}_Furnace_RPM", [])
 
-        trends = {
-            "temp": get_trend_data(trend_variants("temp_pv", "FURNACE_TEMP_PV")),
-            "temp_sp": get_trend_data(trend_variants("temp_sp", "FURNACE_TEMP_SP")),
-            "cp": get_trend_data(trend_variants("cp_pv", "FURNACE_CP_PV")),
-            "cp_sp": get_trend_data(trend_variants("cp_sp", "FURNACE_CP_SP")),
-            "oil": [
-                {
-                    "tag": matched_metrics.get("oil_temp_l_pv")
-                    or matched_metrics.get("oil_temp_pv")
-                    or f"{machine_id}_OIL_TEMP_L_PV",
-                    "data": get_trend_data(
-                        trend_variants(
-                            ["oil_temp_l_pv", "oil_temp_pv"], "OIL_TEMP_L_PV"
-                        )
-                    ),
-                },
-                {
-                    "tag": matched_metrics.get("oil_temp_r_pv")
-                    or f"{machine_id}_OIL_TEMP_R_PV",
-                    "data": get_trend_data(
-                        trend_variants("oil_temp_r_pv", "OIL_TEMP_R_PV")
-                    ),
-                },
-                {
-                    "tag": matched_metrics.get("oil_temp_sp")
-                    or f"{machine_id}_OIL_TEMP_SP",
-                    "data": get_trend_data(
-                        trend_variants("oil_temp_sp", "OIL_TEMP_SP")
-                    ),
-                },
+        # Build all trend series in a single pass over trend_docs (instead of
+        # 7 × N iterations + per-series sorts). The 10s scan was previously
+        # dominated by these repeated scans.
+        trends = _build_trends_single_pass(
+            trend_docs,
+            machine_id=machine_id,
+            topics=machine_topics,
+            series_defs=[
+                ("temp", trend_variants("temp_pv", "FURNACE_TEMP_PV")),
+                ("temp_sp", trend_variants("temp_sp", "FURNACE_TEMP_SP")),
+                ("cp", trend_variants("cp_pv", "FURNACE_CP_PV")),
+                ("cp_sp", trend_variants("cp_sp", "FURNACE_CP_SP")),
+                (
+                    "oil_l",
+                    trend_variants(["oil_temp_l_pv", "oil_temp_pv"], "OIL_TEMP_L_PV"),
+                ),
+                ("oil_r", trend_variants("oil_temp_r_pv", "OIL_TEMP_R_PV")),
+                ("oil_sp", trend_variants("oil_temp_sp", "OIL_TEMP_SP")),
+                ("rpm", rpm_tags),
             ],
-            "rpm": get_trend_data(rpm_tags),
-        }
+            time_start=shift_start,
+            time_end=shift_end,
+            max_points=(
+                TREND_DOWNSAMPLE_MAX
+                if not (shift_start and shift_end)
+                else TREND_DOWNSAMPLE_MAX
+            ),
+        )
+
+        oil_l_tag = (
+            matched_metrics.get("oil_temp_l_pv")
+            or matched_metrics.get("oil_temp_pv")
+            or f"{machine_id}_OIL_TEMP_L_PV"
+        )
+        oil_r_tag = (
+            matched_metrics.get("oil_temp_r_pv") or f"{machine_id}_OIL_TEMP_R_PV"
+        )
+        oil_sp_tag = matched_metrics.get("oil_temp_sp") or f"{machine_id}_OIL_TEMP_SP"
+        trends["oil"] = [
+            {"tag": oil_l_tag, "data": trends.pop("oil_l", [])},
+            {"tag": oil_r_tag, "data": trends.pop("oil_r", [])},
+            {"tag": oil_sp_tag, "data": trends.pop("oil_sp", [])},
+        ]
         if not (shift_start and shift_end):
             trends = _downsample_trends(trends)
 
@@ -1892,7 +2050,12 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
             "last_update": _format_dt(latest_doc_dt),
             "server": server_name,
             "agitator_details": agitator_details,
+            "fallback": use_recent_fallback,
         }
+        if use_recent_fallback:
+            response_payload["fallback_message"] = (
+                "No data for selected window — showing latest available telemetry."
+            )
 
         if shift_start and shift_end:
             response_payload["date_filter"] = {
@@ -1902,6 +2065,13 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 "window_end": _format_dt(shift_end),
                 "window_start_ms": int(shift_start.timestamp() * 1000),
                 "window_end_ms": int(shift_end.timestamp() * 1000),
+            }
+            # Legacy single-report payload key.
+            response_payload["window"] = {
+                "start": _format_dt(shift_start),
+                "end": _format_dt(shift_end),
+                "start_ms": int(shift_start.timestamp() * 1000),
+                "end_ms": int(shift_end.timestamp() * 1000),
             }
 
         if debug_mode:
@@ -1916,7 +2086,19 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 "records_found": len(records),
                 "recent_doc_count": len(recent_docs),
                 "trend_doc_count": len(trend_docs),
+                "trend_first_ts": (
+                    _format_dt(_timestamp_from_doc(trend_docs[0]))
+                    if trend_docs
+                    else None
+                ),
+                "trend_last_ts": (
+                    _format_dt(_timestamp_from_doc(trend_docs[-1]))
+                    if trend_docs
+                    else None
+                ),
                 "kpi_doc_count": len(kpi_docs),
+                "shift_start": _format_dt(shift_start),
+                "shift_end": _format_dt(shift_end),
                 "matched_tags": matched_tags,
                 "non_zero_kpis": non_zero,
                 "latest_doc_dt": _format_dt(latest_doc_dt),
@@ -2224,16 +2406,7 @@ def _ist(dt):
 
 
 def _as_ist_wall(dt):
-    """Reinterpret a datetime's wall-clock as IST without shifting the instant.
-
-    The project Mongo client is ``tz_aware=True`` (tzinfo=UTC), so a
-    ``heat_treatment`` start/end stored as a naive IST wall-clock comes back
-    labelled UTC. Telemetry documents record their ``timestamp_ist`` as real
-    IST. The working modal chart keeps the two aligned by treating the charge
-    wall-clock as IST (``datetime.combine(date, time, tzinfo=IST)`` in JS).
-    Reinterpret the same way here so the Excel telemetry window matches the
-    telemetry IST timestamps instead of being offset by the IST/UTC gap.
-    """
+    """Reinterpret a datetime's wall-clock as IST without shifting the instant."""
     if dt is None:
         return None
     return dt.replace(tzinfo=IST)
@@ -2255,14 +2428,7 @@ def _build_2min_timeline(start_dt, end_dt):
 
 
 def _carry_forward_points(series, timeline):
-    """Last value at or before each timeline instant (step / carry-forward).
-
-    ``series`` is a list of ``(timestamp, value)`` pairs sorted ascending;
-    ``timeline`` is a list of ascending instants. The latest value seen at or
-    before a bucket is carried forward to every subsequent bucket until a newer
-    sample arrives. This is the same "last known value" interpretation the trend
-    charts use, applied onto the 2-minute grid.
-    """
+    """Last value at or before each timeline instant (step / carry-forward)."""
     out = []
     idx = 0
     latest = None
@@ -2635,9 +2801,32 @@ def furnace_charge_data(request):
         if start_dt and end_dt:
             query["start_time"] = {"$gte": start_dt, "$lt": end_dt}
 
+        now_ist = datetime.now(IST)
+        is_today_range = (
+            start_dt is not None
+            and end_dt is not None
+            and start_dt.date() <= now_ist.date() <= (end_dt - timedelta(days=1)).date()
+        )
+
+        skip_today_query = False
+        if is_today_range:
+            try:
+                existence_query = {}
+                if machine_filter != "ALL":
+                    existence_query["scanned_machine"] = machine_filter
+                today_start = datetime.combine(
+                    now_ist.date(), time(0, 0, 0), tzinfo=IST
+                )
+                today_end = today_start + timedelta(days=1)
+                existence_query["start_time"] = {"$gte": today_start, "$lt": today_end}
+                if not collection.count_documents(existence_query, maxTimeMS=3000):
+                    skip_today_query = True
+            except Exception:
+                pass
+
         docs = list(
             collection.find(
-                query,
+                {} if skip_today_query else query,
                 {
                     "_id": 0,
                     "chargeno": 1,
@@ -2650,8 +2839,30 @@ def furnace_charge_data(request):
             )
             .sort("start_time", -1)
             .limit(80)
-            .max_time_ms(45000)
+            .max_time_ms(15000 if is_today_range else 45000)
         )
+
+        fallback = False
+        if skip_today_query and docs:
+            fallback = True
+        elif not docs and is_today_range and not skip_today_query:
+            docs = list(
+                collection.find(
+                    {},
+                    {
+                        "_id": 0,
+                        "chargeno": 1,
+                        "scanned_machine": 1,
+                        "start_time": 1,
+                        "end_time": 1,
+                        "work_orders": 1,
+                    },
+                )
+                .sort("start_time", -1)
+                .limit(80)
+                .max_time_ms(15000)
+            )
+            fallback = bool(docs)
 
         rows = []
         red_count = 0
@@ -2709,6 +2920,7 @@ def furnace_charge_data(request):
             "skipped_invalid": max(len(docs) - len(rows), 0),
             "failed": failed,
             "opc_collection": opc_collection.name if opc_collection is not None else "",
+            "fallback": fallback,
         }
 
         response_data = {
@@ -2725,7 +2937,12 @@ def furnace_charge_data(request):
             },
             "meta": meta,
             "rows": rows,
+            "fallback": fallback,
         }
+        if fallback:
+            response_data["fallback_message"] = (
+                "No data for selected window — showing latest available charges."
+            )
         # Cache for 5 minutes — charge classification is expensive (80 × DB queries)
         try:
             cache.set(_cache_key, response_data, timeout=300)
@@ -2789,9 +3006,6 @@ def get_plant_sqf_labels(plant_code, max_time_ms=8000):
 def _machine_presence_query(machine_id):
     """
     Strict per-machine filter for utilization-style presence scans.
-
-    Uses exact OPC topic paths plus tag-prefix filters only (no loose topic
-    regex) so SQF-02 and SQF-03 cannot pull the same telemetry stream.
     """
     machine_id = _normalize_machine_id(machine_id)
     clauses = []

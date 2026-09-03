@@ -10,20 +10,6 @@
 <div id="furnace-trend-meta" data-api-url="{% url 'furnace_trend_dashboard_data' %}" data-charge-nos-url="{% url 'furnace_trend_charge_nos' %}" data-plant-code="{{ default_plant_code }}" data-default-machine="{{ default_machine }}" data-default-date="{{ default_date }}" data-default-time-from="{{ default_time_from }}" data-default-time-to="{{ default_time_to }}"></div>
 
 <div class="trend-dashboard">
-    <script>
-      (function() {
-        try {
-          var t = localStorage.getItem("furnace_trend_theme");
-          if (t === "theme-light" || t === "theme-dark") {
-            document.querySelector(".trend-dashboard")?.classList.add(t);
-          } else {
-            document.querySelector(".trend-dashboard")?.classList.add("theme-dark");
-          }
-        } catch (_) {
-          document.querySelector(".trend-dashboard")?.classList.add("theme-dark");
-        }
-      })();
-    </script>
     <header class="trend-header">
         <h1 class="trend-title">Heat Treatment Furnace Dashboard</h1>
 

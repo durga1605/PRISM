@@ -186,7 +186,11 @@ document.addEventListener("DOMContentLoaded", () => {
       greenCount.textContent = summary.green ?? 0;
       redPercent.textContent = `${summary.red_pct ?? 0}%`;
       const dateRange = `${startVal} → ${endVal}`;
-      ruleNote.textContent = `(done) ${dateRange} machine=${machineFilter.value} status=${statusFilter.value} processed=${meta.processed ?? 0} written=${meta.written ?? 0} skipped invalid=${meta.skipped_invalid ?? 0} failed=${meta.failed ?? 0} source=${meta.opc_collection || "-"}`;
+      let note = `(done) ${dateRange} machine=${machineFilter.value} status=${statusFilter.value} processed=${meta.processed ?? 0} written=${meta.written ?? 0} skipped invalid=${meta.skipped_invalid ?? 0} failed=${meta.failed ?? 0} source=${meta.opc_collection || "-"}`;
+      if (data.fallback) {
+        note = `${data.fallback_message || "Showing latest available charges"} | ${note}`;
+      }
+      ruleNote.textContent = note;
       analysisRows.innerHTML = rows.map(rowHtml).join("");
     } catch (error) {
       const msg =

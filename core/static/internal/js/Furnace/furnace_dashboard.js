@@ -1,5 +1,5 @@
 document.addEventListener("DOMContentLoaded", function () {
-  const REFRESH_INTERVAL = 10000;
+  const REFRESH_INTERVAL = 15000;
   const meta = document.getElementById("furnace-dashboard-meta");
   const API_URL = meta ? meta.dataset.apiUrl : "/furnace-dashboard/api/data/";
   const PLANT_CODE = meta ? meta.dataset.plantCode : "";
@@ -436,6 +436,13 @@ document.addEventListener("DOMContentLoaded", function () {
       }
       updateGaugeCharts(data);
       updateTrendChartsAll(data);
+      if (data.fallback) {
+        const el = document.getElementById("shift_window_label");
+        if (el) {
+          el.textContent = `${data.fallback_message || "Showing latest available data"} | ${el.textContent}`;
+          el.classList.add("fallback-warning");
+        }
+      }
       endFetchUi(uiSeq);
     });
   }
@@ -708,6 +715,24 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   function getTodayShiftBoundsMs() {
+    // Prefer window_start_ms / window_end_ms from the server's response so
+    // the modal uses the same dynamic shift window sourced from
+    // PMS_shift_config (no hardcoded 08:00 anywhere).
+    if (lastDashboardPayload?.date_filter?.window_start_ms) {
+      const f = lastDashboardPayload.date_filter;
+      return {
+        startMs: Number(f.window_start_ms),
+        endMs: Math.min(Number(f.window_end_ms) || Date.now(), Date.now()),
+      };
+    }
+    if (lastSingleReportMeta?.window?.start_ms) {
+      const w = lastSingleReportMeta.window;
+      return {
+        startMs: Number(w.start_ms),
+        endMs: Math.min(Number(w.end_ms) || Date.now(), Date.now()),
+      };
+    }
+    // Fallback: 08:00 → 08:00 next day (clamped to now) in IST.
     const istNow = new Date(
       new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }),
     );
@@ -716,7 +741,12 @@ document.addEventListener("DOMContentLoaded", function () {
     if (istNow < start) {
       start.setDate(start.getDate() - 1);
     }
-    return { startMs: start.getTime(), endMs: Date.now() };
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    return {
+      startMs: start.getTime(),
+      endMs: Math.min(end.getTime(), Date.now()),
+    };
   }
 
   function filterTrendsToTodayShift(trends) {
@@ -1330,8 +1360,7 @@ document.addEventListener("DOMContentLoaded", function () {
     addSeries("RPM", trends.rpm, "#f472b6", "Solid", 3);
 
     if (!seriesData.length) {
-      container.innerHTML =
-        '<p class="chart-empty" style="padding:3rem;text-align:center;">No data available</p>';
+      container.innerHTML = '<p class="chart-empty">No data available</p>';
       return;
     }
 
@@ -1409,7 +1438,7 @@ document.addEventListener("DOMContentLoaded", function () {
       title: { text: null },
       credits: { enabled: false },
       exporting: { enabled: false },
-      accessibility: { enabled: true },
+      accessibility: { enabled: false },
       time: { timezoneOffset: -330 },
       legend: {
         enabled: true,
@@ -1468,12 +1497,12 @@ document.addEventListener("DOMContentLoaded", function () {
     seriesData.forEach((s) => {
       const td = seriesRow.insertCell();
       td.className = "srlt-series-cell";
-      td.dataset.color = s.color;
-      td.style.setProperty("--series-color", s.color);
+      // CSS custom property driven by the class — avoids inline style="..."
+      // which is blocked by the page CSP.
+      td.style.setProperty("--srlt-color", s.color);
 
       const swatch = document.createElement("span");
       swatch.className = `srlt-swatch${s.dashStyle === "Dash" ? " srlt-swatch--dash" : ""}`;
-      swatch.dataset.color = s.color;
 
       const label = document.createElement("span");
       label.className = "srlt-label";
@@ -1482,9 +1511,6 @@ document.addEventListener("DOMContentLoaded", function () {
 
       td.appendChild(swatch);
       td.appendChild(label);
-
-      td.style.color = s.color;
-      swatch.style.borderTopColor = s.color;
     });
 
     el.innerHTML = "";
@@ -1532,7 +1558,7 @@ document.addEventListener("DOMContentLoaded", function () {
       const c = document.getElementById("single_report_chart_container");
       if (c)
         c.innerHTML =
-          '<p class="chart-empty" style="padding:3rem;text-align:center;">No data — check filters and try again</p>';
+          '<p class="chart-empty">No data — check filters and try again</p>';
     }
   }
 
@@ -1545,7 +1571,7 @@ document.addEventListener("DOMContentLoaded", function () {
       if (btn) {
         btn.removeAttribute("disabled");
         btn.innerHTML =
-          '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px;vertical-align:-1px"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg> Image';
+          '<svg class="srlt-btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg> Image';
       }
     };
 
