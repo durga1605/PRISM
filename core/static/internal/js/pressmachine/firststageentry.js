@@ -10,6 +10,11 @@
     if (window.jQuery && jQuery.fn.DataTable) {
       jQuery("#firststage-table").DataTable({
         pageLength: 10,
+        pagingType: "full_numbers",
+        lengthMenu: [
+          [10, 25, 50, 100, -1],
+          [10, 25, 50, 100, "All"],
+        ],
         order: [
           [approvedSortCol, "asc"],
           [dateCol, "desc"],
@@ -19,8 +24,24 @@
           { orderable: false, targets: [9, 11, 13, -1] },
         ],
         scrollX: true,
+        dom: '<"row"<"col-md-6"l><"col-md-6"f>>rt<"row"<"col-md-6"i><"col-md-6"p>>',
         language: {
           emptyTable: "No work order entry data available.",
+          lengthMenu: "Show _MENU_ entries",
+          info: "Showing _START_ to _END_ of _TOTAL_ entries",
+
+          paginate: {
+            first: "First",
+            previous: "Prev",
+            next: "Next",
+            last: "Last",
+          },
+        },
+        drawCallback: function () {
+          stylePager(this.api());
+        },
+        initComplete: function () {
+          stylePager(this.api());
         },
       });
     }
@@ -348,6 +369,97 @@
       return jQuery("#firststage-table").DataTable();
     }
     return null;
+  }
+
+  function stylePager(api) {
+    const pager = document.querySelector(
+      "#firststage-table_wrapper .dataTables_paginate",
+    );
+
+    if (!pager) {
+      return;
+    }
+
+    const info = api.page.info();
+
+    pager.classList.add("fs-pager");
+
+    /*
+     * Remove DataTables page numbers and ellipsis.
+     * Keep only:
+     * First | Prev | Next | Last
+     */
+    const unwantedButtons = pager.querySelectorAll(
+      ".paginate_button.current, " +
+        ".paginate_button:not(.first):not(.previous):not(.next):not(.last), " +
+        ".ellipsis",
+    );
+
+    unwantedButtons.forEach(function (btn) {
+      btn.remove();
+    });
+
+    /*
+     * Style First / Prev / Next / Last
+     */
+    const firstButton = pager.querySelector(".paginate_button.first");
+    const previousButton = pager.querySelector(".paginate_button.previous");
+    const nextButton = pager.querySelector(".paginate_button.next");
+    const lastButton = pager.querySelector(".paginate_button.last");
+
+    [firstButton, previousButton, nextButton, lastButton].forEach(
+      function (btn) {
+        if (!btn) {
+          return;
+        }
+
+        btn.classList.add("fs-page-btn");
+
+        if (btn.classList.contains("disabled")) {
+          btn.classList.add("fs-page-btn--disabled");
+          btn.classList.remove("fs-page-btn--nav");
+        } else {
+          btn.classList.add("fs-page-btn--nav");
+          btn.classList.remove("fs-page-btn--disabled");
+        }
+      },
+    );
+
+    /*
+     * Remove previously created current page button
+     */
+    const existingCurrent = pager.querySelector(".fs-page-current");
+
+    if (existingCurrent) {
+      existingCurrent.remove();
+    }
+
+    /*
+     * If only one page exists, stop here
+     */
+    if (info.pages <= 1) {
+      return;
+    }
+
+    /*
+     * Create current page button
+     */
+    const currentPage = document.createElement("button");
+
+    currentPage.type = "button";
+    currentPage.className = "fs-page-btn fs-page-btn--active fs-page-current";
+
+    currentPage.textContent = String(info.page + 1);
+    currentPage.disabled = true;
+
+    /*
+     * Insert current page between Prev and Next
+     */
+    if (nextButton) {
+      pager.insertBefore(currentPage, nextButton);
+    } else {
+      pager.appendChild(currentPage);
+    }
   }
 
   function moveApprovedRow(row) {

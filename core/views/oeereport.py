@@ -387,7 +387,7 @@ def _build_detailed_part_count_data(
                     total = 0
                 target = daily_targets.get((date, _plan_machine_key(machine)), 0) or 0
                 actual = total
-                variance = actual - target
+                variance = target - actual
                 remarks = ""
                 if total == 0 and cnc1 == 0 and cnc2 == 0:
                     remarks = "No Production"
@@ -448,6 +448,19 @@ def oeereport(request):
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
+
+    selected_customer = (request.session.get("selected_customer_name") or "").strip()
+    if not selected_customer:
+        messages.info(request, "Please select a customer first.")
+        return redirect("customer_select")
+    selected_project = (request.session.get("selected_project") or "").strip()
+    if not selected_project:
+        messages.info(request, "Please select a project first.")
+        return redirect("project_select")
+    if selected_project.upper() != selected_customer.upper():
+        # Project no longer matches the active customer → force re-pick.
+        messages.info(request, "Customer changed. Please pick a project again.")
+        return redirect("project_select")
 
     db = get_db_connection_machine(plant_code)
 
@@ -540,7 +553,7 @@ def oeereport(request):
                     )
                 else:
                     results = _build_detailed_part_count_data(
-                        all_machines,
+                        [selected_machine] if selected_machine else all_machines,
                         start_date,
                         end_date,
                         plant_code,
@@ -605,7 +618,7 @@ def oeereport(request):
         )
     else:
         oee_results = _build_detailed_part_count_data(
-            all_machines,
+            [selected_machine] if selected_machine else all_machines,
             start_date,
             end_date,
             plant_code,

@@ -1233,20 +1233,33 @@ def get_shift_window_for_date(date_str):
 def machine_dashboard_project_select(request):
     """
     Project/cell picker page: choose project (derived from cell_id), then open machine dashboard.
+    Customer must already be selected via /customer_select/.
     """
     plant_code = request.session.get("plant_code", "")
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
 
+    selected_customer = (request.session.get("selected_customer_name") or "").strip()
+    if not selected_customer:
+        messages.info(request, "Please select a customer first.")
+        return redirect("customer_select")
+
     db = get_db_connection_machine(plant_code)
     all_cells = sorted(db["PMS_machine_info"].distinct("cell_id"))
     project_map = {}
     for cell in all_cells:
         project_name = _extract_project_name(cell)
+        if project_name.upper() != selected_customer.upper():
+            continue
         project_map.setdefault(project_name, []).append(cell)
 
     project_cards = sorted(project_map.keys())
+    if not project_map:
+        messages.warning(
+            request,
+            f"No projects found for customer '{selected_customer}'.",
+        )
 
     return render(
         request,
@@ -1254,6 +1267,7 @@ def machine_dashboard_project_select(request):
         {
             "project_cards": project_cards,
             "project_map": project_map,
+            "selected_customer_name": selected_customer,
         },
     )
 

@@ -3,6 +3,8 @@
 
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/js/DataTables/datatables.min.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/firststageentry.css' %}">
+
 {% endblock %}
 
 {% block body %}
@@ -25,6 +27,24 @@
             <label for="to_date" class="form-label mb-0">To Date</label>
             <input type="date" name="to_date" id="to_date" class="form-control form-control-sm" value="{{ to_date }}">
         </div>
+        <div class="col-md-2">
+            <label for="work_center" class="form-label mb-0">Work Center</label>
+            <select name="work_center" id="work_center" class="form-select form-select-sm">
+                <option value="">All</option>
+                {% for wc in work_center_options %}
+                <option value="{{ wc }}" '{% if wc == work_center %}' selected{% endif %}>{{ wc }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label for="op_mat" class="form-label mb-0">OP Mat</label>
+            <select name="op_mat" id="op_mat" class="form-select form-select-sm">
+                <option value="">All</option>
+                {% for om in op_mat_options %}
+                <option value="{{ om }}" '{% if om == op_mat %}' selected{% endif %}>{{ om }}</option>
+                {% endfor %}
+            </select>
+        </div>
         <div class="col-md-auto d-flex gap-2">
             <button type="submit" class="btn btn-sm btn-primary">Filter</button>
             <a href="{% url 'first_stage_entry' %}" class="btn btn-sm btn-outline-secondary">Clear</a>
@@ -34,8 +54,8 @@
         </div>
     </form>
 
-    <div class="table-responsive">
-        <table id="firststage-table" class="table table-bordered table-striped align-middle">
+    <div class="table-responsive pb-2">
+        <table id="firststage-table" class="table table-bordered table-striped align-middle mb-0">
             <thead class="table-dark">
                 <tr>
                     <th>Approved</th>

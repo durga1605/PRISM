@@ -486,38 +486,72 @@ def first_stage_entry(request):
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
 
-    # Only from_date / to_date are valid GET params.
+    # Only from_date / to_date / work_center / op_mat are valid GET params.
     # Any other params mean the modal form submitted as GET (JS failed to
     # intercept). Redirect to clean URL so form data never appears in the URL.
-    allowed_params = {"from_date", "to_date"}
+    allowed_params = {"from_date", "to_date", "work_center", "op_mat"}
     if set(request.GET.keys()) - allowed_params:
         from_date_clean = (request.GET.get("from_date") or "").strip()
         to_date_clean = (request.GET.get("to_date") or "").strip()
+        work_center_clean = (request.GET.get("work_center") or "").strip()
+        op_mat_clean = (request.GET.get("op_mat") or "").strip()
         from django.urls import reverse
 
         base = reverse("first_stage_entry")
-        if from_date_clean or to_date_clean:
-            qs = "&".join(
-                filter(
-                    None,
-                    [
-                        f"from_date={from_date_clean}" if from_date_clean else "",
-                        f"to_date={to_date_clean}" if to_date_clean else "",
-                    ],
-                )
-            )
-            return redirect(f"{base}?{qs}" if qs else base)
-        return redirect(base)
+        parts = [
+            f"from_date={from_date_clean}" if from_date_clean else "",
+            f"to_date={to_date_clean}" if to_date_clean else "",
+            f"work_center={work_center_clean}" if work_center_clean else "",
+            f"op_mat={op_mat_clean}" if op_mat_clean else "",
+        ]
+        qs = "&".join(filter(None, parts))
+        return redirect(f"{base}?{qs}" if qs else base)
 
     db = get_db_connection_machine(plant_code)
     collection = db[WORK_ORDER_ENTRY]
 
     from_date = (request.GET.get("from_date") or "").strip() or _today_str()
     to_date = (request.GET.get("to_date") or "").strip() or _today_str()
+    work_center = (request.GET.get("work_center") or "").strip()
+    op_mat = (request.GET.get("op_mat") or "").strip()
 
     start = _parse_date(from_date)
     end_exclusive = _parse_date(to_date) + timedelta(days=1)
     query = {"timestamp": {"$gte": start, "$lt": end_exclusive}}
+    if work_center:
+        query["$or"] = [
+            {"machine_id": work_center},
+            {"WORK_CENTER": work_center},
+        ]
+    if op_mat:
+        query["$and"] = query.get("$and", []) + [
+            {
+                "$or": [
+                    {"output_material": op_mat},
+                    {"material": op_mat},
+                    {"OP_MAT": op_mat},
+                ]
+            }
+        ]
+
+    base_query = {"timestamp": {"$gte": start, "$lt": end_exclusive}}
+    work_center_options = sorted(
+        {
+            v
+            for v in collection.distinct("machine_id", base_query)
+            + collection.distinct("WORK_CENTER", base_query)
+            if v
+        }
+    )
+    op_mat_options = sorted(
+        {
+            v
+            for v in collection.distinct("output_material", base_query)
+            + collection.distinct("material", base_query)
+            + collection.distinct("OP_MAT", base_query)
+            if v
+        }
+    )
 
     sap_plant = _sap_plant_code(db, plant_code)
     _now = datetime.now(ist)
@@ -563,6 +597,10 @@ def first_stage_entry(request):
             "work_orders": records,
             "from_date": from_date,
             "to_date": to_date,
+            "work_center": work_center,
+            "op_mat": op_mat,
+            "work_center_options": work_center_options,
+            "op_mat_options": op_mat_options,
             "total_count": len(records),
             "master_ent_type": SAP_ENT_TYPE,
             "master_stage": SAP_STAGE,

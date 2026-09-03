@@ -1,0 +1,115 @@
+/* =========================================
+   FIRST STAGE DATATABLE PAGINATION
+   ========================================= */
+
+#firststage-table_wrapper .dataTables_paginate {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 5px !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+    float: none !important;
+}
+
+/* Remove DataTables default styling */
+#firststage-table_wrapper .dataTables_paginate .paginate_button {
+    float: none !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+
+    border: none !important;
+    background: transparent !important;
+
+    box-shadow: none !important;
+}
+
+
+/* =========================================
+   ALL PAGINATION BUTTONS
+   ========================================= */
+
+#firststage-table_wrapper .dataTables_paginate .fs-page-btn {
+    min-width: 48px !important;
+    height: 36px !important;
+
+    padding: 0 12px !important;
+
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+
+    border: 1px solid #ced4da !important;
+    border-radius: 5px !important;
+
+    background: #ffffff !important;
+    color: #495057 !important;
+
+    font-size: 14px !important;
+    font-weight: 500 !important;
+
+    line-height: 1 !important;
+
+    cursor: pointer !important;
+
+    transition:
+        background-color 0.15s ease,
+        color 0.15s ease,
+        border-color 0.15s ease !important;
+}
+
+
+/* =========================================
+   FIRST / PREV / NEXT / LAST
+   ========================================= */
+
+#firststage-table_wrapper .dataTables_paginate .fs-page-btn--nav {
+    background: #ffffff !important;
+    color: #495057 !important;
+    border-color: #ced4da !important;
+}
+
+
+/* Hover */
+#firststage-table_wrapper .dataTables_paginate .fs-page-btn--nav:hover {
+    background: #e9ecef !important;
+    color: #0d6efd !important;
+    border-color: #0d6efd !important;
+}
+
+
+/* =========================================
+   CURRENT PAGE
+   ========================================= */
+
+#firststage-table_wrapper .dataTables_paginate .fs-page-btn--active {
+    background: #0d6efd !important;
+    color: #ffffff !important;
+    border-color: #0d6efd !important;
+
+    cursor: default !important;
+}
+
+
+/* =========================================
+   DISABLED BUTTONS
+   ========================================= */
+
+#firststage-table_wrapper .dataTables_paginate .fs-page-btn--disabled {
+    background: #f8f9fa !important;
+    color: #adb5bd !important;
+    border-color: #e9ecef !important;
+
+    opacity: 1 !important;
+    cursor: not-allowed !important;
+}
+
+
+/* Prevent DataTables hover override */
+#firststage-table_wrapper .dataTables_paginate .paginate_button:hover {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}

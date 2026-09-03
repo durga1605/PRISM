@@ -137,9 +137,9 @@ const REPORT_COLUMNS = {
       hozAlign: "center",
       minWidth: 85,
     },
-    { title: "Target", field: "target", hozAlign: "center", minWidth: 70 },
+    // { title: "Target", field: "target", hozAlign: "center", minWidth: 70 },
     { title: "Actual", field: "actual", hozAlign: "center", minWidth: 70 },
-    { title: "Variance", field: "variance", hozAlign: "center", minWidth: 80 },
+    // { title: "Variance", field: "variance", hozAlign: "center", minWidth: 80 },
     {
       title: "Downtime (min)",
       field: "downtime",
@@ -372,6 +372,7 @@ function renderPartCountGroupedTable(rows) {
     { label: "Shift-wise QTY", num: true },
     { label: "Day-wise QTY", num: true },
     { label: "Target QTY", num: true },
+    { label: "Variance", num: true },
     { label: "Downtime (min)", num: true },
     { label: "Remarks" },
   ].forEach(function (c) {
@@ -443,6 +444,12 @@ function renderPartCountGroupedTable(rows) {
           );
           tr.appendChild(
             mkTd(idx === midIdx ? targetDisplay || 0 : "", "pc-td-num"),
+          );
+          tr.appendChild(
+            mkTd(
+              idx === midIdx ? targetDisplay - dayWiseQty || 0 : "",
+              "pc-td-num",
+            ),
           );
           tr.appendChild(mkTd(r.downtime || "", "pc-td-num"));
           tr.appendChild(mkTd(r.remarks || "", "pc-td-remark"));
@@ -879,6 +886,7 @@ function buildPartCountGroups(rows) {
           totalQty,
           dayWiseQty: totalQty,
           targetDisplay,
+          variance: targetDisplay - totalQty,
           totalDt,
         });
       });
@@ -1114,6 +1122,7 @@ function exportExcel(rows, reportType) {
       "Shift-wise QTY",
       "Day-wise QTY",
       "Target QTY",
+      "Variance",
       "Downtime",
       "Remarks",
     ];
@@ -1169,6 +1178,7 @@ function exportExcel(rows, reportType) {
           r.actual || r.total || 0,
           g.showDayWise ? g.dayWiseQty || "" : "",
           g.showDayWise ? g.targetDisplay || "" : "",
+          g.showDayWise ? g.targetDisplay - g.dayWiseQty || 0 : "",
           r.downtime || "",
           r.remarks || "",
         ]);
@@ -1182,6 +1192,7 @@ function exportExcel(rows, reportType) {
           g.totalQty,
           g.dayWiseQty,
           g.targetDisplay || "",
+          g.variance ?? "",
           g.totalDt || "",
           "",
         ]);
@@ -1428,6 +1439,7 @@ function generatePdf(rows, reportType) {
       "Shift-wise QTY",
       "Day-wise QTY",
       "Target QTY",
+      "Variance",
       "Downtime (min)",
       "Remarks",
     ];
@@ -1480,6 +1492,7 @@ function generatePdf(rows, reportType) {
             String(r.actual || r.total || 0),
             isMid ? String(dayWiseQty) : "",
             isMid ? String(targetQty) : "",
+            String(r.variance ?? 0),
             String(r.downtime || ""),
             r.remarks || "",
           ];
@@ -1598,8 +1611,9 @@ function generatePdf(rows, reportType) {
             5: { cellWidth: 52 }, // Shift-wise QTY
             6: { cellWidth: 50 }, // Day-wise QTY
             7: { cellWidth: 46 }, // Target QTY
-            8: { cellWidth: 46 }, // Downtime
-            9: { cellWidth: "auto" }, // Remarks
+            8: { cellWidth: 46 }, // Variance
+            9: { cellWidth: 46 }, // Downtime
+            10: { cellWidth: "auto" }, // Remarks
           }
         : { 0: { cellWidth: "auto" } },
     didParseCell: function (data) {
