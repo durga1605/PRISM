@@ -810,6 +810,11 @@ document.addEventListener("DOMContentLoaded", function () {
       time: { timezoneOffset: IST_OFFSET_MIN },
       xAxis: {
         type: "datetime",
+        ordinal: false,
+        startOnTick: false,
+        endOnTick: false,
+        minPadding: 0,
+        maxPadding: 0,
         labels: { style: { color: CHART_THEME.text, fontSize: "10px" } },
         gridLineColor: CHART_THEME.grid,
         lineColor: CHART_THEME.grid,
@@ -931,6 +936,11 @@ document.addEventListener("DOMContentLoaded", function () {
       marker: { enabled: false },
     }));
 
+    const xAxisOverride =
+      Number.isFinite(startMs) && Number.isFinite(endMs)
+        ? { min: startMs, max: endMs, minRange: endMs - startMs }
+        : {};
+
     if (!charts[elementId]) {
       charts[elementId] = Highcharts.chart(elementId, {
         ...baseChartOptions(),
@@ -943,12 +953,9 @@ document.addEventListener("DOMContentLoaded", function () {
           enabled: true,
           itemStyle: { fontSize: "9px", color: CHART_THEME.text },
         },
+        xAxis: { ...baseChartOptions().xAxis, ...xAxisOverride },
         series: mappedSeries,
       });
-      if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
-        charts[elementId].xAxis[0].setExtremes(startMs, endMs, false);
-        charts[elementId].redraw(false);
-      }
       return;
     }
 
@@ -992,6 +999,11 @@ document.addEventListener("DOMContentLoaded", function () {
       });
     }
 
+    const xAxisOverride =
+      Number.isFinite(startMs) && Number.isFinite(endMs)
+        ? { min: startMs, max: endMs, minRange: endMs - startMs }
+        : {};
+
     if (!charts[elementId]) {
       charts[elementId] = Highcharts.chart(elementId, {
         ...baseChartOptions(),
@@ -1004,12 +1016,9 @@ document.addEventListener("DOMContentLoaded", function () {
           enabled: series.length > 1,
           itemStyle: { fontSize: "9px", color: CHART_THEME.text },
         },
+        xAxis: { ...baseChartOptions().xAxis, ...xAxisOverride },
         series,
       });
-      if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
-        charts[elementId].xAxis[0].setExtremes(startMs, endMs, false);
-        charts[elementId].redraw(false);
-      }
       return;
     }
 
@@ -1185,6 +1194,10 @@ document.addEventListener("DOMContentLoaded", function () {
         ...baseChartOptions().xAxis,
         min: startMs,
         max: endMs,
+        minRange:
+          Number.isFinite(startMs) && Number.isFinite(endMs)
+            ? endMs - startMs
+            : undefined,
       },
       legend: {
         enabled: true,
@@ -1421,12 +1434,29 @@ document.addEventListener("DOMContentLoaded", function () {
       },
     ];
 
+    // Derive explicit window bounds from the API response so the axis is
+    // always pinned to the requested start/end time, not the first/last data point.
+    const _filter = data?.date_filter || {};
+    const _win = data?.window || {};
+    const _sMs = Number(_filter.window_start_ms || _win.start_ms);
+    const _eMs = Number(_filter.window_end_ms || _win.end_ms);
+
     const xAxis = {
       type: "datetime",
+      ordinal: false,
+      startOnTick: false,
+      endOnTick: false,
+      minPadding: 0,
+      maxPadding: 0,
       labels: { style: { color: "#94a3b8", fontSize: "10px" } },
       gridLineColor: "rgba(255,255,255,0.07)",
       lineColor: "rgba(255,255,255,0.07)",
     };
+    if (Number.isFinite(_sMs) && Number.isFinite(_eMs) && _eMs > _sMs) {
+      xAxis.min = _sMs;
+      xAxis.max = _eMs;
+      xAxis.minRange = _eMs - _sMs;
+    }
 
     singleReportChart = Highcharts.chart(container, {
       chart: {

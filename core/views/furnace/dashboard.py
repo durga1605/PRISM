@@ -597,10 +597,9 @@ def _scan_limit_for_range(range_start, range_end):
     if not range_start or not range_end:
         return 1000
     hours = max((range_end - range_start).total_seconds() / 3600.0, 1.0)
-    # High-volume plants (e.g. 034) ingest ~2000 docs/min across all tags.
-    # 24h × ~50k/hr ≈ 1.2M cap is too high; 50k is enough for 400-pt
-    # downsampling per series.
-    return min(50000, max(5000, int(hours * 5000)))
+    # High-volume plants can write over 12k SQF docs per hour. Fetch the full
+    # window before per-series downsampling, or early points get truncated.
+    return min(200000, max(30000, int(hours * 30000)))
 
 
 def _record_from_doc(doc):
@@ -1120,6 +1119,7 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
     limit=10000,
     max_time_ms=90000,
     plant_code=None,
+    tag_names=None,
 ):
     """Fetch SQF docs whose timestamps fall in [range_start, range_end)."""
     machine_id = _normalize_machine_id(machine_id)
@@ -1147,41 +1147,34 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
             .max_time_ms(max_time_ms)
         )
 
-    # 1. _id range alone (no topic filter) — most permissive. Different plants
-    #    use different topic strings; filter by topic in Python afterwards.
-    #    Sort ASC so oldest doc in window comes first; DESC + high-volume
-    #    plants would otherwise return only the latest 25k docs and miss
-    #    the start of the shift.
+    # 1. _id range + topic filter (fast path, covers most plants).
+    #    Sort ASC so oldest doc in window comes first.
+    #    Widen ObjectId by 2h each side to absorb ingestion clock skew.
+    id_bounds = {}
     try:
-        # Widen the ObjectId window by 12h on each side to absorb clock skew
-        # between the ingestion server and the dashboard's IST interpretation
-        # (different plants store _id with different clock sources).
         oid_start = ObjectId.from_datetime(
-            (range_start - timedelta(hours=12))
+            (range_start - timedelta(hours=2))
             .astimezone(timezone.utc)
             .replace(tzinfo=None)
         )
         oid_end = ObjectId.from_datetime(
-            (range_end + timedelta(hours=12))
+            (range_end + timedelta(hours=2))
             .astimezone(timezone.utc)
             .replace(tzinfo=None)
         )
         id_bounds = {"_id": {"$gte": oid_start, "$lt": oid_end}}
+        topics = list(_machine_topics(machine_id))
 
-        # Same _id range, no topic filter — Python will filter by topic.
-        # Sort ASC by _id so we cover the full window, not just the latest.
-        _extend(
-            _fetch(
-                {
-                    "$and": [
-                        id_bounds,
-                        _value_present_clause(),
-                    ]
-                },
-                "_id",
-                1,
+        query_parts = [id_bounds, _value_present_clause()]
+        if topics:
+            query_parts.append({"topic": {"$in": topics}})
+        if tag_names:
+            query_parts.append(
+                {"$or": [{"message.name": {"$in": tag_names}}, {"name": {"$in": tag_names}}]}
             )
-        )
+        path1_query = {"$and": query_parts}
+
+        _extend(_fetch(path1_query, "_id", 1))
     except Exception:
         log_traceability(
             level=0,
@@ -1189,20 +1182,19 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
             plant_code=plant_code,
         )
 
-    # 2. Legacy fallback: one tag prefix query only (when topic path empty).
+    # 2. Legacy tag-prefix fallback — only when path 1 found nothing.
     if not docs:
         for tag_query in _machine_tag_queries(machine_id)[:1]:
             try:
                 _extend(
                     _fetch(
-                        {
-                            "$and": [
-                                tag_query,
-                                id_bounds,
-                                _value_present_clause(),
-                            ]
-                        },
+                        (
+                            {"$and": [tag_query, id_bounds, _value_present_clause()]}
+                            if id_bounds
+                            else {"$and": [tag_query, _value_present_clause()]}
+                        ),
                         "_id",
+                        1,
                     )
                 )
                 if docs:
@@ -1214,33 +1206,35 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
                     plant_code=plant_code,
                 )
 
-    # 3. Always run timestamp range query (independent of _id clock skew and
-    #    topic spelling). Sort ASC by _id so oldest doc in window comes
-    #    first; cap at limit. Without an index hint this is still cheap for
-    #    the 24h shift window and ensures we cover the whole window, not
-    #    just the most-recent 25k docs. This is the most reliable path
-    #    because it queries the actual timestamp fields, not _id.
+    # 3. Merge timestamp-range results even when _id path found docs.
+    #    Payload time and ingest _id can differ, so _id-only results can miss
+    #    valid points near the end of the requested window.
     if collection is not None:
         try:
-            ts_clauses = []
-            for field in (
-                "message.timestamp_ist",
-                "message.timestamp",
-                "timestamp_ist",
-                "timestamp",
-            ):
-                ts_clauses.append({field: {"$gte": range_start, "$lt": range_end}})
+            epoch_start = range_start.timestamp()
+            epoch_end = range_end.timestamp()
+            ts_clauses = [
+                {"message.timestamp": {"$gte": epoch_start, "$lt": epoch_end}},
+                {"message.timestamp_ist": {"$gte": epoch_start, "$lt": epoch_end}},
+                {"timestamp": {"$gte": epoch_start, "$lt": epoch_end}},
+                {"message.timestamp_ist": {"$gte": range_start, "$lt": range_end}},
+                {"message.timestamp": {"$gte": range_start, "$lt": range_end}},
+            ]
             ts_or = {"$or": ts_clauses}
             topics = list(_machine_topics(machine_id))
             base_clauses = [ts_or, _value_present_clause()]
             if topics:
                 base_clauses.append({"topic": {"$in": topics}})
+            if tag_names:
+                base_clauses.append(
+                    {"$or": [{"message.name": {"$in": tag_names}}, {"name": {"$in": tag_names}}]}
+                )
             ts_query = {"$and": base_clauses}
             ts_docs = list(
                 collection.find(ts_query, projection)
                 .sort("_id", 1)
                 .limit(limit)
-                .max_time_ms(min(max_time_ms, 15000))
+                .max_time_ms(min(max_time_ms, 10000))
             )
             for d in ts_docs:
                 if not _doc_in_time_range(d, range_start, range_end):
@@ -1737,7 +1731,7 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 shift_start,
                 shift_end,
                 limit=scan_limit,
-                max_time_ms=8000 if is_today_window else 15000,
+                max_time_ms=30000 if is_today_window else 30000,
             )
         had_range_docs = bool(range_docs)
         if not range_docs and is_today_window:
@@ -1749,8 +1743,8 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 big_recent = _scan_machine_docs(
                     sqf_data,
                     machine_id,
-                    limit=min(scan_limit, 25000),
-                    max_time_ms=8000,
+                    limit=min(scan_limit, 100000),
+                    max_time_ms=30000,
                 )
                 range_docs = [
                     d
@@ -2576,9 +2570,16 @@ def furnace_charge_report_excel(request):
         telemetry_rows = []
         if start_dt and end_dt and opc_collection is not None:
             window_minutes = max(1, (end_dt - start_dt).total_seconds() / 60.0)
-            # Cap scan: ~1 doc per 4s, max 15s timeout — fast path only.
-            scan_limit = min(20000, max(1000, int(window_minutes * 15)))
-            scan_timeout = 15000
+            window_hours = window_minutes / 60.0
+            # Scale scan limit and timeout with window size so long charge
+            # windows (overnight, multi-shift) return data for the full range.
+            scan_limit = min(50000, max(1000, int(window_minutes * 15)))
+            if window_hours > 12:
+                scan_timeout = 45000
+            elif window_hours > 6:
+                scan_timeout = 30000
+            else:
+                scan_timeout = 15000
             try:
                 # Fast path: _id bounds + exact topic only. Skip wide fallbacks.
                 oid_start = ObjectId.from_datetime(

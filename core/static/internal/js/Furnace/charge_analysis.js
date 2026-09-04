@@ -369,17 +369,36 @@ document.addEventListener("DOMContentLoaded", () => {
     let payload = null;
     let fetchError = null;
     try {
-      const resp = await fetch(`${TREND_URL}?${params}`, {
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: { "X-Requested-With": "XMLHttpRequest" },
-      });
-      const text = await resp.text();
-      const data = text ? JSON.parse(text) : {};
-      if (resp.ok && !data.error) payload = data;
-      else fetchError = data.error || resp.statusText || "Request failed";
+      const chartKeys = ["temp", "cp", "agit", "oil_temp", "rpm", "alarms"];
+      const results = await Promise.all(
+        chartKeys.map(async (chartKey) => {
+          const chartParams = new URLSearchParams(params);
+          chartParams.set("chart", chartKey);
+          try {
+            const resp = await fetch(`${TREND_URL}?${chartParams}`, {
+              credentials: "same-origin",
+              cache: "no-store",
+              headers: { "X-Requested-With": "XMLHttpRequest" },
+            });
+            const text = await resp.text();
+            const data = text ? JSON.parse(text) : {};
+            return resp.ok && !data.error ? data : null;
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+      const good = results.filter(Boolean);
+      if (good.length) {
+        payload = {
+          ...good[0],
+          charts: good.flatMap((data) => data.charts || []),
+        };
+      } else {
+        fetchError = "No telemetry data available for this window.";
+      }
     } catch (e) {
-      fetchError = e.message || "Network error";
+      fetchError = "No telemetry data available for this window.";
     }
 
     await SingleReportChart.waitForModalShown(modalEl);
@@ -404,7 +423,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const c = document.getElementById("charge_report_chart_container");
     if (!payload) {
       if (c)
-        c.innerHTML = `<p class="chart-empty">${fetchError ? "Error: " + fetchError : "No telemetry data for this charge window."}</p>`;
+        c.innerHTML = `<p class="chart-empty">${fetchError || "No telemetry data for this charge window."}</p>`;
       return;
     }
 

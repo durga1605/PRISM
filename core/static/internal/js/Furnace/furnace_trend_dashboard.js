@@ -1,7 +1,7 @@
 document.addEventListener("DOMContentLoaded", function () {
   const REFRESH_MS = 30000;
   const IST_OFFSET_MIN = -330;
-  const FETCH_TIMEOUT_MS = 90000;
+  const FETCH_TIMEOUT_MS = 60000;
 
   const meta = document.getElementById("furnace-trend-meta");
   const API_URL = meta?.dataset.apiUrl || "/furnace/trend-dashboard/data/";
@@ -125,14 +125,14 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
-  /** True when selected start date is strictly before today (IST). */
+  /** True when selected window is fully in the past (end date before today IST). */
   function isHistoricalDate() {
-    const dateVal = _getStartDate();
-    if (!dateVal) return false;
     const todayIst = new Date().toLocaleDateString("en-CA", {
       timeZone: "Asia/Kolkata",
     });
-    return dateVal < todayIst;
+    const endDate = _getEndDate() || _getStartDate();
+    if (!endDate) return false;
+    return endDate < todayIst;
   }
 
   function skeletonHTML() {
@@ -513,7 +513,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
     if (startDate) {
       params.set("start_date", startDate);
-      if (endDate && endDate !== startDate) params.set("end_date", endDate);
+      params.set("end_date", endDate || startDate);
       params.set("date", startDate);
       params.set("shift", shift);
       if (timeFrom) params.set("time_from", timeFrom);
@@ -522,6 +522,12 @@ document.addEventListener("DOMContentLoaded", function () {
     } else {
       params.set("today_shift", "1");
     }
+    return params.toString();
+  }
+
+  function chartQueryParams(chartKey) {
+    const params = new URLSearchParams(queryParams());
+    if (chartKey) params.set("chart", chartKey);
     return params.toString();
   }
 
@@ -566,39 +572,32 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!background) setLoading(true);
 
     try {
-      const reqUrl = `${API_URL}?${queryParams()}`;
-      if (typeof console !== "undefined" && console.debug) {
-        console.debug("Furnace trend fetch:", reqUrl);
-      }
-
-      const response = await fetch(reqUrl, {
-        credentials: "same-origin",
-        signal: controller.signal,
-        cache: "no-store",
-        headers: { "X-Requested-With": "XMLHttpRequest" },
-      });
-      const data = await parseJsonResponse(response);
-
-      if (seq !== dataSeq) return;
-
-      if (!response.ok || data.error) {
-        if (!background) {
-          showError(data.error || "Unable to load trend data");
-          if (!lastPayload) {
-            CHART_LAYOUT.forEach((cfg) => {
-              const el = document.getElementById(`chart-${cfg.key}`);
-              if (el && el.querySelector(".chart-skeleton")) {
-                el.innerHTML = '<p class="chart-empty">No data</p>';
-              }
-            });
-          }
+      let combined = null;
+      const loadChart = async (layout) => {
+        const reqUrl = `${API_URL}?${chartQueryParams(layout.key)}`;
+        const response = await fetch(reqUrl, {
+          credentials: "same-origin",
+          signal: controller.signal,
+          cache: "no-store",
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+        });
+        const data = await parseJsonResponse(response);
+        if (seq !== dataSeq) return;
+        if (!response.ok || data.error) {
+          if (!background) showError(data.error || "Unable to load trend data");
+          return;
         }
-        return;
-      }
+        clearError();
+        combined = combined || { ...data, charts: [] };
+        combined.charts = combined.charts.concat(data.charts || []);
+        lastPayload = combined;
+        renderDashboard(combined, seq, layout.key);
+      };
+      await Promise.all(CHART_LAYOUT.map(loadChart));
 
-      clearError();
-      lastPayload = data;
-      renderDashboard(data, seq);
+      if (!combined && !background) {
+        showError("Unable to load trend data");
+      }
 
       if (!initialLoadDone) {
         initialLoadDone = true;
@@ -685,6 +684,14 @@ document.addEventListener("DOMContentLoaded", function () {
     return { startMs: undefined, endMs: undefined };
   }
 
+  function chartTimestamp(value) {
+    if (typeof value === "number") return value;
+    if (typeof value !== "string") return Number.NaN;
+    const raw = value.trim();
+    const iso = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw) ? raw : `${raw}+05:30`;
+    return Date.parse(iso);
+  }
+
   function baseOptions(height = 210, xMin, xMax) {
     const theme = getChartTheme();
     const xAxis = {
@@ -694,14 +701,6 @@ document.addEventListener("DOMContentLoaded", function () {
       endOnTick: false,
       minPadding: 0,
       maxPadding: 0,
-      tickPositioner() {
-        const ticks = Array.isArray(this.tickPositions)
-          ? this.tickPositions.slice()
-          : [];
-        if (this.min != null) ticks.push(this.min);
-        if (this.max != null) ticks.push(this.max);
-        return [...new Set(ticks)].sort((left, right) => left - right);
-      },
       labels: { style: { color: theme.text, fontSize: "10px" } },
       gridLineColor: theme.grid,
       lineColor: theme.grid,
@@ -745,7 +744,7 @@ document.addEventListener("DOMContentLoaded", function () {
       data: (s.data || [])
         .map((pt) => {
           const rawX = pt.x ?? pt[0];
-          const x = typeof rawX === "number" ? rawX : Date.parse(rawX);
+          const x = chartTimestamp(rawX);
           return [x, pt.y ?? pt[1]];
         })
         .filter(
@@ -762,7 +761,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }));
   }
 
-  function renderDashboard(data, seq) {
+  function renderDashboard(data, seq, onlyKey = null) {
     if (seq !== dataSeq) return;
 
     if ($windowLabel && data.window) {
@@ -778,53 +777,51 @@ document.addEventListener("DOMContentLoaded", function () {
     const chartMap = chartMapFromPayload(data.charts);
     const { startMs, endMs } = windowBounds(data);
 
-    CHART_LAYOUT.forEach((layout) => {
-      const container = document.getElementById(`chart-${layout.key}`);
-      if (!container || typeof Highcharts === "undefined") return;
+    CHART_LAYOUT.filter((layout) => !onlyKey || layout.key === onlyKey).forEach(
+      (layout) => {
+        const container = document.getElementById(`chart-${layout.key}`);
+        if (!container || typeof Highcharts === "undefined") return;
 
-      const chartData = chartMap[layout.key];
-      const titleEl = document.querySelector(
-        `#card-${layout.key} .chart-card-title`,
-      );
-      const unit = chartData?.unit || layout.unit;
-      if (titleEl) {
-        titleEl.textContent = `${chartData?.title || layout.fallbackTitle}${unit ? ` (${unit})` : ""}`;
-      }
+        const chartData = chartMap[layout.key];
+        const titleEl = document.querySelector(
+          `#card-${layout.key} .chart-card-title`,
+        );
+        const unit = chartData?.unit || layout.unit;
+        if (titleEl) {
+          titleEl.textContent = `${chartData?.title || layout.fallbackTitle}${unit ? ` (${unit})` : ""}`;
+        }
 
-      if (!chartData?.series?.length) {
-        container.innerHTML = '<p class="chart-empty">No data</p>';
+        if (!chartData?.series?.length) {
+          container.innerHTML = '<p class="chart-empty">No data</p>';
+          if (chartInstances[layout.key]) {
+            chartInstances[layout.key].destroy();
+            delete chartInstances[layout.key];
+          }
+          return;
+        }
+
+        container.innerHTML = "";
         if (chartInstances[layout.key]) {
-          chartInstances[layout.key].destroy();
+          try {
+            chartInstances[layout.key].destroy();
+          } catch (_) {}
           delete chartInstances[layout.key];
         }
-        return;
-      }
 
-      container.innerHTML = "";
-      if (chartInstances[layout.key]) {
-        try {
-          chartInstances[layout.key].destroy();
-        } catch (_) {}
-        delete chartInstances[layout.key];
-      }
-
-      const isAlarm = layout.key === "alarms";
-      const opts = baseOptions(210, startMs, endMs);
-      chartInstances[layout.key] = Highcharts.chart(container, {
-        ...opts,
-        yAxis: {
-          ...opts.yAxis,
-          min: isAlarm ? 0 : undefined,
-          max: isAlarm ? 1 : undefined,
-          tickInterval: isAlarm ? 1 : undefined,
-        },
-        series: seriesFromChartData(chartData, isAlarm, startMs, endMs),
-      });
-      if (startMs != null && endMs != null) {
-        chartInstances[layout.key].xAxis[0].setExtremes(startMs, endMs, false);
-        chartInstances[layout.key].redraw();
-      }
-    });
+        const isAlarm = layout.key === "alarms";
+        const opts = baseOptions(210, startMs, endMs);
+        chartInstances[layout.key] = Highcharts.chart(container, {
+          ...opts,
+          yAxis: {
+            ...opts.yAxis,
+            min: isAlarm ? 0 : undefined,
+            max: isAlarm ? 1 : undefined,
+            tickInterval: isAlarm ? 1 : undefined,
+          },
+          series: seriesFromChartData(chartData, isAlarm, startMs, endMs),
+        });
+      },
+    );
   }
 
   function setModalLoading(show) {
@@ -1213,14 +1210,6 @@ document.addEventListener("DOMContentLoaded", function () {
       endOnTick: false,
       minPadding: 0,
       maxPadding: 0,
-      tickPositioner() {
-        const ticks = Array.isArray(this.tickPositions)
-          ? this.tickPositions.slice()
-          : [];
-        if (this.min != null) ticks.push(this.min);
-        if (this.max != null) ticks.push(this.max);
-        return [...new Set(ticks)].sort((left, right) => left - right);
-      },
       labels: { style: { color: textColor, fontSize: "10px" } },
       gridLineColor: gridColor,
       lineColor: gridColor,
@@ -1262,10 +1251,6 @@ document.addEventListener("DOMContentLoaded", function () {
       series: seriesData,
       plotOptions: { series: { states: { hover: { lineWidthPlus: 0 } } } },
     });
-    if (startMs != null && endMs != null) {
-      singleReportChart.xAxis[0].setExtremes(startMs, endMs, false);
-      singleReportChart.redraw();
-    }
 
     // Build legend table
     buildSingleReportLegend(data, seriesData);
@@ -1553,24 +1538,18 @@ document.addEventListener("DOMContentLoaded", function () {
     const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
     modal.show();
 
-    // Always fetch fresh using current filter state.
-    // charge_no selection already fills datetime_from/datetime_to
-    // via applyChargeNoTimes, so queryParams() captures the exact window.
-    let payload = null;
-    try {
-      const resp = await fetch(`${API_URL}?${queryParams()}`, {
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: { "X-Requested-With": "XMLHttpRequest" },
-      });
-      const data = await parseJsonResponse(resp);
-      if (resp.ok && !data.error) {
-        payload = data;
-        lastPayload = data;
-      }
-    } catch (_) {
-      payload = null;
-    }
+    // Show current chart data first. Refresh in background.
+    let payload = lastPayload;
+    const refreshPromise = fetch(`${API_URL}?${queryParams()}`, {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "X-Requested-With": "XMLHttpRequest" },
+    })
+      .then(async (resp) => {
+        const data = await parseJsonResponse(resp);
+        return resp.ok && !data.error ? data : null;
+      })
+      .catch(() => null);
 
     await waitForModalShown(modalEl);
     setSingleReportLoading(false);
@@ -1586,15 +1565,19 @@ document.addEventListener("DOMContentLoaded", function () {
     if (titleEl) titleEl.textContent = `${machine} — Single Report`;
 
     const subtitle = document.getElementById("singleReportSubtitle");
-    if (subtitle) {
-      const dateRange =
-        startDate && endDate && startDate !== endDate
-          ? `${startDate} → ${endDate}`
-          : startDate || "";
+    if (subtitle && payload && payload.window) {
+      const win = payload.window;
+      const base = `${win.start} → ${win.end} IST`;
+      const notice = payload.fallback
+        ? `${payload.fallback_message || "Showing latest available data"} | `
+        : "";
+      const chargeInfo = chargeno ? ` | Charge: ${chargeno}` : "";
+      subtitle.textContent = `${notice}${base}${chargeInfo}`;
+    } else if (subtitle) {
       const timeRange =
         timeFrom && timeTo ? ` | ${timeFrom} – ${timeTo} IST` : "";
       const chargeInfo = chargeno ? ` | Charge: ${chargeno}` : "";
-      subtitle.textContent = `${dateRange}${timeRange}${chargeInfo}`;
+      subtitle.textContent = `${startDate || ""}${timeRange}${chargeInfo}`;
     }
 
     if (payload) {
@@ -1606,6 +1589,13 @@ document.addEventListener("DOMContentLoaded", function () {
         c.innerHTML =
           '<p class="chart-empty" style="padding:3rem;text-align:center;">No data — check filters and try again</p>';
     }
+
+    refreshPromise.then((data) => {
+      if (!data) return;
+      lastPayload = data;
+      buildSingleReportChart(data);
+      requestAnimationFrame(() => singleReportChart?.reflow());
+    });
   }
 
   // ─────────────────────────────────────────────────────────────────────────

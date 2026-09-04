@@ -123,7 +123,23 @@
     return map;
   }
 
+  /**
+   * Parse "YYYY-MM-DD" + "HH:MM" or "HH:MM:SS" as an IST instant → ms.
+   * Uses a fixed +05:30 offset so the result is independent of the
+   * browser's local timezone (avoids e.g. UTC mis-interpretation).
+   */
+  function _istDateTimeToMs(dateStr, timeStr) {
+    if (!dateStr) return NaN;
+    var t = (timeStr || "00:00:00").slice(0, 8);
+    // Pad to HH:MM:SS
+    if (t.length === 5) t = t + ":00";
+    // "YYYY-MM-DDTHH:MM:SS+05:30" → UTC epoch
+    var iso = dateStr + "T" + t + "+05:30";
+    return new Date(iso).getTime();
+  }
+
   function windowBounds(data, meta) {
+    // 1. Prefer server-supplied ms values (most reliable — already UTC epoch).
     var startMs = Number(data && data.window && data.window.start_ms);
     var endMs = Number(data && data.window && data.window.end_ms);
     if (isFinite(startMs) && isFinite(endMs) && endMs > startMs) {
@@ -136,17 +152,18 @@
         return { startMs: startMs, endMs: endMs };
       }
     }
+    // 2. Build from meta.startDate + meta.timeFrom (IST-aware parse).
     if (meta && meta.startDate && meta.timeFrom) {
-      startMs = new Date(
-        meta.startDate + "T" + (meta.timeFrom || "00:00:00"),
-      ).getTime();
-      endMs = new Date(
-        (meta.endDate || meta.startDate) + "T" + (meta.timeTo || "23:59:59"),
-      ).getTime();
+      startMs = _istDateTimeToMs(meta.startDate, meta.timeFrom);
+      endMs = _istDateTimeToMs(
+        meta.endDate || meta.startDate,
+        meta.timeTo || "23:59:59",
+      );
       if (isFinite(startMs) && isFinite(endMs) && endMs > startMs) {
         return { startMs: startMs, endMs: endMs };
       }
     }
+    // 3. Last resort: data extent — do NOT add padding so axis stays tight.
     var allX = [];
     var charts = data && data.charts ? data.charts : [];
     charts.forEach(function (ch) {
@@ -161,11 +178,7 @@
       allX.sort(function (a, b) {
         return a - b;
       });
-      var padding = (allX[allX.length - 1] - allX[0]) * 0.05 || 60000;
-      return {
-        startMs: allX[0] - padding,
-        endMs: allX[allX.length - 1] + padding,
-      };
+      return { startMs: allX[0], endMs: allX[allX.length - 1] };
     }
     return { startMs: undefined, endMs: undefined };
   }
@@ -385,12 +398,20 @@
 
       var xAxis = {
         type: "datetime",
+        ordinal: false,
+        startOnTick: false,
+        endOnTick: false,
+        minPadding: 0,
+        maxPadding: 0,
         labels: { style: { color: textColor, fontSize: "10px" } },
         gridLineColor: gridColor,
         lineColor: gridColor,
       };
       if (bounds.startMs != null) xAxis.min = bounds.startMs;
       if (bounds.endMs != null) xAxis.max = bounds.endMs;
+      if (bounds.startMs != null && bounds.endMs != null) {
+        xAxis.minRange = bounds.endMs - bounds.startMs;
+      }
 
       state.chart = global.Highcharts.chart(container, {
         chart: {

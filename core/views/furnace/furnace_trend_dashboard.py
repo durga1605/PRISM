@@ -46,11 +46,11 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # Charts downsample to 400 pts, but raw docs must cover full time window first.
 _TREND_SCAN_LIMIT = 100000
 _TREND_SCAN_SLICES = 3
-_TREND_SCAN_MAX_MS = 10000
+_TREND_SCAN_MAX_MS = 30000
 _LONG_WINDOW_SECONDS = 6 * 3600
 
 # Cache TTL (seconds). Past shifts frozen → long. Today live → short.
-_CACHE_TTL_PAST = 1800  # 30 min
+_CACHE_TTL_PAST = 3600  # 1 hr — past windows never change
 _CACHE_TTL_TODAY = 30  # 30 s — matches auto-refresh interval
 
 _MEM_CACHE = {}
@@ -92,22 +92,24 @@ def _scan_limit_for_duration(duration_seconds, total_limit=_TREND_SCAN_LIMIT):
     if duration_seconds <= 1800:
         return min(total_limit, 1000)
     if duration_seconds <= 3600:
-        return min(total_limit, 2000)
-    if duration_seconds <= 4 * 3600:
-        return min(total_limit, 5000)
-    return min(total_limit, 10000)
+        return min(total_limit, 15000)
+    # Plant 034 can write over 12k SQF docs per hour. Keep full range before
+    # per-tag downsampling; a small cap makes charts show only one time slice.
+    return min(total_limit, max(30000, int(duration_seconds / 3600 * 30000)))
 
 
-def _trend_cache_key(plant_code, machine_id, range_start, range_end):
-    # Round live range_end to the nearest 30-second bucket so consecutive
-    # auto-refresh calls within the same bucket return the cached result.
-    if range_end is not None:
+def _trend_cache_key(plant_code, machine_id, range_start, range_end, chart_key=""):
+    # For past windows use exact end time — they're immutable, no bucketing needed.
+    # For live windows (today) round to 30s so consecutive auto-refresh hits cache.
+    now_ist = datetime.now(IST)
+    is_today = range_end is not None and range_end.date() >= now_ist.date()
+    if is_today and range_end is not None:
         import math
 
         bucket = math.floor(range_end.timestamp() / 30) * 30
     else:
-        bucket = None
-    raw = f"ftd|v4|{plant_code}|{machine_id}|{range_start}|{bucket}"
+        bucket = int(range_end.timestamp()) if range_end else None
+    raw = f"ftd|v7|{plant_code}|{machine_id}|{range_start}|{bucket}|{chart_key}"
     return "ftd_" + hashlib.md5(raw.encode()).hexdigest()
 
 
@@ -289,11 +291,12 @@ def _scan_trend_docs_across_window(
     slices=_TREND_SCAN_SLICES,
     max_time_ms=_TREND_SCAN_MAX_MS,
     plant_code=None,
+    tag_names=None,
 ):
     """
     Fetch SQF docs for the filter window with minimal round-trips.
-    One indexed _id-range query handles typical shift windows; 3 slices only
-    for very long ranges (full day / overnight).
+    One indexed _id-range query handles typical shift windows; 3+ slices only
+    for very long ranges (full day / overnight / multi-shift charge windows).
     """
     if not range_start or not range_end or range_end <= range_start:
         return []
@@ -310,11 +313,23 @@ def _scan_trend_docs_across_window(
             limit=doc_limit,
             max_time_ms=max_time_ms,
             plant_code=plant_code,
+            tag_names=tag_names,
         )
 
-    n = min(max(2, int(slices)), 3)
-    per_slice = max(350, doc_limit // n)
-    slice_ms = max(3000, max_time_ms // n)
+    # For long windows (charge reports spanning overnight, full-day, etc.)
+    # use more slices with higher per-slice timeout so early parts of the
+    # window are not starved by the low default max_time_ms.
+    if duration > 24 * 3600:
+        n = 4
+    elif duration > 12 * 3600:
+        n = 3
+    else:
+        n = min(max(2, int(slices)), 3)
+
+    per_slice = max(500, doc_limit // n)
+    # 10s per slice is enough for indexed topic+_id queries.
+    # Paths 2/3 only run when path 1 finds nothing so no cascade penalty.
+    slice_ms = min(30000, max_time_ms)
     seen = set()
     docs = []
 
@@ -332,6 +347,7 @@ def _scan_trend_docs_across_window(
                 limit=per_slice,
                 max_time_ms=slice_ms,
                 plant_code=plant_code,
+                tag_names=tag_names,
             )
         except Exception:
             continue
@@ -822,12 +838,15 @@ def furnace_trend_dashboard_data(request):
 
     try:
         range_start, range_end = _resolve_trend_window(request)
+        requested_chart = (request.GET.get("chart") or "").strip()
 
         # Past shifts immutable → long cache. Today live → short.
         now_ist = datetime.now(IST)
         is_past = range_end is not None and range_end.date() < now_ist.date()
         cache_ttl = _CACHE_TTL_PAST if is_past else _CACHE_TTL_TODAY
-        cache_key = _trend_cache_key(plant_code, machine_id, range_start, range_end)
+        cache_key = _trend_cache_key(
+            plant_code, machine_id, range_start, range_end, requested_chart
+        )
 
         cached = _cache_get_safe(cache_key)
         if cached:
@@ -844,6 +863,7 @@ def furnace_trend_dashboard_data(request):
             "Furnace_RPM": ["FURNACE_RPM", "Furnace_RPM"],
         }
         alarm_tags = ["Alarm1", "Alarm2", "Alarm3", "Alarm4"]
+        requested_chart = (request.GET.get("chart") or "").strip()
 
         tag_lookup = {}
         for metric_key, variants in metric_variants.items():
@@ -861,24 +881,37 @@ def furnace_trend_dashboard_data(request):
             canonical = f"{machine_id}_{alarm}"
             tag_lookup[canonical] = [canonical, alarm]
 
-        # Fast gate: if user asked for today and there is no data for today at all,
-        # skip the expensive window scan and go straight to latest telemetry.
-        skip_today_window_scan = False
-        if range_start and range_end and _is_today_window(range_start, range_end):
-            try:
-                if not _has_any_data_today(sqf_data, machine_id, max_time_ms=3000):
-                    skip_today_window_scan = True
-            except Exception:
-                pass
+        chart_tag_groups = {
+            "temp": metric_variants.get("temp_pv", [])
+            + metric_variants.get("temp_sp", []),
+            "cp": metric_variants.get("cp_pv", []) + metric_variants.get("cp_sp", []),
+            "agit": tag_lookup.get(f"{machine_id}_AGIT_SPEED_PV", [])
+            + tag_lookup.get(f"{machine_id}_AGIT_SPEED_SP", []),
+            "oil_temp": tag_lookup.get(f"{machine_id}_OIL_TEMP_L_PV", [])
+            + tag_lookup.get(f"{machine_id}_OIL_TEMP_R_PV", []),
+            "rpm": tag_lookup.get(f"{machine_id}_Furnace_RPM", []),
+            "alarms": alarm_tags + [f"{machine_id}_{alarm}" for alarm in alarm_tags],
+        }
+        scan_tags = chart_tag_groups.get(requested_chart)
 
+        # Always run the window scan — the topic+_id indexed query is fast
+        # enough that a pre-check gate adds more latency than it saves.
+        # The skip-today gate was causing the "last 5 minutes" bug: when
+        # _has_any_data_today returned False (clock skew in _id), the scan
+        # was bypassed and only the latest 1500 docs were used.
         fallback = False
-        if range_start and range_end and not skip_today_window_scan:
+        if range_start and range_end:
+            duration_s = (range_end - range_start).total_seconds()
+            # Tight timeout — topic+_id indexed queries are fast.
+            adaptive_max_ms = 10000 if duration_s > 6 * 3600 else _TREND_SCAN_MAX_MS
             trend_docs = _scan_trend_docs_across_window(
                 sqf_data,
                 machine_id,
                 range_start,
                 range_end,
+                max_time_ms=adaptive_max_ms,
                 plant_code=plant_code,
+                tag_names=scan_tags,
             )
             if not trend_docs and _is_today_window(range_start, range_end):
                 try:
@@ -892,47 +925,13 @@ def furnace_trend_dashboard_data(request):
                     if latest_docs:
                         trend_docs = latest_docs
                         fallback = True
-                        valid_ms = [
-                            _doc_chart_ms(d)
-                            for d in latest_docs
-                            if _doc_chart_ms(d) is not None
-                        ]
-                        if valid_ms:
-                            range_start = datetime.fromtimestamp(
-                                min(valid_ms) / 1000.0, tz=timezone.utc
-                            ).astimezone(IST)
-                            range_end = datetime.fromtimestamp(
-                                max(valid_ms) / 1000.0, tz=timezone.utc
-                            ).astimezone(IST)
+                        # Keep the original requested window — do NOT override
+                        # range_start/range_end with the data extent, as that
+                        # causes the "last 5 minutes" bug on the chart x-axis.
                 except Exception:
                     pass
-        elif range_start and range_end and skip_today_window_scan:
-            try:
-                latest_docs = _scan_machine_docs(
-                    sqf_data,
-                    machine_id,
-                    limit=400,
-                    max_time_ms=8000,
-                    plant_code=plant_code,
-                )
-                if latest_docs:
-                    trend_docs = latest_docs
-                    fallback = True
-                    valid_ms = [
-                        _doc_chart_ms(d)
-                        for d in latest_docs
-                        if _doc_chart_ms(d) is not None
-                    ]
-                    if valid_ms:
-                        range_start = datetime.fromtimestamp(
-                            min(valid_ms) / 1000.0, tz=timezone.utc
-                        ).astimezone(IST)
-                        range_end = datetime.fromtimestamp(
-                            max(valid_ms) / 1000.0, tz=timezone.utc
-                        ).astimezone(IST)
-            except Exception:
-                pass
         else:
+            # No explicit range — use latest docs as live fallback
             trend_docs = _scan_machine_docs(
                 sqf_data,
                 machine_id,
@@ -973,6 +972,8 @@ def furnace_trend_dashboard_data(request):
             {},
             tag_lookup,
         )
+        if requested_chart:
+            charts = [chart for chart in charts if chart["key"] == requested_chart]
 
         if not charts:
             try:
