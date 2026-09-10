@@ -339,7 +339,7 @@ def _build_machine_wise_rows(raw_rows, machine_line_map, daily_targets=None):
 
 
 def _build_detailed_part_count_data(
-    machines, start_date, end_date, plant_code, db, raw_rows=None
+    machines, start_date, end_date, plant_code, db, raw_rows=None, selected_shift=None
 ):
     """Build detailed part count rows including zero-production dates."""
     raw_rows = raw_rows or []
@@ -363,11 +363,47 @@ def _build_detailed_part_count_data(
         cur += timedelta(days=1)
 
     try:
-        shifts = [item[0] for item in get_shift_dropdown_options(plant_code, db=db)]
+        all_shifts = [item[0] for item in get_shift_dropdown_options(plant_code, db=db)]
     except Exception:
-        shifts = ["Shift 1", "Shift 2", "Shift 3"]
+        all_shifts = ["Shift 1", "Shift 2", "Shift 3"]
+
+    # If shift filter is selected, only show that shift
+    shifts = [selected_shift] if selected_shift else all_shifts
 
     daily_targets = _get_daily_planning_targets(db, dates, machines)
+
+    unplanned_downtime_map = {}
+    try:
+        for doc in db["PMS_unplanneddowntime"].find(
+            {
+                "date": {"$gte": start_date, "$lte": end_date},
+                "process_name": {"$in": machines},
+            }
+        ):
+            for entry in doc.get("unplanned_downtime", []):
+                entry_shift = entry.get("shift", "")
+                if not entry_shift:
+                    continue
+                key = (doc.get("date", ""), doc.get("process_name", ""), entry_shift)
+                if key not in unplanned_downtime_map:
+                    unplanned_downtime_map[key] = {
+                        "total_minutes": 0,
+                        "total_hours": 0,
+                        "entries": [],
+                    }
+                minutes = int(entry.get("minutes", 0))
+                unplanned_downtime_map[key]["total_minutes"] += minutes
+                unplanned_downtime_map[key]["total_hours"] = round(
+                    unplanned_downtime_map[key]["total_minutes"] / 60, 2
+                )
+                unplanned_downtime_map[key]["entries"].append(
+                    {
+                        "short_text": entry.get("short_text", ""),
+                        "minutes": minutes,
+                    }
+                )
+    except Exception:
+        pass
 
     enriched = []
     for date in dates:
@@ -391,6 +427,8 @@ def _build_detailed_part_count_data(
                 remarks = ""
                 if total == 0 and cnc1 == 0 and cnc2 == 0:
                     remarks = "No Production"
+
+                dt = unplanned_downtime_map.get((date, machine, shift), {})
                 enriched.append(
                     {
                         "date": date,
@@ -405,6 +443,9 @@ def _build_detailed_part_count_data(
                         "actual": actual,
                         "variance": variance,
                         "remarks": remarks,
+                        "downtime": dt.get("total_minutes", 0),
+                        "downtime_hours": dt.get("total_hours", 0),
+                        "downtime_entries": dt.get("entries", []),
                     }
                 )
     return enriched

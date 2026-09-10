@@ -10,6 +10,7 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
+from core.utility.shift_utils import get_shift_dropdown_options
 from core.utils import log_event
 
 
@@ -211,6 +212,7 @@ def Unplanneddowtime(request):
     reason = list(reason_collection.find({}))
 
     unique_code_groups = list(reason_collection.distinct("CodeGroup"))
+    all_shifts = get_shift_dropdown_options(plant_code, db=db)
 
     return render(
         request,
@@ -219,6 +221,7 @@ def Unplanneddowtime(request):
             "process_list": process,
             "reason": reason,
             "unique_code_groups": unique_code_groups,
+            "all_shifts": all_shifts,
         },
     )
 
@@ -280,12 +283,14 @@ def add_unplanned_downtime(request):
             code_list = data.get("code", [])
             code_group_list = data.get("code_group", [])
             short_text_list = data.get("short_text", [])
+            shift_list = data.get("shift", [])
             time_minutes_list = data.get("time_minutes", [])
 
             # Reduce local variables by grouping related calculations
             if (
                 len(code_list) != len(code_group_list)
                 or len(code_list) != len(short_text_list)
+                or len(code_list) != len(shift_list)
                 or len(code_list) != len(time_minutes_list)
             ):
                 return JsonResponse(
@@ -295,8 +300,12 @@ def add_unplanned_downtime(request):
             unplanned_downtime_entries = []
             total_minutes = 0
 
-            for code, code_group, short_text, minutes in zip(
-                code_list, code_group_list, short_text_list, time_minutes_list
+            for code, code_group, short_text, shift, minutes in zip(
+                code_list,
+                code_group_list,
+                short_text_list,
+                shift_list,
+                time_minutes_list,
             ):
 
                 unplanned_downtime_entries.append(
@@ -304,6 +313,7 @@ def add_unplanned_downtime(request):
                         "code": code,
                         "code_group": code_group,
                         "short_text": short_text,
+                        "shift": shift,
                         "minutes": int(minutes),
                     }
                 )
@@ -383,11 +393,13 @@ def Unplannedlist(request):
     start_date_obj = today
     end_date_obj = today
     selected_machine = None
+    selected_shift = None
 
     if request.method == "POST":
         start_date = request.POST.get("start_date")
         end_date = request.POST.get("end_date")
         selected_machine = request.POST.get("machine_name")
+        selected_shift = request.POST.get("shift")
 
         if start_date:
             start_date_obj = datetime.strptime(start_date, "%Y-%m-%d").date()
@@ -418,18 +430,24 @@ def Unplannedlist(request):
         if selected_machine and selected_machine != process_name:
             continue
 
-        key = (process_name, entry_date_str)
         for downtime in process.get("unplanned_downtime", []):
+            entry_shift = downtime.get("shift", "")
+            if selected_shift and selected_shift != entry_shift:
+                continue
+
             try:
                 minutes = int(downtime.get("minutes", 0))
             except (ValueError, TypeError):
                 minutes = 0
+
+            key = (process_name, entry_date_str, entry_shift)
             downtime_data[key]["total_minutes"] += minutes
             downtime_data[key]["entries"].append(
                 {
                     "code": downtime.get("code"),
                     "code_group": downtime.get("code_group"),
                     "short_text": downtime.get("short_text"),
+                    "shift": entry_shift,
                     "minutes": minutes,
                 }
             )
@@ -438,14 +456,16 @@ def Unplannedlist(request):
         {
             "process_name": process_name,
             "date": date,
+            "shift": shift,
             "total_minutes": data["total_minutes"],
             "total_hours": round(data["total_minutes"] / 60, 2),
             "entries": data["entries"],
         }
-        for (process_name, date), data in downtime_data.items()
+        for (process_name, date, shift), data in downtime_data.items()
     ]
 
     machine_names = sorted(machine_names_set)
+    all_shifts = get_shift_dropdown_options(plant_code, db=db)
 
     return render(
         request,
@@ -456,6 +476,8 @@ def Unplannedlist(request):
             "end_date": end_date_obj.strftime("%Y-%m-%d"),
             "machine_names": machine_names,
             "selected_machine": selected_machine,
+            "selected_shift": selected_shift,
+            "all_shifts": all_shifts,
         },
     )
 
@@ -477,11 +499,13 @@ def get_unplanned_downtime_data(request):
     start_date_obj = today
     end_date_obj = today
     selected_machine = None
+    selected_shift = None
 
     if request.method == "POST":
         start_date = request.POST.get("start_date", "")
         end_date = request.POST.get("end_date", "")
         selected_machine = request.POST.get("machine_name", "")
+        selected_shift = request.POST.get("shift", "")
 
         if start_date:
             start_date_obj = datetime.strptime(start_date, "%Y-%m-%d").date()
@@ -511,18 +535,24 @@ def get_unplanned_downtime_data(request):
         if selected_machine and selected_machine != process_name:
             continue
 
-        key = (process_name, entry_date_str)
         for downtime in process.get("unplanned_downtime", []):
+            entry_shift = downtime.get("shift", "")
+            if selected_shift and selected_shift != entry_shift:
+                continue
+
             try:
                 minutes = int(downtime.get("minutes", 0))
             except (ValueError, TypeError):
                 minutes = 0
+
+            key = (process_name, entry_date_str, entry_shift)
             downtime_data[key]["total_minutes"] += minutes
             downtime_data[key]["entries"].append(
                 {
                     "code": downtime.get("code"),
                     "code_group": downtime.get("code_group"),
                     "short_text": downtime.get("short_text"),
+                    "shift": entry_shift,
                     "minutes": minutes,
                 }
             )
@@ -531,22 +561,26 @@ def get_unplanned_downtime_data(request):
         {
             "process_name": process_name,
             "date": date,
+            "shift": shift,
             "total_minutes": data["total_minutes"],
             "total_hours": round(data["total_minutes"] / 60, 2),
             "entries": data["entries"],
         }
-        for (process_name, date), data in downtime_data.items()
+        for (process_name, date, shift), data in downtime_data.items()
     ]
 
     machine_names = sorted(machine_names_set)
+    all_shifts = get_shift_dropdown_options(plant_code, db=db)
 
     return JsonResponse(
         {
             "success": True,
             "downtime_list": downtime_list,
             "machine_names": machine_names,
+            "all_shifts": [{"id": s[0], "label": s[1]} for s in all_shifts],
             "start_date": start_date_obj.strftime("%Y-%m-%d"),
             "end_date": end_date_obj.strftime("%Y-%m-%d"),
             "selected_machine": selected_machine,
+            "selected_shift": selected_shift,
         }
     )

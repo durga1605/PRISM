@@ -146,7 +146,7 @@ const REPORT_COLUMNS = {
       hozAlign: "center",
       minWidth: 100,
     },
-    { title: "Remarks", field: "remarks", minWidth: 100 },
+    { title: "Downtime Reason", field: "remarks", minWidth: 100 },
   ],
   machine: [
     { title: "Line", field: "line", minWidth: 80 },
@@ -187,7 +187,7 @@ const REPORT_COLUMNS = {
       hozAlign: "center",
       minWidth: 100,
     },
-    { title: "Remarks", field: "remarks", minWidth: 100 },
+    { title: "Downtime Reason", field: "remarks", minWidth: 100 },
   ],
   partcount: null, // partcount uses custom grouped HTML table (not Tabulator)
   oeedaily: [
@@ -373,8 +373,8 @@ function renderPartCountGroupedTable(rows) {
     { label: "Day-wise QTY", num: true },
     { label: "Target QTY", num: true },
     { label: "Variance", num: true },
-    { label: "Downtime (min)", num: true },
-    { label: "Remarks" },
+    { label: "Downtime Min/Hrs", num: true },
+    { label: "Downtime Reason" },
   ].forEach(function (c) {
     const th = document.createElement("th");
     th.textContent = c.label;
@@ -451,8 +451,23 @@ function renderPartCountGroupedTable(rows) {
               "pc-td-num",
             ),
           );
-          tr.appendChild(mkTd(r.downtime || "", "pc-td-num"));
-          tr.appendChild(mkTd(r.remarks || "", "pc-td-remark"));
+          const dtVal = Number(r.downtime) || 0;
+          const dtDisplay =
+            dtVal < 60 ? dtVal + " mins" : (dtVal / 60).toFixed(2) + " hrs";
+          tr.appendChild(mkTd(dtDisplay, "pc-td-num"));
+          let reasonHtml = "";
+          if (r.downtime_entries && r.downtime_entries.length) {
+            reasonHtml =
+              '<ul class="downtime-reason-list">' +
+              r.downtime_entries
+                .map((e) => `<li>${e.short_text}: ${e.minutes} mins</li>`)
+                .join("") +
+              "</ul>";
+          }
+          const reasonTd = document.createElement("td");
+          reasonTd.className = "pc-td pc-td-reason downtime-reason-cell";
+          reasonTd.innerHTML = reasonHtml;
+          tr.appendChild(reasonTd);
 
           tbody.appendChild(tr);
         });
@@ -871,6 +886,7 @@ function buildPartCountGroups(rows) {
             line: lk,
             date,
             day,
+            downtimeEntries: r.downtime_entries || [],
           });
         });
         // Machine total
@@ -1123,8 +1139,8 @@ function exportExcel(rows, reportType) {
       "Day-wise QTY",
       "Target QTY",
       "Variance",
-      "Downtime",
-      "Remarks",
+      "Downtime Min/Hrs",
+      "Downtime Reason",
     ];
     wsData.push(headers);
     // Track merge ranges: {col, startRow, endRow}
@@ -1169,6 +1185,9 @@ function exportExcel(rows, reportType) {
           if (lineBlocks[dateLineKey]) lineBlocks[dateLineKey].count++;
         }
 
+        const dtVal = Number(r.downtime) || 0;
+        const dtDisplay =
+          dtVal < 60 ? dtVal + " mins" : (dtVal / 60).toFixed(2) + " hrs";
         wsData.push([
           g.isFirstShift ? formatDateDisplay(g.date) : "",
           g.isFirstShift ? g.day : "",
@@ -1179,8 +1198,12 @@ function exportExcel(rows, reportType) {
           g.showDayWise ? g.dayWiseQty || "" : "",
           g.showDayWise ? g.targetDisplay || "" : "",
           g.showDayWise ? g.targetDisplay - g.dayWiseQty || 0 : "",
-          r.downtime || "",
-          r.remarks || "",
+          dtDisplay,
+          g.downtimeEntries && g.downtimeEntries.length
+            ? g.downtimeEntries
+                .map((e) => `${e.short_text}: ${e.minutes} mins`)
+                .join(", ")
+            : "",
         ]);
       } else if (g.type === "machine_total") {
         wsData.push([
@@ -1440,8 +1463,8 @@ function generatePdf(rows, reportType) {
       "Day-wise QTY",
       "Target QTY",
       "Variance",
-      "Downtime (min)",
-      "Remarks",
+      "Downtime Min/Hrs",
+      "Downtime Reason",
     ];
     tableRows = [];
 
@@ -1483,6 +1506,9 @@ function generatePdf(rows, reportType) {
           const isFirst = idx === 0;
           const isLast = idx === shiftCount - 1;
           const isMid = idx === midIdx;
+          const dtVal = Number(r.downtime) || 0;
+          const dtDisplay =
+            dtVal < 60 ? dtVal + " mins" : (dtVal / 60).toFixed(2) + " hrs";
           const dataRow = [
             isFirst ? formatDateDisplay(dk) : "",
             isFirst ? day : "",
@@ -1493,8 +1519,12 @@ function generatePdf(rows, reportType) {
             isMid ? String(dayWiseQty) : "",
             isMid ? String(targetQty) : "",
             String(r.variance ?? 0),
-            String(r.downtime || ""),
-            r.remarks || "",
+            dtDisplay,
+            r.downtime_entries && r.downtime_entries.length
+              ? r.downtime_entries
+                  .map((e) => `${e.short_text}: ${e.minutes} mins`)
+                  .join(", ")
+              : "",
           ];
           tableRows.push(dataRow);
 

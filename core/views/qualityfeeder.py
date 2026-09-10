@@ -24,8 +24,6 @@ from core.Callbapi import call_bapi
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
 
-logger = logging.getLogger(__name__)
-
 # --- SAP field list (name, mongo keys, editable?, required?) ---
 SAP_QUALITY_FIELD_SPECS = [
     ("EMPNO", ["EMPNO", "operator_id"], True, True),
@@ -107,6 +105,16 @@ _INPUT2_FIELD_SOURCES = {
     "CFLAG": ("CFLAG", "cflag"),
 }
 _QUALITY_FEEDER_INPUT_TABLE = "INPUT2"
+BOSCH_INTERNAL_PLANTS = {"041"}
+BOSCH_SAP_PLANTS = {"2400"}
+
+
+def is_bosch_quality_plant(internal_plant, sap_plant):
+    """Bosch may use internal plant 041 and SAP plant 2400."""
+    return (
+        str(internal_plant or "").strip() in BOSCH_INTERNAL_PLANTS
+        or str(sap_plant or "").strip() in BOSCH_SAP_PLANTS
+    )
 
 
 def safe_int(value, default=0):
@@ -139,8 +147,19 @@ def login_empno(request):
             request.session["employee_code"] = emp
         return emp
     except Exception:
-        logger.exception("Could not load employee_code from session user_id")
+        log_traceability("login_empno", "Failed to retrieve employee_code for user_id=%s", user_id)
         return ""
+
+
+def quality_feeder_plant_codes(request):
+    """Return internal plant and SAP plant from the sapplant collection."""
+    internal_plant = str(request.session.get("plant_code") or "").strip()
+    if not internal_plant:
+        return "", ""
+    db = get_db_connection_machine(internal_plant)
+    plant_doc = db["sapplant"].find_one({}, {"sap_plant_code": 1}) or {}
+    sap_plant = str(plant_doc.get("sap_plant_code") or "").strip()
+    return internal_plant, sap_plant
 
 
 def sap_today_date_str():
@@ -215,7 +234,13 @@ def add_ui_fields_to_rows(rows, session_empno):
         if isinstance(ts, datetime):
             sap_date = ts.strftime("%d.%m.%Y")
         elif isinstance(ts, str) and ts.strip():
-            for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+            for fmt in (
+                "%Y-%m-%d %H:%M:%S",
+                "%Y-%m-%dT%H:%M:%S",
+                "%Y-%m-%d",
+                "%Y%m%d",
+                "%d.%m.%Y",
+            ):
                 try:
                     sap_date = datetime.strptime(ts.strip()[:19], fmt).strftime(
                         "%d.%m.%Y"
@@ -265,7 +290,8 @@ def add_ui_fields_to_rows(rows, session_empno):
                 value = doc["rejection_reason"]
                 editable = not is_approved
             elif sap_name == "QTU" and not value:
-                value = default_qtu
+                if doc.get("source") != "SAP":
+                    value = default_qtu
                 editable = not is_approved
             elif sap_name == "CFLAG":
                 value = value or ""
@@ -579,7 +605,7 @@ def _pyrfc_structure_field_specs(param, conn=None):
         _ensure_pyrfc_py3_compat()
         return _parse_type_description_fields(conn.get_type_description(type_name))
     except Exception:
-        logger.debug("get_type_description failed for %s", type_name)
+        log_traceability("get_type_description", "Failed to retrieve type description for %s", type_name)
         return []
 
 
@@ -879,7 +905,8 @@ def discover_quality_feeder_imports():
             else:
                 scalars.append(entry)
 
-        logger.warning(
+        log_traceability(
+            "introspect_imports",
             "%s FM imports — tables: %s, structures: %s, scalars: %s",
             _QUALITY_FEEDER_FM,
             [t["name"] for t in tables],
@@ -887,7 +914,8 @@ def discover_quality_feeder_imports():
             [s["name"] for s in scalars],
         )
         for entry in all_imports:
-            logger.warning(
+            log_traceability(
+                "introspect_imports",
                 "%s import %s (%s) fields: %s",
                 _QUALITY_FEEDER_FM,
                 entry["name"],
@@ -895,13 +923,15 @@ def discover_quality_feeder_imports():
                 entry["fields"][:25],
             )
             if entry["name"] == _QUALITY_FEEDER_INPUT_TABLE:
-                logger.warning(
+                log_traceability(
+                    "introspect_imports",
                     "%s INPUT2 field specs: %s",
                     _QUALITY_FEEDER_FM,
                     entry.get("field_specs"),
                 )
     except Exception:
-        logger.exception(
+        log_traceability(
+            "introspect_imports",
             "Could not introspect %s import parameters", _QUALITY_FEEDER_FM
         )
 
@@ -979,6 +1009,220 @@ def _sap_response_has_quality_lookups(sap_data):
     return False
 
 
+def _quality_feeder_bapi_rows(response):
+    """Find row tables in quality-feeder BAPI response."""
+    data = response.get("data") if isinstance(response, dict) else None
+    if not isinstance(data, dict):
+        return []
+
+    preferred = (
+        "IT_QUALITY_DET",
+        "OUTPUT",
+        "ET_OUTPUT",
+        "IT_OUTPUT",
+        "DATA",
+        "ITEMS",
+        "RESULT",
+    )
+    for name in preferred:
+        rows = data.get(name)
+        if (
+            isinstance(rows, list)
+            and rows
+            and all(isinstance(item, dict) for item in rows)
+        ):
+            return rows
+
+    for rows in data.values():
+        if not isinstance(rows, list) or not rows:
+            continue
+        if not all(isinstance(item, dict) for item in rows):
+            continue
+        if any(
+            key in rows[0]
+            for key in ("MATNR", "WONUM", "WONO", "DATUM", "MAKTX", "REJ_REW")
+        ):
+            return rows
+    return []
+
+
+def _quality_feeder_bapi_value(item, *names):
+    """Get first non-empty BAPI value by field name."""
+    for name in names:
+        value = item.get(name)
+        if value not in (None, ""):
+            return value
+    return ""
+
+
+def _map_quality_feeder_bapi_row(
+    item, session_empno, plant_code, location, fetched_partno
+):
+    """Map one ZBAPI_QUALITY_FEEDER_OT F row to current UI row shape."""
+    material = _quality_feeder_bapi_value(
+        item, "MATERIAL", "MATNR", "MATNR_1", "IP_MATERIAL"
+    )
+    work_order = _quality_feeder_bapi_value(item, "WONO", "WONUM", "WO_ORDER", "AUFNR")
+    raw_date = _quality_feeder_bapi_value(item, "DATE", "DATUM", "BUDAT", "timestamp")
+    description = _quality_feeder_bapi_value(
+        item, "MATERIAL_DESCRIPTION", "MAKTX", "MAT_DESC", "IP_DESCRIPTION"
+    )
+    quality = _quality_feeder_bapi_value(item, "QUALITY", "WOQTY", "INSME", "LABST")
+    ok_qty = _quality_feeder_bapi_value(item, "OKQTY", "OK_QTY", "INSME")
+    rejected = _quality_feeder_bapi_value(item, "REJREW", "REJ_REW")
+    qtu = _quality_feeder_bapi_value(item, "QTU")
+    defect = _quality_feeder_bapi_value(item, "DEF")
+    cause = _quality_feeder_bapi_value(item, "CAUSE", "CAUS")
+    reason = _quality_feeder_bapi_value(item, "REASON", "REAS")
+    return {
+        "machine_id": _quality_feeder_bapi_value(
+            item, "MACHINE", "MACHINE_ID", "ARBPL"
+        ),
+        "work_order": str(work_order or "").strip(),
+        "WONO": str(work_order or "").strip(),
+        "sap_plant_code": str(
+            _quality_feeder_bapi_value(item, "PLANT", "WERKS") or plant_code
+        ).strip(),
+        "material_code": str(material or "").strip(),
+        "MATERIAL": str(material or "").strip(),
+        "PARTNO": str(fetched_partno or "").strip(),
+        "machine_description": str(description or "").strip(),
+        "wo_qty": quality,
+        "QUALITY": quality,
+        "ok_qty": ok_qty,
+        "OKQTY": ok_qty,
+        "production_count": ok_qty,
+        "rejected_count": _quality_feeder_bapi_value(
+            item, "OP_REJECTION", "REJECTED_COUNT", "REJ_QTY"
+        ),
+        "REJREW": rejected,
+        "rework_count": rejected,
+        "REJECTION": _quality_feeder_bapi_value(item, "SPEME"),
+        "LABST": _quality_feeder_bapi_value(item, "LABST"),
+        "INSME": _quality_feeder_bapi_value(item, "INSME"),
+        "SPEME": _quality_feeder_bapi_value(item, "SPEME"),
+        "LABST_1": _quality_feeder_bapi_value(item, "LABST_1"),
+        "INSME_1": _quality_feeder_bapi_value(item, "INSME_1"),
+        "SPEME_1": _quality_feeder_bapi_value(item, "SPEME_1"),
+        "QTU": str(qtu or "").strip(),
+        "DEF": str(defect or "").strip(),
+        "CAUSE": str(cause or "").strip(),
+        "REASON": str(reason or "").strip(),
+        "CFLAG": "",
+        "LOCATION": str(
+            location or _quality_feeder_bapi_value(item, "LOCATION", "LGORT", "SLOC")
+        ).strip(),
+        "timestamp": raw_date,
+        "DATE": _normalize_sap_date(raw_date),
+        "EMPNO": session_empno,
+        "login_empno": session_empno,
+        "source": "SAP",
+        "status": str(_quality_feeder_bapi_value(item, "STATUS") or "").strip(),
+        "MATNR": str(item.get("MATNR") or "").strip(),
+        "WONUM": str(item.get("WONUM") or "").strip(),
+        "DATUM": str(item.get("DATUM") or "").strip(),
+        "MAKTX": str(item.get("MAKTX") or "").strip(),
+        "REJ_REW": str(item.get("REJ_REW") or "").strip(),
+        "CAUS": str(item.get("CAUS") or "").strip(),
+        "REAS": str(item.get("REAS") or "").strip(),
+    }
+
+
+def save_quality_feeder_bapi_rows(request, rows):
+    """Persist SAP feeder rows for the existing approval flow."""
+    internal_plant, _sap_plant = quality_feeder_plant_codes(request)
+    if not internal_plant:
+        return
+    collection = get_db_connection_machine(internal_plant)["Quality_Feeder"]
+    for row in rows:
+        key = {
+            "work_order": row.get("work_order", ""),
+            "material_code": row.get("material_code", ""),
+            "DATE": row.get("DATE", ""),
+        }
+        if not key["work_order"]:
+            continue
+        collection.update_one(
+            key,
+            {
+                "$set": {
+                    **row,
+                    "timestamp": row.get("DATE", ""),
+                    "source": "SAP",
+                }
+            },
+            upsert=True,
+        )
+
+
+def fetch_quality_feeder_bapi(
+    request, start_date=None, end_date=None, work_order="", location=""
+):
+    """Fetch Quality Feeder rows from SAP. Date/WO filters run after BAPI call."""
+    internal_plant, sap_plant = quality_feeder_plant_codes(request)
+    plant_code = sap_plant
+    if not plant_code:
+        plant_code = str(request.POST.get("PLANT") or "").strip()
+    empno = (request.POST.get("EMPNO") or login_empno(request)).strip()
+    plant = plant_code
+    partno = (request.POST.get("PARTNO") or "").strip()
+    bapi_location = (request.POST.get("LOCATION") or "").strip()
+    sap_row = {
+        "EMPNO": empno,
+        "PLANT": plant,
+        "LOCATION": bapi_location,
+        "PARTNO": partno,
+        "CFLAG": "F",
+    }
+    if not is_bosch_quality_plant(internal_plant, plant_code):
+        sap_row["TYPE"] = (request.POST.get("TYPE") or "").strip()
+
+    response = call_quality_feeder_sap(sap_row)
+    print(response)
+    if not response or not response.get("status"):
+        return [], sap_error_message(response, "Quality Feeder SAP call failed")
+
+    rows = [
+        _map_quality_feeder_bapi_row(item, empno, plant, bapi_location, partno)
+        for item in _quality_feeder_bapi_rows(response)
+    ]
+    log_traceability("fetch_quality_feeder_bapi", "Quality Feeder SAP rows received: %s", len(rows))
+    save_quality_feeder_bapi_rows(request, rows)
+    start = datetime.strptime(start_date, "%Y-%m-%d").date() if start_date else None
+    end = datetime.strptime(end_date, "%Y-%m-%d").date() if end_date else None
+    filtered = []
+    for row in rows:
+        if location and location != row.get("LOCATION"):
+            continue
+        if work_order and work_order not in {row.get("work_order"), row.get("WONO")}:
+            continue
+        row_date = row.get("timestamp")
+        if isinstance(row_date, datetime):
+            row_date = row_date.date()
+        elif isinstance(row_date, date):
+            pass
+        else:
+            row_date = str(row_date or "").strip()
+            try:
+                row_date = next(
+                    datetime.strptime(row_date[:length], fmt).date()
+                    for fmt, length in (
+                        ("%Y-%m-%d", 10),
+                        ("%d.%m.%Y", 10),
+                        ("%Y%m%d", 8),
+                    )
+                    if len(row_date) >= length
+                )
+            except (ValueError, StopIteration):
+                row_date = None
+        if start and (row_date is None or row_date < start):
+            continue
+        if end and (row_date is None or row_date > end):
+            continue
+        filtered.append(row)
+    return filtered, None
+
+
 def _build_quality_feeder_attempts(discovered):
     """INPUT2 typed row, then all-string row."""
     input2_specs = _quality_feeder_input2_specs(discovered)
@@ -987,10 +1231,7 @@ def _build_quality_feeder_attempts(discovered):
             (_QUALITY_FEEDER_INPUT_TABLE, "typed", input2_specs),
             (_QUALITY_FEEDER_INPUT_TABLE, "table_str", input2_specs),
         ]
-    logger.error(
-        "%s: INPUT2 quality input table not found via introspection",
-        _QUALITY_FEEDER_FM,
-    )
+    log_traceability("build_attempts", "INPUT2 quality input table not found via introspection")
     return []
 
 
@@ -1056,7 +1297,8 @@ def call_quality_feeder_sap(row):
 
         payload = _quality_feeder_lookup_payload(mapped_row, discovered)
 
-        logger.warning(
+        log_traceability(
+            "build_attempts",
             "%s attempt: %s values=%s",
             _QUALITY_FEEDER_FM,
             label,
@@ -1073,17 +1315,15 @@ def call_quality_feeder_sap(row):
                 last_error = (
                     f"{label} RFC ok but SAP returned no DEF/CAUSE/REASON tables"
                 )
-                logger.warning("%s failed (%s)", _QUALITY_FEEDER_FM, last_error)
+                log_traceability("build_attempts", "%s failed (%s)", _QUALITY_FEEDER_FM, last_error)
                 continue
             _QUALITY_FEEDER_WRAP = (param_name, kind, field_specs)
-            logger.warning("%s succeeded with %s", _QUALITY_FEEDER_FM, label)
+            log_traceability("build_attempts", "%s succeeded with %s", _QUALITY_FEEDER_FM, label)
             return response
 
         raw_data = response.get("data") if isinstance(response, dict) else None
         last_error = sap_error_message(response, "SAP call failed")
-        logger.error(
-            "%s failed (%s): %s", _QUALITY_FEEDER_FM, label, raw_data or last_error
-        )
+        log_traceability("build_attempts", "%s failed (%s): %s", _QUALITY_FEEDER_FM, label, raw_data or last_error)
         if not _should_retry_sap_wrap_error(last_error, raw_data):
             break
 
@@ -1141,10 +1381,10 @@ def parse_lookup_dropdowns(sap_data):
         return []
 
     if isinstance(sap_data, dict):
-        logger.debug("QF lookup SAP response keys: %s", list(sap_data.keys()))
+        log_traceability("parse_lookup_dropdowns", "QF lookup SAP response keys: %s", list(sap_data.keys()))
         sap_return = sap_data.get("RETURN")
         if sap_return:
-            logger.debug("QF lookup SAP RETURN: %s", sap_return)
+            log_traceability("parse_lookup_dropdowns", "QF lookup SAP RETURN: %s", sap_return)
 
     lookups = {
         "DEF": rows_to_options(
@@ -1172,18 +1412,13 @@ def parse_lookup_dropdowns(sap_data):
         if isinstance(sap_data.get(field), list):
             lookups[field] = rows_to_options(sap_data[field], code_keys)
 
-    logger.info(
-        "QF lookup parsed counts — DEF: %s CAUSE: %s REASON: %s",
-        len(lookups["DEF"]),
-        len(lookups["CAUSE"]),
-        len(lookups["REASON"]),
-    )
+    log_traceability("parse_lookup_dropdowns", "QF lookup parsed counts — DEF: %s CAUSE: %s REASON: %s", len(lookups["DEF"]), len(lookups["CAUSE"]), len(lookups["REASON"]))
     if lookups["DEF"]:
-        logger.debug("QF lookup DEF sample: %s", lookups["DEF"][:3])
+        log_traceability("parse_lookup_dropdowns", "QF lookup DEF sample: %s", lookups["DEF"][:3])
     if lookups["CAUSE"]:
-        logger.debug("QF lookup CAUSE sample: %s", lookups["CAUSE"][:3])
+        log_traceability("parse_lookup_dropdowns", "QF lookup CAUSE sample: %s", lookups["CAUSE"][:3])
     if lookups["REASON"]:
-        logger.debug("QF lookup REASON sample: %s", lookups["REASON"][:3])
+        log_traceability("parse_lookup_dropdowns", "QF lookup REASON sample: %s", lookups["REASON"][:3])
 
     return lookups
 
@@ -1191,7 +1426,7 @@ def parse_lookup_dropdowns(sap_data):
 def fetch_sap_quality_lookups(sap_context):
     """CFLAG blank → SAP returns DEF/CAUSE/REASON dropdown codes."""
     try:
-        logger.info("QF lookup fetch started, context: %s", sap_context)
+        log_traceability("fetch_sap_quality_lookups", "QF lookup fetch started, context: %s", sap_context)
         row = {name: (sap_context.get(name) or "") for name in SAP_QUALITY_ALL_FIELDS}
         row.update(CFLAG="", DEF="", CAUSE="", REASON="")
         qtu = (row.get("QTU") or "").strip().upper()
@@ -1201,38 +1436,38 @@ def fetch_sap_quality_lookups(sap_context):
             row["REJREW"] = str(
                 safe_int(sap_context.get("REJECTION") or sap_context.get("REJREW"))
             )
-        logger.debug("QF lookup row sent to SAP: %s", row)
+        log_traceability("fetch_sap_quality_lookups", "QF lookup row sent to SAP: %s", row)
 
         response = call_quality_feeder_sap(row)
         if not response or not response.get("status"):
             err = sap_error_message(response, "SAP lookup call failed")
-            logger.warning("QF lookup error: %s", err)
+            log_traceability("fetch_sap_quality_lookups", "QF lookup error: %s", err)
             return None, err
 
         sap_data = response.get("data", {})
         if not isinstance(sap_data, dict):
-            logger.warning("QF lookup invalid response type: %s", type(sap_data))
+            log_traceability("fetch_sap_quality_lookups", "QF lookup invalid response type: %s", type(sap_data))
             return None, "Invalid SAP lookup response"
 
         sap_return = sap_data.get("RETURN", {})
         if isinstance(sap_return, dict) and sap_return.get("TYPE") == "E":
             msg = sap_return.get("MESSAGE") or "SAP lookup error"
-            logger.warning("QF lookup SAP RETURN error: %s", msg)
+            log_traceability("fetch_sap_quality_lookups", "QF lookup SAP RETURN error: %s", msg)
             return None, msg
 
         lookups = parse_lookup_dropdowns(sap_data)
         if not any(lookups.values()):
             keys = ", ".join(list(sap_data.keys())[:15]) or "none"
-            logger.warning("QF lookup no codes in response, keys: %s", keys)
+            log_traceability("fetch_sap_quality_lookups", "QF lookup no codes in response, keys: %s", keys)
             return (
                 None,
                 f"SAP returned no DEF/CAUSE/REASON codes (keys: {keys}). Type manually.",
             )
 
-        logger.info("QF lookup fetch success")
+        log_traceability("fetch_sap_quality_lookups", "QF lookup fetch success")
         return lookups, None
     except Exception as exc:
-        logger.exception("QF lookup exception: %s", exc)
+        log_traceability("fetch_sap_quality_lookups", "QF lookup exception: %s", exc)
         return None, str(exc)
 
 
@@ -1268,6 +1503,8 @@ def post_to_sap_quality_feeder_ot(sap_input):
         if not sap_message:
             sap_message = "Unknown SAP response"
 
+        log_traceability("post_to_sap_quality_feeder_ot", "SAP quality feeder message: %s", sap_message)
+
         return {
             "status": sap_type == "S",
             "message": tag_sap_message(sap_message, fm),
@@ -1275,7 +1512,7 @@ def post_to_sap_quality_feeder_ot(sap_input):
             "sap_bapi": fm,
         }
     except Exception as exc:
-        logging.exception("SAP quality feeder posting crashed")
+        log_traceability("post_to_sap_quality_feeder_ot", "SAP quality feeder posting crashed: %s", exc)
         return {
             "status": False,
             "message": tag_sap_message(str(exc), fm),
@@ -1442,10 +1679,10 @@ def fetch_process_details(work_order, sap_plant_code):
                 material_plant_list,
             )
         except ValueError:
-            logger.exception("Value error during BAPI fetch.")
+            log_traceability("fetch_sap_process_details", "Value error during BAPI fetch.")
             last_error = "Invalid value encountered."
         except Exception as exc:
-            logger.error("Error fetching process details for WO %s: %s", wo, exc)
+            log_traceability("fetch_sap_process_details", "Error fetching process details for WO %s: %s", wo, exc)
             last_error = str(exc)
 
     return (
@@ -1501,7 +1738,8 @@ def post_to_sap_prodent_ot(
             ]
         }
 
-        logger.info(
+        log_traceability(
+            "post_to_sap_prodent_ot",
             "ZBAPI_PRODENT_OT WO=%s INP_LOC=%r INP_MAT=%r",
             work_order,
             inp_loc,
@@ -1536,7 +1774,7 @@ def post_to_sap_prodent_ot(
             "sap_bapi": fm,
         }
     except Exception as exc:
-        logging.exception("SAP production posting crashed")
+        log_traceability("post_to_sap_prodent_ot", "SAP production posting crashed: %s", exc)
         return {
             "status": False,
             "message": tag_sap_message(str(exc), "ZBAPI_PRODENT_OT"),
@@ -1549,25 +1787,18 @@ def post_to_sap_prodent_ot(
 
 
 def quality_feeder(request):
-    """Main page — current month Quality_Feeder rows."""
-    plant_code = request.session.get("plant_code") or ""
-    if not plant_code:
+    """Main page — current month Quality Feeder rows from SAP."""
+    internal_plant, sap_plant = quality_feeder_plant_codes(request)
+    if not internal_plant or not sap_plant:
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
 
-    db = get_db_connection_machine(plant_code)
     today = date.today()
     start = datetime(today.year, today.month, 1)
     last_day = calendar.monthrange(today.year, today.month)[1]
     end = datetime(today.year, today.month, last_day, 23, 59, 59)
-
-    rows = list(
-        db["Quality_Feeder"]
-        .find({"timestamp": {"$gte": start, "$lte": end}}, {"_id": 0})
-        .sort("timestamp", -1)
-    )
     emp = login_empno(request)
-    add_ui_fields_to_rows(rows, emp)
+    rows = []
 
     return render(
         request,
@@ -1577,43 +1808,47 @@ def quality_feeder(request):
             "start_date": start.strftime("%Y-%m-%d"),
             "end_date": end.strftime("%Y-%m-%d"),
             "login_empno": emp,
+            "plant_code": sap_plant,
+            "is_bosch": is_bosch_quality_plant(internal_plant, sap_plant),
         },
     )
 
 
 def qualityfeeder_filter(request):
-    """AJAX filter by date range / work order."""
+    """AJAX filter by date range / work order using SAP data."""
     if request.method != "POST":
         return JsonResponse({"error": "Invalid request"}, status=400)
 
-    plant_code = request.session.get("plant_code")
-    if not plant_code:
+    internal_plant, sap_plant = quality_feeder_plant_codes(request)
+    if not internal_plant or not sap_plant:
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
 
-    db = get_db_connection_machine(plant_code)
-    filters = {}
     start_date = request.POST.get("start_date")
     end_date = request.POST.get("end_date")
-    work_order = request.POST.get("work_order")
-
-    if start_date or end_date:
-        date_filter = {}
-        if start_date:
-            start_dt = datetime.strptime(start_date, "%Y-%m-%d").replace(
-                hour=0, minute=0, second=0, microsecond=0
-            )
-            date_filter["$gte"] = start_dt
-        if end_date:
-            end_dt = datetime.strptime(end_date, "%Y-%m-%d").replace(
-                hour=23, minute=59, second=59, microsecond=999999
-            )
-            date_filter["$lte"] = end_dt
-        filters["timestamp"] = date_filter
-    if work_order:
-        filters["work_order"] = work_order
-
-    rows = list(db["Quality_Feeder"].find(filters, {"_id": 0}))
+    work_order = (request.POST.get("work_order") or "").strip()
+    empno = (request.POST.get("EMPNO") or login_empno(request)).strip()
+    plant = sap_plant
+    partno = (request.POST.get("PARTNO") or "").strip()
+    location = (
+        request.POST.get("LOCATION") or request.POST.get("location") or ""
+    ).strip()
+    if not empno or not plant or not partno or not location:
+        return JsonResponse(
+            {"error": "EMPNO, PLANT, LOCATION and PARTNO are required."}, status=400
+        )
+    if (
+        not is_bosch_quality_plant(internal_plant, sap_plant)
+        and not (request.POST.get("TYPE") or "").strip()
+    ):
+        return JsonResponse(
+            {"error": "TYPE is required for non-Bosch plants."}, status=400
+        )
+    rows, error = fetch_quality_feeder_bapi(
+        request, start_date, end_date, work_order, location
+    )
+    if error:
+        return JsonResponse({"error": error, "from_sap": True}, status=400)
     emp = login_empno(request)
     add_ui_fields_to_rows(rows, emp)
     return JsonResponse({"wipreport": rows, "login_empno": emp})
@@ -1640,7 +1875,8 @@ def qualityfeeder_lookups(request):
     apply_sap_core_defaults(sap_context)
 
     qtu = (sap_context.get("QTU") or "").strip().upper()
-    logger.info(
+    log_traceability(
+        "fetch_sap_quality_lookups",
         "QF lookup endpoint hit, QTU: %s WONO: %s",
         qtu,
         sap_context.get("WONO"),
@@ -1653,7 +1889,7 @@ def qualityfeeder_lookups(request):
 
     lookups, error = fetch_sap_quality_lookups(sap_context)
     if error:
-        logger.warning("QF lookup returning error to UI: %s", error)
+        log_traceability("fetch_sap_quality_lookups", "QF lookup returning error to UI: %s", error)
         return JsonResponse(
             {
                 "error": tag_sap_message(error, _QUALITY_FEEDER_FM),
@@ -1662,7 +1898,7 @@ def qualityfeeder_lookups(request):
             },
             status=400,
         )
-    logger.info("QF lookup returning lookups to UI")
+    log_traceability("fetch_sap_quality_lookups", "QF lookup returning lookups to UI")
     return JsonResponse({"lookups": lookups})
 
 
@@ -1712,9 +1948,9 @@ def approve_workorder(request):
         rejection_qty = safe_int(sap_input.get("_rejection_qty"))
         rejrew = safe_int(sap_input.get("REJREW"))
 
-        if not all([work_order, machine_id]):
+        if not work_order:
             return JsonResponse(
-                {"error": "Missing required fields: work_order, machine_id"},
+                {"error": "Missing required field: work_order"},
                 status=400,
             )
 
@@ -1723,15 +1959,12 @@ def approve_workorder(request):
         pcb_collection = db["PCB_Trace"]
         approved_by = request.session.get("employee_name", "Unknown")
 
+        feeder_query = {"work_order": work_order}
+        if machine_id:
+            feeder_query["machine_id"] = machine_id
         feeder_doc = quality_collection.find_one(
-            {
-                "work_order": work_order,
-                "machine_id": machine_id,
-                "status": {"$ne": "Approved"},
-            }
-        ) or quality_collection.find_one(
-            {"work_order": work_order, "machine_id": machine_id}
-        )
+            {**feeder_query, "status": {"$ne": "Approved"}}
+        ) or quality_collection.find_one(feeder_query)
 
         if not feeder_doc:
             return JsonResponse(
@@ -1763,7 +1996,7 @@ def approve_workorder(request):
         plant = sap_input.get("PLANT") or plant
         material = sap_input.get("MATERIAL") or material
 
-        if not all([work_order, plant, material, order_date, machine_id]):
+        if not all([work_order, plant, material, order_date]):
             return JsonResponse(
                 {
                     "error": "Missing required fields: "
@@ -1774,7 +2007,6 @@ def approve_workorder(request):
                             ("PLANT", plant),
                             ("MATERIAL", material),
                             ("DATE", order_date),
-                            ("machine_id", machine_id),
                         )
                         if not v
                     )
@@ -1786,14 +2018,15 @@ def approve_workorder(request):
         # Ensure SAP gets today's date and CFLAG='S' for posting
         sap_payload["DATE"] = sap_today_date_str()
         sap_payload["CFLAG"] = (sap_payload.get("CFLAG") or "").strip() or "S"
-        logger.info("Quality feeder approve sap_payload: %s", sap_payload)
+        log_traceability("approve_quality_feeder", "Quality feeder approve sap_payload: %s", sap_payload)
 
         # Step 0 — resolve storage location before any SAP write
         _result, status, error_msg, _woqty, material_list = fetch_process_details(
             work_order, sap_code
         )
         if not status or _result is None:
-            logger.warning(
+            log_traceability(
+                "approve_quality_feeder",
                 "ZPP_FM_MATWORKCENTER_DET failed for WO=%s plant=%s: %s",
                 work_order,
                 sap_code,
@@ -1841,7 +2074,8 @@ def approve_workorder(request):
             ).strip()
         )
         if not storage_location:
-            logger.warning(
+            log_traceability(
+                "approve_quality_feeder",
                 "No storage location for WO=%s plant=%s material=%s rows=%s",
                 work_order,
                 sap_code,
@@ -1873,7 +2107,7 @@ def approve_workorder(request):
 
         # Step 1 — quality disposition
         quality_result = post_to_sap_quality_feeder_ot(sap_payload)
-        logger.info("Quality feeder SAP result: %s", quality_result)
+        log_traceability("approve_quality_feeder", "Quality feeder SAP result: %s", quality_result)
         if not quality_result.get("status"):
             return JsonResponse(
                 {
@@ -1887,38 +2121,7 @@ def approve_workorder(request):
                 status=400,
             )
 
-        # Step 2 — production entry
-        prodent_result = post_to_sap_prodent_ot(
-            sap_code=sap_code,
-            work_order=work_order,
-            machine_id=machine_id,
-            operator_id=operator_id,
-            rejected_count=rejection_qty if qtu != "OK" else 0,
-            ok_qty=ok_qty,
-            material_record=material_record,
-            storage_location=storage_location,
-        )
-        logger.info("PRODENT result: %s", prodent_result)
-        if not prodent_result.get("status"):
-            log_traceability(
-                request=request,
-                level=0,
-                message=f"Quality SAP OK but PRODENT failed WO {work_order}: {prodent_result.get('message')}",
-                plant_code=plant_code,
-            )
-            return JsonResponse(
-                {
-                    "error": prodent_result.get("message")
-                    or tag_sap_message(
-                        "Production entry SAP post failed.", "ZBAPI_PRODENT_OT"
-                    ),
-                    "from_sap": True,
-                    "sap_bapi": prodent_result.get("sap_bapi") or "ZBAPI_PRODENT_OT",
-                },
-                status=400,
-            )
-
-        # Step 3 — Mongo updates (only after both SAP calls succeed)
+        # Step 2 — Mongo update after quality approval succeeds
         pcb_collection.update_one(
             {"work_order": work_order, "machine_id": machine_id},
             {
@@ -1961,17 +2164,15 @@ def approve_workorder(request):
             },
         )
 
-        sap_message = (
-            prodent_result.get("message")
-            or quality_result.get("message")
-            or tag_sap_message("Work order approved and posted to SAP.")
+        sap_message = quality_result.get("message") or tag_sap_message(
+            "Work order approved and posted to SAP."
         )
+        print(sap_message)
         return JsonResponse(
             {
                 "message": sap_message,
                 "sap_message": sap_message,
                 "quality_message": quality_result.get("message"),
-                "prodent_message": prodent_result.get("message"),
                 "from_sap": True,
             }
         )

@@ -13,9 +13,11 @@
 
     <div class="d-flex align-items-center justify-content-between mb-3">
         <h3 class="mb-0">FIRST STAGE ENTRY</h3>
+        {% if request.session.role_id|stringformat:'s' == '2' or request.session.role_id|stringformat:'s' == '4' %}
         <button type="button" class="btn btn-success" id="open-work-order-master" data-bs-toggle="modal" data-bs-target="#work-order-master-modal">
             Work Order Master
         </button>
+        {% endif %}
     </div>
 
     <form id="filterForm" method="get" class="row g-2 align-items-end mb-3">
@@ -93,7 +95,7 @@
                     <td>{{ wo.sap.TIME }}</td>
                     <td>
                         {{ wo.sap.WO_ORDER }}
-                        {% if not wo.flag == 1 and not wo.approved %}
+                        {% if not wo.flag == 1 and not wo.approved and request.session.role_id|stringformat:'s' == '2' or request.session.role_id|stringformat:'s' == '4' %}
                         <button type="button" class="btn btn-sm btn-outline-secondary edit-master-btn" title="Edit work order" aria-label="Edit work order">&#9998;</button>
                         {% endif %}
                     </td>
@@ -167,7 +169,7 @@
                                 Date
                             </label>
 
-                            <input type="date" name="entry_date" id="master-entry-date" class="form-control" value="{{ master_date }}" required>
+                            <input type="date" name="entry_date" id="master-entry-date" class="form-control" value="{{ master_date }}" readonly>
                         </div>
 
                         <div class="col-md-3">
@@ -175,21 +177,29 @@
                                 Time
                             </label>
 
-                            <input type="time" name="entry_time" id="master-entry-time" class="form-control" value="{{ master_time }}" step="1" required>
+                            <input type="time" name="entry_time" id="master-entry-time" class="form-control" value="{{ master_time }}" step="1" readonly>
                         </div>
                         <div class="col-md-3"><label class="form-label">WO Order</label><input name="work_order" class="form-control" required></div>
-                        <div class="col-md-3"><label class="form-label">RM Coil Batch</label><input name="coil_code" class="form-control" required></div>
-                        <div class="col-md-3"><label class="form-label">Inp Mat</label><input name="input_material" class="form-control" required></div>
-                        <div class="col-md-3"><label class="form-label">Inp Prod Loc</label><input name="inp_prodloc" class="form-control" required></div>
-                        <div class="col-md-3"><label class="form-label">Inp Batch</label><input class="form-control" data-inp-batch readonly></div>
-                        <div class="col-md-3"><label class="form-label">Inp Mat Stock</label><input name="inp_mat_stock" type="number" min="0" step="any" class="form-control" required></div>
-                        <div class="col-md-3"><label class="form-label">OP Mat</label><input name="output_material" class="form-control" required></div>
+                        <div class="col-md-3">
+                            <label class="form-label">Work Center</label>
+                            <div class="input-group input-group-sm">
+                                <input name="machine_id" class="form-control" required>
+                                <button type="button" class="btn btn-outline-primary fetch-sap-btn" title="Fetch SAP details" aria-label="Fetch SAP details">
+                                    <i class="fa fa-refresh" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-md-3"><label class="form-label">RM Coil Batch</label><input name="coil_code" class="form-control"></div>
+                        <div class="col-md-3"><label class="form-label">Inp Mat</label><input name="input_material" class="form-control"></div>
+                        <div class="col-md-3"><label class="form-label">Inp Prod Loc</label><input name="inp_prodloc" class="form-control"></div>
+                        <div class="col-md-3"><label class="form-label">Inp Batch</label><input class="form-control" data-inp-batch></div>
+                        <div class="col-md-3"><label class="form-label">Inp Mat Stock</label><input name="inp_mat_stock" type="number" min="0" step="any" class="form-control"></div>
+                        <div class="col-md-3"><label class="form-label">OP Mat</label><input name="output_material" class="form-control"></div>
                         <div class="col-md-3"><label class="form-label">Alt Bom</label><input name="alt_bom" class="form-control"></div>
-                        <div class="col-md-3"><label class="form-label">Tool Code</label><input name="tool_code" class="form-control" required></div>
-                        <div class="col-md-3"><label class="form-label">Work Center</label><input name="machine_id" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">Tool Code</label><input name="tool_code" class="form-control"></div>
                         <div class="col-md-3"><label class="form-label">EmpNo</label><input name="operator_id" class="form-control" required></div>
                         <div class="col-md-3"><label class="form-label">Prod Qty</label><input name="work_order_count" type="number" min="0" step="any" class="form-control" required></div>
-                        <div class="col-md-3"><label class="form-label">Wo Qty</label><input name="planned_qty" type="number" min="0" step="any" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label">Wo Qty</label><input name="planned_qty" type="number" min="0" step="any" class="form-control" readonly></div>
                         <div class="col-md-3"><label class="form-label">Rej Qty</label><input name="rejected_count" type="number" min="0" step="any" class="form-control"></div>
                     </div>
                     <div class="alert alert-info mt-3 mb-0">Date and time are set when you save.</div>

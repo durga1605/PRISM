@@ -3,6 +3,7 @@
   const URL_FILTER = meta.urlFilter || "";
   const URL_APPROVE = meta.urlApprove || "";
   const URL_LOOKUPS = meta.urlLookups || "";
+  const IS_BOSCH_PLANT = meta.boschPlant === "true";
   // Application login employee code only (never DB operator_id)
   let LOGIN_EMPNO = (meta.loginEmpno || "").trim();
 
@@ -100,6 +101,17 @@
       REJECTION: String(totalRejected),
       REWORK: "0",
       EMPNO: loginEmp,
+      MATNR: String(trace.MATNR || trace.PARTNO || trace.material_code || ""),
+      WONUM: String(trace.WONUM || trace.WONO || trace.work_order || ""),
+      DATUM: String(trace.DATUM || trace.DATE || trace.timestamp || ""),
+      MAKTX: String(
+        trace.MAKTX ||
+          trace.MATERIAL_DESCRIPTION ||
+          trace.machine_description ||
+          "",
+      ),
+      INSME: String(trace.INSME || trace.ok_qty || "0"),
+      OKQTY: String(trace.INSME || trace.OKQTY || trace.ok_qty || "0"),
     };
 
     (trace.sap_fields || []).forEach(function (field) {
@@ -121,9 +133,12 @@
 
     row.EMPNO =
       (row.EMPNO || "").trim() || loginEmp || resolveLoginEmpno(trace);
-    if (!row.QTU) row.QTU = totalRejected > 0 ? "REJECTION" : "OK";
+    if (!row.QTU && trace.source !== "SAP") {
+      row.QTU = totalRejected > 0 ? "REJECTION" : "OK";
+    }
     if (row.CFLAG == null || row.CFLAG === undefined) row.CFLAG = "";
     if (!row.QUALITY) row.QUALITY = String(row.wo_qty || "");
+    if (trace.source === "SAP" && row.INSME) row.QUALITY = String(row.INSME);
     if (!row.PLANT) row.PLANT = String(row.sap_plant_code || "");
     if (!row.MATERIAL) row.MATERIAL = String(row.material_code || "");
     // Default LOCATION to 2000 (filter can override). Field remains editable.
@@ -143,13 +158,15 @@
     if (quality > 0 && rejRew > quality) rejRew = quality;
     row.REWORK = String(rejRew);
     row.REJECTION = String(rejRew);
-    row.OKQTY = calcOkQty(row);
+    if (trace.source !== "SAP") row.OKQTY = calcOkQty(row);
 
     return row;
   }
 
   function calcOkQty(data) {
-    const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
+    const quality =
+      parseInt(data.INSME || data.OKQTY || data.QUALITY || data.wo_qty, 10) ||
+      0;
     const rejRew = parseInt(data.REWORK, 10) || 0;
     return String(Math.max(quality - rejRew, 0));
   }
@@ -159,7 +176,6 @@
   }
 
   function shouldFetchSapLookups(data) {
-    if (!needsSapLookups(data)) return false;
     return isCflagFetchMode(data);
   }
 
@@ -188,7 +204,7 @@
   }
 
   function buildLookupPostData(data) {
-    const qtu = (data.QTU || "").toUpperCase();
+    const qtu = (data.QTU || "REJECTION").toUpperCase();
     let rejrew = "0";
     if (qtu === "REWORK" || qtu === "REJECTION") {
       rejrew = String(data.REWORK != null ? data.REWORK : "0");
@@ -206,7 +222,7 @@
         data.MATERIAL_DESCRIPTION || data.machine_description || "",
       QUALITY: data.QUALITY || String(data.wo_qty || ""),
       OKQTY: data.OKQTY || "",
-      QTU: data.QTU || "",
+      QTU: qtu,
       REJREW: rejrew,
       CFLAG: "",
       DEF: "",
@@ -487,9 +503,9 @@
     placeholder: "No Quality Feeder records",
     columns: [
       {
-        title: "MACHINE",
-        field: "machine_id",
-        width: 110,
+        title: "MATNR",
+        field: "MATNR",
+        width: 150,
         formatter: readonlyFormatter,
       },
       makeTextCol("EMPNO", "EMPNO", 90),
@@ -497,9 +513,24 @@
       makeTextCol("LOCATION", "LOCATION", 100),
       makeTextCol("PARTNO", "PARTNO", 110),
       // makeTextCol("MATERIAL", "MATERIAL", 130),
-      makeTextCol("WONO", "WONO", 120),
-      makeTextCol("DATE", "DATE", 100),
-      makeTextCol("MATERIAL_DESCRIPTION", "MATERIAL_DESCRIPTION", 180),
+      {
+        title: "WONUM",
+        field: "WONUM",
+        width: 120,
+        formatter: readonlyFormatter,
+      },
+      {
+        title: "DATUM",
+        field: "DATUM",
+        width: 100,
+        formatter: readonlyFormatter,
+      },
+      {
+        title: "MAKTX",
+        field: "MAKTX",
+        width: 220,
+        formatter: readonlyFormatter,
+      },
       {
         title: "QUALITY",
         field: "QUALITY",
@@ -507,16 +538,6 @@
         hozAlign: "center",
         editable: false,
         formatter: readonlyFormatter,
-      },
-      {
-        title: "OP OKQTY",
-        field: "OP_OKQTY",
-        width: 95,
-        hozAlign: "center",
-        editable: false,
-        formatter: readonlyFormatter,
-        cssClass: "qf-cell-locked",
-        headerTooltip: "Operator OK qty from DB (not editable)",
       },
       {
         title: "OP REJ",
@@ -646,7 +667,9 @@
   function syncRejectionFromRework(row, reworkRaw, options) {
     const opts = options || {};
     const data = row.getData();
-    const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
+    const quality =
+      parseInt(data.INSME || data.OKQTY || data.QUALITY || data.wo_qty, 10) ||
+      0;
     let rework = parseInt(reworkRaw, 10);
     if (isNaN(rework) || rework < 0) rework = 0;
     let capped = false;
@@ -663,6 +686,8 @@
     const rejection = String(rework);
     data.REJECTION = rejection;
     const okQty = calcOkQty({
+      INSME: data.INSME,
+      OKQTY: data.OKQTY,
       QUALITY: data.QUALITY,
       wo_qty: data.wo_qty,
       REWORK: String(rework),
@@ -709,7 +734,11 @@
 
       const onLive = function () {
         const data = row.getData();
-        const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
+        const quality =
+          parseInt(
+            data.INSME || data.OKQTY || data.QUALITY || data.wo_qty,
+            10,
+          ) || 0;
         const maxAllowed = quality > 0 ? quality : Number.MAX_SAFE_INTEGER;
         const typed = parseInt(input.value, 10);
         const over = quality > 0 && !isNaN(typed) && typed > maxAllowed;
@@ -742,7 +771,9 @@
     const data = row.getData();
 
     if (field === "REWORK") {
-      const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
+      const quality =
+        parseInt(data.INSME || data.OKQTY || data.QUALITY || data.wo_qty, 10) ||
+        0;
       const maxAllowed = quality > 0 ? quality : Number.MAX_SAFE_INTEGER;
       const raw = parseInt(cell.getValue(), 10);
       const wasOver = quality > 0 && !isNaN(raw) && raw > maxAllowed;
@@ -785,12 +816,48 @@
     table.setData(flat);
   }
 
-  function loadFilter() {
+  function hasFetchInputs() {
+    const required = [
+      "#qf_empno",
+      "#qf_plant",
+      "#qf_partno",
+      "#qf_bapi_location",
+    ];
+    const missing = required.some(function (selector) {
+      return !String($(selector).val() || "").trim();
+    });
+    const plant = String($("#qf_plant").val() || "").trim();
+    if (
+      missing ||
+      (!IS_BOSCH_PLANT && !String($("#qf_type").val() || "").trim())
+    ) {
+      Swal.fire({
+        icon: "warning",
+        title: "Missing SAP input",
+        text: IS_BOSCH_PLANT
+          ? "Enter EMPNO, PLANT, LOCATION and PARTNO."
+          : "Enter EMPNO, PLANT, TYPE, LOCATION and PARTNO.",
+      });
+      return;
+    }
+    return true;
+  }
+
+  function loadRecords(applyFilters) {
+    if (!hasFetchInputs()) return;
     $("#loading").removeClass("d-none");
+    let formData = $("#filterForm").serializeArray();
+    if (!applyFilters) {
+      formData = formData.filter(function (item) {
+        return !["start_date", "end_date", "work_order", "location"].includes(
+          item.name,
+        );
+      });
+    }
     $.ajax({
       url: URL_FILTER,
       type: "POST",
-      data: $("#filterForm").serialize(),
+      data: formData,
       dataType: "json",
       headers: { "X-CSRFToken": getCSRFToken() },
       success: function (data) {
@@ -800,10 +867,15 @@
         setTableData(data.wipreport || []);
       },
       error: function () {
+        const response = arguments[2];
+        let message = "Error occurred while loading data.";
+        if (response && response.responseJSON && response.responseJSON.error) {
+          message = response.responseJSON.error;
+        }
         Swal.fire({
           icon: "error",
           title: "Error",
-          text: "Error occurred while loading data.",
+          text: message,
         });
       },
       complete: function () {
@@ -818,9 +890,13 @@
     if (data.is_approved || data.status === "Approved") return;
 
     let rework = parseInt(data.REWORK, 10) || 0;
-    const quality = parseInt(data.QUALITY || data.wo_qty, 10) || 0;
+    const quality =
+      parseInt(data.INSME || data.OKQTY || data.QUALITY || data.wo_qty, 10) ||
+      0;
     if (quality > 0 && rework > quality) rework = quality;
     const okQty = calcOkQty({
+      INSME: data.INSME,
+      OKQTY: data.OKQTY,
       QUALITY: data.QUALITY,
       wo_qty: data.wo_qty,
       REWORK: String(rework),
@@ -872,10 +948,6 @@
       Swal.fire({ icon: "error", title: "Error", text: "Missing work order." });
       return;
     }
-    if (!latest.machine_id) {
-      Swal.fire({ icon: "error", title: "Error", text: "Missing machine." });
-      return;
-    }
     if (!latest.EMPNO) {
       Swal.fire({
         icon: "error",
@@ -915,7 +987,7 @@
       const postData = {
         work_order: latest.work_order || latest.WONO,
         plant: latest.sap_plant_code || latest.PLANT,
-        machine_id: latest.machine_id,
+        machine_id: latest.machine_id || "",
         material: latest.material_code || latest.MATERIAL,
         date: todaySapDate(),
         description: latest.machine_description || latest.MATERIAL_DESCRIPTION,
@@ -985,12 +1057,29 @@
       setTableData([]);
     }
 
-    $("#filterBtn").on("click", loadFilter);
+    $("#fetchBtn").on("click", function () {
+      loadRecords(false);
+    });
+    $("#filterBtn").on("click", function () {
+      loadRecords(true);
+    });
     $("#clearBtn").on("click", function () {
+      const sapInputs = {
+        EMPNO: $("#qf_empno").val(),
+        PLANT: $("#qf_plant").val(),
+        PARTNO: $("#qf_partno").val(),
+        TYPE: $("#qf_type").val(),
+        LOCATION: $("#qf_bapi_location").val(),
+      };
       const keptLocation = getFilterLocation();
       $("#filterForm")[0].reset();
+      $("#qf_empno").val(sapInputs.EMPNO);
+      $("#qf_plant").val(sapInputs.PLANT);
+      $("#qf_partno").val(sapInputs.PARTNO);
+      $("#qf_type").val(sapInputs.TYPE);
+      $("#qf_bapi_location").val(sapInputs.LOCATION);
       $("#qf_location").val(keptLocation);
-      loadFilter();
+      table.clearData();
     });
   });
 })();

@@ -2,6 +2,7 @@
   "use strict";
 
   const approveUrl = "/pressmachine/firststage/approve/";
+  const lookupUrl = "/pressmachine/firststage/lookup/";
   const masterSaveUrl = "/pressmachine/firststage/master/save/";
   const approvedSortCol = 0;
   const dateCol = 4;
@@ -111,6 +112,13 @@
       }
     });
 
+    const fetchButton = form.querySelector(".fetch-sap-btn");
+    if (fetchButton) {
+      fetchButton.addEventListener("click", function () {
+        lookupMasterSapDetails(form);
+      });
+    }
+
     form.addEventListener("submit", function (event) {
       event.preventDefault();
       handleMasterFormSubmit(event);
@@ -190,7 +198,128 @@
     if (saveButton) {
       saveButton.textContent = "Save";
     }
+    clearSapLookupFields(form);
   }
+
+  function setFieldReadOnlyState(field, isReadOnly) {
+    if (!field) {
+      return;
+    }
+    field.readOnly = isReadOnly;
+    if (isReadOnly) {
+      field.setAttribute("readonly", "readonly");
+    } else {
+      field.removeAttribute("readonly");
+    }
+  }
+
+  function clearSapLookupFields(form) {
+    const fields = [
+      "coil_code",
+      "input_material",
+      "inp_prodloc",
+      "inp_mat_stock",
+      "output_material",
+      "alt_bom",
+      "tool_code",
+      "planned_qty",
+    ];
+    fields.forEach(function (name) {
+      const field = form.elements[name];
+      if (field) {
+        field.value = "";
+        setFieldReadOnlyState(field, false);
+      }
+    });
+    const inpBatch = form.querySelector("[data-inp-batch]");
+    if (inpBatch) {
+      inpBatch.value = "";
+      setFieldReadOnlyState(inpBatch, false);
+    }
+  }
+
+  function applySapLookupValues(form, data) {
+    const map = {
+      coil_code: data.coil_code || "",
+      input_material: data.input_material || "",
+      inp_prodloc: data.inp_prodloc || "",
+      inp_mat_stock: data.inp_mat_stock || "",
+      output_material: data.output_material || "",
+      alt_bom: data.alt_bom || "",
+      tool_code: data.tool_code || "",
+      planned_qty: data.planned_qty || "",
+    };
+
+    Object.keys(map).forEach(function (name) {
+      const field = form.elements[name];
+      if (!field) {
+        return;
+      }
+      const value = map[name] || "";
+      field.value = value;
+      setFieldReadOnlyState(field, Boolean(value));
+    });
+
+    const inpBatch = form.querySelector("[data-inp-batch]");
+    if (inpBatch) {
+      const batchValue = map.coil_code || "";
+      inpBatch.value = batchValue;
+      setFieldReadOnlyState(inpBatch, Boolean(batchValue));
+    }
+  }
+
+  function lookupMasterSapDetails(form) {
+    const workOrder = (
+      form.elements.work_order ? form.elements.work_order.value : ""
+    ).trim();
+    const workCenter = (
+      form.elements.machine_id ? form.elements.machine_id.value : ""
+    ).trim();
+
+    if (!workOrder || !workCenter) {
+      clearSapLookupFields(form);
+      return;
+    }
+
+    const payload = new URLSearchParams();
+    payload.append("work_order", workOrder);
+    payload.append("work_center", workCenter);
+
+    fetch(lookupUrl, {
+      method: "POST",
+      headers: {
+        "X-CSRFToken": getCSRFToken(),
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: payload.toString(),
+    })
+      .then(function (res) {
+        return res.json().then(function (data) {
+          return { ok: res.ok, data: data };
+        });
+      })
+      .then(function (result) {
+        if (!result.ok || !result.data.success) {
+          clearSapLookupFields(form);
+          showMasterAlert(
+            false,
+            result.data && result.data.error
+              ? result.data.error
+              : "No matching SAP data found.",
+          );
+          return;
+        }
+        applySapLookupValues(form, result.data.data || {});
+      })
+      .catch(function () {
+        clearSapLookupFields(form);
+        showMasterAlert(
+          false,
+          "SAP lookup failed. Please check the Work Order and Work Center.",
+        );
+      });
+  }
+
   function setCurrentDateTime(form) {
     const now = new Date();
 

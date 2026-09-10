@@ -14,26 +14,53 @@
             <h5 class="mb-0 fw-bolder text-center">Quality Feeder</h5>
         </div>
         <div class="card-body">
-            <form id="filterForm" class="row g-2 mb-3 align-items-end">
-                <div class="col-md-2">
-                    <label class="form-label" for="qf_start_date">Start Date</label>
-                    <input type="date" id="qf_start_date" name="start_date" class="form-control form-control-sm" value="{{ start_date }}">
+            <form id="filterForm" class="mb-3">
+                <div class="row g-2 mb-2 align-items-end">
+                    <div class="col-md-2">
+                        <label class="form-label" for="qf_empno">EMPNO</label>
+                        <input type="text" id="qf_empno" name="EMPNO" class="form-control form-control-sm" value="{{ login_empno }}" required>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="qf_plant">SAP Plant Code</label>
+                        <input type="text" id="qf_plant" name="PLANT" class="form-control form-control-sm" value="{{ plant_code }}" required>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="qf_partno">PARTNO</label>
+                        <input type="text" id="qf_partno" name="PARTNO" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="qf_type">TYPE</label>
+                        <input type="text" id="qf_type" name="TYPE" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="qf_bapi_location">LOCATION</label>
+                        <input type="text" id="qf_bapi_location" name="LOCATION" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="col-md-2 d-flex align-items-end">
+                        <button type="button" id="fetchBtn" class="btn btn-success btn-sm">Fetch Records</button>
+                    </div>
                 </div>
-                <div class="col-md-2">
-                    <label class="form-label" for="qf_end_date">End Date</label>
-                    <input type="date" id="qf_end_date" name="end_date" class="form-control form-control-sm" value="{{ end_date }}">
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label" for="qf_work_order">Work Order</label>
-                    <input type="text" id="qf_work_order" name="work_order" class="form-control form-control-sm" placeholder="Work Order">
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label" for="qf_location">Storage Location</label>
-                    <input type="text" id="qf_location" name="location" class="form-control form-control-sm" placeholder="e.g. 0001" maxlength="10" autocomplete="off">
-                </div>
-                <div class="col-md-4 d-flex align-items-end gap-2">
-                    <button type="button" id="filterBtn" class="btn btn-primary btn-sm">Filter</button>
-                    <button type="button" id="clearBtn" class="btn btn-secondary btn-sm">Clear</button>
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-2">
+                        <label class="form-label" for="qf_start_date">Start Date</label>
+                        <input type="date" id="qf_start_date" name="start_date" class="form-control form-control-sm" value="{{ start_date }}">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="qf_end_date">End Date</label>
+                        <input type="date" id="qf_end_date" name="end_date" class="form-control form-control-sm" value="{{ end_date }}">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="qf_work_order">Work Order</label>
+                        <input type="text" id="qf_work_order" name="work_order" class="form-control form-control-sm" placeholder="Work Order">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="qf_location">Storage Location</label>
+                        <input type="text" id="qf_location" name="location" class="form-control form-control-sm" placeholder="e.g. 0001" maxlength="10" autocomplete="off">
+                    </div>
+                    <div class="col-md-4 d-flex align-items-end gap-2">
+                        <button type="button" id="filterBtn" class="btn btn-primary btn-sm">Filter</button>
+                        <button type="button" id="clearBtn" class="btn btn-secondary btn-sm">Clear</button>
+                    </div>
                 </div>
             </form>
 
@@ -55,6 +82,6 @@
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'internal/js/csrf.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/js/tabulator.js' %}"></script>
-<div id="qualityfeeder-meta" class="d-none" data-url-filter="{% url 'qualityfeeder_filter' %}" data-url-approve="{% url 'approve_workorder' %}" data-url-lookups="{% url 'qualityfeeder_lookups' %}" data-login-empno="{{ login_empno|default:request.session.employee_code|default:'' }}"></div>
+<div id="qualityfeeder-meta" class="d-none" data-url-filter="{% url 'qualityfeeder_filter' %}" data-url-approve="{% url 'approve_workorder' %}" data-url-lookups="{% url 'qualityfeeder_lookups' %}" data-login-empno="{{ login_empno|default:request.session.employee_code|default:'' }}" data-bosch-plant="{{ is_bosch|yesno:'true,false' }}"></div>
 <script src="{% static 'internal/js/Quality/qualityfeeder.js' %}"></script>
 {% endblock page_scripts %}

@@ -1574,10 +1574,14 @@ document.addEventListener("DOMContentLoaded", function () {
       const chargeInfo = chargeno ? ` | Charge: ${chargeno}` : "";
       subtitle.textContent = `${notice}${base}${chargeInfo}`;
     } else if (subtitle) {
+      const dateRange =
+        startDate && endDate && startDate !== endDate
+          ? `${startDate} → ${endDate}`
+          : startDate || "";
       const timeRange =
         timeFrom && timeTo ? ` | ${timeFrom} – ${timeTo} IST` : "";
       const chargeInfo = chargeno ? ` | Charge: ${chargeno}` : "";
-      subtitle.textContent = `${startDate || ""}${timeRange}${chargeInfo}`;
+      subtitle.textContent = `${dateRange}${timeRange}${chargeInfo}`;
     }
 
     if (payload) {

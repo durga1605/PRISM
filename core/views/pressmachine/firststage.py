@@ -19,9 +19,11 @@ logger = logging.getLogger(__name__)
 ist = ZoneInfo("Asia/Kolkata")
 
 SAP_PRODENT_FM = "ZBAPI_PRODENT_OT"
+SAP_WORKCENTER_LOOKUP_FM = "ZPP_FM_MATWORKCENTER_DET"
 SAP_ENT_TYPE = "NEW DATE"
 SAP_STAGE = "FIRST STAGE"
 SAP_FLAG = "S"
+SAP_LOOKUP_FLAG = "L"
 FIRST_STAGE_QUALITY = "first_stage_quality"
 WORK_ORDER_ENTRY = "work_order_entry"
 # Table columns → SAP INPUT2 (no DB keys)
@@ -224,6 +226,193 @@ def _stk_qty(value):
         return None
 
 
+def _sap_lookup_value(row, keys):
+    """Pick the first non-empty SAP value from a list of candidate keys."""
+    if not isinstance(row, dict):
+        return ""
+    for key in keys:
+        value = row.get(key)
+        if value is None:
+            continue
+        text = _txt(value)
+        if text:
+            return text
+    return ""
+
+
+def _collect_sap_rows(sap_data):
+    """Extract the first table/list payload from SAP response data."""
+    if not isinstance(sap_data, dict):
+        return []
+
+    flat_row_keys = {
+        "WONUM",
+        "WOQTY",
+        "MATERIAL",
+        "OLD_MATERIAL",
+        "TOOLCODE",
+        "COIL_NO",
+        "INPUT_MATERIAL",
+        "INP_PRODLOC",
+        "INP_MATSTOCK",
+        "ALT_BOM",
+        "WORK_CENTER",
+    }
+    if flat_row_keys.intersection(sap_data.keys()):
+        return [sap_data]
+
+    for key in (
+        "IT_MACHINE_LOAD_DET",
+        "IT_MATWORKCENTER_DET",
+        "IT_OUTPUT",
+        "IT_OUT",
+        "IT_RESULT",
+        "ET_RESULT",
+        "RESULT",
+        "TABLE",
+        "IT_DATA",
+        "DATA",
+        "OUTTAB",
+    ):
+        value = sap_data.get(key)
+        if isinstance(value, list):
+            return value
+        if isinstance(value, dict):
+            for nested_key in (
+                "IT_MATWORKCENTER_DET",
+                "IT_OUTPUT",
+                "IT_OUT",
+                "IT_RESULT",
+                "ET_RESULT",
+                "RESULT",
+                "TABLE",
+                "IT_DATA",
+                "OUTTAB",
+                "ROWS",
+            ):
+                nested_value = value.get(nested_key)
+                if isinstance(nested_value, list):
+                    return nested_value
+    for value in sap_data.values():
+        if isinstance(value, list):
+            return value
+    return []
+
+
+def _lookup_work_order_master_by_sap(db, sap_plant, work_order, work_center):
+    """Call ZPP_FM_MATWORKCENTER_DET and return normalized SAP master row data."""
+    wo = _txt(work_order)
+    wc = _txt(work_center)
+    if not wo:
+        return {"status": False, "message": "WO Order is required."}
+    if not wc:
+        return {"status": False, "message": "Work Center is required."}
+
+    try:
+        response = call_bapi(
+            SAP_WORKCENTER_LOOKUP_FM,
+            {
+                "PLANT": sap_plant,
+                "LV_FLAG": SAP_LOOKUP_FLAG,
+                "LV_WONO": wo,
+                "LV_WORKCENTER": wc,
+            },
+        )
+        print(response)
+    except Exception as exc:
+        logger.exception("SAP lookup failed for WO=%s WC=%s", wo, wc)
+        return {
+            "status": False,
+            "message": "SAP lookup failed for the entered Work Order and Work Center.",
+        }
+
+    if not isinstance(response, dict):
+        return {"status": False, "message": "Invalid response from SAP."}
+
+    if not response.get("status"):
+        sap_data = response.get("data") or "No response from SAP"
+        return {
+            "status": False,
+            "message": str(sap_data).strip() or "No response from SAP.",
+        }
+
+    sap_data = response.get("data") or {}
+    sap_return = sap_data.get("RETURN") or {}
+    if isinstance(sap_return, dict):
+        sap_message = _txt(sap_return.get("MESSAGE"))
+        sap_type = _txt(sap_return.get("TYPE"))
+        if sap_type and sap_type.upper() != "S" and sap_message:
+            return {"status": False, "message": sap_message}
+
+    rows = _collect_sap_rows(sap_data)
+    if not rows:
+        return {
+            "status": False,
+            "message": "No matching data found for the entered Work Order and Work Center.",
+        }
+
+    filtered_rows = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        row_wo = _txt(
+            row.get("WONUM")
+            or row.get("WO_ORDER")
+            or row.get("WO")
+            or row.get("WO_NUM")
+        )
+        row_wc = _txt(
+            row.get("WORK_CENTER")
+            or row.get("WORKCENTER")
+            or row.get("WC")
+            or row.get("WORKCENTRE")
+        )
+        if row_wo == wo and (not wc or row_wc == wc):
+            filtered_rows.append(row)
+
+    if filtered_rows:
+        row = filtered_rows[0]
+    else:
+        row = rows[0]
+
+    if not isinstance(row, dict):
+        return {
+            "status": False,
+            "message": "No matching data found for the entered Work Order and Work Center.",
+        }
+
+    lookup = {
+        "coil_code": _sap_lookup_value(row, ("COIL_NO", "COILNO", "COIL_CODE", "COIL")),
+        "input_material": _sap_lookup_value(
+            row, ("INPUT_MATERIAL", "IP_MATERIAL", "MATERIAL", "MATNR")
+        ),
+        "inp_prodloc": _sap_lookup_value(
+            row, ("INP_PRODLOC", "IP_PRODLOC", "LOCATION", "LGORT", "SLOC")
+        ),
+        "inp_mat_stock": _sap_lookup_value(
+            row, ("INP_MATSTOCK", "INP_MAT_STOCK", "IP_STOCKQTY", "STOCK_QTY")
+        ),
+        "output_material": _sap_lookup_value(
+            row, ("MATERIAL", "OP_MATERIAL", "MATNR", "INPUT_MATERIAL")
+        ),
+        "alt_bom": _sap_lookup_value(row, ("ALT_BOM", "ALTBOM", "BOM")),
+        "tool_code": _sap_lookup_value(row, ("TOOLCODE", "TOOL_CODE", "TOOL", "IDNRK")),
+        "planned_qty": _sap_lookup_value(row, ("WOQTY", "WO_QTY", "LOT_QTY", "QTY")),
+    }
+
+    if (
+        not lookup["coil_code"]
+        and not lookup["input_material"]
+        and not lookup["output_material"]
+    ):
+        return {
+            "status": False,
+            "message": "No matching data found for the entered Work Order and Work Center.",
+        }
+
+    return {"status": True, "data": lookup}
+
+
 def _build_prodent_row(doc, sap_plant, inp_prodloc="", inp_mat_stock="", alt_bom=""):
     """Map work_order_entry → ZBAPI_PRODENT_OT INPUT2 row."""
     sap_date, sap_time = _sap_date_time(doc.get("timestamp"))
@@ -313,24 +502,9 @@ def _master_value(request, key):
 
 
 def _master_doc(request, sap_plant):
-    """Build one manual row with user-selected Date and Time."""
-
-    entry_date = _txt(request.POST.get("entry_date"))
-
-    entry_time = _txt(request.POST.get("entry_time"))
-
-    timestamp = _parse_entry_datetime(entry_date, entry_time)
-
-    if timestamp is None:
-        raise ValueError("Invalid Date or Time.")
-
+    """Build one manual row using server-side IST date + time for new records."""
     values = {key: _master_value(request, key) for key, _ in MASTER_FIELDS}
-
-    # IMPORTANT:
-    # Store selected Work Order Date + Time
-    # as the MongoDB timestamp.
-    values["timestamp"] = timestamp
-
+    values["timestamp"] = datetime.now(ist)
     return values
 
 
@@ -613,6 +787,38 @@ def first_stage_entry(request):
 
 
 @mongo_login_required
+def lookup_work_order_master_details(request):
+    """Fetch SAP master data for the selected WO and work center."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Invalid request method."}, status=405)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"error": "Your session has expired."}, status=400)
+
+    db = get_db_connection_machine(plant_code)
+    sap_plant = _sap_plant_code(db, plant_code)
+    if not sap_plant:
+        return JsonResponse(
+            {"error": "SAP plant not found for this login."}, status=400
+        )
+
+    work_order = _txt(request.POST.get("work_order") or request.POST.get("WO"))
+    work_center = _txt(
+        request.POST.get("machine_id")
+        or request.POST.get("work_center")
+        or request.POST.get("WORK_CENTER")
+    )
+    lookup = _lookup_work_order_master_by_sap(db, sap_plant, work_order, work_center)
+    if not lookup.get("status"):
+        return JsonResponse(
+            {"success": False, "error": lookup.get("message")}, status=400
+        )
+
+    return JsonResponse({"success": True, "data": lookup.get("data", {})})
+
+
+@mongo_login_required
 def work_order_master_save(request):
     """Insert or update a manual SAP production row in work_order_entry."""
     if request.method != "POST":
@@ -632,6 +838,17 @@ def work_order_master_save(request):
         doc = _master_doc(request, sap_plant)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
+
+    sap_lookup = _lookup_work_order_master_by_sap(
+        db,
+        sap_plant,
+        doc.get("work_order"),
+        doc.get("machine_id"),
+    )
+    if not sap_lookup.get("status"):
+        return JsonResponse({"error": sap_lookup.get("message")}, status=400)
+
+    doc.update(sap_lookup.get("data", {}))
 
     error = _validate_master_doc(doc)
     if error:
