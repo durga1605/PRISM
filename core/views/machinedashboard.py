@@ -966,15 +966,15 @@ def get_mtlink_data_count_map(db, machines, shift_start, shift_end, plant_code=N
     return counts, cycle_times
 
 
-def _clamp_oee_pct(value, lo=0.0):
-    """OEE % — floor at 0 only; no upper cap (dashboard shows actual calculated %)."""
+def _clamp_oee_pct(value, lo=0.0, hi=100.0):
+    """Clamp OEE percentages to the valid 0–100% range."""
     try:
         v = float(value)
     except (TypeError, ValueError):
         return 0.0
     if math.isnan(v):
         return 0.0
-    return max(lo, v)
+    return min(max(lo, v), hi)
 
 
 def calculate_bulk_oee_metrics_day(
@@ -1178,59 +1178,44 @@ def calculate_bulk_oee_metrics_day(
             )
             continue
 
-
         good_count = max(0, total_part_count - rejected_count)
 
         if use_window_runtime:
-            effective_end = min(end_date_obj, now_utc)
-            actual_runtime_seconds = max(
-                0, (effective_end - start_date_obj).total_seconds()
+            planned_runtime_seconds = max(
+                0, (min(end_date_obj, now_utc) - start_date_obj).total_seconds()
             )
         elif is_today:
-            actual_runtime_seconds = actual_runtime_seconds_today
+            planned_runtime_seconds = actual_runtime_seconds_today
         else:
-            actual_runtime_seconds = (total_time_minutes * 60) - (
-                unplanned_minutes * 60
-            )
+            planned_runtime_seconds = total_time_minutes * 60
 
-        shift_runtime_seconds = actual_runtime_seconds
-        scoped_runtime = shift_scoped_machine_runtime_seconds(
-            machine_doc.get("run_time_seconds", 0),
-            shift_runtime_seconds,
+        planned_runtime_seconds = max(0, planned_runtime_seconds)
+        operating_runtime_seconds = max(
+            0, planned_runtime_seconds - (unplanned_minutes * 60)
         )
-        if scoped_runtime > 0:
-            actual_runtime_seconds = scoped_runtime
+        if planned_runtime_seconds > 0:
+            scoped_runtime = shift_scoped_machine_runtime_seconds(
+                machine_doc.get("run_time_seconds", 0),
+                planned_runtime_seconds,
+            )
+            if scoped_runtime > 0:
+                operating_runtime_seconds = scoped_runtime
 
-        actual_runtime_seconds = max(0, actual_runtime_seconds)
-        actual_runtime_minutes = actual_runtime_seconds / 60
-        total_runtime = max(0, actual_runtime_minutes - unplanned_minutes)
+        planned_runtime_minutes = planned_runtime_seconds / 60
+        total_runtime = operating_runtime_seconds / 60
 
         availability = (
-            round((total_runtime / actual_runtime_minutes) * 100, 2)
-            if actual_runtime_minutes > 0
+            round((total_runtime / planned_runtime_minutes) * 100, 2)
+            if planned_runtime_minutes > 0
             else 0
         )
 
-        performance_cycle_seconds = ct_seconds
-        if not is_mtlink_machine and ct_seconds > 0:
-            # Non-mtlink: apply legacy unit-guessing conversion
-            if ct_minutes > 0 and ct_seconds < 60 and ct_minutes >= 1:
-                performance_cycle_seconds = ct_minutes * 60
-            elif ct_minutes > 0 and ct_seconds <= 120 and ct_minutes < 1:
-                performance_cycle_seconds = ct_seconds * 60
-            elif ct_minutes <= 0 and ct_seconds <= 120:
-                performance_cycle_seconds = ct_seconds * 60
-
         performance = (
             round(
-                (
-                    (performance_cycle_seconds * total_part_count)
-                    / actual_runtime_seconds
-                )
-                * 100,
+                ((ct_seconds * total_part_count) / operating_runtime_seconds) * 100,
                 2,
             )
-            if actual_runtime_seconds > 0
+            if operating_runtime_seconds > 0
             else 0
         )
         quality = (
@@ -1860,7 +1845,6 @@ def _api_json(payload, status=200, request=None):
     except TypeError:
         resp = JsonResponse(payload, status=status)
     return resp
-
 
 
 @mongo_login_required

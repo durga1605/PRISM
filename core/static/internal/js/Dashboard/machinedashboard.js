@@ -1178,6 +1178,13 @@ $(document).ready(function () {
   const refreshBtn = document.getElementById("refresh-chart");
   if (refreshBtn) {
     refreshBtn.addEventListener("click", function () {
+      // Refresh should always show all machines' data in the charts.
+      config.selected_machine = "";
+      const machineSelect = document.getElementById("machine-select");
+      if (machineSelect) machineSelect.value = "";
+      document
+        .querySelectorAll(".machine-card.selected")
+        .forEach((c) => c.classList.remove("selected"));
       loadAllData();
     });
   }
