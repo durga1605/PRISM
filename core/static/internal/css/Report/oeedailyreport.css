@@ -477,3 +477,133 @@
     word-wrap: break-word;
     white-space: normal;
 }
+
+/* ═══════════════════════════════════════════════════════
+   PARTCOUNT TABULATOR TABLE (replaces the grouped HTML table)
+   ═══════════════════════════════════════════════════════ */
+
+#report-section .pc-partcount .tabulator,
+.pc-partcount .tabulator {
+    width: 100%;
+    font-size: 0.82rem;
+    border: 1px solid #dee2e6;
+    background-color: #ffffff;
+}
+
+.pc-partcount .tabulator-tableholder {
+    background-color: #ffffff;
+    min-height: 0 !important;
+}
+
+/* Dark blue header, white text */
+.pc-partcount .tabulator-header .tabulator-col {
+    background-color: #1f4e79 !important;
+    color: #ffffff !important;
+    border-right: 1px solid rgba(255, 255, 255, 0.25) !important;
+    border-bottom: 1px solid #173863 !important;
+}
+
+.pc-partcount .tabulator-header .tabulator-col .tabulator-col-content {
+    padding: 0.5rem 0.45rem;
+    font-weight: 700;
+    font-size: 0.78rem;
+    letter-spacing: 0.02em;
+}
+
+.pc-partcount .tabulator-row .tabulator-cell {
+    padding: 0.34rem 0.5rem;
+    border-right: 1px solid #dee2e6;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.pc-partcount .tabulator-row:nth-child(even) .tabulator-cell {
+    background-color: #f4f7fb;
+}
+
+.pc-partcount .tabulator-row:hover .tabulator-cell {
+    background-color: #ddeaf8 !important;
+}
+
+/* Rowspan-like merged columns: continuous tint, value only on anchor row */
+.pc-merge-date .tabulator-cell {
+    background-color: #cfe2f3 !important;
+    color: #1a3a5c;
+    font-weight: 700;
+    text-align: center !important;
+    white-space: nowrap;
+}
+
+.pc-merge-day .tabulator-cell {
+    background-color: #cfe2f3 !important;
+    color: #1a3a5c;
+    font-weight: 600;
+    text-align: center !important;
+    white-space: nowrap;
+}
+
+.pc-merge-line .tabulator-cell {
+    background-color: #daeaf7 !important;
+    color: #1a3a5c;
+    font-weight: 600;
+    text-align: center !important;
+    white-space: nowrap;
+}
+
+.pc-merge-machine .tabulator-cell {
+    background-color: #e8f2fb !important;
+    color: #20356f;
+    font-weight: 700;
+    text-align: center !important;
+    white-space: nowrap;
+}
+
+/* Stronger separator after the frozen block */
+.pc-merge-machine .tabulator-cell {
+    border-right: 2px solid #9dbbd8 !important;
+}
+
+.pc-partcount .tabulator-frozen {
+    border-right: 2px solid #9dbbd8 !important;
+}
+
+.pc-num .tabulator-cell {
+    text-align: right !important;
+    font-variant-numeric: tabular-nums;
+    padding-right: 0.7rem !important;
+}
+
+.pc-center .tabulator-cell {
+    text-align: center !important;
+}
+
+.pc-reason .tabulator-cell {
+    text-align: left !important;
+    padding: 0.3rem 0.5rem;
+    vertical-align: top;
+}
+
+.pc-partcount .downtime-reason-list {
+    margin: 0;
+    padding-left: 1.15rem;
+    list-style: disc;
+    max-height: 80px;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.pc-partcount .downtime-reason-list li {
+    margin: 0.12rem 0;
+    line-height: 1.3;
+    word-break: break-word;
+    white-space: normal;
+}
+
+/* Keep merged-column cells on the same visual line within a group */
+.pc-partcount .tabulator-table {
+    border-collapse: separate;
+}
+
+/* Thick visible border after each machine's data block */
+.pc-partcount .tabulator-row.pc-machine-last .tabulator-cell {
+    border-bottom: 3px solid #1f4e79 !important;
+}

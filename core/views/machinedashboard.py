@@ -952,7 +952,6 @@ def get_mtlink_data_count_map(db, machines, shift_start, shift_end, plant_code=N
     non_zero = {m: c for m, c in counts.items() if c > 0}
     _log.info("MTLINK DB COUNT | final map (non-zero): %s", non_zero)
 
-    # Always print to console so it shows in server output regardless of log config
     print(f"\n{'='*60}")
     print(f"MTLINK DB COUNT | window: {start_iso_ist}  →  {end_iso_ist}")
     print(f"MTLINK DB COUNT | fanuc machines queried: {machine_list}")

@@ -100,6 +100,131 @@ function formatDateDisplay(dateStr) {
   return dateStr;
 }
 
+// ── Partcount: dynamic grouping annotations + rowSpan-like Tabulator renderers ─
+// Tabulator has no native rowspan. Merged columns render their value only on the
+// anchor row; continuation cells keep the column tint and drop internal borders,
+// producing a rowspan-like visual. All data comes from the flat API list.
+function partCountRowsForTable(rows) {
+  if (!rows || !rows.length) return [];
+  var out = (rows || []).slice().sort(function (a, b) {
+    var da = a.date || "",
+      db = b.date || "";
+    if (da !== db) return da < db ? 1 : -1; // date desc
+    var la = (a.line || "").toString(),
+      lb = (b.line || "").toString();
+    if (la !== lb) return la < lb ? -1 : 1;
+    var ma = (a.machine || "").toString(),
+      mb = (b.machine || "").toString();
+    if (ma !== mb) return ma < mb ? -1 : 1;
+    return 0; // keep original shift order (stable)
+  });
+
+  // Machine-block anchors: Date / Day / Machine span a machine's shifts.
+  for (var i = 0, n = out.length; i < n; ) {
+    var mKey =
+      out[i].date + "|" + (out[i].line || "") + "|" + (out[i].machine || "");
+    var j = i;
+    while (
+      j < n &&
+      out[j].date + "|" + (out[j].line || "") + "|" + (out[j].machine || "") ===
+        mKey
+    )
+      j++;
+    var mLen = j - i;
+    var mMid = Math.floor(mLen / 2);
+    var dayWise = 0;
+    for (var k = i; k < j; k++)
+      dayWise += Number(out[k].actual) || Number(out[k].total) || 0;
+    var tgt = Number(out[i].target) || 0;
+    for (var kk = 0; kk < mLen; kk++) {
+      out[i + kk]._mfirst = kk === 0;
+      out[i + kk]._mlast = kk === mLen - 1;
+      out[i + kk]._sum = kk === mMid;
+      out[i + kk]._dayWise = dayWise;
+      out[i + kk]._tgt = tgt;
+      out[i + kk]._var = tgt - dayWise;
+    }
+    i = j;
+  }
+  // Line-block anchors: Line spans every machine under the same date+line.
+  for (var p = 0, q = out.length; p < q; ) {
+    var lKey = out[p].date + "|" + (out[p].line || "");
+    var r = p;
+    while (r < q && out[r].date + "|" + (out[r].line || "") === lKey) r++;
+    var lLen = r - p;
+    for (var s = 0; s < lLen; s++) {
+      out[p + s]._lfirst = s === 0;
+      out[p + s]._llast = s === lLen - 1;
+    }
+    p = r;
+  }
+  return out;
+}
+
+function _pcMergedBorders(cell, isFirst, isLast) {
+  var el = cell.getElement();
+  el.style.borderTop = isFirst ? "" : "none";
+  el.style.borderBottom = isLast ? "" : "none";
+}
+
+function pcDateFormatter(cell) {
+  var d = cell.getData();
+  _pcMergedBorders(cell, d._mfirst, d._mlast);
+  return d._mfirst ? formatDateDisplay(cell.getValue()) : "";
+}
+function pcDayFormatter(cell) {
+  var d = cell.getData();
+  _pcMergedBorders(cell, d._mfirst, d._mlast);
+  if (!d._mfirst) return "";
+  return cell.getValue() || getDayName(d.date) || "";
+}
+function pcLineFormatter(cell) {
+  var d = cell.getData();
+  _pcMergedBorders(cell, d._lfirst, d._llast);
+  return d._lfirst ? String(cell.getValue() || "") : "";
+}
+function pcMachineFormatter(cell) {
+  var d = cell.getData();
+  _pcMergedBorders(cell, d._mfirst, d._mlast);
+  return d._mfirst ? String(cell.getValue() || "") : "";
+}
+function pcQtyFormatter(cell) {
+  var v = Number(cell.getValue()) || Number(cell.getData().total) || 0;
+  return v ? String(v) : "0";
+}
+function pcDayQtyFormatter(cell) {
+  var d = cell.getData();
+  return d._sum && d._dayWise != null ? String(d._dayWise) : "";
+}
+function pcTargetFormatter(cell) {
+  var d = cell.getData();
+  return d._sum ? String(d._tgt || 0) : "";
+}
+function pcVarianceFormatter(cell) {
+  var d = cell.getData();
+  return d._sum ? String(d._var != null ? d._var : 0) : "";
+}
+function pcDowntimeFormatter(cell) {
+  var v = Number(cell.getValue()) || 0;
+  return v < 60 ? v + " mins" : (v / 60).toFixed(2) + " hrs";
+}
+function pcReasonFormatter(cell) {
+  var entries = cell.getValue() || [];
+  if (!entries.length) return "";
+  var ul = document.createElement("ul");
+  ul.className = "downtime-reason-list";
+  entries.forEach(function (e) {
+    var li = document.createElement("li");
+    li.textContent =
+      (e && e.short_text ? e.short_text : "") +
+      ": " +
+      (e && e.minutes != null ? Number(e.minutes) : 0) +
+      " mins";
+    ul.appendChild(li);
+  });
+  return ul;
+}
+
 // ── Tabulator columns (shift / machine / partcount / oeedaily) ────────────────
 const REPORT_COLUMNS = {
   shift: [
@@ -189,7 +314,93 @@ const REPORT_COLUMNS = {
     },
     { title: "Downtime Reason", field: "remarks", minWidth: 100 },
   ],
-  partcount: null, // partcount uses custom grouped HTML table (not Tabulator)
+  partcount: [
+    {
+      title: "Date",
+      field: "date",
+      frozen: true,
+      cssClass: "pc-merge-date",
+      minWidth: 120,
+      formatter: pcDateFormatter,
+    },
+    {
+      title: "Day",
+      field: "day",
+      frozen: true,
+      cssClass: "pc-merge-day",
+      minWidth: 100,
+      formatter: pcDayFormatter,
+    },
+    {
+      title: "Line",
+      field: "line",
+      frozen: true,
+      cssClass: "pc-merge-line",
+      minWidth: 110,
+      formatter: pcLineFormatter,
+    },
+    {
+      title: "Machine",
+      field: "machine",
+      frozen: true,
+      cssClass: "pc-merge-machine",
+      minWidth: 130,
+      formatter: pcMachineFormatter,
+    },
+    {
+      title: "Shift",
+      field: "shift",
+      hozAlign: "center",
+      minWidth: 100,
+    },
+    {
+      title: "Shift-wise QTY",
+      field: "actual",
+      hozAlign: "right",
+      cssClass: "pc-num",
+      minWidth: 140,
+      formatter: pcQtyFormatter,
+    },
+    {
+      title: "Day-wise QTY",
+      field: "daywise",
+      hozAlign: "right",
+      cssClass: "pc-num",
+      minWidth: 140,
+      formatter: pcDayQtyFormatter,
+    },
+    {
+      title: "Target QTY",
+      field: "target",
+      hozAlign: "right",
+      cssClass: "pc-num",
+      minWidth: 120,
+      formatter: pcTargetFormatter,
+    },
+    {
+      title: "Variance",
+      field: "variance",
+      hozAlign: "right",
+      cssClass: "pc-num",
+      minWidth: 110,
+      formatter: pcVarianceFormatter,
+    },
+    {
+      title: "Downtime Min/Hrs",
+      field: "downtime",
+      hozAlign: "right",
+      cssClass: "pc-num",
+      minWidth: 150,
+      formatter: pcDowntimeFormatter,
+    },
+    {
+      title: "Downtime Reason",
+      field: "downtime_entries",
+      minWidth: 300,
+      cssClass: "pc-reason",
+      formatter: pcReasonFormatter,
+    },
+  ],
   oeedaily: [
     {
       title: "Date",
@@ -244,9 +455,45 @@ const REPORT_COLUMNS = {
 let oeeTable = null;
 
 // ── Tabulator render ──────────────────────────────────────────────────────────
+function tableHeightPx() {
+  var el = document.getElementById("OeeShiftTable");
+  if (!el) return 520;
+  var rect = el.getBoundingClientRect();
+  return Math.max(420, (window.innerHeight || 0) - rect.top - 80);
+}
+
+function getTabulatorOptions(reportType) {
+  var base = {
+    placeholder: "No data found",
+    autoResize: true,
+    layout: "fitColumns",
+    renderVertical: "virtual",
+  };
+  if (reportType === "partcount") {
+    base.layout = "fitColumns";
+    base.renderVertical = "virtual";
+    base.height = tableHeightPx();
+    base.rowClass = function (data) {
+      return data && data._mlast ? "pc-machine-last" : "";
+    };
+  } else {
+    base.pagination = "local";
+    base.paginationSize = OEE_ROWS_PER_PAGE;
+    base.paginationSizeSelector = false;
+    base.renderVertical = "basic";
+  }
+  return base;
+}
+
 function renderRows(data) {
   try {
-    if (oeeTable) oeeTable.setData(data || []);
+    if (!oeeTable) return;
+    var toSet =
+      currentReportType === "partcount"
+        ? partCountRowsForTable(data || [])
+        : data || [];
+    oeeTable.setData(toSet);
+    if (currentReportType === "partcount") oeeTable.setHeight(tableHeightPx());
   } catch (err) {
     console.error("Report table update failed:", err);
   }
@@ -254,30 +501,22 @@ function renderRows(data) {
 
 function renderRowsSafe(data) {
   pendingRows = data || [];
-  if (currentReportType === "partcount") {
-    renderPartCountGroupedTable(pendingRows);
-    return;
-  }
   if (!tableBuilt) return;
   renderRows(pendingRows);
 }
 
 function applyColumns() {
-  if (currentReportType === "partcount") {
-    destroyTabulatorTable();
-    renderPartCountGroupedTable(currentData);
-    return;
-  }
-  destroyPartCountGroupedTable();
   if (!oeeTable) {
-    initTabulatorTable();
+    initTabulatorTable(currentReportType);
     return;
   }
-  const cols = REPORT_COLUMNS[currentReportType] || REPORT_COLUMNS.shift;
+  var cols = REPORT_COLUMNS[currentReportType] || REPORT_COLUMNS.shift;
   oeeTable.setColumns(cols);
+  if (currentReportType === "partcount") oeeTable.setHeight(tableHeightPx());
 }
 
-function initTabulatorTable() {
+function initTabulatorTable(reportType) {
+  reportType = reportType || currentReportType;
   if (oeeTable) {
     try {
       oeeTable.destroy();
@@ -285,22 +524,19 @@ function initTabulatorTable() {
     oeeTable = null;
     tableBuilt = false;
   }
-  const cols = REPORT_COLUMNS[currentReportType] || REPORT_COLUMNS.shift;
-  oeeTable = new Tabulator("#OeeShiftTable", {
-    layout: "fitColumns",
-    responsiveLayout: false,
-    placeholder: "No data found",
-    renderVertical: "basic",
-    autoResize: true,
-    pagination: "local",
-    paginationSize: OEE_ROWS_PER_PAGE,
-    paginationSizeSelector: false,
-    columns: cols,
-  });
-  oeeTable.on("tableBuilt", function () {
-    tableBuilt = true;
-    renderRows(pendingRows);
-  });
+  var cols = REPORT_COLUMNS[reportType] || REPORT_COLUMNS.shift;
+  var opts = getTabulatorOptions(reportType);
+  oeeTable = new Tabulator(
+    "#OeeShiftTable",
+    Object.assign(opts, { columns: cols }),
+  );
+  if (reportType === "partcount") {
+    var root = document.getElementById("OeeShiftTable");
+    if (root) root.classList.add("pc-partcount");
+  }
+  // Mark ready synchronously so async AJAX results never get dropped.
+  tableBuilt = true;
+  renderRows(pendingRows);
 }
 
 function destroyTabulatorTable() {
@@ -311,174 +547,16 @@ function destroyTabulatorTable() {
     oeeTable = null;
     tableBuilt = false;
   }
+  var root = document.getElementById("OeeShiftTable");
+  if (root) root.classList.remove("pc-partcount");
 }
 
 function destroyPartCountGroupedTable() {
-  const el = document.getElementById("partcount-grouped-wrap");
+  var el = document.getElementById("partcount-grouped-wrap");
   if (el) el.remove();
 }
 
-/**
- * Partcount grouped table — CSP-safe (no inline styles).
- * Uses CSS classes from oeedailyreport.css.
- */
-function renderPartCountGroupedTable(rows) {
-  destroyPartCountGroupedTable();
-  const container = document.getElementById("OeeShiftTable");
-  if (!container) return;
-
-  const wrap = document.createElement("div");
-  wrap.id = "partcount-grouped-wrap";
-
-  if (!rows || !rows.length) {
-    const empty = document.createElement("div");
-    empty.className = "partcount-no-data";
-    empty.textContent = "No data found";
-    wrap.appendChild(empty);
-    container.appendChild(wrap);
-    return;
-  }
-
-  // Build date→line→machine→shifts structure
-  const dateMap = {};
-  const dateOrder = [];
-  rows.forEach(function (r) {
-    const dk = r.date || "";
-    const lk = r.line || "";
-    const mk = r.machine || "";
-    if (!dateMap[dk]) {
-      dateMap[dk] = {};
-      dateOrder.push(dk);
-    }
-    if (!dateMap[dk][lk]) dateMap[dk][lk] = {};
-    if (!dateMap[dk][lk][mk]) dateMap[dk][lk][mk] = [];
-    dateMap[dk][lk][mk].push(r);
-  });
-  dateOrder.sort().reverse();
-
-  const table = document.createElement("table");
-  table.className = "pc-table";
-
-  // thead
-  const thead = document.createElement("thead");
-  const htr = document.createElement("tr");
-  htr.className = "pc-thead-row";
-  [
-    { label: "Date" },
-    { label: "Day" },
-    { label: "Line" },
-    { label: "Machine" },
-    { label: "Shift" },
-    { label: "Shift-wise QTY", num: true },
-    { label: "Day-wise QTY", num: true },
-    { label: "Target QTY", num: true },
-    { label: "Variance", num: true },
-    { label: "Downtime Min/Hrs", num: true },
-    { label: "Downtime Reason" },
-  ].forEach(function (c) {
-    const th = document.createElement("th");
-    th.textContent = c.label;
-    if (c.num) th.classList.add("pc-th-num");
-    htr.appendChild(th);
-  });
-  thead.appendChild(htr);
-  table.appendChild(thead);
-
-  const tbody = document.createElement("tbody");
-  let rowIdx = 0;
-
-  dateOrder.forEach(function (date) {
-    const lineKeys = Object.keys(dateMap[date]).sort();
-    const day = getDayName(date);
-
-    lineKeys.forEach(function (lk) {
-      const machineKeys = Object.keys(dateMap[date][lk]).sort();
-      let lineTotalRows = 0;
-      machineKeys.forEach(function (mk) {
-        lineTotalRows += dateMap[date][lk][mk].length;
-      });
-      let lineRendered = false;
-
-      machineKeys.forEach(function (mk) {
-        const shiftRows = dateMap[date][lk][mk];
-        const shiftCount = shiftRows.length;
-        const midIdx = Math.floor(shiftCount / 2);
-        const dayWiseQty = shiftRows.reduce(function (s, r) {
-          return s + (Number(r.actual) || Number(r.total) || 0);
-        }, 0);
-        const targetDisplay = shiftRows[0]
-          ? Number(shiftRows[0].target) || 0
-          : 0;
-
-        shiftRows.forEach(function (r, idx) {
-          const tr = document.createElement("tr");
-          tr.className = rowIdx++ % 2 === 0 ? "pc-row-even" : "pc-row-odd";
-
-          function mkTd(text, extraClass, rowSpan) {
-            const td = document.createElement("td");
-            td.className = "pc-td" + (extraClass ? " " + extraClass : "");
-            td.textContent = text === null || text === undefined ? "" : text;
-            if (rowSpan && rowSpan > 1) td.rowSpan = rowSpan;
-            return td;
-          }
-
-          // Date + Day: show once per machine, spanning that machine's shifts only
-          if (idx === 0) {
-            tr.appendChild(
-              mkTd(formatDateDisplay(date), "pc-td-date", shiftCount),
-            );
-            tr.appendChild(mkTd(day, "pc-td-day", shiftCount));
-          }
-          if (!lineRendered) {
-            tr.appendChild(mkTd(lk || "—", "pc-td-line", lineTotalRows));
-            lineRendered = true;
-          }
-          if (idx === 0) {
-            tr.appendChild(mkTd(mk || "—", "pc-td-machine", shiftCount));
-          }
-
-          tr.appendChild(mkTd(r.shift || "", "pc-td-shift"));
-          tr.appendChild(mkTd(r.actual ?? r.total ?? 0, "pc-td-num"));
-          tr.appendChild(
-            mkTd(idx === midIdx ? dayWiseQty || 0 : "", "pc-td-num"),
-          );
-          tr.appendChild(
-            mkTd(idx === midIdx ? targetDisplay || 0 : "", "pc-td-num"),
-          );
-          tr.appendChild(
-            mkTd(
-              idx === midIdx ? targetDisplay - dayWiseQty || 0 : "",
-              "pc-td-num",
-            ),
-          );
-          const dtVal = Number(r.downtime) || 0;
-          const dtDisplay =
-            dtVal < 60 ? dtVal + " mins" : (dtVal / 60).toFixed(2) + " hrs";
-          tr.appendChild(mkTd(dtDisplay, "pc-td-num"));
-          let reasonHtml = "";
-          if (r.downtime_entries && r.downtime_entries.length) {
-            reasonHtml =
-              '<ul class="downtime-reason-list">' +
-              r.downtime_entries
-                .map((e) => `<li>${e.short_text}: ${e.minutes} mins</li>`)
-                .join("") +
-              "</ul>";
-          }
-          const reasonTd = document.createElement("td");
-          reasonTd.className = "pc-td pc-td-reason downtime-reason-cell";
-          reasonTd.innerHTML = reasonHtml;
-          tr.appendChild(reasonTd);
-
-          tbody.appendChild(tr);
-        });
-      });
-    });
-  });
-
-  table.appendChild(tbody);
-  wrap.appendChild(table);
-  container.appendChild(wrap);
-}
+// Partcount report now renders via Tabulator (see REPORT_COLUMNS.partcount).
 
 // ── Dropdown helpers ──────────────────────────────────────────────────────────
 function updateShiftDropdown(shifts, selectedShift) {
@@ -611,17 +689,9 @@ function onReportTypeChange() {
   const hideFilters = type === "oeedaily";
   $("#shift-select").closest(".col-md-2").toggle(!hideFilters);
 
-  if (type === "partcount") {
-    destroyTabulatorTable();
-    renderPartCountGroupedTable([]);
-  } else {
-    destroyPartCountGroupedTable();
-    if (!oeeTable) initTabulatorTable();
-    else {
-      applyColumns();
-      oeeTable.setData([]);
-    }
-  }
+  destroyTabulatorTable();
+  destroyPartCountGroupedTable();
+  initTabulatorTable(type);
   fetchReportData();
 }
 
@@ -639,11 +709,14 @@ $(document).ready(function () {
   setReportTitle(currentReportType);
   updateMachineSubtitle();
 
-  if (currentReportType === "partcount") {
-    renderPartCountGroupedTable(pendingRows);
-  } else {
-    initTabulatorTable();
-  }
+  initTabulatorTable(currentReportType);
+
+  // Keep the Partcount virtual-table height in sync with the viewport.
+  window.addEventListener("resize", function () {
+    if (oeeTable && currentReportType === "partcount") {
+      oeeTable.setHeight(tableHeightPx());
+    }
+  });
 
   $("#filterBtn").click(function () {
     fetchReportData();

@@ -597,9 +597,7 @@ def _scan_limit_for_range(range_start, range_end):
     if not range_start or not range_end:
         return 1000
     hours = max((range_end - range_start).total_seconds() / 3600.0, 1.0)
-    # High-volume plants can write over 12k SQF docs per hour. Fetch the full
-    # window before per-series downsampling, or early points get truncated.
-    return min(200000, max(30000, int(hours * 30000)))
+    return min(20000, max(3000, int(hours * 30000)))
 
 
 def _record_from_doc(doc):
@@ -1170,7 +1168,12 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
             query_parts.append({"topic": {"$in": topics}})
         if tag_names:
             query_parts.append(
-                {"$or": [{"message.name": {"$in": tag_names}}, {"name": {"$in": tag_names}}]}
+                {
+                    "$or": [
+                        {"message.name": {"$in": tag_names}},
+                        {"name": {"$in": tag_names}},
+                    ]
+                }
             )
         path1_query = {"$and": query_parts}
 
@@ -1206,10 +1209,11 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
                     plant_code=plant_code,
                 )
 
-    # 3. Merge timestamp-range results even when _id path found docs.
-    #    Payload time and ingest _id can differ, so _id-only results can miss
-    #    valid points near the end of the requested window.
-    if collection is not None:
+    # 3. Merge timestamp-range results only when _id path was incomplete.
+    #    If path 1 returned enough docs we trust _id ordering (ingest _id ≈ ts)
+    #    and skip the expensive second timestamp-range scan — this is the main
+    #    cause of SQF3-style slowdowns.
+    if collection is not None and len(docs) < limit:
         try:
             epoch_start = range_start.timestamp()
             epoch_end = range_end.timestamp()
@@ -1227,7 +1231,12 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
                 base_clauses.append({"topic": {"$in": topics}})
             if tag_names:
                 base_clauses.append(
-                    {"$or": [{"message.name": {"$in": tag_names}}, {"name": {"$in": tag_names}}]}
+                    {
+                        "$or": [
+                            {"message.name": {"$in": tag_names}},
+                            {"name": {"$in": tag_names}},
+                        ]
+                    }
                 )
             ts_query = {"$and": base_clauses}
             ts_docs = list(
@@ -1668,6 +1677,18 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
     machine_id = _normalize_machine_id(request.GET.get("machine", "SQF1"))
     lite = request.GET.get("lite") == "1" or request.GET.get("today_shift") == "1"
 
+    _cache_key = (
+        f"furnace_dashboard_data_v2:"
+        f"{plant_code}:{machine_id}:{lite}:{request.GET.get('today_shift','')}"
+        f":{request.GET.get('start_date','')}:{request.GET.get('end_date','')}"
+    )
+    try:
+        _cached = cache.get(_cache_key)
+    except Exception:
+        _cached = None
+    if _cached is not None:
+        return JsonResponse(_cached)
+
     try:
         db = get_db_connection_machine(plant_code)
         sqf_data = _get_sqf_collection(db)
@@ -1734,29 +1755,39 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 max_time_ms=30000 if is_today_window else 30000,
             )
         had_range_docs = bool(range_docs)
-        if not range_docs and is_today_window:
-            # Range scan returned no docs. Fall back to a *large* recent scan
-            # (matching the 24h window) and filter to the shift window so the
-            # trend chart always shows data from shift1_start onwards — not
-            # just the last few minutes from the small KPI scan.
-            try:
-                big_recent = _scan_machine_docs(
-                    sqf_data,
-                    machine_id,
-                    limit=min(scan_limit, 100000),
-                    max_time_ms=30000,
-                )
-                range_docs = [
-                    d
-                    for d in big_recent
-                    if _doc_in_time_range(d, shift_start, shift_end)
-                ]
-            except Exception:
-                range_docs = [
-                    d
-                    for d in recent_docs
-                    if _doc_in_time_range(d, shift_start, shift_end)
-                ]
+        if is_today_window and shift_start and shift_end:
+            # The trend builder re-applies the shift window itself via _doc_chart_ms,
+            # so we can safely feed it an unfiltered recent batch. But only do that
+            # extra scan when the indexed range scan under-covers the window — that
+            # happens for SQF3 (tz/epoch/tag-format quirks make _doc_in_time_range
+            # / _id-range lookups over-filter, shrinking trends to ~30 min).
+            _win_ms = int((shift_end - shift_start).total_seconds() * 1000)
+            _coverage_ok = False
+            if range_docs and _win_ms > 0:
+                _ts_min = _ts_max = None
+                for _d in range_docs:
+                    _t = _doc_chart_ms(_d)
+                    if _t is None:
+                        continue
+                    if _ts_min is None or _t < _ts_min:
+                        _ts_min = _t
+                    if _ts_max is None or _t > _ts_max:
+                        _ts_max = _t
+                if _ts_min and _ts_max and (_ts_max - _ts_min) >= 0.8 * _win_ms:
+                    _coverage_ok = True
+            if not _coverage_ok:
+                try:
+                    big_recent = _scan_machine_docs(
+                        sqf_data,
+                        machine_id,
+                        limit=min(scan_limit, 8000),
+                        max_time_ms=30000,
+                    )
+                    if len(big_recent) > len(range_docs):
+                        range_docs = big_recent[:scan_limit]
+                        had_range_docs = bool(range_docs)
+                except Exception:
+                    pass
         trend_docs = range_docs or recent_docs
         kpi_docs = recent_docs if recent_docs else trend_docs
 
@@ -2098,6 +2129,10 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 "latest_doc_dt": _format_dt(latest_doc_dt),
             }
 
+        try:
+            cache.set(_cache_key, response_payload, timeout=20)
+        except Exception:
+            pass
         return JsonResponse(response_payload)
 
     except Exception as e:

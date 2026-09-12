@@ -17,7 +17,7 @@ from core.oee_report_source import (
     machines_by_oee_source,
     merge_and_cap,
 )
-from core.utility.shift_utils import get_shift_dropdown_options
+from core.utility.shift_utils import get_active_shifts, get_shift_dropdown_options
 
 
 def get_plant_shift_options(plant_code, db=None):
@@ -367,6 +367,24 @@ def _build_detailed_part_count_data(
     except Exception:
         all_shifts = ["Shift 1", "Shift 2", "Shift 3"]
 
+    # Determine early-morning shifts (start_time < Shift 1 start_time).
+    # These shifts begin on the next calendar day but belong to the
+    # previous report date's business day (e.g. Shift 3 at 01:00 AM).
+    early_shifts = set()
+    try:
+        from core.utility.shift_utils import _parse_time
+
+        active = get_active_shifts(plant_code, db=db)
+        active_sorted = sorted(active, key=lambda s: int(s.get("display_order", 999)))
+        if active_sorted:
+            shift1_start = _parse_time(active_sorted[0].get("start_time"))
+            for sh in active_sorted[1:]:
+                st = _parse_time(sh.get("start_time"))
+                if st < shift1_start:
+                    early_shifts.add(str(sh.get("name", "")).strip())
+    except Exception:
+        early_shifts = {"Shift 3"}
+
     # If shift filter is selected, only show that shift
     shifts = [selected_shift] if selected_shift else all_shifts
 
@@ -374,17 +392,29 @@ def _build_detailed_part_count_data(
 
     unplanned_downtime_map = {}
     try:
+        # Extend end date by 1 day to capture early-morning shift records
+        # stored under the next calendar date.
+        e_obj = datetime.strptime(end_date, "%Y-%m-%d").date()
+        query_end = (e_obj + timedelta(days=1)).strftime("%Y-%m-%d")
         for doc in db["PMS_unplanneddowntime"].find(
             {
-                "date": {"$gte": start_date, "$lte": end_date},
+                "date": {"$gte": start_date, "$lte": query_end},
                 "process_name": {"$in": machines},
             }
         ):
             doc_shift = doc.get("shift", "")
             if not doc_shift:
                 continue
+            doc_date = doc.get("date", "")
+            # Normalize early-morning shift dates back to report date
+            if doc_shift in early_shifts:
+                try:
+                    doc_date_obj = datetime.strptime(str(doc_date), "%Y-%m-%d").date()
+                    doc_date = (doc_date_obj - timedelta(days=1)).strftime("%Y-%m-%d")
+                except (ValueError, TypeError):
+                    pass
             for entry in doc.get("unplanned_downtime", []):
-                key = (doc.get("date", ""), doc.get("process_name", ""), doc_shift)
+                key = (doc_date, doc.get("process_name", ""), doc_shift)
                 if key not in unplanned_downtime_map:
                     unplanned_downtime_map[key] = {
                         "total_minutes": 0,
