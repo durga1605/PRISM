@@ -44,6 +44,11 @@ def get_db_connection_machine(plant_code):
         uri = settings.PPM_CONNECTION
         db_name = "trace"
 
+    elif plant_code == "120":
+        print("im into PMD2 (120) database")
+        uri = settings.PMD2_CONNECTION
+        db_name = "trace"
+
     elif plant_code == "041":
         print("im into k-palayam (041) database")
 

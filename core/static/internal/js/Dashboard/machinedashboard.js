@@ -27,11 +27,20 @@ const darkTheme = {
   legend: { itemStyle: { color: "#ffffff" } },
   tooltip: { style: { color: "#ffffff" } },
 };
-document.addEventListener("DOMContentLoaded", function () {
-  // Set Theme
+
+$(document).ready(function () {
+  const configEl = document.getElementById("dashboard-config");
+  const config = {
+    selected_project: (configEl && configEl.dataset.selectedProject) || "",
+    selected_cell: (configEl && configEl.dataset.selectedCell) || "",
+    selected_machine: (configEl && configEl.dataset.selectedMachine) || "",
+    plant_code: (configEl && configEl.dataset.plantCode) || "",
+  };
+  const baseUrl = "/machine_dashboard/api";
+
   const savedTheme = localStorage.getItem("selectedTheme") || "light";
   Highcharts.setOptions(savedTheme === "dark" ? darkTheme : lightTheme);
-  // Theme toggle
+
   document.querySelectorAll('[data-setting="color-mode"]').forEach((btn) => {
     btn.addEventListener("click", function () {
       const selected = this.getAttribute("data-value");
@@ -40,7 +49,6 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 
-  // DataTable
   $("#Unplanneddowntime").DataTable({
     paging: true,
     searching: true,
@@ -49,7 +57,6 @@ document.addEventListener("DOMContentLoaded", function () {
     responsive: true,
   });
 
-  // Filter toggle
   const toggleButton = document.getElementById("toggle-filters-btn");
   const filtersSection = document.getElementById("date-filters");
   const buttonText = document.getElementById("filter-btn-text");
@@ -65,7 +72,6 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
-  // If dashboard panels are not rendered yet (no cell selected), stop here.
   if (!document.getElementById("machine-oee-chart")) {
     return;
   }
@@ -82,138 +88,221 @@ document.addEventListener("DOMContentLoaded", function () {
       progEl.style.width = `${pct}%`;
     });
   }
-  syncSummaryProgressBars();
 
-  // Cell filter: rebuild machine <select> from server JSON, then refresh charts
-  const cellSelect = document.getElementById("cell-select");
-  const machineSelect = document.getElementById("machine-select");
-  const machineCellMapEl = document.getElementById("machine_cell_map_json");
-  if (cellSelect && machineSelect && machineCellMapEl) {
-    let machineCellMap = [];
-    try {
-      machineCellMap = JSON.parse(machineCellMapEl.textContent) || [];
-    } catch (e) {
-      machineCellMap = [];
-    }
-    function updateMachinesFromCell() {
-      if (!cellSelect || !machineSelect) return;
-      const selectedCell = cellSelect.value;
-      const prevSelection = machineSelect.value;
-      machineSelect.innerHTML = '<option value="">All Machines</option>';
-      const filtered = selectedCell
-        ? machineCellMap.filter(
-            (m) => String(m.cell_id) === String(selectedCell),
-          )
-        : machineCellMap;
-      filtered.forEach((m) => {
-        const opt = document.createElement("option");
-        opt.value = m.machine_name;
-        opt.textContent = m.machine_name;
-        machineSelect.appendChild(opt);
-      });
-      if (
-        prevSelection &&
-        [...machineSelect.options].some((o) => o.value === prevSelection)
-      ) {
-        machineSelect.value = prevSelection;
-      } else {
-        machineSelect.value = "";
+  function getQueryParams() {
+    const params = {};
+    const searchParams = new URLSearchParams(window.location.search);
+    if (config.selected_project) params.project = config.selected_project;
+    if (config.selected_cell) params.cell = config.selected_cell;
+    if (config.selected_machine) params.machine = config.selected_machine;
+    return params;
+  }
+
+  function buildApiUrl(endpoint) {
+    const params = new URLSearchParams();
+    if (config.selected_project) params.set("project", config.selected_project);
+    if (config.selected_cell) params.set("cell", config.selected_cell);
+    if (config.selected_machine) params.set("machine", config.selected_machine);
+    return `${baseUrl}/${endpoint}/?${params.toString()}`;
+  }
+
+  function updateSummaryCards(summary) {
+    const safe = summary || {
+      availability: 0,
+      performance: 0,
+      quality: 0,
+      overall_oee: 0,
+    };
+    const fields = ["availability", "performance", "quality", "overall_oee"];
+    fields.forEach((key) => {
+      const valEl = document.getElementById(`${key}_value`);
+      const progEl = document.getElementById(`${key}_progress`);
+      if (valEl) {
+        const val = Number(safe[key]) || 0;
+        valEl.textContent = `${val.toFixed(2)}%`;
       }
-      // Do not fire change / refreshCharts here — user applies filters with Apply only.
-    }
-    cellSelect.addEventListener("change", updateMachinesFromCell);
-    if (cellSelect.value) {
-      updateMachinesFromCell();
-    }
-  }
-
-  const toggleMachinesBtn = document.getElementById("toggle-machines-btn");
-  const machineCardsContainer = document.getElementById(
-    "machine-cards-container",
-  );
-  const machinesBtnText = document.getElementById("machines-btn-text");
-  if (toggleMachinesBtn && machineCardsContainer && machinesBtnText) {
-    toggleMachinesBtn.addEventListener("click", function () {
-      machineCardsContainer.classList.toggle("hidden");
-      machinesBtnText.textContent = machineCardsContainer.classList.contains(
-        "hidden",
-      )
-        ? "Show Machines"
-        : "Hide Machines";
+      if (progEl) {
+        const val = Number(safe[key]) || 0;
+        const pct = Math.min(100, Math.max(0, val));
+        progEl.style.width = `${pct}%`;
+      }
     });
   }
 
-  // Attach the manual refresh handler once (avoid reattaching inside renderCharts)
-  const refreshBtn = document.getElementById("refresh-chart");
-  if (refreshBtn) {
-    refreshBtn.addEventListener("click", function () {
-      const params = new URLSearchParams(window.location.search);
-      params.delete("machine");
-      window.location.search = params.toString();
-    });
+  function showChartError(chartId, msg) {
+    const el = document.getElementById(chartId);
+    if (el) {
+      el.innerHTML = `<div class="text-danger text-center py-3">${msg}</div>`;
+    }
   }
 
-  // -------- RENDER FUNCTION --------
-  function renderCharts(
-    chartData,
-    countData,
-    downtimeHoursData,
-    runtimeDowntimeData,
-    plannedActualRawData,
-    strokeData,
-    unplannedReasonsData,
-  ) {
-    // Chart colors
-    const colors = [
-      "#7cb5ec",
-      "#434348",
-      "#90ed7d",
-      "#f7a35c",
-      "#8085e9",
-      "#f15c80",
-      "#e4d354",
-      "#2b908f",
-      "#f45b5b",
-      "#91e8e1",
+  function showError(msg) {
+    const containers = [
+      "oee-loading",
+      "count-loading",
+      "runtime-loading",
+      "reasons-loading",
+      "planned-loading",
+      "stroke-loading",
+      "machine-cards-loading",
     ];
-    const NO_DATA_COLOR = "#c5c8ce";
+    containers.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.innerHTML = `<div class="text-danger text-center">${msg}</div>`;
+      }
+    });
+  }
 
-    function machineHasData(d) {
-      if (!d) return false;
-      if (d.has_data === false) return false;
-      if (d.data_source === "No Data") return false;
-      return true;
-    }
+  function renderMachineCards(oeeResults) {
+    const container = document.getElementById("machine-cards-container");
+    if (!container) return;
 
-    function oeeBarColor(d, i) {
-      if (!machineHasData(d)) return NO_DATA_COLOR;
-      return colors[i % colors.length];
-    }
+    let html = "";
+    (oeeResults || []).forEach((result) => {
+      const badgeClass = result.has_data ? "bg-success" : "bg-secondary";
+      const badgeText = result.has_data ? "ON" : "No Data";
+      const availColor =
+        result.availability >= 90
+          ? "text-success"
+          : result.availability >= 80
+            ? "text-warning"
+            : "text-danger";
+      const perfColor =
+        result.performance >= 95
+          ? "text-success"
+          : result.performance >= 85
+            ? "text-warning"
+            : "text-danger";
+      const qualColor =
+        result.quality >= 99
+          ? "text-success"
+          : result.quality >= 95
+            ? "text-warning"
+            : "text-danger";
 
-    // Keep zero / no-data machines visible (grey stub bar + label).
-    const coloredChartData = chartData.map((d, i) => {
-      const hasData = machineHasData(d);
-      return {
-        ...d,
-        y: Number(d.y) || 0,
-        color: oeeBarColor(d, i),
-        has_data: hasData,
-      };
+      html += `
+        <div class="col-6 col-sm-4 col-md-3 col-lg-2">
+          <div class="card machine-card shadow-sm border-0 h-100 position-relative" data-machine="${result.machine}" role="button" tabindex="0">
+            <div class="card-header bg-white border-0 pb-1 px-2 pt-2 d-flex justify-content-between align-items-center">
+              <h6 class="card-title mb-0 text-primary small">${result.machine}</h6>
+              <span class="badge ${badgeClass} small-badge">
+                <i class="fas fa-power-off me-1"></i>
+                ${badgeText}
+              </span>
+            </div>
+            <div class="hover-metrics p-2">
+              <div class="metric small d-flex justify-content-between">
+                <span>Availability</span>
+                <span class="${availColor}">${result.availability}%</span>
+              </div>
+              <div class="metric small d-flex justify-content-between">
+                <span>Performance</span>
+                <span class="${perfColor}">${result.performance}%</span>
+              </div>
+              <div class="metric small d-flex justify-content-between">
+                <span>Quality</span>
+                <span class="${qualColor}">${result.quality}%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
     });
 
-    // Helper to format minutes as "Xhr Ymin" when >= 60, else "Xmin"
-    function formatMinutesAsHours(mins) {
-      const m = Number(mins) || 0;
-      if (m >= 60) {
-        const hours = Math.floor(m / 60);
-        const minutes = Math.round(m % 60);
-        return minutes > 0 ? `${hours}hr ${minutes}min` : `${hours}hr`;
-      }
-      return `${Math.round(m)}min`;
+    if (!oeeResults || oeeResults.length === 0) {
+      html = `
+        <div class="col-12">
+          <div class="card text-center py-5">
+            <div class="card-body">
+              <i class="fas fa-industry fa-3x text-muted mb-3"></i>
+              <h5 class="text-muted">No machines found for this filter</h5>
+            </div>
+          </div>
+        </div>
+      `;
     }
 
-    // --- OEE Chart ---
-    // --- Enhanced OEE Chart ---
+    container.innerHTML = html;
+    attachCardClickHandlers();
+  }
+
+  function attachCardClickHandlers() {
+    document.querySelectorAll(".machine-card[data-machine]").forEach((card) => {
+      if (card._handlerAttached) return;
+      card._handlerAttached = true;
+
+      card.addEventListener("click", function () {
+        const machine = this.getAttribute("data-machine");
+        if (!machine) return;
+        const select = document.getElementById("machine-select");
+        if (select) select.value = machine;
+        config.selected_machine = machine;
+
+        document
+          .querySelectorAll(".machine-card.selected")
+          .forEach((c) => c.classList.remove("selected"));
+        this.classList.add("selected");
+
+        refreshCharts();
+      });
+
+      card.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          this.click();
+        }
+      });
+    });
+  }
+
+  function machineHasData(d) {
+    if (!d) return false;
+    if (d.has_data === false) return false;
+    if (d.data_source === "No Data") return false;
+    return true;
+  }
+
+  function formatMinutesAsHours(mins) {
+    const m = Number(mins) || 0;
+    if (m >= 60) {
+      const hours = Math.floor(m / 60);
+      const minutes = Math.round(m % 60);
+      return minutes > 0 ? `${hours}hr ${minutes}min` : `${hours}hr`;
+    }
+    return `${Math.round(m)}min`;
+  }
+
+  const colors = [
+    "#7cb5ec",
+    "#434348",
+    "#90ed7d",
+    "#f7a35c",
+    "#8085e9",
+    "#f15c80",
+    "#e4d354",
+    "#2b908f",
+    "#f45b5b",
+    "#91e8e1",
+  ];
+  const NO_DATA_COLOR = "#c5c8ce";
+
+  function oeeBarColor(d, i) {
+    if (!machineHasData(d)) return NO_DATA_COLOR;
+    return colors[i % colors.length];
+  }
+
+  function renderOeeChart(chartData, machineCellMap) {
+    const chartEl = document.getElementById("oee-loading");
+    if (chartEl) chartEl.remove();
+
+    const coloredChartData = (chartData || []).map((d, i) => ({
+      ...d,
+      y: Number(d.y) || 0,
+      color: oeeBarColor(d, i),
+      has_data: machineHasData(d),
+    }));
+
     Highcharts.chart("machine-oee-chart", {
       chart: {
         type: "column",
@@ -283,50 +372,40 @@ document.addEventListener("DOMContentLoaded", function () {
           const hasData = machineHasData(d);
           if (!hasData) {
             return `
-                        <div style="padding: 10px; min-width: 180px;">
-                            <div style="font-size: 14px; font-weight: bold; margin-bottom: 8px; color: #6c757d;">
-                                ${d.name}
-                            </div>
-                            <div style="background: #e9ecef; padding: 8px; border-radius: 4px;">
-                                <strong>No data today</strong><br/>
-                                <small>OEE / counts = 0 until production starts</small>
-                            </div>
-                        </div>
-                    `;
+              <div style="padding: 10px; min-width: 180px;">
+                <div style="font-size: 14px; font-weight: bold; margin-bottom: 8px; color: #6c757d;">
+                  ${d.name}
+                </div>
+                <div style="background: #e9ecef; padding: 8px; border-radius: 4px;">
+                  <strong>No data today</strong><br/>
+                  <small>OEE / counts = 0 until production starts</small>
+                </div>
+              </div>
+            `;
           }
           const getStatus = (value) => {
-            if (value >= 100) return "🏆 Good-Class";
-            if (value >= 65) return "✅ Good";
-            if (value >= 20) return "⚠️ Average";
-            return "❌ Poor";
+            if (value >= 100) return "Good-Class";
+            if (value >= 65) return "Good";
+            if (value >= 20) return "Average";
+            return "Poor";
           };
 
           return `
-                        <div style="padding: 10px; min-width: 200px;">
-                            <div style="font-size: 14px; font-weight: bold; margin-bottom: 10px; color: ${
-                              this.color
-                            }">
-                                ${d.name}
-                            </div>
-                            <div style="background: ${
-                              d.y >= 65 ? "#d4edda" : "#f8d7da"
-                            }; padding: 8px; border-radius: 4px; margin-bottom: 8px;">
-                                <strong>OEE: ${d.y}%</strong><br/>
-                                <small>Status: ${getStatus(d.y)}</small>
-                            </div>
-                            <table style="width: 100%; font-size: 12px;">
-                                <tr><td>Availability:</td><td style="text-align: right"><strong>${
-                                  d.availability
-                                }%</strong></td></tr>
-                                <tr><td>Performance:</td><td style="text-align: right"><strong>${
-                                  d.performance
-                                }%</strong></td></tr>
-                                <tr><td>Quality:</td><td style="text-align: right"><strong>${
-                                  d.quality
-                                }%</strong></td></tr>
-                            </table>
-                        </div>
-                    `;
+            <div style="padding: 10px; min-width: 200px;">
+              <div style="font-size: 14px; font-weight: bold; margin-bottom: 10px; color: ${this.color}">
+                ${d.name}
+              </div>
+              <div style="background: ${d.y >= 65 ? "#d4edda" : "#f8d7da"}; padding: 8px; border-radius: 4px; margin-bottom: 8px;">
+                <strong>OEE: ${d.y}%</strong><br/>
+                <small>Status: ${getStatus(d.y)}</small>
+              </div>
+              <table style="width: 100%; font-size: 12px;">
+                <tr><td>Availability:</td><td style="text-align: right"><strong>${d.availability}%</strong></td></tr>
+                <tr><td>Performance:</td><td style="text-align: right"><strong>${d.performance}%</strong></td></tr>
+                <tr><td>Quality:</td><td style="text-align: right"><strong>${d.quality}%</strong></td></tr>
+              </table>
+            </div>
+          `;
         },
       },
       plotOptions: {
@@ -351,24 +430,20 @@ document.addEventListener("DOMContentLoaded", function () {
               click: function () {
                 const select = document.getElementById("machine-select");
                 if (select) select.value = this.name;
+                config.selected_machine = this.name;
 
-                // Update visual selection on cards if present
                 document
                   .querySelectorAll(".machine-card.selected")
                   .forEach((c) => c.classList.remove("selected"));
                 try {
                   const sel = document.querySelector(
-                    `.machine-card[data-machine="${this.name.replace(
-                      /"/g,
-                      '\\"',
-                    )}"]`,
+                    `.machine-card[data-machine="${this.name.replace(/"/g, '\\"')}"]`,
                   );
                   if (sel) sel.classList.add("selected");
                 } catch (err) {
                   /* ignore selector issues */
                 }
 
-                // Use AJAX refresh (keeps filters & url in sync)
                 refreshCharts();
               },
             },
@@ -387,14 +462,17 @@ document.addEventListener("DOMContentLoaded", function () {
         },
       ],
     });
+  }
 
-    // --- Count Pie Chart ---
-    // --- Enhanced Count Pie Chart ---
+  function renderCountChart(countData) {
+    const chartEl = document.getElementById("count-loading");
+    if (chartEl) chartEl.remove();
+
     Highcharts.chart("count-pie-chart", {
       chart: {
         type: "pie",
         backgroundColor: savedTheme === "dark" ? "#222738" : "#ffffff",
-        spacingBottom: 10, // Add space for legend
+        spacingBottom: 10,
       },
       title: {
         text: "Production Analysis",
@@ -413,27 +491,20 @@ document.addEventListener("DOMContentLoaded", function () {
           );
           const percentage = ((this.point.y / total) * 100).toFixed(1);
           return `
-                        <div style="padding: 8px; min-width: 180px;">
-                            <div style="font-weight: bold; color: ${
-                              this.point.color
-                            }; margin-bottom: 5px;">
-                                ${this.point.name}
-                            </div>
-                            <div>Count: <strong>${Highcharts.numberFormat(
-                              this.point.y,
-                              0,
-                            )}</strong></div>
-                        </div>
-                    `;
+            <div style="padding: 8px; min-width: 180px;">
+              <div style="font-weight: bold; color: ${this.point.color}; margin-bottom: 5px;">
+                ${this.point.name}
+              </div>
+              <div>Count: <strong>${Highcharts.numberFormat(this.point.y, 0)}</strong></div>
+            </div>
+          `;
         },
       },
       plotOptions: {
         pie: {
           innerSize: "30%",
-          center: ["50%", "45%"], // Center the pie
-          dataLabels: {
-            enabled: false,
-          },
+          center: ["50%", "45%"],
+          dataLabels: { enabled: false },
           showInLegend: true,
         },
       },
@@ -441,7 +512,7 @@ document.addEventListener("DOMContentLoaded", function () {
         layout: "horizontal",
         align: "center",
         verticalAlign: "bottom",
-        y: -20, // Position above the bottom
+        y: -20,
         itemDistance: 20,
         itemStyle: {
           color: savedTheme === "dark" ? "#ffffff" : "#333333",
@@ -454,9 +525,7 @@ document.addEventListener("DOMContentLoaded", function () {
             0,
           );
           const percentage = ((this.y / total) * 100).toFixed(1);
-          return `<span style="color:${this.color}">●</span> ${
-            this.name
-          }: <b>${Highcharts.numberFormat(this.y, 0)}</b>`;
+          return `<span style="color:${this.color}">●</span> ${this.name}: <b>${Highcharts.numberFormat(this.y, 0)}</b>`;
         },
       },
       credits: { enabled: false },
@@ -464,24 +533,93 @@ document.addEventListener("DOMContentLoaded", function () {
         {
           name: "Production Count",
           colorByPoint: true,
-          data: countData.map((item) => {
-            // Make rejection count red, others will use default colors
-            if (
-              item.name.toLowerCase().includes("reject") ||
-              item.name === "Rejection"
-            ) {
-              return {
-                ...item,
-                color: "#ff0000", // Red color for rejection
-              };
+          data: (countData || []).map((item) => {
+            if (item.name.toLowerCase().includes("reject")) {
+              return { ...item, color: "#ff0000" };
             }
             return item;
           }),
         },
       ],
     });
+  }
 
-    // --- Unplanned Downtime Minutes/Hours Chart ---
+  function renderRuntimeDowntimeChart(data) {
+    const chartEl = document.getElementById("runtime-loading");
+    if (chartEl) chartEl.remove();
+
+    // Convert hours → minutes for display
+    function fmtDowntimeVal(hours) {
+      const mins = Number(hours || 0) * 60;
+      if (mins < 60) return `${Math.round(mins)}min`;
+      const h = Math.floor(mins / 60);
+      const m = Math.round(mins % 60);
+      return m > 0 ? `${h}hr ${m}min` : `${h}hr`;
+    }
+
+    Highcharts.chart("unplanned-downtime-chart", {
+      chart: {
+        type: "column",
+        backgroundColor: savedTheme === "dark" ? "#222738" : "#ffffff",
+      },
+      title: {
+        text: "Downtime (Hours)",
+        style: {
+          color: savedTheme === "dark" ? "#ffffff" : "#007bff",
+          fontWeight: "bold",
+          fontSize: "16px",
+        },
+      },
+      xAxis: {
+        categories: (data || []).map((d) => d.machine),
+        title: { text: "Machine" },
+      },
+      yAxis: {
+        min: 0,
+        title: { text: "Hours" },
+        labels: {
+          formatter: function () {
+            return fmtDowntimeVal(this.value);
+          },
+        },
+      },
+      tooltip: {
+        useHTML: true,
+        formatter: function () {
+          const row = (data || [])[this.point.index] || {};
+          return `<b>${this.x}</b><br/>Downtime: <b>${fmtDowntimeVal(row.downtime || 0)}</b>`;
+        },
+      },
+      plotOptions: {
+        column: {
+          borderRadius: 4,
+          minPointLength: 4,
+          dataLabels: {
+            enabled: true,
+            formatter: function () {
+              return fmtDowntimeVal(this.y);
+            },
+          },
+        },
+      },
+      series: [
+        {
+          name: "Downtime",
+          data: (data || []).map((d) => ({
+            name: d.machine,
+            y: Number(d.downtime || 0),
+            color: "#f2994a",
+          })),
+        },
+      ],
+      credits: { enabled: false },
+    });
+  }
+
+  function renderDowntimeChart(downtimeHoursData) {
+    const chartEl = document.getElementById("runtime-loading");
+    if (chartEl) chartEl.remove();
+
     Highcharts.chart("unplanned-downtime-chart", {
       chart: {
         type: "column",
@@ -496,7 +634,7 @@ document.addEventListener("DOMContentLoaded", function () {
         },
       },
       xAxis: {
-        categories: downtimeHoursData.map((d) => d.name),
+        categories: (downtimeHoursData || []).map((d) => d.name),
         title: { text: "Machine" },
       },
       yAxis: {
@@ -511,14 +649,12 @@ document.addEventListener("DOMContentLoaded", function () {
       tooltip: {
         useHTML: true,
         formatter: function () {
-          const d = downtimeHoursData[this.point.index] || {};
+          const d = (downtimeHoursData || [])[this.point.index] || {};
           const m = this.point ? this.point.y : this.y;
           if (!machineHasData(d) && !(Number(m) > 0)) {
             return `<b>${this.x}</b><br/>No data today`;
           }
-          return `<b>${
-            this.x
-          }</b><br/>Unplanned: <b>${formatMinutesAsHours(m)}</b>`;
+          return `<b>${this.x}</b><br/>Unplanned: <b>${formatMinutesAsHours(m)}</b>`;
         },
       },
       plotOptions: {
@@ -528,7 +664,7 @@ document.addEventListener("DOMContentLoaded", function () {
           dataLabels: {
             enabled: true,
             formatter: function () {
-              const d = downtimeHoursData[this.point.index] || {};
+              const d = (downtimeHoursData || [])[this.point.index] || {};
               if (!machineHasData(d) && !(Number(this.y) > 0)) return "No Data";
               return formatMinutesAsHours(this.y);
             },
@@ -539,7 +675,7 @@ document.addEventListener("DOMContentLoaded", function () {
         {
           name: "Unplanned Minutes",
           colorByPoint: true,
-          data: downtimeHoursData.map((d) => ({
+          data: (downtimeHoursData || []).map((d) => ({
             name: d.name,
             y: d.unplanned || 0,
             status: d.status,
@@ -549,56 +685,87 @@ document.addEventListener("DOMContentLoaded", function () {
       ],
       credits: { enabled: false },
     });
+  }
 
-    // --- Unplanned Downtime Reasons Chart ---
+  function renderRejectionChart(rejectionLossData) {
+    const chartEl = document.getElementById("rejection-loading");
+    if (chartEl) chartEl.remove();
+
+    Highcharts.chart("rejection-loss-chart", {
+      chart: {
+        type: "bar",
+        backgroundColor: savedTheme === "dark" ? "#222738" : "#ffffff",
+      },
+      title: {
+        text: "Rejection Loss",
+        style: {
+          color: savedTheme === "dark" ? "#ffffff" : "#d63384",
+          fontWeight: "bold",
+          fontSize: "16px",
+        },
+      },
+      xAxis: {
+        categories: (rejectionLossData || []).map((d) => d.machine),
+        title: { text: "Machine" },
+      },
+      yAxis: {
+        min: 0,
+        title: { text: "Loss Amount" },
+      },
+      tooltip: {
+        useHTML: true,
+        formatter: function () {
+          return `<b>${this.x}</b><br/>Rejected: <b>${Highcharts.numberFormat(this.point.y || 0, 0)}</b>`;
+        },
+      },
+      series: [
+        {
+          name: "Revenue Loss",
+          data: (rejectionLossData || []).map((d) => ({
+            name: d.machine,
+            y: Number(d.revenue_loss_rejection || 0),
+            color: machineHasData(d) ? "#d63384" : NO_DATA_COLOR,
+          })),
+        },
+      ],
+      credits: { enabled: false },
+    });
+  }
+
+  function renderReasonsChart(unplannedReasonsData) {
+    const chartEl = document.getElementById("reasons-loading");
+    if (chartEl) chartEl.remove();
+
     Highcharts.chart("unplanned-reasons-chart", {
       chart: {
         type: "pie",
         backgroundColor: savedTheme === "dark" ? "#222738" : "#ffffff",
         spacingBottom: 10,
-
         events: {
           render: function () {
             const chart = this;
             const series = chart.series[0];
-
             if (!series || !series.center) return;
-
-            // Total minutes
             const totalMinutes = series.data.reduce(
               (sum, p) => sum + (p.y || 0),
               0,
             );
-
             const totalText = formatMinutesAsHours(totalMinutes);
-
-            // Exact donut center
             const centerX = series.center[0] + chart.plotLeft;
             const centerY = series.center[1] + chart.plotTop;
-
             const labelHTML = `
-                    <span style="font-size:14px;color:${
-                      savedTheme === "dark" ? "#aaa" : "#666"
-                    }">
-                        Total
-                    </span><br/>
-                    <span style="font-size:18px;font-weight:bold;color:${
-                      savedTheme === "dark" ? "#fff" : "#000"
-                    }">
-                        ${totalText}
-                    </span>
-                `;
-
+              <span style="font-size:14px;color:${savedTheme === "dark" ? "#aaa" : "#666"}">
+                Total
+              </span><br/>
+              <span style="font-size:18px;font-weight:bold;color:${savedTheme === "dark" ? "#fff" : "#000"}">
+                ${totalText}
+              </span>
+            `;
             if (!chart.centerLabel) {
               chart.centerLabel = chart.renderer
                 .label(labelHTML, centerX, centerY)
-                .css({
-                  textAlign: "center",
-                })
-                .attr({
-                  align: "center",
-                  zIndex: 5,
-                })
+                .css({ textAlign: "center" })
+                .attr({ align: "center", zIndex: 5 })
                 .add();
             } else {
               chart.centerLabel.attr({
@@ -610,7 +777,6 @@ document.addEventListener("DOMContentLoaded", function () {
           },
         },
       },
-
       title: {
         text: "Downtime Reasons",
         style: {
@@ -619,16 +785,12 @@ document.addEventListener("DOMContentLoaded", function () {
           fontSize: "16px",
         },
       },
-
       tooltip: {
         useHTML: true,
         formatter: function () {
-          return `<b>${
-            this.point.name
-          }</b><br/>${formatMinutesAsHours(this.point.y)}`;
+          return `<b>${this.point.name}</b><br/>${formatMinutesAsHours(this.point.y)}`;
         },
       },
-
       legend: {
         align: "right",
         verticalAlign: "middle",
@@ -637,34 +799,27 @@ document.addEventListener("DOMContentLoaded", function () {
         navigation: {
           enabled: true,
           arrowSize: 12,
-          style: {
-            color: savedTheme === "dark" ? "#fff" : "#000",
-          },
+          style: { color: savedTheme === "dark" ? "#fff" : "#000" },
         },
-        itemStyle: {
-          fontSize: "12px",
-          fontWeight: "500",
-        },
+        itemStyle: { fontSize: "12px", fontWeight: "500" },
         labelFormatter: function () {
           return `
-                <span style="color:${this.color};font-weight:bold">●</span>
-                ${this.name} : ${formatMinutesAsHours(this.y)}
-            `;
+            <span style="color:${this.color};font-weight:bold">●</span>
+            ${this.name} : ${formatMinutesAsHours(this.y)}
+          `;
         },
         useHTML: true,
       },
-
       plotOptions: {
         pie: {
           innerSize: "60%",
-          center: ["38%", "50%"], // pie shifted left
+          center: ["38%", "50%"],
           allowPointSelect: true,
           cursor: "pointer",
           dataLabels: { enabled: false },
           showInLegend: true,
         },
       },
-
       series: [
         {
           name: "Unplanned Minutes",
@@ -675,61 +830,22 @@ document.addEventListener("DOMContentLoaded", function () {
               : [{ name: "No Data", y: 0 }],
         },
       ],
-
       credits: { enabled: false },
     });
+  }
 
-    // --- Revenue Loss Chart (optional DOM — template may comment this card out) ---
-    const revenueLossEl = document.getElementById("revenue-loss-column-chart");
-    if (revenueLossEl) {
-      Highcharts.chart("revenue-loss-column-chart", {
-        chart: { type: "column" },
-        title: {
-          text: "Revenue Loss Due to Downtime",
-          style: { color: "#6f42c1", fontWeight: "bold" },
-        },
-        xAxis: {
-          categories: runtimeDowntimeData.map((d) => d.machine),
-          title: { text: "Machine", style: { fontWeight: "bold" } },
-        },
-        yAxis: {
-          min: 0,
-          title: {
-            text: "Revenue Loss (₹)",
-            style: { fontWeight: "bold" },
-          },
-          labels: {
-            formatter: function () {
-              return "₹" + this.value.toFixed(2);
-            },
-          },
-        },
-        tooltip: {
-          headerFormat: "<b>{point.key}</b><br/>",
-          pointFormat:
-            '<span style="color:{series.color}">●</span> Revenue Loss: <b>₹{point.y:.2f}</b>',
-        },
-        plotOptions: { column: { borderRadius: 5 } },
-        series: [
-          {
-            name: "Revenue Loss",
-            data: runtimeDowntimeData.map((d) => d.revenue_loss),
-            color: "#d9534f",
-          },
-        ],
-      });
-    }
+  function renderStrokeChart(strokeData) {
+    const chartEl = document.getElementById("stroke-loading");
+    if (chartEl) chartEl.remove();
+
     const hasStrokeData = strokeData && strokeData.length > 0;
-
     const strokeCategories = hasStrokeData
       ? strokeData.map((d) => d.machine)
       : ["No Data"];
-
     const strokeSeriesData = hasStrokeData
-      ? strokeData.map((d) => d.total_stroke ?? d.stroke ?? 0)
+      ? strokeData.map((d) => d.total_stroke || d.stroke || 0)
       : [null];
 
-    // --- Stroke Count Chart (plant 034 only — skip if div absent) ---
     const strokeChartEl = document.getElementById("stroke-count-chart");
     if (strokeChartEl) {
       Highcharts.chart("stroke-count-chart", {
@@ -737,37 +853,21 @@ document.addEventListener("DOMContentLoaded", function () {
           type: "column",
           backgroundColor: savedTheme === "dark" ? "#222738" : "#ffffff",
         },
-
         title: {
           text: hasStrokeData
             ? "Stroke Count (by Machine)"
             : "Stroke Count (No Data Today)",
-          style: {
-            color: "#ffc107",
-            fontWeight: "bold",
-          },
+          style: { color: "#ffc107", fontWeight: "bold" },
         },
-
         xAxis: {
           categories: strokeCategories,
-          title: {
-            text: "Machine",
-            style: { fontWeight: "bold" },
-          },
+          title: { text: "Machine", style: { fontWeight: "bold" } },
         },
-
         yAxis: {
           min: 0,
-          title: {
-            text: "Stroke Count",
-            style: { fontWeight: "bold" },
-          },
+          title: { text: "Stroke Count", style: { fontWeight: "bold" } },
         },
-
-        tooltip: {
-          enabled: hasStrokeData,
-        },
-
+        tooltip: { enabled: hasStrokeData },
         plotOptions: {
           column: {
             borderRadius: 4,
@@ -782,7 +882,6 @@ document.addEventListener("DOMContentLoaded", function () {
             },
           },
         },
-
         series: [
           {
             name: "Stroke Count",
@@ -790,41 +889,43 @@ document.addEventListener("DOMContentLoaded", function () {
             color: "#2ca02c",
           },
         ],
-
         credits: { enabled: false },
       });
     }
+  }
 
-    // --- Planned vs Actual Chart ---
+  function renderPlannedVsActual(plannedActualData) {
+    const chartEl = document.getElementById("planned-loading");
+    if (chartEl) chartEl.remove();
+
     const planMap = {};
-    if (!Array.isArray(plannedActualRawData)) {
-      plannedActualRawData = [];
-    }
-    plannedActualRawData.forEach((item) => {
-      const machine = item.machine;
+    const list = Array.isArray(plannedActualData)
+      ? plannedActualData
+      : Object.entries(plannedActualData || {}).map(([machine, value]) => ({
+          machine,
+          planned: value && (value.planned ?? value.planned_qty ?? 0),
+          actual: value && (value.actual ?? value.actual_qty ?? 0),
+        }));
+
+    list.forEach((item) => {
+      const machine = item && item.machine;
       if (!machine) return;
-
-      const plannedValue =
-        item.planned != null
-          ? item.planned
-          : item.planned_qty != null
-            ? item.planned_qty
-            : 0;
-      const actualValue =
-        item.actual != null
-          ? item.actual
-          : item.actual_qty != null
-            ? item.actual_qty
-            : 0;
-
+      const planned = Number(item.planned ?? item.planned_qty ?? 0) || 0;
+      const actual = Number(item.actual ?? item.actual_qty ?? 0) || 0;
+      const effectivePlanned = planned > 0 ? planned : actual;
       planMap[machine] = {
-        planned: Number(plannedValue) || 0,
-        actual: Number(actualValue) || 0,
+        planned: effectivePlanned,
+        actual: actual,
       };
     });
 
-    const categories = Object.keys(planMap);
+    const categories = Object.keys(planMap).length
+      ? Object.keys(planMap)
+      : ["No Data"];
     const plannedData = categories.map((m) => {
+      if (m === "No Data") {
+        return { y: 0, color: NO_DATA_COLOR };
+      }
       const hasAny =
         (planMap[m].planned || 0) > 0 || (planMap[m].actual || 0) > 0;
       return {
@@ -833,6 +934,9 @@ document.addEventListener("DOMContentLoaded", function () {
       };
     });
     const actualData = categories.map((m) => {
+      if (m === "No Data") {
+        return { y: 0, color: NO_DATA_COLOR };
+      }
       const hasAny =
         (planMap[m].planned || 0) > 0 || (planMap[m].actual || 0) > 0;
       return {
@@ -851,11 +955,7 @@ document.addEventListener("DOMContentLoaded", function () {
           text: "Planned vs Actual (QTY)",
           style: { color: "#17a2b8", fontWeight: "bold" },
         },
-        xAxis: {
-          categories,
-          title: { text: "Machine" },
-          crosshair: true,
-        },
+        xAxis: { categories, title: { text: "Machine" }, crosshair: true },
         yAxis: { min: 0, title: { text: "Quantity (QTY)" } },
         tooltip: {
           shared: true,
@@ -891,285 +991,198 @@ document.addEventListener("DOMContentLoaded", function () {
         credits: { enabled: false },
       });
     }
-
-    // --- Planned vs Actual Chart 2 (for plant_code 034) ---
-    const chart2El = document.getElementById("planned-vs-actual-chart-2");
-    if (chart2El) {
-      Highcharts.chart("planned-vs-actual-chart-2", {
-        chart: { type: "column" },
-        title: {
-          text: "Planned vs Actual (QTY)",
-          style: { color: "#17a2b8", fontWeight: "bold" },
-        },
-        xAxis: {
-          categories,
-          title: { text: "Machine" },
-          crosshair: true,
-        },
-        yAxis: { min: 0, title: { text: "Quantity" } },
-        tooltip: {
-          shared: true,
-          useHTML: true,
-          headerFormat: "<b>{point.key}</b><table>",
-          pointFormat:
-            '<tr><td style="color:{series.color}">●</td><td>{series.name}: </td><td style="text-align:right"><b>{point.y}</b></td></tr>',
-          footerFormat: "</table>",
-        },
-        plotOptions: {
-          column: {
-            pointPadding: 0.2,
-            borderWidth: 0,
-            minPointLength: 4,
-            dataLabels: {
-              enabled: true,
-              formatter: function () {
-                return Highcharts.numberFormat(this.y, 0, ".", ",");
-              },
-              style: {
-                fontSize: "11px",
-                fontWeight: "bold",
-                textOutline: "none",
-                color: savedTheme === "dark" ? "#ffffff" : "#000000",
-              },
-            },
-          },
-        },
-        series: [
-          { name: "Planned", data: plannedData, color: "#c97515" },
-          { name: "Actual", data: actualData, color: "#3fb328" },
-        ],
-        credits: { enabled: false },
-      });
-    }
   }
 
-  // helper to bind click/keyboard handlers to machine cards
-  function attachCardClickHandlers() {
-    document.querySelectorAll(".machine-card[data-machine]").forEach((card) => {
-      // avoid duplicate handlers
-      if (card._handlerAttached) return;
-      card._handlerAttached = true;
-
-      card.addEventListener("click", function () {
-        const machine = this.getAttribute("data-machine");
-        if (!machine) return;
-        const select = document.getElementById("machine-select");
-        if (select) select.value = machine;
-
-        // update visual selection
-        document
-          .querySelectorAll(".machine-card.selected")
-          .forEach((c) => c.classList.remove("selected"));
-        this.classList.add("selected");
-
-        // apply filter via AJAX (keeps page state & URL)
-        refreshCharts();
-      });
-
-      card.addEventListener("keydown", function (e) {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          this.click();
-        }
-      });
-    });
-  }
-
-  // Machine/cell <select>: no AJAX on change — use Apply (GET form) to load data.
-
-  // -------- AJAX REFRESH FUNCTION --------
-  function refreshCharts() {
-    // Last-applied filters: start from URL (matches Apply / full page load).
-    // Machine overlay from <select> supports chart/card drill-down without full reload.
-    const params = new URLSearchParams(window.location.search);
-    const projectInputEl = document.getElementById("project-input");
-    if (!params.get("project") && projectInputEl && projectInputEl.value) {
-      params.set("project", projectInputEl.value);
-    }
-
+  function updateMachineSelect(machineCellMap) {
     const machineSelect = document.getElementById("machine-select");
-    const machineVal = machineSelect ? machineSelect.value : "";
-    if (machineVal) params.set("machine", machineVal);
-    else params.delete("machine");
+    const cellSelect = document.getElementById("cell-select");
+    if (!machineSelect || !cellSelect) return;
 
-    // collect optional date inputs if present (template may later add these)
-    const startDateInput = document.querySelector('input[name="start_date"]');
-    const endDateInput = document.querySelector('input[name="end_date"]');
-    if (startDateInput && startDateInput.value)
-      params.set("start_date", startDateInput.value);
-    if (endDateInput && endDateInput.value)
-      params.set("end_date", endDateInput.value);
+    const prevSelection = machineSelect.value;
+    machineSelect.innerHTML = '<option value="">All Machines</option>';
 
-    const ajaxUrl =
-      window.location.pathname +
-      (params.toString() ? "?" + params.toString() : "");
+    const filtered = cellSelect.value
+      ? machineCellMap.filter(
+          (m) => String(m.cell_id) === String(cellSelect.value),
+        )
+      : machineCellMap;
 
-    $.ajax({
-      url: ajaxUrl,
-      type: "GET",
-      dataType: "html",
-      success: function (response) {
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(response, "text/html");
+    filtered.forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = m.machine_name;
+      opt.textContent = m.machine_name;
+      machineSelect.appendChild(opt);
+    });
 
-        const chartData = JSON.parse(
-          doc.getElementById("chart_data_json").textContent,
-        );
-        const countData = JSON.parse(
-          doc.getElementById("count_data_json").textContent,
-        );
-        const downtimeHoursData = JSON.parse(
-          doc.getElementById("downtime_data_json").textContent,
-        );
-        const runtimeDowntimeData = JSON.parse(
-          doc.getElementById("runtime_data_json").textContent,
-        );
-        const plannedActualRawData = JSON.parse(
-          doc.getElementById("planned_actual_data_json").textContent,
-        );
-        const strokeData = JSON.parse(
-          doc.getElementById("stroke_data_json").textContent,
-        );
-        const unplannedReasonsData = JSON.parse(
-          doc.getElementById("unplanned_reasons_data_json").textContent,
-        );
+    if (
+      prevSelection &&
+      [...machineSelect.options].some((o) => o.value === prevSelection)
+    ) {
+      machineSelect.value = prevSelection;
+    } else {
+      machineSelect.value = "";
+    }
+  }
 
-        // Update overall summary cards (values and progress widths) if present
-        try {
-          const summaryFields = [
-            { key: "overall_oee", stripPercent: true },
-            { key: "availability", stripPercent: true },
-            { key: "performance", stripPercent: true },
-            { key: "quality", stripPercent: true },
-          ];
+  const API_TIMEOUT = 120000;
+  const CHART_ENDPOINTS = [
+    { name: "chart/oee", loadingId: "oee-loading" },
+    { name: "chart/runtime-downtime", loadingId: "runtime-loading" },
+    { name: "chart/counts", loadingId: "count-loading" },
+    { name: "unplanned-reasons", loadingId: "reasons-loading" },
+    { name: "planned-actual", loadingId: "planned-loading" },
+    { name: "stroke", loadingId: "stroke-loading" },
+  ];
 
-          summaryFields.forEach((f) => {
-            const valueId = `${f.key}_value`;
-            const progressId = `${f.key}_progress`;
+  let inFlight = {};
+  let dashboardLoadToken = 0;
 
-            const newValEl = doc.getElementById(valueId);
-            if (newValEl) {
-              const newText = newValEl.textContent.trim();
-              // update the visible value
-              const liveValEl = document.getElementById(valueId);
-              if (liveValEl) liveValEl.textContent = newText;
+  function apiGet(endpoint) {
+    if (inFlight[endpoint]) {
+      return inFlight[endpoint];
+    }
+    const req = $.ajax({
+      url: buildApiUrl(endpoint),
+      method: "GET",
+      dataType: "json",
+      timeout: API_TIMEOUT,
+      headers: { "X-Requested-With": "XMLHttpRequest" },
+    });
+    inFlight[endpoint] = req;
+    req.always(function () {
+      delete inFlight[endpoint];
+    });
+    return req;
+  }
 
-              // compute percentage and update progress bar width
-              let pct = parseFloat(newText.replace("%", ""));
-              if (isNaN(pct)) pct = 0;
-              const liveProg = document.getElementById(progressId);
-              if (liveProg) liveProg.style.width = pct + "%";
-            }
-          });
-        } catch (err) {
-          console.warn("Failed updating summary cards:", err);
+  function loadEndpoint(ep) {
+    return apiGet(ep.name)
+      .then(function (data) {
+        return { status: "fulfilled", endpoint: ep, data };
+      })
+      .catch(function (jqXHR) {
+        return { status: "rejected", endpoint: ep, error: jqXHR };
+      });
+  }
+
+  function renderResult(result) {
+    const ep = result.endpoint;
+
+    if (result.status === "rejected") {
+      const xhr = result.error;
+      if (xhr && xhr.status === 401) {
+        showError("Session expired. Please sign in again.");
+      } else if (ep && ep.loadingId) {
+        showChartError(ep.loadingId, "Failed to load data. Try refreshing.");
+        console.error("API error:", ep.name, xhr ? xhr.status : "unknown");
+      }
+      return;
+    }
+
+    const data = result.data || {};
+
+    switch (ep.name) {
+      case "kpi":
+        updateSummaryCards(data.overall_summary || {});
+        renderMachineCards(data.oee_results || []);
+        break;
+
+      case "chart/oee":
+        renderOeeChart(data.chart_data, data.machine_cell_map);
+        if (data.machine_cell_map) {
+          updateMachineSelect(data.machine_cell_map);
         }
+        break;
 
-        // Update machine select options if server returned a new one (keeps server-driven list in sync)
-        try {
-          const newSelect = doc.getElementById("machine-select");
-          const liveSelect = document.getElementById("machine-select");
-          if (newSelect && liveSelect) {
-            // preserve user selection if present, otherwise adopt server selection
-            const prevVal = liveSelect.value;
-            liveSelect.innerHTML = newSelect.innerHTML;
-            if (
-              prevVal &&
-              [...liveSelect.options].some((o) => o.value === prevVal)
-            ) {
-              liveSelect.value = prevVal;
-            }
-          }
-        } catch (err) {
-          console.warn("Failed updating machine select:", err);
+      case "chart/runtime-downtime":
+        if (typeof renderRuntimeDowntimeChart === "function") {
+          renderRuntimeDowntimeChart(data.runtime_downtime_data || []);
         }
+        break;
 
-        // Replace machine cards container so new selection/filtering is reflected
-        try {
-          const newCards = doc.getElementById("machine-cards-container");
-          const liveCards = document.getElementById("machine-cards-container");
-          if (newCards && liveCards) {
-            // preserve selected machine to re-apply highlight
-            const prevVal =
-              (document.getElementById("machine-select") || {}).value || "";
-            liveCards.innerHTML = newCards.innerHTML;
-            // reattach handlers for newly replaced DOM nodes
-            attachCardClickHandlers();
-            // re-highlight selected card if present
-            if (prevVal) {
-              const sel = liveCards.querySelector(
-                `.machine-card[data-machine="${prevVal.replace(/"/g, '\\"')}"]`,
-              );
-              if (sel) sel.classList.add("selected");
-            }
-          }
-        } catch (err) {
-          console.warn("Failed replacing machine cards:", err);
-        }
+      case "chart/counts":
+        renderCountChart(data.count_data || []);
+        break;
 
-        renderCharts(
-          chartData,
-          countData,
-          downtimeHoursData,
-          runtimeDowntimeData,
-          plannedActualRawData,
-          strokeData,
-          unplannedReasonsData,
-        );
+      case "chart/downtime-hours":
+        renderDowntimeChart(data.downtime_hours_data || []);
+        break;
 
-        // reattach handlers in case charts or other parts caused replacement
-        attachCardClickHandlers();
+      case "unplanned-reasons":
+        renderReasonsChart(data.unplanned_reasons_data || []);
+        break;
 
-        // reflect current filter params in the browser URL so manual reloads preserve filters
-        try {
-          const newUrl = ajaxUrl;
-          window.history.replaceState(null, "", newUrl);
-        } catch (err) {
-          // ignore if history API not available
-        }
-      },
-      error: function () {
-        console.error("Error refreshing charts.");
-      },
+      case "planned-actual":
+        renderPlannedVsActual(data.planned_actual_data || []);
+        break;
+
+      case "stroke":
+        renderStrokeChart(data.stroke_data || []);
+        break;
+    }
+  }
+
+  function loadAllData() {
+    const currentToken = ++dashboardLoadToken;
+    const kpiEp = { name: "kpi", loadingId: "machine-cards-loading" };
+
+    loadEndpoint(kpiEp).then(function (result) {
+      if (currentToken !== dashboardLoadToken) return;
+      renderResult(result);
+    });
+
+    CHART_ENDPOINTS.forEach(function (ep) {
+      loadEndpoint(ep).then(function (result) {
+        if (currentToken !== dashboardLoadToken) return;
+        renderResult(result);
+      });
     });
   }
 
-  // Initial render
-  const chartData = JSON.parse(
-    document.getElementById("chart_data_json").textContent,
-  );
-  const countData = JSON.parse(
-    document.getElementById("count_data_json").textContent,
-  );
-  const downtimeHoursData = JSON.parse(
-    document.getElementById("downtime_data_json").textContent,
-  );
-  const runtimeDowntimeData = JSON.parse(
-    document.getElementById("runtime_data_json").textContent,
-  );
-  const plannedActualRawData = JSON.parse(
-    document.getElementById("planned_actual_data_json").textContent,
-  );
-  const strokeData = JSON.parse(
-    document.getElementById("stroke_data_json").textContent,
-  );
-  const unplannedReasonsData = JSON.parse(
-    document.getElementById("unplanned_reasons_data_json").textContent,
-  );
+  const cellSelect = document.getElementById("cell-select");
+  if (cellSelect) {
+    cellSelect.addEventListener("change", function () {
+      config.selected_cell = this.value;
+      loadAllData();
+    });
+  }
 
-  renderCharts(
-    chartData,
-    countData,
-    downtimeHoursData,
-    runtimeDowntimeData,
-    plannedActualRawData,
-    strokeData,
-    unplannedReasonsData,
+  const machineSelectEl = document.getElementById("machine-select");
+  if (machineSelectEl) {
+    machineSelectEl.addEventListener("change", function () {
+      config.selected_machine = this.value;
+      loadAllData();
+    });
+  }
+
+  function refreshCharts() {
+    loadAllData();
+  }
+
+  const toggleMachinesBtn = document.getElementById("toggle-machines-btn");
+  const machineCardsContainer = document.getElementById(
+    "machine-cards-container",
   );
+  const machinesBtnText = document.getElementById("machines-btn-text");
+  if (toggleMachinesBtn && machineCardsContainer && machinesBtnText) {
+    toggleMachinesBtn.addEventListener("click", function () {
+      machineCardsContainer.classList.toggle("hidden");
+      machinesBtnText.textContent = machineCardsContainer.classList.contains(
+        "hidden",
+      )
+        ? "Show Machines"
+        : "Hide Machines";
+    });
+  }
 
-  // attach handlers to initial server-rendered cards
-  attachCardClickHandlers();
+  const refreshBtn = document.getElementById("refresh-chart");
+  if (refreshBtn) {
+    refreshBtn.addEventListener("click", function () {
+      loadAllData();
+    });
+  }
 
-  // Auto-refresh every 30 seconds
-  setInterval(refreshCharts, 300000);
+  loadAllData();
+
+  setInterval(loadAllData, 300000);
 });

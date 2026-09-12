@@ -95,9 +95,9 @@
                     <td>{{ wo.sap.TIME }}</td>
                     <td>
                         {{ wo.sap.WO_ORDER }}
-                        {% if not wo.flag == 1 and not wo.approved and request.session.role_id|stringformat:'s' == '2' or request.session.role_id|stringformat:'s' == '4' %}
+                        <!-- {% if not wo.flag == 1 and not wo.approved and request.session.role_id|stringformat:'s' == '2' or request.session.role_id|stringformat:'s' == '4' %}
                         <button type="button" class="btn btn-sm btn-outline-secondary edit-master-btn" title="Edit work order" aria-label="Edit work order">&#9998;</button>
-                        {% endif %}
+                        {% endif %} -->
                     </td>
                     <td>{{ wo.sap.RM_COIL_BATCH }}</td>
                     <td>{{ wo.sap.INP_MAT }}</td>
@@ -192,7 +192,7 @@
                         <div class="col-md-3"><label class="form-label">RM Coil Batch</label><input name="coil_code" class="form-control"></div>
                         <div class="col-md-3"><label class="form-label">Inp Mat</label><input name="input_material" class="form-control"></div>
                         <div class="col-md-3"><label class="form-label">Inp Prod Loc</label><input name="inp_prodloc" class="form-control"></div>
-                        <div class="col-md-3"><label class="form-label">Inp Batch</label><input class="form-control" data-inp-batch></div>
+                        <div class="col-md-3"><label class="form-label">Inp Batch</label><input name="inp_batch" class="form-control" data-inp-batch></div>
                         <div class="col-md-3"><label class="form-label">Inp Mat Stock</label><input name="inp_mat_stock" type="number" min="0" step="any" class="form-control"></div>
                         <div class="col-md-3"><label class="form-label">OP Mat</label><input name="output_material" class="form-control"></div>
                         <div class="col-md-3"><label class="form-label">Alt Bom</label><input name="alt_bom" class="form-control"></div>

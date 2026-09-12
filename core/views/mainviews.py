@@ -9,7 +9,6 @@ import requests
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
-
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -75,7 +74,7 @@ def _expects_json_response(request):
     if "application/json" in accept:
         return True
     path = request.path or ""
-    return "/ajax/" in path or path.rstrip("/").endswith("/data")
+    return "/ajax/" in path or "/api/" in path or path.rstrip("/").endswith("/data")
 
 
 def mongo_login_required(view_func):

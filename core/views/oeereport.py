@@ -380,11 +380,11 @@ def _build_detailed_part_count_data(
                 "process_name": {"$in": machines},
             }
         ):
+            doc_shift = doc.get("shift", "")
+            if not doc_shift:
+                continue
             for entry in doc.get("unplanned_downtime", []):
-                entry_shift = entry.get("shift", "")
-                if not entry_shift:
-                    continue
-                key = (doc.get("date", ""), doc.get("process_name", ""), entry_shift)
+                key = (doc.get("date", ""), doc.get("process_name", ""), doc_shift)
                 if key not in unplanned_downtime_map:
                     unplanned_downtime_map[key] = {
                         "total_minutes": 0,

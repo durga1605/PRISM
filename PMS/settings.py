@@ -50,12 +50,10 @@ CONTENT_SECURITY_POLICY = {
         "frame-src": ["'self'"],
         "img-src": ["'self'", "data:"],
         "object-src": ["'none'"],
-        "script-src": ["'self'", "'nonce-{nonce}'"],
-        "style-src": [
-            "'self'",
-            "'nonce-{nonce}'",
-        ],
-    }
+        "script-src": ["'self'"],
+        "style-src": ["'self'"],
+    },
+    "REPORT_ONLY": True,
 }
 
 PRINTER_IP = config("PRINTER_IP")
@@ -116,6 +114,7 @@ VLM_CONNECTION = config("VLM_CONNECTION")
 ANNUR_CONNECTION = config("ANNUR_CONNECTION")
 VYM_CONNECTION = config("VYM_CONNECTION")
 PPM_CONNECTION = config("PPM_CONNECTION")
+PMD2_CONNECTION = config("PMD2_CONNECTION")
 LOGIN_REDIRECT_URL = "/"
 LOGIN_URL = "/"
 

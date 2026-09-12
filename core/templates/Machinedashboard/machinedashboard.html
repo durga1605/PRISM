@@ -65,15 +65,14 @@
     </form>
 
 
-    <!-- Overall Summary Cards -->
+    <!-- Overall Summary Cards (always render; JS populates via AJAX) -->
     <div class="row mt-1 g-4">
-        {% if overall_summary %}
         <div class="col-12 col-sm-6 col-lg-3">
             <div class="card shadow-lg border-0">
                 <div class="card-body">
                     <i class="fas fa-chart-pie fa-3x text-danger float-end"></i>
                     <div class="fw-bold text-danger fs-5">Overall OEE</div>
-                    <h2 class="counter mt-3"><span id="overall_oee_value">{{ overall_summary.overall_oee }}%</span></h2>
+                    <h2 class="counter mt-3"><span id="overall_oee_value">0.00%</span></h2>
                     <div class="progress mt-3 progress-h-6">
                         <div id="overall_oee_progress" class="progress-bar bg-danger"></div>
                     </div>
@@ -85,7 +84,7 @@
                 <div class="card-body">
                     <i class="fas fa-clock fa-3x text-primary float-end"></i>
                     <div class="fw-bold text-primary fs-5">Availability</div>
-                    <h2 class="counter mt-3"><span id="availability_value">{{ overall_summary.availability }}%</span></h2>
+                    <h2 class="counter mt-3"><span id="availability_value">0.00%</span></h2>
                     <div class="progress mt-3 progress-h-6">
                         <div id="availability_progress" class="progress-bar bg-primary"></div>
                     </div>
@@ -95,9 +94,9 @@
         <div class="col-12 col-sm-6 col-lg-3">
             <div class="card shadow-lg border-0">
                 <div class="card-body">
-                    <i class="fas fa-tachometer-alt fa-3x text-success float-end"></i>
+                    <i class="fas fa-tachometer-alt fa-3x text-green float-end"></i>
                     <div class="fw-bold text-success fs-5">Performance</div>
-                    <h2 class="counter mt-3"><span id="performance_value">{{ overall_summary.performance }}%</span></h2>
+                    <h2 class="counter mt-3"><span id="performance_value">0.00%</span></h2>
                     <div class="progress mt-3 progress-h-6">
                         <div id="performance_progress" class="progress-bar bg-success"></div>
                     </div>
@@ -109,21 +108,20 @@
                 <div class="card-body">
                     <i class="fas fa-check-circle fa-3x text-warning float-end"></i>
                     <div class="fw-bold text-warning fs-5">Quality</div>
-                    <h2 class="counter mt-3"><span id="quality_value">{{ overall_summary.quality }}%</span></h2>
+                    <h2 class="counter mt-3"><span id="quality_value">0.00%</span></h2>
                     <div class="progress mt-3 progress-h-6">
                         <div id="quality_progress" class="progress-bar bg-warning"></div>
                     </div>
                 </div>
             </div>
         </div>
-        {% else %}
-        <div class="col-12">
-            <p class="text-center">No data available</p>
-        </div>
-        {% endif %}
     </div>
 
-    <!-- Machine Cards Section - Hover Details -->
+    <!-- Extra KPI cards populated via AJAX -->
+    <div class="row mt-1 g-4" id="extra-kpi-cards">
+    </div>
+
+    <!-- Machine Cards Section - populated via AJAX -->
     <div class="mb-1 text-end">
         <button type="button" id="toggle-machines-btn" class="btn btn-outline-success btn-sm">
             <i class="fas fa-server me-2"></i>
@@ -132,100 +130,104 @@
     </div>
 
     <div id="machine-cards-container" class="hidden row mt-1 g-2">
-        {% for result in oee_results %}
-        <div class="col-6 col-sm-4 col-md-3 col-lg-2">
-            <div class="card machine-card shadow-sm border-0 h-100 position-relative" data-machine="{{ result.machine }}" role="button" tabindex="0">
-                <div class="card-header bg-white border-0 pb-1 px-2 pt-2 d-flex justify-content-between align-items-center">
-                    <h6 class="card-title mb-0 text-primary small">{{ result.machine|truncatechars:10 }}</h6>
-                    <span class="badge {% if result.has_data %}bg-success{% else %}bg-secondary{% endif %} small-badge">
-                        <i class="fas fa-power-off me-1"></i>
-                        {% if result.has_data %}ON{% else %}No Data{% endif %}
-                    </span>
-                </div>
-
-                <!-- Hidden metrics (show on hover) -->
-                <div class="hover-metrics p-2">
-                    <div class="metric small d-flex justify-content-between">
-                        <span>Availability</span>
-                        <span class="{% if result.availability >= 90 %}text-success{% elif result.availability >= 80 %}text-warning{% else %}text-danger{% endif %}">
-                            {{ result.availability }}%
-                        </span>
-                    </div>
-                    <div class="metric small d-flex justify-content-between">
-                        <span>Performance</span>
-                        <span class="{% if result.performance >= 95 %}text-success{% elif result.performance >= 85 %}text-warning{% else %}text-danger{% endif %}">
-                            {{ result.performance }}%
-                        </span>
-                    </div>
-                    <div class="metric small d-flex justify-content-between">
-                        <span>Quality</span>
-                        <span class="{% if result.quality >= 99 %}text-success{% elif result.quality >= 95 %}text-warning{% else %}text-danger{% endif %}">
-                            {{ result.quality }}%
-                        </span>
-                    </div>
-                </div>
-            </div>
-        </div>
-        {% empty %}
         <div class="col-12">
-            <div class="card text-center py-5">
+            <div class="card text-center py-4" id="machine-cards-loading">
                 <div class="card-body">
-                    <i class="fas fa-industry fa-3x text-muted mb-3"></i>
-                    <h5 class="text-muted">No machines found for this filter</h5>
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="text-muted mt-2">Loading machine data...</p>
                 </div>
             </div>
         </div>
-        {% endfor %}
     </div>
     <!-- Charts Section -->
     <div class="row g-4 mt-1">
         <div class="col-lg-8 col-md-12">
             <div class="machine-oee-chart-wrap mb-4">
-                <div class="d-flex justify-content-end align-items-center mb-2 machine-oee-chart-toolbar">
-                    <button type="button" id="refresh-chart" class="btn btn-outline-secondary btn-sm" title="Refresh charts">
-                        <i class="fas fa-sync-alt me-1"></i>
-                    </button>
+                <div class="d-flex justify-content-between align-items-center mb-2 machine-oee-chart-toolbar">
+                    <h5 class="mb-0">OEE by Machine</h5>
+                    <div>
+                        <span class="badge bg-info" id="oee-legend">Availability / <span class="text-success">Performance</span> / <span class="text-warning">Quality</span></span>
+                        <button type="button" id="refresh-chart" class="btn btn-outline-secondary btn-sm" title="Refresh charts">
+                            <i class="fas fa-sync-alt"></i>
+                        </button>
+                    </div>
                 </div>
-                <div id="machine-oee-chart" class="chart-min-h-300 position-relative"></div>
+                <div id="machine-oee-chart" class="chart-min-h-300 position-relative">
+                    <div class="text-center py-4" id="oee-loading">
+                        <div class="spinner-border text-primary" role="status"></div>
+                        <p class="text-muted mt-2">Loading chart...</p>
+                    </div>
+                </div>
             </div>
         </div>
         <div class="col-lg-4 col-md-12">
-            <div id="count-pie-chart" class="chart-min-h-300"></div>
+            <div id="count-pie-chart" class="chart-min-h-300 position-relative">
+                <div class="text-center py-4" id="count-loading">
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <p class="text-muted mt-2">Loading chart...</p>
+                </div>
+            </div>
         </div>
     </div>
 
     <div class="row g-4">
-        <!-- Unplanned Downtime Minutes/Hours Chart -->
+        <!-- Runtime vs Downtime Chart -->
         <div class="col-lg-4 col-md-12">
-            <div class="card">
-                <div id="unplanned-downtime-chart" class="chart-min-h-300"></div>
+            <div class="card h-100">
+                <div class="card-body">
+                    <h5 class="card-title">Runtime vs Downtime (Hours)</h5>
+                    <div id="unplanned-downtime-chart" class="chart-min-h-300 position-relative">
+                        <div class="text-center py-4" id="runtime-loading">
+                            <div class="spinner-border text-primary" role="status"></div>
+                            <p class="text-muted mt-2">Loading chart...</p>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
         <!-- Unplanned Downtime Reasons Chart -->
         <div class="col-lg-4 col-md-12">
-            <div class="card">
-                <div id="unplanned-reasons-chart" class="chart-min-h-300"></div>
+            <div class="card h-100">
+                <div class="card-body">
+                    <h5 class="card-title">Unplanned Downtime Reasons</h5>
+                    <div id="unplanned-reasons-chart" class="chart-min-h-300 position-relative">
+                        <div class="text-center py-4" id="reasons-loading">
+                            <div class="spinner-border text-primary" role="status"></div>
+                            <p class="text-muted mt-2">Loading chart...</p>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
-        <!-- Revenue Loss Chart -->
-        {% comment %} <div class="col-lg-4 col-md-12">
-            <div class="card">
-                <div id="revenue-loss-column-chart" class="chart-min-h-300"></div>
-            </div>
-        </div> {% endcomment %}
 
         <div class="col-lg-4 col-md-12">
-            <div class="card">
-                <div id="planned-vs-actual-chart" class="chart-h-300"></div>
+            <div class="card h-100">
+                <div class="card-body">
+                    <h5 class="card-title">Planned vs Actual</h5>
+                    <div id="planned-vs-actual-chart" class="chart-h-300 position-relative">
+                        <div class="text-center py-4" id="planned-loading">
+                            <div class="spinner-border text-primary" role="status"></div>
+                            <p class="text-muted mt-2">Loading chart...</p>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
     {% if plant_code == '034' %}
     <div class="row g-4">
         <div class="col-6">
-            <div class="card">
+            <div class="card h-100">
                 <div class="card-body">
-                    <div id="stroke-count-chart" class="chart-h-300"></div>
+                    <h5 class="card-title">Stroke Count</h5>
+                    <div id="stroke-count-chart" class="chart-h-300 position-relative">
+                        <div class="text-center py-4" id="stroke-loading">
+                            <div class="spinner-border text-primary" role="status"></div>
+                            <p class="text-muted mt-2">Loading chart...</p>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -239,17 +241,8 @@
     {% endif %}
 
 </div>
-<script type="application/json" id="machine_cell_map_json">
-    {{ machine_cell_map|safe }}
-</script>
-
-<script type="application/json" id="planned_actual_data_json">{{ planned_actual_data_json|safe }}</script>
-<script type="application/json" id="chart_data_json">{{ chart_data|safe }}</script>
-<script type="application/json" id="count_data_json">{{ count_data|safe }}</script>
-<script type="application/json" id="downtime_data_json">{{ downtime_hours_data|safe }}</script>
-<script type="application/json" id="unplanned_reasons_data_json">{{ unplanned_reasons_data_json|safe }}</script>
-<script type="application/json" id="runtime_data_json">{{ runtime_downtime_data|safe }}</script>
-<script type="application/json" id="stroke_data_json">{{ stroke_data|safe }}</script>
+<div id="dashboard-config" data-plant-code="{{ plant_code }}" data-start-date="{{ start_date }}" data-end-date="{{ end_date }}" data-selected-machine="{{ selected_machine }}" data-selected-project="{{ selected_project }}" data-selected-cell="{{ selected_cell }}">
+</div>
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'assets/js/highcharts.js' %}"></script>
 <script src="{% static 'assets/js/accessibility.js' %}"></script>

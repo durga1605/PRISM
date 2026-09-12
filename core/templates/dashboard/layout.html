@@ -30,7 +30,9 @@
 
   {% include "layouts/canvas.html" %}
 
+  {% if include_default_dashboard_scripts|default:True %}
   {% include "layouts/scripts.html" %}
+  {% endif %}
   {% block page_scripts %}{% endblock page_scripts %}
 
 </body>

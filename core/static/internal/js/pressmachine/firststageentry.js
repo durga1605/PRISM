@@ -213,6 +213,24 @@
     }
   }
 
+  function setSapFetchLoading(button, isLoading) {
+    if (!button) {
+      return;
+    }
+    const originalHtml = button.dataset.originalHtml || button.innerHTML;
+    if (isLoading) {
+      button.dataset.originalHtml = originalHtml;
+      button.disabled = true;
+      button.innerHTML =
+        '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>';
+      button.setAttribute("aria-label", "Fetching SAP details");
+      return;
+    }
+    button.disabled = false;
+    button.innerHTML = button.dataset.originalHtml || originalHtml;
+    button.removeAttribute("aria-label");
+  }
+
   function clearSapLookupFields(form) {
     const fields = [
       "coil_code",
@@ -260,7 +278,8 @@
       setFieldReadOnlyState(field, Boolean(value));
     });
 
-    const inpBatch = form.querySelector("[data-inp-batch]");
+    const inpBatch =
+      form.elements.inp_batch || form.querySelector("[data-inp-batch]");
     if (inpBatch) {
       const batchValue = map.coil_code || "";
       inpBatch.value = batchValue;
@@ -275,11 +294,14 @@
     const workCenter = (
       form.elements.machine_id ? form.elements.machine_id.value : ""
     ).trim();
+    const fetchButton = form.querySelector(".fetch-sap-btn");
 
     if (!workOrder || !workCenter) {
       clearSapLookupFields(form);
       return;
     }
+
+    setSapFetchLoading(fetchButton, true);
 
     const payload = new URLSearchParams();
     payload.append("work_order", workOrder);
@@ -317,6 +339,9 @@
           false,
           "SAP lookup failed. Please check the Work Order and Work Center.",
         );
+      })
+      .then(function () {
+        setSapFetchLoading(fetchButton, false);
       });
   }
 
@@ -376,7 +401,11 @@
       }
     });
 
-    form.querySelector("[data-inp-batch]").value = values.coil_code || "";
+    const inpBatchField =
+      form.elements.inp_batch || form.querySelector("[data-inp-batch]");
+    if (inpBatchField) {
+      inpBatchField.value = values.coil_code || "";
+    }
 
     form.elements.entry_id.value = row.getAttribute("data-entry-id") || "";
 

@@ -13,7 +13,9 @@ import requests
 from django.conf import settings
 from django.contrib import messages
 from django.core.cache import cache
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
+from django.views.decorators.http import require_GET
 from requests.auth import HTTPBasicAuth
 
 from core.mbd_cycle_utils import (
@@ -27,6 +29,7 @@ from core.mbd_cycle_utils import (
 )
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
+from core.utility.shift_utils import get_shift_windows_for_business_day
 from core.views.mainviews import mongo_login_required
 
 
@@ -785,6 +788,184 @@ def get_api_part_and_cycle_time(
     return result
 
 
+def _fanuc_machine_names_from_db(db, machines):
+    """Return FANUC-category machines from PMS_machine_info using real DB aliases."""
+    import logging as _logging
+
+    _log = _logging.getLogger(__name__)
+
+    cleaned = sorted({str(m).strip() for m in (machines or []) if str(m).strip()})
+    if not cleaned:
+        return set()
+
+    docs = list(
+        db["PMS_machine_info"].find(
+            {
+                "$or": [
+                    {"machine_name": {"$in": cleaned}},
+                    {"machine_id": {"$in": cleaned}},
+                    {"cell_id": {"$in": cleaned}},
+                ]
+            },
+            {"machine_name": 1, "machine_id": 1, "cell_id": 1, "category": 1, "_id": 0},
+        )
+    )
+
+    fanuc = set()
+    for doc in docs:
+        name = str(doc.get("machine_name") or doc.get("machine_id") or "").strip()
+        if not name:
+            continue
+        category = str(doc.get("category") or "").strip().lower()
+        if "fanuc" in category.replace("-", "_").replace(" ", "_"):
+            fanuc.add(name)
+
+    missing = [m for m in cleaned if m not in fanuc]
+    if missing:
+        try:
+            found_in_mtlink = set(
+                db["mtlink_data"].distinct("machine", {"machine": {"$in": missing}})
+            )
+            fanuc.update(found_in_mtlink)
+            if found_in_mtlink:
+                _log.info(
+                    "MTLINK FANUC DETECT | bulk fallback added %d machines: %s",
+                    len(found_in_mtlink),
+                    sorted(found_in_mtlink),
+                )
+        except Exception as _exc:
+            _log.warning("MTLINK FANUC DETECT | bulk fallback failed: %s", _exc)
+
+    _log.info(
+        "MTLINK FANUC DETECT | from %d candidates, %d classified as FANUC/mtlink: %s",
+        len(cleaned),
+        len(fanuc),
+        sorted(fanuc),
+    )
+    return fanuc
+
+
+def _count_mtlink_docs(logs, local_start, local_end, local_tz):
+    """
+    Count parts from mtlink_data docs.
+    """
+    if not logs or local_tz is None or local_start is None or local_end is None:
+        return 0
+
+    total = 0
+    for log in logs:
+        if not _log_overlaps_local_window(log, local_start, local_end, local_tz):
+            continue
+        # value=0 = idle/no-production event, skip
+        v = _parse_part_value(log.get("value"))
+        if v is None or v == 0:
+            continue
+        # Each valid doc = 1 part (count field is always 1)
+        total += 1
+
+    return total
+
+
+def get_mtlink_data_count_map(db, machines, shift_start, shift_end, plant_code=None):
+    """Bulk mtlink_data part count for FANUC/mtlink machines only."""
+    import logging as _logging
+
+    _log = _logging.getLogger(__name__)
+
+    if not machines:
+        return {}, {}
+
+    machine_list = sorted({str(m).strip() for m in machines if str(m).strip()})
+    if not machine_list:
+        return {}, {}
+
+    fanuc_machines = _fanuc_machine_names_from_db(db, machine_list)
+    if not fanuc_machines:
+        _log.warning(
+            "MTLINK DB COUNT | no FANUC/mtlink machines from %d candidates",
+            len(machine_list),
+        )
+        return {}, {}
+
+    machine_list = sorted(fanuc_machines)
+    _log.info(
+        "MTLINK DB COUNT | querying %d machines: %s", len(machine_list), machine_list
+    )
+
+    mtlink_coll = db["mtlink_data"]
+    try:
+        mtlink_coll.create_index(
+            [("machine", 1), ("start", 1), ("end", 1)],
+            name="idx_mtlink_machine_start_end",
+        )
+    except Exception:
+        pass
+
+    # Window in IST (collector stores start/end as IST ISO strings)
+    window_start_ist = shift_start.astimezone(IST)
+    window_end_ist = shift_end.astimezone(IST)
+    start_iso_ist = window_start_ist.isoformat()
+    end_iso_ist = window_end_ist.isoformat()
+
+    _log.info(
+        "MTLINK DB COUNT | window start=%s end=%s (IST)",
+        start_iso_ist,
+        end_iso_ist,
+    )
+
+    # Use the EXACT same counting function as the OEE report (oee_report_source).
+    # _fanuc_mtlink_stats_from_docs is proven correct — it matches the OEE report output.
+    # It handles: PartCounter vs PartsNum_path1 separation, start_key dedup,
+    # _count_counter_values on sorted values, cycle time from start/end delta.
+    from core.oee_report_source import (
+        _fanuc_mtlink_stats_from_docs,
+        _parse_mtlink_datetime,
+    )
+
+    raw_docs = list(
+        mtlink_coll.find(
+            {
+                "machine": {"$in": machine_list},
+                "start": {"$gte": start_iso_ist, "$lt": end_iso_ist},
+                "value": {"$ne": 0},
+            },
+            {"machine": 1, "source": 1, "start": 1, "end": 1, "value": 1, "_id": 0},
+        )
+    )
+    _log.info("MTLINK DB COUNT | raw docs fetched: %d", len(raw_docs))
+
+    counts, cycle_times = _fanuc_mtlink_stats_from_docs(
+        raw_docs, machine_list, window_start_ist, window_end_ist
+    )
+
+    for machine, count in counts.items():
+        ct = cycle_times.get(machine, 0)
+        _log.info(
+            "MTLINK DB COUNT | machine=%s | count=%s | cycle_sec=%s | window=[%s, %s]",
+            machine,
+            count,
+            ct,
+            start_iso_ist,
+            end_iso_ist,
+        )
+
+    non_zero = {m: c for m, c in counts.items() if c > 0}
+    _log.info("MTLINK DB COUNT | final map (non-zero): %s", non_zero)
+
+    # Always print to console so it shows in server output regardless of log config
+    print(f"\n{'='*60}")
+    print(f"MTLINK DB COUNT | window: {start_iso_ist}  →  {end_iso_ist}")
+    print(f"MTLINK DB COUNT | fanuc machines queried: {machine_list}")
+    print(f"MTLINK DB COUNT | counts returned:")
+    for m in machine_list:
+        c = counts.get(m, "NOT IN RESULT")
+        print(f"  {m:20s}  count={c}")
+    print(f"MTLINK DB COUNT | total machines with count>0: {len(non_zero)}")
+    print(f"{'='*60}\n")
+
+    return counts, cycle_times
+
+
 def _clamp_oee_pct(value, lo=0.0):
     """OEE % — floor at 0 only; no upper cap (dashboard shows actual calculated %)."""
     try:
@@ -815,23 +996,13 @@ def calculate_bulk_oee_metrics_day(
 
     start_day_ist = start_date_obj.astimezone(IST).date()
     end_day_ist = end_date_obj.astimezone(IST).date()
-    # Daywise job at 7:55 IST uses business_day = yesterday but window ends today 08:00 — still need
-    # MT-Link API fallback for that window (old logic only matched start calendar day == today).
     is_today = start_day_ist == now_ist.date() or (
         end_day_ist == now_ist.date() and now_ist.time() < time(8, 0)
     )
 
-    # =====================
-    # SHIFT WINDOW (8AM → 8AM)
-    # =====================
-    # Use the start_date_obj and end_date_obj passed in
-    # (already correctly set by get_shift_window_for_date)
     shift_start = start_date_obj
     shift_end = end_date_obj
 
-    # =====================
-    # Cached master data
-    # =====================
     cost_data = cache.get_or_set(
         "cost_data",
         lambda: {
@@ -849,18 +1020,12 @@ def calculate_bulk_oee_metrics_day(
         60,
     )
 
-    # =====================
-    # Runtime today
-    # =====================
     shift_start_ist = now_ist.replace(hour=8, minute=0, second=0, microsecond=0)
     if now_ist.hour < 8:
         shift_start_ist -= timedelta(days=1)
 
     actual_runtime_seconds_today = max(0, (now_ist - shift_start_ist).total_seconds())
 
-    # =====================
-    # Pipelines (FIX HERE)
-    # =====================
     unplanned_total = get_unplanned_downtime_map(
         db, machines, shift_start, shift_end  # ✅ FIXED
     )
@@ -879,9 +1044,6 @@ def calculate_bulk_oee_metrics_day(
         db, machines, shift_start, shift_end, plant_code=plant_code
     )
 
-    # =====================
-    # Cell docs
-    # =====================
     cell_cache_key = f"cell_docs:{shift_start.isoformat()}:{shift_end.isoformat()}"
     cell_docs = cache.get_or_set(
         cell_cache_key,
@@ -900,39 +1062,15 @@ def calculate_bulk_oee_metrics_day(
     local_now = datetime.now(IST)
     process_cycle_from_cell = build_process_cycle_time_map(cell_docs)
 
-    # MT-Link: one HTTP round-trip per machine was sequential (very slow with many machines).
-    api_prefetch = {}
-    if allow_api_fallback and is_today and machines:
-        machines_needing_api = []
-        for m in machines:
-            md = machine_data_map.get(m) or mbd_part_count_map.get(m, {})
-            tp = md["part_count"] if "part_count" in md else 0
-            ct_ok = md.get("cycle_time", 0) > 0
-            if (not tp) or (not ct_ok):
-                machines_needing_api.append(m)
-        if machines_needing_api:
-            max_workers = min(
-                int(getattr(settings, "MACHINE_DASHBOARD_API_POOL", 12)),
-                max(1, len(machines_needing_api)),
-            )
-
-            def _fetch_api_one(mm):
-                try:
-                    return mm, get_api_part_and_cycle_time(
-                        mm, start_date_obj, IST, local_now, settings
-                    )
-                except Exception:
-                    return mm, (0, 0, False)
-
-            with ThreadPoolExecutor(max_workers=max_workers) as pool:
-                for mm, tup in pool.map(_fetch_api_one, machines_needing_api):
-                    api_prefetch[mm] = tup
+    mtlink_count_map = {}
+    mtlink_cycle_map = {}
+    if machines:
+        mtlink_count_map, mtlink_cycle_map = get_mtlink_data_count_map(
+            db, machines, shift_start, shift_end, plant_code=plant_code
+        )
 
     result = []
 
-    # =====================
-    # Main loop
-    # =====================
     for machine in machines:
 
         unplanned_minutes = unplanned_total.get(machine, 0)
@@ -946,48 +1084,50 @@ def calculate_bulk_oee_metrics_day(
         api_data_used = False
         used_machine_data = False
 
-        # Prefer machine_data (structured MBD-equivalent) over tag-based Mbd
         machine_doc = machine_data_map.get(machine) or {}
         mbd_data = mbd_part_count_map.get(machine, {})
 
-        if machine_doc.get("part_count", 0) > 0:
-            total_part_count = machine_doc["part_count"]
-            used_machine_data = True
-            if "rejected_count" in machine_doc:
-                rejected_count = machine_doc["rejected_count"]
-        elif "part_count" in mbd_data:
-            total_part_count = mbd_data["part_count"]
+        is_mtlink_machine = machine in mtlink_count_map
 
-        if machine_doc.get("cycle_time", 0) > 0:
-            ct_seconds = machine_doc["cycle_time"]
-            ct_minutes = round(ct_seconds / 60, 2)
-            cycle_time_available = True
-            used_machine_data = True
-        elif mbd_data.get("cycle_time", 0) > 0:
-            ct_seconds = mbd_data["cycle_time"]
-            ct_minutes = round(ct_seconds / 60, 2)
-            cycle_time_available = True
+        if is_mtlink_machine:
+            # MT-Link machine: take count from mtlink_data (primary source).
+            mtlink_count = mtlink_count_map.get(machine, 0)
+            if mtlink_count > 0:
+                total_part_count = mtlink_count
+            # Cycle time: prefer mtlink_data avg cycle, then MBD/machine_data, then cell
+            if mtlink_cycle_map.get(machine, 0) > 0:
+                ct_seconds = mtlink_cycle_map[machine]
+                ct_minutes = round(ct_seconds / 60, 2)
+                cycle_time_available = True
+            elif machine_doc.get("cycle_time", 0) > 0:
+                ct_seconds = machine_doc["cycle_time"]
+                ct_minutes = round(ct_seconds / 60, 2)
+                cycle_time_available = True
+            elif mbd_data.get("cycle_time", 0) > 0:
+                ct_seconds = mbd_data["cycle_time"]
+                ct_minutes = round(ct_seconds / 60, 2)
+                cycle_time_available = True
+        else:
+            # Non-MT-Link machine: MBD / machine_data path (unchanged)
+            if machine_doc.get("part_count", 0) > 0:
+                total_part_count = machine_doc["part_count"]
+                used_machine_data = True
+                if "rejected_count" in machine_doc:
+                    rejected_count = machine_doc["rejected_count"]
+            elif "part_count" in mbd_data:
+                total_part_count = mbd_data["part_count"]
 
-        # ===== API fallback =====
-        if allow_api_fallback and (not total_part_count or not cycle_time_available):
-            api_pc, api_ct, api_used = api_prefetch.get(
-                machine,
-                get_api_part_and_cycle_time(
-                    machine, start_date_obj, IST, local_now, settings
-                ),
-            )
-
-            if not total_part_count and api_pc > 0:
-                total_part_count = api_pc
-
-            if not cycle_time_available and api_ct > 0:
-                ct_seconds = api_ct
+            if machine_doc.get("cycle_time", 0) > 0:
+                ct_seconds = machine_doc["cycle_time"]
+                ct_minutes = round(ct_seconds / 60, 2)
+                cycle_time_available = True
+                used_machine_data = True
+            elif mbd_data.get("cycle_time", 0) > 0:
+                ct_seconds = mbd_data["cycle_time"]
                 ct_minutes = round(ct_seconds / 60, 2)
                 cycle_time_available = True
 
-            api_data_used = api_used and (api_pc > 0 or api_ct > 0)
-
-        # ===== Trace fallback =====
+        # ===== Trace fallback (all machines) =====
         if not total_part_count:
             total_part_count = trace_data.get(machine, 0)
 
@@ -1038,9 +1178,7 @@ def calculate_bulk_oee_metrics_day(
             )
             continue
 
-        # =====================
-        # OEE calculation
-        # =====================
+
         good_count = max(0, total_part_count - rejected_count)
 
         if use_window_runtime:
@@ -1073,8 +1211,25 @@ def calculate_bulk_oee_metrics_day(
             else 0
         )
 
+        performance_cycle_seconds = ct_seconds
+        if not is_mtlink_machine and ct_seconds > 0:
+            # Non-mtlink: apply legacy unit-guessing conversion
+            if ct_minutes > 0 and ct_seconds < 60 and ct_minutes >= 1:
+                performance_cycle_seconds = ct_minutes * 60
+            elif ct_minutes > 0 and ct_seconds <= 120 and ct_minutes < 1:
+                performance_cycle_seconds = ct_seconds * 60
+            elif ct_minutes <= 0 and ct_seconds <= 120:
+                performance_cycle_seconds = ct_seconds * 60
+
         performance = (
-            round(((ct_seconds * total_part_count) / actual_runtime_seconds) * 100, 2)
+            round(
+                (
+                    (performance_cycle_seconds * total_part_count)
+                    / actual_runtime_seconds
+                )
+                * 100,
+                2,
+            )
             if actual_runtime_seconds > 0
             else 0
         )
@@ -1091,7 +1246,9 @@ def calculate_bulk_oee_metrics_day(
         downtime_cost = round((unplanned_minutes / 60) * cost_data.get(machine, 0), 2)
         rejection_loss = round(rejected_count * part_cost_data.get(machine, 0), 2)
 
-        if used_machine_data:
+        if is_mtlink_machine and mtlink_count_map.get(machine, 0) > 0:
+            data_source_label = "MT-Link DB"
+        elif used_machine_data:
             data_source_label = "Machine Data"
         elif machine in mbd_part_count_map:
             data_source_label = "MBD"
@@ -1134,13 +1291,6 @@ def get_unplanned_downtime_reasons_map(db, machines, shift_start, shift_end):
     """
     Returns aggregated unplanned downtime reasons for given machines
     within the shift window.
-
-    Output format:
-    [
-        {"name": "Reason A", "y": 120},
-        {"name": "Reason B", "y": 60},
-        ...
-    ]
     """
 
     pipeline = [
@@ -1213,27 +1363,137 @@ def _extract_project_name(cell_id):
     return head or cell
 
 
-def get_shift_window_for_date(date_str):
+def get_shift_window_for_date(date_str, plant_code=""):
     """
-    Input  : 'YYYY-MM-DD' (shift date)
-    Output : shift_start_utc, shift_end_utc (8AM → next day 8AM)
-    """
-    local_date = datetime.strptime(date_str, "%Y-%m-%d")
-    local_shift_start = local_date.replace(
-        hour=8, minute=0, second=0, microsecond=0, tzinfo=IST
-    )
+    Input  : 'YYYY-MM-DD' (production/report date)
+    Output : [shift1_start on that date, shift1_start on next date)
 
+    Uses get_report_day_window — same logic as oeereport.py / oee_report_source.py.
+    This ensures dashboard counts match the OEE report counts exactly.
+
+    Example: date_str='2026-09-11', shift1=08:00
+      → start = 2026-09-11T08:00 IST
+      → end   = 2026-09-12T08:00 IST
+    """
+    from core.utility.shift_utils import get_report_day_window as _get_report_day_window
+
+    local_date = datetime.strptime(date_str, "%Y-%m-%d").date()
+
+    if plant_code:
+        try:
+            start_ist, end_ist, _ = _get_report_day_window(local_date, plant_code)
+            return (
+                start_ist.astimezone(timezone.utc),
+                end_ist.astimezone(timezone.utc),
+            )
+        except Exception:
+            pass
+
+    # Fallback: 08:00 → next day 08:00
+    local_shift_start = datetime.combine(local_date, time(8, 0), tzinfo=IST)
     shift_start_utc = local_shift_start.astimezone(timezone.utc)
     shift_end_utc = shift_start_utc + timedelta(days=1)
-
     return shift_start_utc, shift_end_utc
+
+
+def _resolve_dashboard_filters(request):
+    """
+    Resolve project/cell/machine filters from GET and return a normalized
+    """
+    plant_code = request.session.get("plant_code", "")
+    today = datetime.now().date()
+    start_date = today.strftime("%Y-%m-%d")
+    end_date = today.strftime("%Y-%m-%d")
+
+    machine_filter = request.GET.get("machine", "")
+    cell_filter = request.GET.get("cell", "")
+    project_filter = request.GET.get("project", "").strip()
+
+    start_date_obj, end_date_obj = get_shift_window_for_date(start_date, plant_code)
+    return {
+        "plant_code": plant_code,
+        "start_date": start_date,
+        "end_date": end_date,
+        "start_date_obj": start_date_obj,
+        "end_date_obj": end_date_obj,
+        "shift_start": start_date_obj,
+        "shift_end": end_date_obj,
+        "machine_filter": machine_filter,
+        "cell_filter": cell_filter,
+        "project_filter": project_filter,
+    }
+
+
+def _build_filter_context(db, filters):
+    """
+    Build the filter UI context (cells, machines, project cards, machine->cell map).
+    """
+    plant_code = filters["plant_code"]
+    project_filter = filters["project_filter"]
+    cell_filter = filters["cell_filter"]
+
+    master_key = f"machine_dashboard_master:{plant_code}"
+    master_data = cache.get_or_set(
+        master_key,
+        lambda: {
+            "all_cells": sorted(db["PMS_machine_info"].distinct("cell_id")),
+        },
+        120,
+    )
+    all_cells = master_data["all_cells"]
+    project_map = {}
+    for cell in all_cells:
+        project_name = _extract_project_name(cell)
+        project_map.setdefault(project_name, []).append(cell)
+
+    project_cards = sorted(project_map.keys())
+
+    machine_query = {}
+    cells_for_project = []
+    if project_filter and project_filter in project_map:
+        cells_for_project = project_map[project_filter]
+        machine_query["cell_id"] = {"$in": cells_for_project}
+        all_cells = sorted(cells_for_project)
+
+    if cell_filter:
+        machine_query["cell_id"] = cell_filter
+
+    all_machines = sorted(
+        db["PMS_machine_info"].distinct("machine_name", machine_query)
+    )
+
+    if filters["machine_filter"]:
+        filtered_machines = [filters["machine_filter"]]
+    else:
+        filtered_machines = all_machines
+
+    machine_cell_query = {}
+    if project_filter and cells_for_project:
+        machine_cell_query["cell_id"] = {"$in": cells_for_project}
+    machine_cell_map = list(
+        db["PMS_machine_info"].find(
+            machine_cell_query, {"_id": 0, "machine_name": 1, "cell_id": 1}
+        )
+    )
+
+    return {
+        "all_cells": all_cells,
+        "all_machines": all_machines,
+        "project_cards": project_cards,
+        "project_map": project_map,
+        "cells_for_project": cells_for_project,
+        "filtered_machines": filtered_machines,
+        "machine_cell_map": machine_cell_map,
+        "selected_project": project_filter,
+        "selected_cell": cell_filter,
+        "selected_machine": filters["machine_filter"],
+    }
 
 
 @mongo_login_required
 def machine_dashboard_project_select(request):
     """
     Project/cell picker page: choose project (derived from cell_id), then open machine dashboard.
-    Customer must already be selected via /customer_select/.
     """
     plant_code = request.session.get("plant_code", "")
     if not plant_code:
@@ -1275,137 +1535,91 @@ def machine_dashboard_project_select(request):
 @mongo_login_required
 def machine_dashboard(request):
     """
-    Render machine dashboard page.
+    Render the machine dashboard HTML page quickly.
+
+
     """
     plant_code = request.session.get("plant_code", "")
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
 
-    db = get_db_connection_machine(plant_code)
-    trace_collection = "work_order_entry" if plant_code == "034" else "PCB_Trace"
-    today = datetime.now().date()
-
-    # Support both POST and GET filter submission
-    if request.method == "POST":
-        start_date = request.POST.get("start_date", today.strftime("%Y-%m-%d"))
-        end_date = request.POST.get("end_date", today.strftime("%Y-%m-%d"))
-        machine_filter = request.POST.get("machine", "")
-        cell_filter = request.POST.get("cell", "")  # <- fixed: read from POST
-    else:
-        # Accept filters from GET query params so AJAX GET refresh preserves selection
-        start_date = request.GET.get("start_date", today.strftime("%Y-%m-%d"))
-        end_date = request.GET.get("end_date", today.strftime("%Y-%m-%d"))
-        machine_filter = request.GET.get("machine", "")
-        cell_filter = request.GET.get("cell", "")  # <- fixed: read from GET
-        project_filter = request.GET.get("project", "").strip()
-
-    # FORCE TODAY'S DATE as per user request
-    start_date = today.strftime("%Y-%m-%d")
-    end_date = today.strftime("%Y-%m-%d")
-
-    start_date_obj, end_date_obj = get_shift_window_for_date(start_date)
-
-    shift_start = start_date_obj
-    shift_end = end_date_obj
-
-    total_days = (end_date_obj - start_date_obj).days
-
-    if total_days > 7:
-        end_date_obj = start_date_obj + timedelta(days=7)
-        total_days = 7
-
-    if request.method == "POST":
-        project_filter = request.POST.get("project", "").strip()
-
+    project_filter = (request.GET.get("project") or "").strip()
+    cell_filter = (request.GET.get("cell") or "").strip()
     if not project_filter and not cell_filter:
         return redirect("project_select")
 
-    # Persist the selected project in session so other views (oeereport,
-    # oeedailyreport, wipdashboard) can scope their machine lists automatically.
     if project_filter:
         request.session["selected_project"] = project_filter
 
-    master_key = f"machine_dashboard_master:{plant_code}"
-    master_data = cache.get_or_set(
-        master_key,
-        lambda: {
-            "all_cells": sorted(db["PMS_machine_info"].distinct("cell_id")),
-        },
-        120,
-    )
-    all_cells = master_data["all_cells"]
-    project_map = {}
-    for cell in all_cells:
-        project_name = _extract_project_name(cell)
-        project_map.setdefault(project_name, []).append(cell)
+    filters = _resolve_dashboard_filters(request)
+    db = get_db_connection_machine(plant_code)
+    ctx = _build_filter_context(db, filters)
+    ctx["plant_code"] = plant_code
+    ctx["start_date"] = filters["start_date"]
+    ctx["end_date"] = filters["end_date"]
+    return render(request, "Machinedashboard/machinedashboard.html", ctx)
 
-    project_cards = sorted(project_map.keys())
 
-    machine_query = {}
-    cells_for_project = []
-    if project_filter and project_filter in project_map:
-        cells_for_project = project_map[project_filter]
-        machine_query["cell_id"] = {"$in": cells_for_project}
-        # Cell dropdown must stay project-scoped even when a single cell is selected
-        # (previously only `not cell_filter` narrowed the list, so Bosch appeared on BMW).
-        all_cells = sorted(cells_for_project)
+def _get_dashboard_data(request):
+    """
+    Resolve filters, compute (or retrieve cached) OEE results, and return
+    a context dict with everything the API endpoints need.
 
-    if cell_filter:
-        machine_query["cell_id"] = cell_filter
+    """
+    plant_code = request.session.get("plant_code", "")
+    if not plant_code:
+        return None
 
-    all_machines = sorted(
-        db["PMS_machine_info"].distinct("machine_name", machine_query)
-    )
+    filters = _resolve_dashboard_filters(request)
 
-    # Always calculate for all machines to show OFF status machines
-    if machine_filter:
-        filtered_machines = [machine_filter]
-    else:
-        # Cell filter already applied in machine_query, or no filter
-        filtered_machines = all_machines
+    if not filters["project_filter"] and not filters["cell_filter"]:
+        return None
 
-    total_time_minutes = 22.5 * 60
-    is_today_filter = start_date_obj.astimezone(IST).date() == datetime.now(IST).date()
+    db = get_db_connection_machine(plant_code)
+    filter_ctx = _build_filter_context(db, filters)
+    filtered_machines = filter_ctx["filtered_machines"]
+    trace_collection = "work_order_entry" if plant_code == "034" else "PCB_Trace"
+    today = datetime.now().date()
+    is_today_filter = filters["start_date_obj"].astimezone(IST).date() == today
 
     cache_seed = (
-        f"{plant_code}|{trace_collection}|{project_filter}|{cell_filter}|"
-        f"{machine_filter}|{start_date}|{end_date}|show_zero_v5"
+        f"{plant_code}|{trace_collection}|{filters['project_filter']}|"
+        f"{filters['cell_filter']}|{filters['machine_filter']}|"
+        f"{filters['start_date']}|{filters['end_date']}|mtlink_db_v12"
     )
     cache_hash = hashlib.md5(
         cache_seed.encode("utf-8"), usedforsecurity=False
     ).hexdigest()
-    dashboard_cache_key = f"machine_dashboard_payload:{cache_hash}"
-    cached_payload = cache.get(dashboard_cache_key)
-    # Skip empty cached payloads — project overview was sticking on "No data"
-    # while machine-filtered requests (different cache key) showed live values.
-    if cached_payload and cached_payload.get("overall_summary"):
-        ctx = dict(cached_payload)
-        ctx.setdefault("plant_code", plant_code)
-        return render(
-            request,
-            "Machinedashboard/machinedashboard.html",
-            ctx,
-        )
+    oee_cache_key = f"machine_dashboard_oee:{cache_hash}"
 
-    oee_results = calculate_bulk_oee_metrics_day(
-        db,
-        filtered_machines,
-        start_date_obj,
-        end_date_obj,
-        total_time_minutes,
-        trace_collection=trace_collection,
-        allow_api_fallback=is_today_filter,
-        plant_code=plant_code,
-    )
+    oee_results = cache.get(oee_cache_key)
+    if oee_results is None:
+        try:
+            oee_results = calculate_bulk_oee_metrics_day(
+                db,
+                filtered_machines,
+                filters["start_date_obj"],
+                filters["end_date_obj"],
+                22.5 * 60,
+                trace_collection=trace_collection,
+                allow_api_fallback=is_today_filter,
+                plant_code=plant_code,
+            )
+            cache_ttl = 180 if is_today_filter else 420
+            cache.set(oee_cache_key, oee_results, cache_ttl)
+        except Exception as exc:
+            log_traceability(
+                message=(
+                    f"_get_dashboard_data OEE computation failed "
+                    f"cache_hash={cache_hash} plant={plant_code}: {exc}"
+                ),
+                level=2,
+                plant_code=plant_code,
+            )
+            oee_results = []
 
-    # Keep every machine from PMS_machine_info — even 0 / no data today (OFF).
-    if machine_filter:
-        oee_results = [
-            result for result in oee_results if result["machine"] == machine_filter
-        ]
-
-    # Guarantee every filtered machine is in results (empty stub if calc skipped).
+    # Guarantee every filtered machine appears in results (stub for no-data).
     oee_by_name = {m["machine"]: m for m in oee_results}
     for machine in filtered_machines:
         if machine not in oee_by_name:
@@ -1432,165 +1646,43 @@ def machine_dashboard(request):
                 "stroke_count": 0,
             }
     oee_results = [oee_by_name[m] for m in filtered_machines if m in oee_by_name]
-    machine_cell_query = {}
-    if project_filter and cells_for_project:
-        machine_cell_query["cell_id"] = {"$in": cells_for_project}
-    machine_cell_map = list(
-        db["PMS_machine_info"].find(
-            machine_cell_query, {"_id": 0, "machine_name": 1, "cell_id": 1}
-        )
-    )
 
-    # Prepare chart data - include ALL machines (both with and without data)
-    chart_data = [
-        {
-            "name": m["machine"],
-            "y": m["overall_oee"],
-            "unplanned_downtime": m["unplanned_downtime"],
-            "availability": m["availability"],
-            "performance": m["performance"],
-            "quality": m["quality"],
-            "status": m.get("status", "OFF"),  # Add status
-            "has_data": m["has_data"],  # Add has_data flag
-            "total_count": m["total_count"],  # Add total_count for actual
-            "data_source": m.get("data_source", "No Data"),
-        }
-        for m in oee_results  # Include ALL machines
-    ]
+    return {
+        "filters": filters,
+        "filter_ctx": filter_ctx,
+        "oee_results": oee_results,
+        "plant_code": plant_code,
+        "trace_collection": trace_collection,
+        "start_date_obj": filters["start_date_obj"],
+        "end_date_obj": filters["end_date_obj"],
+        "shift_start": filters["shift_start"],
+        "shift_end": filters["shift_end"],
+        "start_date": filters["start_date"],
+        "filtered_machines": filtered_machines,
+        "machine_cell_map": filter_ctx["machine_cell_map"],
+        "is_today_filter": is_today_filter,
+    }
 
-    runtime_downtime_data = [
-        {
-            "machine": m["machine"],
-            "runtime": round(m["runtime_minutes"] / 60, 2),
-            "downtime": round(m["unplanned_downtime"] / 60, 2),
-            "revenue_loss": m["downtime_cost"],
-            "status": m.get("status", "OFF"),  # Add status
-            "has_data": m["has_data"],  # Add has_data flag
-            "has_downtime": m.get("has_downtime", False),
-        }
-        for m in oee_results  # Include ALL machines
-    ]
 
-    rejection_loss_data = [
-        {
-            "machine": m["machine"],
-            "rejected_count": m["rejected_count"],
-            "revenue_loss_rejection": m["revenue_loss_rejection"],
-            "status": m.get("status", "OFF"),  # Add status
-            "has_data": m["has_data"],  # Add has_data flag
-        }
-        for m in oee_results  # Include ALL machines
-    ]
-
-    # Count data - include ALL machines
-    total_count_all = sum(m["total_count"] for m in oee_results)
-    rejected_count_all = sum(m["rejected_count"] for m in oee_results)
-    production_count_all = total_count_all - rejected_count_all
-
-    count_data = [
-        {"name": "Total Count", "y": total_count_all},
-        {"name": "Rejected Count", "y": rejected_count_all},
-        {"name": "Production Count", "y": production_count_all},
-    ]
-
-    downtime_hours_data = [
-        {
-            "name": m["machine"],
-            "planned": round(m.get("planned_downtime", 0), 2),
-            "unplanned": round(m.get("unplanned_downtime", 0), 2),
-            "status": m.get("status", "OFF"),  # Add status
-            "has_data": m["has_data"],  # Add has_data flag
-            "has_downtime": m.get("has_downtime", False),
-        }
-        for m in oee_results  # Include ALL machines
-    ]
-
-    stroke_data = [
-        {"machine": m["machine"], "total_stroke": m.get("stroke_count", 0)}
-        for m in oee_results
-    ]
-
-    # Aggregate unplanned downtime reasons (short_text or code_group) across the selected machines and date range
-    unplanned_reasons_pipeline = [
-        {
-            "$match": {
-                "$and": [
-                    {
-                        "$or": [
-                            {"process_name": {"$in": filtered_machines}},
-                            {"process": {"$in": filtered_machines}},
-                            {"machine": {"$in": filtered_machines}},
-                        ]
-                    },
-                    {
-                        "$or": [
-                            {"createdat": {"$gte": shift_start, "$lt": shift_end}},
-                            {
-                                "createdAt": {
-                                    "$gte": start_date_obj,
-                                    "$lt": end_date_obj,
-                                }
-                            },
-                            {
-                                "created_at": {
-                                    "$gte": start_date_obj,
-                                    "$lt": end_date_obj,
-                                }
-                            },
-                        ]
-                    },
-                ]
-            }
-        },
-        {"$unwind": "$unplanned_downtime"},
-        {
-            "$group": {
-                "_id": {
-                    "reason": {
-                        "$ifNull": [
-                            "$unplanned_downtime.short_text",
-                            "$unplanned_downtime.code_group",
-                        ]
-                    }
-                },
-                "minutes": {"$sum": {"$toInt": "$unplanned_downtime.minutes"}},
-            }
-        },
-        {"$project": {"reason": "$_id.reason", "minutes": 1, "_id": 0}},
-        {"$sort": {"minutes": -1}},
-    ]
-
-    try:
-        unplanned_reasons_raw = list(
-            db["PMS_unplanneddowntime"].aggregate(unplanned_reasons_pipeline)
-        )
-    except Exception:
-        unplanned_reasons_raw = []
-
-    unplanned_reasons_data = [
-        {"name": (r.get("reason") or "Unknown"), "y": int(r.get("minutes", 0))}
-        for r in unplanned_reasons_raw
-    ]
-
+def _compute_overall_summary(oee_results):
+    """Compute the KPI summary dict from per-machine OEE result dicts."""
     overall_summary = None
     if oee_results:
-        # KPI avg only from machines that produced data; still list all machines.
         machines_with_data = [m for m in oee_results if m["has_data"]]
 
         if machines_with_data:
             total_good = sum(
-                m["total_count"] - m["rejected_count"] for m in machines_with_data
+                max(0, m["total_count"] - m["rejected_count"])
+                for m in machines_with_data
             )
             total_parts = sum(m["total_count"] for m in machines_with_data)
             total_runtime = sum(
                 max(0, m.get("runtime_minutes", 0)) for m in machines_with_data
             )
 
-            # **FIX: Calculate availability using ALL machines**
             valid_availability_values = [
                 m["availability"] for m in machines_with_data if m["availability"] > 0
             ]
-
             if valid_availability_values:
                 overall_availability = round(
                     sum(valid_availability_values) / len(valid_availability_values), 2
@@ -1602,7 +1694,6 @@ def machine_dashboard(request):
                 round((total_good / total_parts) * 100, 2) if total_parts else 0
             )
 
-            # Consider only machines that have valid performance values (> 0)
             valid_performance_values = [
                 m["performance"] for m in machines_with_data if m["performance"] > 0
             ]
@@ -1617,7 +1708,6 @@ def machine_dashboard(request):
             overall_performance = _clamp_oee_pct(overall_performance)
             overall_quality = _clamp_oee_pct(overall_quality)
 
-            # Calculate Plant OEE
             overall_oee = round(
                 (overall_availability * overall_performance * overall_quality) / 10000,
                 2,
@@ -1649,150 +1739,254 @@ def machine_dashboard(request):
             "total_runtime_hours": round(total_runtime / 60, 2),
         }
 
-    # =====================
-    # Planned vs Actual (8AM to 8AM)
-    # =====================
-    # Planned: first planned_qty per machine in shift (DB value, not summed across WOs)
-    plan_pipeline = [
+    return overall_summary
+
+
+def _build_chart_data(oee_results):
+    """Build OEE bar-chart series (preserves original format)."""
+    return [
         {
-            "$match": {
-                "timestamp": {"$gte": shift_start, "$lt": shift_end},
-                "flag": 0,
-                "$or": [
-                    {"machine_id": {"$in": filtered_machines}},
-                    {"machine_name": {"$in": filtered_machines}},
-                ],
-            }
-        },
-        {"$sort": {"timestamp": 1}},
-        {
-            "$group": {
-                "_id": {
-                    "$ifNull": [
-                        {
-                            "$cond": [
-                                {"$in": ["$machine_name", filtered_machines]},
-                                "$machine_name",
-                                None,
-                            ]
-                        },
-                        "$machine_id",
-                    ]
-                },
-                "planned_qty": {
-                    "$first": {"$ifNull": ["$planned_qty", "$work_order_qty"]}
-                },
-            }
-        },
+            "name": m["machine"],
+            "y": m["overall_oee"],
+            "unplanned_downtime": m["unplanned_downtime"],
+            "availability": m["availability"],
+            "performance": m["performance"],
+            "quality": m["quality"],
+            "status": m.get("status", "OFF"),
+            "has_data": m["has_data"],
+            "total_count": m["total_count"],
+            "data_source": m.get("data_source", "No Data"),
+        }
+        for m in oee_results
     ]
 
-    plan_data = list(db[trace_collection].aggregate(plan_pipeline))
-    plan_map = {
-        p["_id"]: p["planned_qty"] for p in plan_data if p["_id"] in filtered_machines
+
+def _build_count_data(oee_results):
+    """Build production count pie-chart data (Total / Rejected / Production)."""
+    total_count_all = sum(m["total_count"] for m in oee_results)
+    rejected_count_all = sum(m["rejected_count"] for m in oee_results)
+    production_count_all = total_count_all - rejected_count_all
+    return [
+        {"name": "Total Count", "y": total_count_all},
+        {"name": "Rejected Count", "y": rejected_count_all},
+        {"name": "Production Count", "y": production_count_all},
+    ]
+
+
+def _build_runtime_downtime_data(oee_results):
+    """Build runtime vs downtime chart data (hours) from OEE results."""
+    return [
+        {
+            "machine": m["machine"],
+            "runtime": round(m["runtime_minutes"] / 60, 2),
+            "downtime": round(m["unplanned_downtime"] / 60, 2),
+            "revenue_loss": m["downtime_cost"],
+            "status": m.get("status", "OFF"),
+            "has_data": m["has_data"],
+            "has_downtime": m.get("has_downtime", False),
+        }
+        for m in oee_results
+    ]
+
+
+def _build_rejection_data(oee_results):
+    """Build rejection loss chart data from OEE results."""
+    return [
+        {
+            "machine": m["machine"],
+            "rejected_count": m["rejected_count"],
+            "revenue_loss_rejection": m["revenue_loss_rejection"],
+            "status": m.get("status", "OFF"),
+            "has_data": m["has_data"],
+        }
+        for m in oee_results
+    ]
+
+
+def _build_downtime_hours_data(oee_results):
+    """Build downtime hours chart data from OEE results."""
+    return [
+        {
+            "name": m["machine"],
+            "planned": round(m.get("planned_downtime", 0), 2),
+            "unplanned": round(m.get("unplanned_downtime", 0), 2),
+            "status": m.get("status", "OFF"),
+            "has_data": m["has_data"],
+            "has_downtime": m.get("has_downtime", False),
+        }
+        for m in oee_results
+    ]
+
+
+def _build_stroke_data(oee_results):
+    """Build stroke count chart data from OEE results."""
+    return [
+        {"machine": m["machine"], "total_stroke": m.get("stroke_count", 0)}
+        for m in oee_results
+    ]
+
+
+def _build_planned_actual_data(db, oee_results, data):
+    """Build planned vs actual data — reuses OEE counts, adds plan queries."""
+    total_count_by_machine = {
+        m["machine"]: m.get("total_count", 0) for m in oee_results
     }
+    return get_planned_actual_qty_map(
+        db,
+        data["filtered_machines"],
+        data["shift_start"],
+        data["shift_end"],
+        data["start_date"],
+        data["trace_collection"],
+        total_count_by_machine=total_count_by_machine,
+        plant_code=data["plant_code"],
+    )
 
-    # Actual: from oee_results (already calculated using API/MBD/Trace fallback)
-    planned_vs_actual = []
 
-    # Also merge daily planning values from PMS_daily_planning if available (wipdashboard style)
-    daily_plan_map = {}
+def _build_unplanned_reasons_data(db, data):
+    """Build unplanned downtime reasons via aggregation pipeline."""
+    return get_unplanned_downtime_reasons_map(
+        db,
+        data["filtered_machines"],
+        data["shift_start"],
+        data["shift_end"],
+    )
+
+
+def _api_json(payload, status=200, request=None):
+    """JsonResponse with safe fallback for non-serializable types."""
     try:
-        for doc in db["PMS_daily_planning"].find({"plan_date": start_date}):
-            machine_name = doc.get("machine")
-            if not machine_name:
-                continue
-            daily_plan_map[machine_name] = doc.get("output_per_day", 0) or 0
-    except Exception:
-        # collection may not exist or query could fail; ignore and fall back to trace-based plan
-        log_traceability(
-            f"Error getting daily planned qty map: {traceback.format_exc()}"
+        resp = JsonResponse(payload, status=status, json_dumps_params={"default": str})
+    except TypeError:
+        resp = JsonResponse(payload, status=status)
+    return resp
+
+
+
+@mongo_login_required
+@require_GET
+def api_dashboard_kpi(request):
+    """KPI summary + per-machine OEE results for the machine cards."""
+    data = _get_dashboard_data(request)
+    if data is None:
+        return _api_json(
+            {"error": "No project or cell selected"}, status=400, request=request
         )
+    overall_summary = _compute_overall_summary(data["oee_results"])
+    return _api_json(
+        {"overall_summary": overall_summary, "oee_results": data["oee_results"]}
+    )
 
-    # Actual per machine from trace pipeline (8AM shift window) for robustness
-    actual_map = {}
-    try:
-        actual_pipeline = [
-            {
-                "$match": {
-                    "timestamp": {"$gte": shift_start, "$lt": shift_end},
-                    "flag": {"$in": [0, 1]},
-                    "$or": [
-                        {"machine_id": {"$in": filtered_machines}},
-                        {"machine_name": {"$in": filtered_machines}},
-                    ],
-                }
-            },
-            {
-                "$group": {
-                    "_id": {
-                        "$ifNull": [
-                            {
-                                "$cond": [
-                                    {"$in": ["$machine_name", filtered_machines]},
-                                    "$machine_name",
-                                    None,
-                                ]
-                            },
-                            "$machine_id",
-                        ]
-                    },
-                    "actual_qty": {"$sum": "$work_order_count"},
-                }
-            },
-        ]
-        for doc in db[trace_collection].aggregate(actual_pipeline):
-            if doc["_id"] in filtered_machines:
-                actual_map[doc["_id"]] = doc.get("actual_qty", 0) or 0
-    except Exception:
-        log_traceability(f"Error getting actual qty map: {traceback.format_exc()}")
 
-    for machine in filtered_machines:
-        planned_qty = daily_plan_map.get(machine, plan_map.get(machine, 0) or 0)
-
-        actual_qty = 0
-        for res in oee_results:
-            if res.get("machine") == machine:
-                actual_qty = int(res.get("total_count") or 0)
-                break
-        if actual_qty <= 0:
-            actual_qty = actual_map.get(machine, 0) or 0
-
-        planned_vs_actual.append(
-            {
-                "machine": machine,
-                "planned": planned_qty,
-                "actual": actual_qty,
-            }
+@mongo_login_required
+@require_GET
+def api_dashboard_chart_oee(request):
+    """OEE bar-chart series + machine/cell map for the dropdown."""
+    data = _get_dashboard_data(request)
+    if data is None:
+        return _api_json(
+            {"error": "No project or cell selected"}, status=400, request=request
         )
+    return _api_json(
+        {
+            "chart_data": _build_chart_data(data["oee_results"]),
+            "machine_cell_map": data["machine_cell_map"],
+        }
+    )
 
-    context = {
-        "plant_code": plant_code,
-        "oee_results": oee_results,
-        "all_machines": all_machines,
-        "start_date": start_date,
-        "end_date": (end_date_obj - timedelta(days=1)).strftime("%Y-%m-%d"),
-        "selected_machine": machine_filter,
-        "overall_summary": overall_summary,
-        "all_cells": all_cells,
-        "project_cards": project_cards,
-        "selected_project": project_filter,
-        "selected_cell": cell_filter,
-        "chart_data": json.dumps(chart_data),
-        "machine_cell_map": json.dumps(machine_cell_map),
-        "count_data": json.dumps(count_data),
-        "downtime_hours_data": json.dumps(downtime_hours_data),
-        "runtime_downtime_data": json.dumps(runtime_downtime_data),
-        "rejection_loss_data": json.dumps(rejection_loss_data),
-        "planned_actual_data_json": json.dumps(planned_vs_actual),
-        "stroke_data": json.dumps(stroke_data),
-        "unplanned_reasons_data_json": json.dumps(unplanned_reasons_data),
-    }
-    # Only cache when we actually have summary data (avoid locking empty project view)
-    if overall_summary:
-        cache_ttl = 180 if is_today_filter else 420
-        cache.set(dashboard_cache_key, context, cache_ttl)
 
-    return render(request, "Machinedashboard/machinedashboard.html", context)
+@mongo_login_required
+@require_GET
+def api_dashboard_chart_runtime_downtime(request):
+    """Runtime vs downtime chart data."""
+    data = _get_dashboard_data(request)
+    if data is None:
+        return _api_json(
+            {"error": "No project or cell selected"}, status=400, request=request
+        )
+    return _api_json(
+        {"runtime_downtime_data": _build_runtime_downtime_data(data["oee_results"])}
+    )
+
+
+@mongo_login_required
+@require_GET
+def api_dashboard_chart_rejection(request):
+    """Rejection loss chart data."""
+    data = _get_dashboard_data(request)
+    if data is None:
+        return _api_json(
+            {"error": "No project or cell selected"}, status=400, request=request
+        )
+    return _api_json(
+        {"rejection_loss_data": _build_rejection_data(data["oee_results"])}
+    )
+
+
+@mongo_login_required
+@require_GET
+def api_dashboard_chart_counts(request):
+    """Production count pie-chart data."""
+    data = _get_dashboard_data(request)
+    if data is None:
+        return _api_json(
+            {"error": "No project or cell selected"}, status=400, request=request
+        )
+    return _api_json({"count_data": _build_count_data(data["oee_results"])})
+
+
+@mongo_login_required
+@require_GET
+def api_dashboard_chart_downtime_hours(request):
+    """Downtime hours chart data."""
+    data = _get_dashboard_data(request)
+    if data is None:
+        return _api_json(
+            {"error": "No project or cell selected"}, status=400, request=request
+        )
+    return _api_json(
+        {"downtime_hours_data": _build_downtime_hours_data(data["oee_results"])}
+    )
+
+
+@mongo_login_required
+@require_GET
+def api_dashboard_stroke(request):
+    """Stroke count chart data."""
+    data = _get_dashboard_data(request)
+    if data is None:
+        return _api_json(
+            {"error": "No project or cell selected"}, status=400, request=request
+        )
+    return _api_json({"stroke_data": _build_stroke_data(data["oee_results"])})
+
+
+@mongo_login_required
+@require_GET
+def api_dashboard_planned_actual(request):
+    """Planned vs actual quantity chart data."""
+    data = _get_dashboard_data(request)
+    if data is None:
+        return _api_json(
+            {"error": "No project or cell selected"}, status=400, request=request
+        )
+    db = get_db_connection_machine(data["plant_code"])
+    planned_actual = _build_planned_actual_data(db, data["oee_results"], data)
+    return _api_json({"planned_actual_data": planned_actual})
+
+
+@mongo_login_required
+@require_GET
+def api_dashboard_unplanned_reasons(request):
+    """Unplanned downtime reasons pie-chart data."""
+    data = _get_dashboard_data(request)
+    if data is None:
+        return _api_json(
+            {"error": "No project or cell selected"}, status=400, request=request
+        )
+    db = get_db_connection_machine(data["plant_code"])
+    unplanned_reasons = _build_unplanned_reasons_data(db, data)
+    return _api_json({"unplanned_reasons_data": unplanned_reasons})
 
 
 def _safe_int_qty(value, default=0):
@@ -2154,4 +2348,10 @@ def get_planned_actual_qty_map(
         actual_qty = _safe_int_qty(total_count_by_machine.get(machine, 0), 0)
         if actual_qty <= 0:
             actual_qty = _safe_int_qty(actual_map.get(machine, 0), 0)
+        if planned_qty <= 0 and actual_qty > 0:
+            planned_qty = actual_qty
         out[machine] = {"planned": planned_qty, "actual": actual_qty}
+    return [
+        {"machine": m, "planned": v["planned"], "actual": v["actual"]}
+        for m, v in out.items()
+    ]

@@ -1,7 +1,7 @@
 """First stage work order entry views."""
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from bson import ObjectId
@@ -137,7 +137,16 @@ def _txt(value):
 def _qty(value):
     if value is None or value == "":
         return "0"
-    return str(value)
+    text = _txt(value)
+    if not text:
+        return "0"
+    try:
+        num = float(text)
+    except (TypeError, ValueError):
+        return text
+    if abs(num - round(num)) < 1e-9:
+        return str(int(round(num)))
+    return text
 
 
 def _sap_rej_qty(value):
@@ -318,7 +327,6 @@ def _lookup_work_order_master_by_sap(db, sap_plant, work_order, work_center):
                 "LV_WORKCENTER": wc,
             },
         )
-        print(response)
     except Exception as exc:
         logger.exception("SAP lookup failed for WO=%s WC=%s", wo, wc)
         return {
@@ -397,7 +405,7 @@ def _lookup_work_order_master_by_sap(db, sap_plant, work_order, work_center):
         ),
         "alt_bom": _sap_lookup_value(row, ("ALT_BOM", "ALTBOM", "BOM")),
         "tool_code": _sap_lookup_value(row, ("TOOLCODE", "TOOL_CODE", "TOOL", "IDNRK")),
-        "planned_qty": _sap_lookup_value(row, ("WOQTY", "WO_QTY", "LOT_QTY", "QTY")),
+        "planned_qty": _sap_lookup_value(row, ("LOT_QTY", "WOQTY", "WO_QTY", "QTY")),
     }
 
     if (
@@ -478,7 +486,7 @@ MASTER_FIELDS = (
     ("coil_code", "RM Coil Batch"),
     ("input_material", "Inp Mat"),
     ("inp_prodloc", "Inp Prod Loc"),
-    ("coil_code", "Inp Batch"),
+    ("inp_batch", "Inp Batch"),
     ("inp_mat_stock", "Inp Mat Stock"),
     ("output_material", "OP Mat"),
     ("alt_bom", "Alt Bom"),
@@ -502,9 +510,16 @@ def _master_value(request, key):
 
 
 def _master_doc(request, sap_plant):
-    """Build one manual row using server-side IST date + time for new records."""
+    """Build one manual row using server-side UTC timestamp for new records."""
     values = {key: _master_value(request, key) for key, _ in MASTER_FIELDS}
-    values["timestamp"] = datetime.now(ist)
+    if not values.get("inp_batch"):
+        values["inp_batch"] = values.get("coil_code", "")
+    if not values.get("coil_code"):
+        values["coil_code"] = values.get("inp_batch", "")
+    for key in ("work_order_count", "planned_qty", "rejected_count", "inp_mat_stock"):
+        if values.get(key) not in (None, ""):
+            values[key] = _qty(values[key])
+    values["timestamp"] = datetime.now(timezone.utc)
     return values
 
 
@@ -569,7 +584,7 @@ def _quality_lookup(db, reference_ids):
 def _save_first_stage_quality(db, wo_doc, sap_row, approved_by=""):
     """Upsert SAP payload + source WO fields into first_stage_quality."""
     ref_id = wo_doc.get("reference_id")
-    now = datetime.now(ist)
+    now = datetime.now(timezone.utc)
     payload = {
         "reference_id": ref_id,
         "source_collection": WORK_ORDER_ENTRY,
@@ -582,9 +597,13 @@ def _save_first_stage_quality(db, wo_doc, sap_row, approved_by=""):
         "material": _txt(wo_doc.get("material")),
         "tool_code": _txt(wo_doc.get("tool_code")),
         "coil_code": _txt(wo_doc.get("coil_code")),
-        "planned_qty": wo_doc.get("planned_qty"),
-        "work_order_count": wo_doc.get("work_order_count"),
-        "rejected_count": wo_doc.get("rejected_count"),
+        "planned_qty": _qty(wo_doc.get("planned_qty")),
+        "work_order_count": _qty(wo_doc.get("work_order_count")),
+        "rejected_count": (
+            _qty(wo_doc.get("rejected_count"))
+            if _txt(wo_doc.get("rejected_count"))
+            else ""
+        ),
         "timestamp": wo_doc.get("timestamp"),
         "inp_prodloc": _txt(sap_row.get("INP_LOC")),
         "inp_mat_stock": sap_row.get("INP_STK_QTY"),
@@ -848,7 +867,15 @@ def work_order_master_save(request):
     if not sap_lookup.get("status"):
         return JsonResponse({"error": sap_lookup.get("message")}, status=400)
 
-    doc.update(sap_lookup.get("data", {}))
+    sap_values = sap_lookup.get("data", {}) or {}
+    for key, value in sap_values.items():
+        if key not in doc or not _txt(doc.get(key)):
+            doc[key] = value
+
+    if not doc.get("inp_batch"):
+        doc["inp_batch"] = doc.get("coil_code", "")
+    if not doc.get("coil_code"):
+        doc["coil_code"] = doc.get("inp_batch", "")
 
     error = _validate_master_doc(doc)
     if error:

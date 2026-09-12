@@ -120,6 +120,51 @@ Dashboard_OEEproject = [
         name="machine_dashboard",
     ),
     path(
+        "machine_dashboard/api/kpi/",
+        machinedashboard.api_dashboard_kpi,
+        name="api_dashboard_kpi",
+    ),
+    path(
+        "machine_dashboard/api/chart/oee/",
+        machinedashboard.api_dashboard_chart_oee,
+        name="api_dashboard_chart_oee",
+    ),
+    path(
+        "machine_dashboard/api/chart/runtime-downtime/",
+        machinedashboard.api_dashboard_chart_runtime_downtime,
+        name="api_dashboard_chart_runtime_downtime",
+    ),
+    path(
+        "machine_dashboard/api/chart/rejection/",
+        machinedashboard.api_dashboard_chart_rejection,
+        name="api_dashboard_chart_rejection",
+    ),
+    path(
+        "machine_dashboard/api/chart/counts/",
+        machinedashboard.api_dashboard_chart_counts,
+        name="api_dashboard_chart_counts",
+    ),
+    path(
+        "machine_dashboard/api/chart/downtime-hours/",
+        machinedashboard.api_dashboard_chart_downtime_hours,
+        name="api_dashboard_chart_downtime_hours",
+    ),
+    path(
+        "machine_dashboard/api/stroke/",
+        machinedashboard.api_dashboard_stroke,
+        name="api_dashboard_stroke",
+    ),
+    path(
+        "machine_dashboard/api/planned-actual/",
+        machinedashboard.api_dashboard_planned_actual,
+        name="api_dashboard_planned_actual",
+    ),
+    path(
+        "machine_dashboard/api/unplanned-reasons/",
+        machinedashboard.api_dashboard_unplanned_reasons,
+        name="api_dashboard_unplanned_reasons",
+    ),
+    path(
         "machine_dashboard/hourly-report/",
         hourlyreport.hourly_report_page,
         name="hourly_report_page",
