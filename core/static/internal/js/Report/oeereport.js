@@ -320,7 +320,8 @@ const REPORT_COLUMNS = {
       field: "date",
       frozen: true,
       cssClass: "pc-merge-date",
-      minWidth: 120,
+      minWidth: 105,
+      widthGrow: 1,
       formatter: pcDateFormatter,
     },
     {
@@ -328,7 +329,8 @@ const REPORT_COLUMNS = {
       field: "day",
       frozen: true,
       cssClass: "pc-merge-day",
-      minWidth: 100,
+      minWidth: 95,
+      widthGrow: 1,
       formatter: pcDayFormatter,
     },
     {
@@ -336,7 +338,8 @@ const REPORT_COLUMNS = {
       field: "line",
       frozen: true,
       cssClass: "pc-merge-line",
-      minWidth: 110,
+      minWidth: 115,
+      widthGrow: 1.1,
       formatter: pcLineFormatter,
     },
     {
@@ -344,21 +347,24 @@ const REPORT_COLUMNS = {
       field: "machine",
       frozen: true,
       cssClass: "pc-merge-machine",
-      minWidth: 130,
+      minWidth: 110,
+      widthGrow: 1,
       formatter: pcMachineFormatter,
     },
     {
       title: "Shift",
       field: "shift",
       hozAlign: "center",
-      minWidth: 100,
+      minWidth: 80,
+      widthGrow: 0.8,
     },
     {
       title: "Shift-wise QTY",
       field: "actual",
       hozAlign: "right",
       cssClass: "pc-num",
-      minWidth: 140,
+      minWidth: 105,
+      widthGrow: 1,
       formatter: pcQtyFormatter,
     },
     {
@@ -366,7 +372,8 @@ const REPORT_COLUMNS = {
       field: "daywise",
       hozAlign: "right",
       cssClass: "pc-num",
-      minWidth: 140,
+      minWidth: 105,
+      widthGrow: 1,
       formatter: pcDayQtyFormatter,
     },
     {
@@ -374,7 +381,8 @@ const REPORT_COLUMNS = {
       field: "target",
       hozAlign: "right",
       cssClass: "pc-num",
-      minWidth: 120,
+      minWidth: 95,
+      widthGrow: 0.9,
       formatter: pcTargetFormatter,
     },
     {
@@ -382,7 +390,8 @@ const REPORT_COLUMNS = {
       field: "variance",
       hozAlign: "right",
       cssClass: "pc-num",
-      minWidth: 110,
+      minWidth: 90,
+      widthGrow: 0.9,
       formatter: pcVarianceFormatter,
     },
     {
@@ -390,13 +399,15 @@ const REPORT_COLUMNS = {
       field: "downtime",
       hozAlign: "right",
       cssClass: "pc-num",
-      minWidth: 150,
+      minWidth: 110,
+      widthGrow: 1,
       formatter: pcDowntimeFormatter,
     },
     {
       title: "Downtime Reason",
       field: "downtime_entries",
-      minWidth: 300,
+      minWidth: 150,
+      widthGrow: 2,
       cssClass: "pc-reason",
       formatter: pcReasonFormatter,
     },
@@ -487,13 +498,20 @@ function getTabulatorOptions(reportType) {
 
 function renderRows(data) {
   try {
-    if (!oeeTable) return;
+    if (!oeeTable || !tableBuilt) return;
+    var table = oeeTable;
     var toSet =
       currentReportType === "partcount"
         ? partCountRowsForTable(data || [])
         : data || [];
-    oeeTable.setData(toSet);
-    if (currentReportType === "partcount") oeeTable.setHeight(tableHeightPx());
+    Promise.resolve(table.setData(toSet))
+      .then(function () {
+        if (oeeTable !== table || !tableBuilt) return;
+        if (currentReportType === "partcount") table.setHeight(tableHeightPx());
+      })
+      .catch(function (err) {
+        console.error("Report table update failed:", err);
+      });
   } catch (err) {
     console.error("Report table update failed:", err);
   }
@@ -506,8 +524,8 @@ function renderRowsSafe(data) {
 }
 
 function applyColumns() {
-  if (!oeeTable) {
-    initTabulatorTable(currentReportType);
+  if (!oeeTable || !tableBuilt) {
+    if (!oeeTable) initTabulatorTable(currentReportType);
     return;
   }
   var cols = REPORT_COLUMNS[currentReportType] || REPORT_COLUMNS.shift;
@@ -526,17 +544,20 @@ function initTabulatorTable(reportType) {
   }
   var cols = REPORT_COLUMNS[reportType] || REPORT_COLUMNS.shift;
   var opts = getTabulatorOptions(reportType);
-  oeeTable = new Tabulator(
+  opts.tableBuilt = function () {
+    if (oeeTable !== table) return;
+    tableBuilt = true;
+    renderRows(pendingRows);
+  };
+  var table = new Tabulator(
     "#OeeShiftTable",
     Object.assign(opts, { columns: cols }),
   );
+  oeeTable = table;
   if (reportType === "partcount") {
     var root = document.getElementById("OeeShiftTable");
     if (root) root.classList.add("pc-partcount");
   }
-  // Mark ready synchronously so async AJAX results never get dropped.
-  tableBuilt = true;
-  renderRows(pendingRows);
 }
 
 function destroyTabulatorTable() {
@@ -713,7 +734,7 @@ $(document).ready(function () {
 
   // Keep the Partcount virtual-table height in sync with the viewport.
   window.addEventListener("resize", function () {
-    if (oeeTable && currentReportType === "partcount") {
+    if (oeeTable && tableBuilt && currentReportType === "partcount") {
       oeeTable.setHeight(tableHeightPx());
     }
   });
@@ -1261,6 +1282,12 @@ function exportExcel(rows, reportType) {
         const dtVal = Number(r.downtime) || 0;
         const dtDisplay =
           dtVal < 60 ? dtVal + " mins" : (dtVal / 60).toFixed(2) + " hrs";
+        const reasonDisplay =
+          g.downtimeEntries && g.downtimeEntries.length
+            ? g.downtimeEntries
+                .map((e) => `${e.short_text}: ${e.minutes} mins`)
+                .join(", ")
+            : "";
         wsData.push([
           g.isFirstShift ? formatDateDisplay(g.date) : "",
           g.isFirstShift ? g.day : "",
@@ -1272,11 +1299,7 @@ function exportExcel(rows, reportType) {
           g.showDayWise ? g.targetDisplay || "" : "",
           g.showDayWise ? g.targetDisplay - g.dayWiseQty || 0 : "",
           dtDisplay,
-          g.downtimeEntries && g.downtimeEntries.length
-            ? g.downtimeEntries
-                .map((e) => `${e.short_text}: ${e.minutes} mins`)
-                .join(", ")
-            : "",
+          reasonDisplay,
         ]);
       } else if (g.type === "machine_total") {
         wsData.push([
@@ -1328,7 +1351,23 @@ function exportExcel(rows, reportType) {
       }
     });
     if (xlsMerges.length) ws["!merges"] = xlsMerges;
-    ws["!cols"] = headers.map(() => ({ wch: 18 }));
+    if (reportType === "partcount" || reportType === "oeedaily") {
+      ws["!cols"] = [
+        { wch: 12 },
+        { wch: 10 },
+        { wch: 12 },
+        { wch: 18 },
+        { wch: 8 },
+        { wch: 14 },
+        { wch: 14 },
+        { wch: 12 },
+        { wch: 12 },
+        { wch: 14 },
+        { wch: 30 },
+      ];
+    } else {
+      ws["!cols"] = headers.map(() => ({ wch: 18 }));
+    }
     XLSX.utils.book_append_sheet(wb, ws, "Report");
     XLSX.writeFile(
       wb,
@@ -1346,7 +1385,11 @@ function generatePdf(rows, reportType) {
     return;
   }
 
-  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  const doc = new jsPDF({
+    orientation: "landscape",
+    unit: "pt",
+    format: [780, 842],
+  });
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 28;
   const start = document.getElementById("start-date")?.value || "";
@@ -1573,6 +1616,7 @@ function generatePdf(rows, reportType) {
           return s + (Number(r.actual) || Number(r.total) || 0);
         }, 0);
         const targetQty = shiftRows[0] ? Number(shiftRows[0].target) || 0 : 0;
+        const varianceDayWise = targetQty - dayWiseQty;
         const flatStart = tableRows.length;
 
         shiftRows.forEach(function (r, idx) {
@@ -1582,6 +1626,12 @@ function generatePdf(rows, reportType) {
           const dtVal = Number(r.downtime) || 0;
           const dtDisplay =
             dtVal < 60 ? dtVal + " mins" : (dtVal / 60).toFixed(2) + " hrs";
+          const reasonDisplay =
+            r.downtime_entries && r.downtime_entries.length
+              ? r.downtime_entries
+                  .map((e) => `${e.short_text}: ${e.minutes} mins`)
+                  .join(", ")
+              : "";
           const dataRow = [
             isFirst ? formatDateDisplay(dk) : "",
             isFirst ? day : "",
@@ -1591,13 +1641,9 @@ function generatePdf(rows, reportType) {
             String(r.actual || r.total || 0),
             isMid ? String(dayWiseQty) : "",
             isMid ? String(targetQty) : "",
-            String(r.variance ?? 0),
+            isMid ? String(varianceDayWise) : "",
             dtDisplay,
-            r.downtime_entries && r.downtime_entries.length
-              ? r.downtime_entries
-                  .map((e) => `${e.short_text}: ${e.minutes} mins`)
-                  .join(", ")
-              : "",
+            reasonDisplay,
           ];
           tableRows.push(dataRow);
 
@@ -1676,12 +1722,21 @@ function generatePdf(rows, reportType) {
   const pcColorDay = [207, 226, 243];
   const pcColorLine = [218, 234, 247]; // #daeaf7
   const pcColorMachine = [232, 242, 251]; // #e8f2fb
+  const partCountTableWidth = pageWidth - margin * 2;
+  const partCountColumnWidths = [58, 64, 92, 72, 50, 66, 66, 60, 60, 72, 126];
+  const partCountWidthScale =
+    partCountTableWidth /
+    partCountColumnWidths.reduce((total, width) => total + width, 0);
+  const scaledPartCountColumnWidths = partCountColumnWidths.map(
+    (width) => width * partCountWidthScale,
+  );
 
   doc.autoTable({
     head: [headers],
     body: pdfRows,
     startY: 66,
     margin: { left: margin, right: margin, top: 66, bottom: 32 },
+    tableWidth: reportType === "partcount" ? partCountTableWidth : "auto",
     theme: "grid",
     styles: {
       fontSize: reportType === "partcount" ? 9 : 6.5,
@@ -1706,17 +1761,17 @@ function generatePdf(rows, reportType) {
     columnStyles:
       reportType === "partcount"
         ? {
-            0: { cellWidth: 56 }, // Date
-            1: { cellWidth: 46 }, // Day
-            2: { cellWidth: 54 }, // Line
-            3: { cellWidth: 62 }, // Machine
-            4: { cellWidth: 38 }, // Shift
-            5: { cellWidth: 52 }, // Shift-wise QTY
-            6: { cellWidth: 50 }, // Day-wise QTY
-            7: { cellWidth: 46 }, // Target QTY
-            8: { cellWidth: 46 }, // Variance
-            9: { cellWidth: 46 }, // Downtime
-            10: { cellWidth: "auto" }, // Remarks
+            0: { cellWidth: scaledPartCountColumnWidths[0] }, // Date
+            1: { cellWidth: scaledPartCountColumnWidths[1] }, // Day
+            2: { cellWidth: scaledPartCountColumnWidths[2] }, // Line
+            3: { cellWidth: scaledPartCountColumnWidths[3] }, // Machine
+            4: { cellWidth: scaledPartCountColumnWidths[4] }, // Shift
+            5: { cellWidth: scaledPartCountColumnWidths[5] }, // Shift-wise QTY
+            6: { cellWidth: scaledPartCountColumnWidths[6] }, // Day-wise QTY
+            7: { cellWidth: scaledPartCountColumnWidths[7] }, // Target QTY
+            8: { cellWidth: scaledPartCountColumnWidths[8] }, // Variance
+            9: { cellWidth: scaledPartCountColumnWidths[9] }, // Downtime
+            10: { cellWidth: scaledPartCountColumnWidths[10] }, // Downtime Reason
           }
         : { 0: { cellWidth: "auto" } },
     didParseCell: function (data) {

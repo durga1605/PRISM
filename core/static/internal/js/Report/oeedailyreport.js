@@ -189,12 +189,14 @@ $(document).ready(function () {
     ensureLogosLoaded()
       .then(function () {
         oeeTable.download("pdf", "OEE_Daily_Report.pdf", {
+          format: [195, 180],
           orientation: "landscape",
           title: "",
           autoTable: function (doc) {
             return {
-              margin: { top: 62 },
+              margin: { top: 62, left: 14, right: 14 },
               styles: { fontSize: 8, halign: "center" },
+              tableWidth: "wrap",
               headStyles: {
                 fillColor: [31, 78, 121],
                 textColor: 255,
