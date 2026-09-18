@@ -32,7 +32,6 @@ from core.views.machinedashboard import (
 IST = ZoneInfo("Asia/Kolkata")
 FANUC_CATEGORIES = {"fanuc"}
 LIVE_CATEGORIES = {"mbd", "fanuc_focas"}
-# mtlink_data stores both API feeds; PartCounter is the part-count source.
 MTLINK_PART_COUNTER_SOURCE = "PartCounter"
 MTLINK_PARTS_NUM_SOURCE = "PartsNum_path1"
 
@@ -121,9 +120,17 @@ def machines_by_oee_source(db, selected_machine=None):
             by_name[name] = "fanuc"
         else:
             by_name[name] = "live"
+        print(
+            f"[OEE CATEGORY] machine={name} category={category or 'blank'} "
+            f"collection={'mtlink_data' if category in FANUC_CATEGORIES else 'Mbd/machine_data'}"
+        )
 
     fanuc_machines = sorted(name for name, src in by_name.items() if src == "fanuc")
     live_machines = sorted(name for name, src in by_name.items() if src == "live")
+    print(
+        f"[OEE SOURCE] FANUC -> mtlink_data: {fanuc_machines}; "
+        f"live machines -> Mbd/machine_data: {live_machines}"
+    )
     return fanuc_machines, live_machines
 
 
@@ -417,11 +424,6 @@ def _fetch_mtlink_docs_for_range(db, machines, range_start_ist, range_end_ist):
 def _fanuc_mtlink_stats_from_docs(docs, machines, start_ist, end_ist):
     """
     Part counts + avg cycle time for one window.
-
-    Count matches machinedashboard.calculate_mtlink_shift_part_count:
-    PartCounter values sorted by start; each monotonic segment is
-    (last - first + 1) so skipped CNC ticks still count. value=0 is ignored.
-    Cycle time is still average (end - start) of counted events.
     """
     machine_set = set(machines)
     counter_rows = {machine: [] for machine in machines}
@@ -668,6 +670,8 @@ def _fetch_focas_docs_for_range(db, machines, range_start_ist, range_end_ist):
                     "timestamp": 1,
                     "cycle_start": 1,
                     "total_part_count": 1,
+                    "cycle_start_utc": 1,
+                    "cycle_stop_utc": 1,
                     "ok_part_count": 1,
                     "not_ok_part_count": 1,
                     "machine_cycle_time": 1,
@@ -683,8 +687,17 @@ def _fetch_focas_docs_for_range(db, machines, range_start_ist, range_end_ist):
 
 def _focas_ts(doc):
     """Best timestamp from a machine_data doc (cycle_start preferred over timestamp)."""
-    for field in ("cycle_start", "timestamp"):
-        ts = _parse_window_timestamp(doc.get(field))
+    for field in ("cycle_start", "cycle_stop"):
+        ts = _as_ist_wall(doc.get(field))
+        if ts is not None:
+            return ts
+    return None
+
+
+def _cycle_event_timestamp(doc):
+    """Parse cycle time from stored IST wall-clock fields only."""
+    for field in ("cycle_start", "cycle_stop"):
+        ts = _as_ist_wall(doc.get(field))
         if ts is not None:
             return ts
     return None
@@ -773,7 +786,6 @@ def _focas_delta_snapshot_from_docs(
     return out
 
 
-# Keep old name so existing call-sites work unchanged.
 _latest_focas_snapshot_from_docs = _focas_delta_snapshot_from_docs
 
 
@@ -809,9 +821,6 @@ def _mbd_cycle_time_from_tag_values(tag_values, plant_code=None):
 def _fanuc_mtlink_stats_for_window(db, machines, start_ist, end_ist, plant_code=None):
     """
     FANUC mtlink_data part counts + average cycle time for one window.
-
-    Count: PartCounter series (last-first+1 per reset segment; dashboard formula).
-    Cycle time: average (end - start) in seconds for the same counted events.
     """
     if not machines:
         return {}, {}
@@ -880,6 +889,7 @@ def _fanuc_cycle_map_from_mtlink(
             db, machines, start_ist, end_ist, plant_code=plant_code
         )
     if not counts:
+        print(f"[OEE SOURCE] collection=mtlink_data machines={machines} " "counts=0")
         return {}
 
     if cell_cycle_times is None:
@@ -899,6 +909,10 @@ def _fanuc_cycle_map_from_mtlink(
             "cycle_time": ct,
             "source": "mtlink_data",
         }
+    print(
+        "[OEE SOURCE] collection=mtlink_data "
+        + ", ".join(f"{machine} count={counts.get(machine, 0)}" for machine in machines)
+    )
     return cycle_map
 
 
@@ -1162,8 +1176,6 @@ def _mbd_cycle_time_query(start_ist, end_ist):
     for field in ("cycle_start", "cycle_stop"):
         bounds.extend(
             [
-                {field: {"$gte": start_ist, "$lt": end_ist}},
-                {field: {"$gte": start_naive, "$lt": end_naive}},
                 {field: {"$gte": start_str_s, "$lt": end_str_s}},
                 {field: {"$gte": start_str_t, "$lt": end_str_t}},
             ]
@@ -1174,10 +1186,6 @@ def _mbd_cycle_time_query(start_ist, end_ist):
 def _mbd_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code=None):
     """
     Count Mbd cycle docs in window — each doc = 1 part.
-
-    Uses cycle_start (prefer) or cycle_stop as the event timestamp.
-    Cycle time = (cycle_stop - cycle_start) in seconds; if stored in minutes,
-    normalize_machine_cycle_seconds converts it.
     """
     coll = _collection(db, "Mbd")
     if coll is None or not machines:
@@ -1276,10 +1284,6 @@ def _mbd_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code=None):
 def _focas_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code=None):
     """
     Count machine_data cycle docs in window — each doc = 1 part.
-
-    Uses cycle_start (prefer) or cycle_stop as the event timestamp.
-    Cycle time = (cycle_stop - cycle_start) in seconds.
-    Falls back to delta counting on total_part_count if no cycle_start/stop.
     """
     coll = _collection(db, "machine_data")
     if coll is None or not machines:
@@ -1312,6 +1316,8 @@ def _focas_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code=None):
                     "machine_name": 1,
                     "cycle_start": 1,
                     "cycle_stop": 1,
+                    "cycle_start_utc": 1,
+                    "cycle_stop_utc": 1,
                     "machine_cycle_time": 1,
                 },
             )
@@ -1322,8 +1328,7 @@ def _focas_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code=None):
             if not m or m not in machine_set:
                 continue
 
-            ts_raw = doc.get("cycle_start") or doc.get("cycle_stop")
-            ts = _as_ist_wall(ts_raw)
+            ts = _cycle_event_timestamp(doc)
             if ts is None or ts < start_ist or ts >= end_ist:
                 continue
 
@@ -1340,8 +1345,12 @@ def _focas_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code=None):
                     cycle_secs_cnt[m] += 1
                     continue
 
-            cs = _as_ist_wall(doc.get("cycle_start"))
-            ce = _as_ist_wall(doc.get("cycle_stop"))
+            cs = _parse_window_timestamp(doc.get("cycle_start_utc"))
+            ce = _parse_window_timestamp(doc.get("cycle_stop_utc"))
+            if cs is None:
+                cs = _as_ist_wall(doc.get("cycle_start"))
+            if ce is None:
+                ce = _as_ist_wall(doc.get("cycle_stop"))
             if cs and ce and ce > cs:
                 delta = (ce - cs).total_seconds()
                 if 1 <= delta <= 3600:
@@ -1455,6 +1464,8 @@ def _latest_focas_snapshot(
                     "timestamp": 1,
                     "cycle_start": 1,
                     "total_part_count": 1,
+                    "cycle_start_utc": 1,
+                    "cycle_stop_utc": 1,
                     "machine_cycle_time": 1,
                     "overall_run_time": 1,
                     "machine_down_time": 1,
@@ -1766,6 +1777,12 @@ def count_each_cycle_map(
                         "source": "machine_data",
                     }
 
+    print("[OEE SOURCE] live collection counts")
+    for machine in sorted(set(mbd_machines or []) | set(focas_machines or [])):
+        item = result.get(machine, {})
+        source = "Mbd" if machine in (mbd_machines or []) else "machine_data"
+        print(f"  {machine}: collection={source} " f"count={item.get('part_count', 0)}")
+
     return result
 
 
@@ -1873,6 +1890,14 @@ def _oee_rows_from_counts(
             "date": date_value,
         }
         rows.append(row)
+
+    if rows:
+        print("[OEE ROWS] final report rows")
+        for row in rows:
+            print(
+                f"  {row.get('machine')}: source={row.get('source_collection')} "
+                f"count={row.get('actual')} oee={row.get('overall_oee')}"
+            )
     return rows
 
 

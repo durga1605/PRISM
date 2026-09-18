@@ -544,16 +544,13 @@ function initTabulatorTable(reportType) {
   }
   var cols = REPORT_COLUMNS[reportType] || REPORT_COLUMNS.shift;
   var opts = getTabulatorOptions(reportType);
-  opts.tableBuilt = function () {
-    if (oeeTable !== table) return;
-    tableBuilt = true;
-    renderRows(pendingRows);
-  };
   var table = new Tabulator(
     "#OeeShiftTable",
     Object.assign(opts, { columns: cols }),
   );
   oeeTable = table;
+  tableBuilt = true;
+  renderRows(pendingRows);
   if (reportType === "partcount") {
     var root = document.getElementById("OeeShiftTable");
     if (root) root.classList.add("pc-partcount");
