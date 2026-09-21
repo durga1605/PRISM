@@ -10,11 +10,15 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from core.utility.shift_utils import (get_business_day, get_report_day_window,
-                                      get_shift_windows_for_report_date)
+from core.utility.shift_utils import (
+    get_business_day,
+    get_report_day_window,
+    get_shift_windows_for_report_date,
+)
 
 IST = ZoneInfo("Asia/Kolkata")
 WO_COL = "work_order_entry"
+MS_COL = "machine_status"
 MAX_ROWS = 5000
 QUERY_MAX_TIME_MS = 20000
 
@@ -196,6 +200,13 @@ def _as_ist(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=IST)
     return dt.astimezone(IST)
+
+
+def _as_utc(dt: datetime) -> datetime:
+    """Normalize a datetime to timezone-aware UTC."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=IST).astimezone(timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 def mongo_field_bounds(start: datetime, end: datetime, *fields: str) -> dict[str, Any]:
@@ -552,3 +563,172 @@ def dash_or_num(value: Any) -> Any:
     except (TypeError, ValueError):
         return value
     return value
+
+
+def parse_machine(value: str | None) -> str:
+    """Normalize machine filter value from UI.
+
+    Returns '' for All/None/- so no machine filter is applied.
+    """
+    raw = str(value or "").strip()
+    if raw.lower() in ("", "all", "none", "-", "all machines"):
+        return ""
+    return raw
+
+
+# ---------------------------------------------------------------------------
+# machine_status helpers
+# ---------------------------------------------------------------------------
+
+
+def ms_time_match(start: datetime, end: datetime) -> dict[str, Any]:
+    """Match machine_status docs whose created_at falls in [start, end).
+
+    created_at is stored as UTC BSON date. Convert IST input to UTC.
+    """
+    start_utc = _as_utc(start)
+    end_utc = _as_utc(end)
+    return {"created_at": {"$gte": start_utc, "$lt": end_utc}}
+
+
+def ms_machine_match(machine: str | None) -> dict[str, Any]:
+    """Match machine_status docs by machine_id or machine_name."""
+    if not machine:
+        return {}
+    return {
+        "$or": [
+            {"machine_id": machine},
+            {"machine_name": machine},
+        ]
+    }
+
+
+def get_ms_stroke_map(
+    db: Any,
+    start: datetime,
+    end: datetime,
+    machine: str | None = None,
+) -> dict[str, int]:
+    """Return {machine_name: total_stroke_count} from machine_status.
+
+    Time window applied on created_at.
+    """
+    if start is None or end is None:
+        return {}
+
+    tm = ms_time_match(start, end)
+    mc = ms_machine_match(machine)
+    match = {"$and": [tm, mc]} if mc else tm
+
+    cursor = db[MS_COL].aggregate(
+        [
+            {"$match": match},
+            {
+                "$group": {
+                    "_id": "$machine_name",
+                    "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
+                }
+            },
+        ],
+        allowDiskUse=True,
+        maxTimeMS=QUERY_MAX_TIME_MS,
+    )
+    return {
+        str(doc["_id"]): int(num(doc.get("strokes")))
+        for doc in cursor
+        if doc.get("_id") is not None
+    }
+
+
+def get_ms_stroke_hourly(
+    db: Any,
+    start: datetime,
+    end: datetime,
+    machine: str | None = None,
+) -> tuple[list[str], list[int]]:
+    """Return hourly stroke buckets from machine_status.
+
+    Returns (categories, values) where categories are "HH:00" labels
+    and values are stroke counts. Sorted by hour ascending.
+    """
+    if start is None or end is None:
+        return [], []
+
+    tm = ms_time_match(start, end)
+    mc = ms_machine_match(machine)
+    match = {"$and": [tm, mc]} if mc else tm
+
+    cursor = db[MS_COL].aggregate(
+        [
+            {"$match": match},
+            {
+                "$group": {
+                    "_id": {
+                        "$dateToString": {
+                            "format": "%H:00",
+                            "date": "$created_at",
+                            "timezone": "Asia/Kolkata",
+                        }
+                    },
+                    "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
+                }
+            },
+            {"$sort": {"_id": 1}},
+        ],
+        allowDiskUse=True,
+        maxTimeMS=QUERY_MAX_TIME_MS,
+    )
+    categories: list[str] = []
+    values: list[int] = []
+    for doc in cursor:
+        if doc.get("_id"):
+            categories.append(doc["_id"])
+            values.append(int(num(doc.get("strokes"))))
+    return categories, values
+
+
+def get_ms_stroke_daily(
+    db: Any,
+    start: datetime,
+    end: datetime,
+    machine: str | None = None,
+) -> tuple[list[str], list[int]]:
+    """Return daily stroke buckets from machine_status.
+
+    Returns (categories, values) where categories are "DD-MM-YYYY" labels
+    and values are stroke counts. Sorted by date ascending.
+    """
+    if start is None or end is None:
+        return [], []
+
+    tm = ms_time_match(start, end)
+    mc = ms_machine_match(machine)
+    match = {"$and": [tm, mc]} if mc else tm
+
+    cursor = db[MS_COL].aggregate(
+        [
+            {"$match": match},
+            {
+                "$group": {
+                    "_id": {
+                        "$dateToString": {
+                            "format": "%d-%m-%Y",
+                            "date": "$created_at",
+                            "timezone": "Asia/Kolkata",
+                        }
+                    },
+                    "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
+                }
+            },
+            {"$sort": {"_id": 1}},
+        ],
+        allowDiskUse=True,
+        maxTimeMS=QUERY_MAX_TIME_MS,
+    )
+    categories: list[str] = []
+    values: list[int] = []
+    for doc in cursor:
+        if doc.get("_id"):
+            categories.append(doc["_id"])
+            values.append(int(num(doc.get("strokes"))))
+    return categories, values

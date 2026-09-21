@@ -10,6 +10,20 @@ if (typeof window.jQuery === "undefined") {
     return document.getElementById("csrfToken").value;
   }
 
+  function showDownloadLoading() {
+    var el = document.getElementById("downloadLoading");
+    if (el) {
+      el.classList.add("download-loading--active");
+    }
+  }
+
+  function hideDownloadLoading() {
+    var el = document.getElementById("downloadLoading");
+    if (el) {
+      el.classList.remove("download-loading--active");
+    }
+  }
+
   function dedupeSubprocessEntries(subprocessData) {
     const seen = new Set();
     const entries = [];
@@ -77,7 +91,7 @@ if (typeof window.jQuery === "undefined") {
        FILTER BUTTON (POST)
     ======================= */
   $("#prepackingFilterBtn").click(function () {
-    $("#prepackingLoading").show();
+    $("#prepackingLoading").removeClass("prepacking-hide");
     console.log(
       "[prepacking] sending:",
       $("#prepackingFilterForm").serialize(),
@@ -96,7 +110,7 @@ if (typeof window.jQuery === "undefined") {
         );
         let tbody = $("#tableBody");
         tbody.empty();
-        $("#prepackingLoading").hide();
+        $("#prepackingLoading").addClass("prepacking-hide");
 
         let totalRecords = res.documents.length;
         prepackingPartialDocuments = res.documents || [];
@@ -144,7 +158,7 @@ if (typeof window.jQuery === "undefined") {
         $("#totalRecords").text(totalRecords);
       },
       error: function () {
-        $("#prepackingLoading").hide();
+        $("#prepackingLoading").addClass("prepacking-hide");
         alert("Something went wrong while filtering");
       },
     });
@@ -166,8 +180,8 @@ if (typeof window.jQuery === "undefined") {
   });
 
   /* =======================
-       EXCEL EXPORT
-    ======================= */
+        EXCEL EXPORT
+     ======================= */
   $("#generateExcelp").click(function (e) {
     e.preventDefault();
 
@@ -176,12 +190,67 @@ if (typeof window.jQuery === "undefined") {
       return;
     }
 
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.aoa_to_sheet(
-      buildPrepackingExcelData(prepackingPartialDocuments),
-    );
+    showDownloadLoading();
+    setTimeout(function () {
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet(
+        buildPrepackingExcelData(prepackingPartialDocuments),
+      );
 
-    XLSX.utils.book_append_sheet(wb, ws, "PrePacking Report");
-    XLSX.writeFile(wb, "PrePacking_Report.xlsx");
+      XLSX.utils.book_append_sheet(wb, ws, "PrePacking Report");
+      XLSX.writeFile(wb, "PrePacking_Report.xlsx");
+      hideDownloadLoading();
+    }, 0);
   });
+
+  /* =======================
+        PDF EXPORT (server-side ReportLab)
+     ======================= */
+  const PREPACK_REPORT_PDF_URL =
+    window.PREPACK_REPORT_PDF_URL ||
+    document.getElementById("prepackingPdfUrl")?.value ||
+    "/prepackingreport_pdf/";
+
+  function exportPrepackingPdf(e) {
+    e.preventDefault();
+
+    if (!prepackingPartialDocuments.length) {
+      alert("No data to export");
+      return;
+    }
+
+    showDownloadLoading();
+
+    const qs = $("#prepackingFilterForm").serialize();
+    const url = PREPACK_REPORT_PDF_URL + (qs ? "?" + qs : "");
+
+    fetch(url, { method: "GET" })
+      .then(function (res) {
+        if (!res.ok) {
+          throw new Error("PDF export failed (status " + res.status + ")");
+        }
+        return res.blob();
+      })
+      .then(function (blob) {
+        const a = document.createElement("a");
+        const name =
+          "PrePacking_Report_" + new Date().toISOString().slice(0, 10) + ".pdf";
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        a.classList.add("prepacking-hide");
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(a.href);
+      })
+      .catch(function (err) {
+        console.error("[prepacking] PDF export error:", err);
+        alert("PDF export failed. See console for details.");
+      })
+      .finally(function () {
+        hideDownloadLoading();
+      });
+  }
+
+  $("#generatePdfp").click(exportPrepackingPdf);
 }

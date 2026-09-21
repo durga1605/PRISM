@@ -2,7 +2,9 @@
 
 # pylint: disable=too-many-lines
 
+import io
 from datetime import datetime, time
+from pathlib import Path
 
 from bson import ObjectId
 from django.contrib import messages
@@ -13,6 +15,26 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 from openpyxl import Workbook
+
+try:
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import landscape, letter
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.utils import ImageReader
+    from reportlab.platypus import (
+        Paragraph,
+        SimpleDocTemplate,
+        Spacer,
+        Table,
+        TableStyle,
+    )
+except ImportError:
+    colors = None
+    landscape = letter = getSampleStyleSheet = None
+    Paragraph = SimpleDocTemplate = Spacer = Table = TableStyle = None
+    ParagraphStyle = None
+    ImageReader = None
+    Image = None
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
@@ -436,6 +458,286 @@ def prepackingreport_filter(request):
     documents = _dedupe_prepacking_documents(documents)
 
     return JsonResponse({"documents": documents})
+
+
+def prepacking_report_pdf(request):
+    """
+    Generate a landscape PDF of the prepacking report (ReportLab).
+
+    Parent columns (SL NO, DATE & TIME, OPERATOR, MACHINE, PART NAME,
+    PART QR) are row-spanned per record so values are not repeated; only
+    COMPONENT WO / DESCRIPTION keep one row per component record.
+    """
+    if colors is None:
+        return JsonResponse({"error": "PDF library not installed"}, status=500)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return HttpResponse("Session expired", status=401)
+
+    db = get_db_connection_machine(plant_code)
+    collection = db["pre_packing"]
+
+    operator_id = request.GET.get("operator_id", "").strip()
+    machine_id = request.GET.get("machine_id", "").strip()
+    part_qr = request.GET.get("part_qr", "").strip()
+    process_name = request.GET.get("process_name", "").strip()
+    startdate = request.GET.get("startdate", "").strip()
+    starttime = request.GET.get("starttime", "").strip()
+    enddate = request.GET.get("enddate", "").strip()
+    endtime = request.GET.get("endtime", "").strip()
+
+    query = {}
+    if operator_id:
+        query["operator_id"] = operator_id
+    if machine_id:
+        query["machine_id"] = machine_id
+    if part_qr:
+        query["qr_code"] = part_qr
+    if process_name:
+        query["process_name"] = process_name
+
+    date_filter = {}
+    start_dt = None
+    end_dt = None
+    try:
+        if startdate:
+            sd = datetime.strptime(startdate, "%Y-%m-%d").date()
+            st = (
+                datetime.strptime(starttime, "%H:%M").time()
+                if starttime
+                else time(0, 0, 0)
+            )
+            start_dt = datetime.combine(sd, st)
+        if enddate:
+            ed = datetime.strptime(enddate, "%Y-%m-%d").date()
+            et = (
+                datetime.strptime(endtime, "%H:%M").time()
+                if endtime
+                else time(23, 59, 59)
+            )
+            end_dt = datetime.combine(ed, et)
+    except ValueError:
+        log_traceability(
+            request=None,
+            level=2,
+            message="Invalid date/time format in PDF filter",
+        )
+
+    if start_dt and end_dt:
+        date_filter["$gte"] = start_dt
+        date_filter["$lte"] = end_dt
+    elif start_dt:
+        date_filter["$gte"] = start_dt
+    elif end_dt:
+        date_filter["$lte"] = end_dt
+
+    # Default -> today (matches the UI behaviour)
+    if not date_filter and not any([operator_id, machine_id, part_qr, process_name]):
+        today = datetime.now().date()
+        date_filter = {
+            "$gte": datetime.combine(today, time(0, 0, 0)),
+            "$lte": datetime.combine(today, time(23, 59, 59)),
+        }
+
+    if date_filter:
+        query["submitted_at"] = date_filter
+
+    documents = list(collection.find(query, {"_id": 0}).sort("submitted_at", -1))
+    documents = _dedupe_prepacking_documents(documents)
+
+    for doc in documents:
+        if isinstance(doc.get("submitted_at"), datetime):
+            doc["submitted_at"] = doc["submitted_at"].strftime("%d-%m-%d %H:%M")
+
+    # --- Logo setup: load original dimensions via ImageReader for aspect-ratio ---
+    lgb_path = (
+        Path(__file__).resolve().parent.parent
+        / "static"
+        / "assets"
+        / "images"
+        / "LGB_Logo.png"
+    )
+    rolon_path = (
+        Path(__file__).resolve().parent.parent
+        / "static"
+        / "assets"
+        / "images"
+        / "Rolon Logo.png"
+    )
+
+    logo_height = 20  # fixed height; width derived from aspect ratio
+
+    lgb_img = None
+    rolon_img = None
+    if ImageReader is not None:
+        if lgb_path.exists():
+            lgb_img = ImageReader(str(lgb_path))
+        if rolon_path.exists():
+            rolon_img = ImageReader(str(rolon_path))
+
+    # --- styles ---
+    styles = getSampleStyleSheet()
+    cell_style = ParagraphStyle(
+        "PrepakingCell",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=8,
+        leading=10,
+    )
+    cell_style_bold = ParagraphStyle(
+        "PrepakingCellBold",
+        parent=cell_style,
+        fontName="Helvetica-Bold",
+    )
+
+    # --- header (logos + title) drawn on EVERY page via canvas callback ---
+    page_w = landscape(letter)[0]
+    page_h = landscape(letter)[1]
+    left_margin = 24
+    right_margin = 24
+
+    def draw_header(canvas_obj, doc_obj):
+        canvas_obj.saveState()
+        canvas_obj.setFont("Helvetica-Bold", 14)
+        canvas_obj.drawCentredString(page_w / 2.0, page_h - 26, "PRE PACKING REPORT")
+        y_logo = page_h - 36
+        if lgb_img is not None:
+            iw, ih = lgb_img.getSize()
+            w = iw * logo_height / ih
+            canvas_obj.drawImage(
+                lgb_img,
+                left_margin,
+                y_logo,
+                width=w,
+                height=logo_height,
+                preserveAspectRatio=True,
+            )
+        if rolon_img is not None:
+            iw, ih = rolon_img.getSize()
+            w = iw * logo_height / ih
+            canvas_obj.drawImage(
+                rolon_img,
+                page_w - right_margin - w,
+                y_logo,
+                width=w,
+                height=logo_height,
+                preserveAspectRatio=True,
+            )
+        canvas_obj.restoreState()
+
+    # --- build table data ---
+    headers = [
+        "SL NO",
+        "DATE & TIME",
+        "OPERATOR",
+        "MACHINE",
+        "PART NAME",
+        "PART QR",
+        "COMPONENT WO",
+        "DESCRIPTION",
+    ]
+
+    table_data = [[Paragraph(h, cell_style_bold) for h in headers]]
+    table_style = [
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#27376f")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#F4F8FC")),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (0, 0), (-1, 0), "CENTER"),
+        ("ALIGN", (0, 0), (5, -1), "CENTER"),
+        ("ALIGN", (6, 1), (-1, -1), "LEFT"),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        (
+            "ROWBACKGROUNDS",
+            (0, 1),
+            (-1, -1),
+            [colors.white, colors.HexColor("#F4F8FC")],
+        ),
+    ]
+
+    parent_cols = range(0, 6)
+    row_idx = 1  # row 0 is the header
+    sl_no = 1
+
+    for rec in documents:
+        child_rows = list(
+            _dedupe_subprocess_data(rec.get("subprocess_data") or {}).items()
+        )
+        if not child_rows:
+            child_rows = [("", "")]
+        child_count = len(child_rows)
+
+        for ci, (desc, wo) in enumerate(child_rows):
+            is_first = ci == 0
+            table_data.append(
+                [
+                    Paragraph(str(sl_no) if is_first else "", cell_style),
+                    Paragraph(
+                        rec.get("submitted_at", "") if is_first else "",
+                        cell_style,
+                    ),
+                    Paragraph(
+                        rec.get("operator_id", "") if is_first else "",
+                        cell_style,
+                    ),
+                    Paragraph(
+                        rec.get("machine_id", "") if is_first else "",
+                        cell_style,
+                    ),
+                    Paragraph(
+                        rec.get("process_name", "") if is_first else "",
+                        cell_style,
+                    ),
+                    Paragraph(
+                        rec.get("qr_code", "") if is_first else "",
+                        cell_style,
+                    ),
+                    Paragraph(wo or "", cell_style),
+                    Paragraph(desc or "", cell_style),
+                ]
+            )
+
+        # Row-span the parent columns across every child row of this group.
+        for col in parent_cols:
+            table_style.append(
+                ("SPAN", (col, row_idx), (col, row_idx + child_count - 1))
+            )
+        row_idx += child_count
+        sl_no += 1
+
+    table = Table(
+        table_data,
+        repeatRows=1,
+        colWidths=[36, 72, 60, 60, 84, 130, 100, 202],
+        hAlign="LEFT",
+    )
+    table.setStyle(TableStyle(table_style))
+
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=landscape(letter),
+        title="Prepacking Report",
+        leftMargin=left_margin,
+        rightMargin=right_margin,
+        topMargin=48,
+        bottomMargin=24,
+    )
+    story = [table]
+    doc.build(story, onFirstPage=draw_header, onLaterPages=draw_header)
+
+    buffer.seek(0)
+    response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+    response["Content-Disposition"] = (
+        "attachment; filename=PrePacking_Report_"
+        + datetime.now().strftime("%Y%m%d_%H%M%S")
+        + ".pdf"
+    )
+    return response
 
 
 def packing_report_page(request):

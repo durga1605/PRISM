@@ -18,6 +18,7 @@
                     <th>Installation Date</th>
                     <th>Last Maintenance Date</th>
                     <th>Category</th>
+                    <th>Enabled</th>
                     <th>Action</th>
                 </tr>
             </thead>
@@ -32,8 +33,11 @@
                     <td>{{ machine.installation_date|date:"Y-m-d" }}</td>
                     <td>{{ machine.last_maintenance_date|date:"Y-m-d" }}</td>
                     <td class="category-cell">{{ machine.category|default:"-" }}</td>
+                    <td class="enable-cell text-center">
+                        <input type="checkbox" class="enable-toggle" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" '{% if machine.enabled != False %}' checked{% endif %}>
+                    </td>
                     <td>
-                        <button type="button" class="btn btn-sm btn-primary btn-edit-category" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" data-category="{{ machine.category|default:'' }}" data-bs-toggle="modal" data-bs-target="#categoryModal">
+                        <button type="button" class="btn btn-sm btn-primary btn-edit-category" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" data-category="{{ machine.category|default:'' }}" data-enabled="{{ machine.enabled|default:True|yesno:'true,false' }}" data-bs-toggle="modal" data-bs-target="#categoryModal">
                             Edit
                         </button>
                     </td>
@@ -49,7 +53,7 @@
     <div class="modal-dialog modal-sm">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="categoryModalLabel">Edit Category</h5>
+                <h5 class="modal-title" id="categoryModalLabel">Edit Machine</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
@@ -61,6 +65,10 @@
                     <option value="mbd">mbd</option>
                     <option value="fanuc_focas">fanuc_focas</option>
                 </select>
+                <div class="form-check mt-2">
+                    <input type="checkbox" id="enableCheckbox" class="form-check-input">
+                    <label for="enableCheckbox" class="form-check-label">Enable</label>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -76,7 +84,9 @@
 <script>
     window.machineCategoryUrl = "{% url 'edit_machine_category' %}";
     window.machineCategoryCsrf = "{{ csrf_token }}";
+    window.machineStatusUrl = "{% url 'machine_status' %}";
+    window.machineStatusCsrf = "{{ csrf_token }}";
 </script>
 <script src="{% static 'internal/js/Machine/machinelist.js' %}?v=2"></script>
-<script src="{% static 'internal/js/Machine/machinelist_edit.js' %}?v=2"></script>
+<script src="{% static 'internal/js/Machine/machinelist_edit.js' %}?v=3"></script>
 {% endblock page_scripts %}

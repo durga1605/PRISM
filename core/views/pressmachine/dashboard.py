@@ -18,7 +18,10 @@ from core.utility.log import log_traceability
 from core.views.mainviews import mongo_login_required
 from core.views.pressmachine.wo_utils import (
     calendar_today,
+    get_ms_stroke_hourly,
+    get_ms_stroke_map,
     get_shift_options,
+    parse_machine,
     production_day,
 )
 from core.views.pressmachine.wo_utils import shift_window as _shared_shift_window
@@ -128,7 +131,7 @@ def _get_filters(request) -> dict[str, Any]:
     plant_code = (request.session.get("plant_code") or "").strip()
     selected = _parse_date(request.GET.get("date")) or calendar_today()
     shift = (request.GET.get("shift") or "ALL").strip()
-    machine = (request.GET.get("machine") or "").strip()
+    machine = parse_machine(request.GET.get("machine"))
     process = (request.GET.get("process") or "").strip()
     work_order = (request.GET.get("work_order") or "").strip()
     search = (request.GET.get("search") or "").strip()
@@ -290,6 +293,7 @@ def _pipeline_machine_summary(f: dict[str, Any]) -> list[dict]:
             "$group": {
                 "_id": "$machine_id",
                 "process": {"$first": "$process_name"},
+                "machine_name": {"$first": "$machine_name"},
                 "operator": {"$first": "$operator_id"},
                 "work_order": {"$first": "$work_order"},
                 "work_type": {"$first": "$work_type"},
@@ -321,7 +325,7 @@ def _pipeline_production_trend(f: dict[str, Any]) -> list[dict]:
                         "date": {"$ifNull": ["$timestamp", "$work_start_time"]},
                     }
                 },
-                "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
+                "production": {"$sum": {"$ifNull": ["$work_order_count", 0]}},
             }
         },
         {"$sort": {"_id": 1}},
@@ -422,6 +426,13 @@ def _build_dashboard_payload(db, f: dict[str, Any], plant_code: str) -> dict[str
     )
     dt_rows = list(db[DT_COL].aggregate(_pipeline_unplanned(f), allowDiskUse=True))
 
+    # Stroke counts from machine_status collection (per unique machine)
+    ms_stroke_map = get_ms_stroke_map(db, f["start"], f["end"], f["machine"])
+    # Stroke trend (hourly) from machine_status
+    stroke_trend_cats, stroke_trend_vals = get_ms_stroke_hourly(
+        db, f["start"], f["end"], f["machine"]
+    )
+
     # Unplanned by machine — lookup aliases (machine_id + process_name)
     unplanned_lookup: dict[str, float] = {}
     unplanned_by_label: dict[str, float] = {}
@@ -501,6 +512,8 @@ def _build_dashboard_payload(db, f: dict[str, Any], plant_code: str) -> dict[str
         if not mid:
             continue
         process = str(row.get("process") or "").strip()
+        machine_name = str(row.get("machine_name") or "").strip()
+        strokes = ms_stroke_map.get(machine_name, int(row.get("stroke_count") or 0))
         unp = round(
             unplanned_lookup.get(mid, 0)
             or (unplanned_lookup.get(process, 0) if process else 0),
@@ -524,7 +537,6 @@ def _build_dashboard_payload(db, f: dict[str, Any], plant_code: str) -> dict[str
 
         run_m = _to_seconds(row.get("running_duration"))
         idle_m = _to_seconds(row.get("idle_duration"))
-        strokes = int(row.get("stroke_count") or 0)
         rejects = int(row.get("rejected_count") or 0)
         denom = run_m + idle_m + down_m
         eff = round((run_m / denom) * 100, 1) if denom > 0 else 0.0
@@ -537,6 +549,7 @@ def _build_dashboard_payload(db, f: dict[str, Any], plant_code: str) -> dict[str
 
         item = {
             "machine_id": mid,
+            "machine_name": machine_name or mid,
             "process": row.get("process") or "—",
             "operator": row.get("operator") or "—",
             "work_order": row.get("work_order") or "—",
@@ -565,6 +578,43 @@ def _build_dashboard_payload(db, f: dict[str, Any], plant_code: str) -> dict[str
         )
 
     ranking.sort(key=lambda x: (-x["efficiency"], -x["stroke_count"]))
+
+    # Add machines that have machine_status strokes but no WO_COL data
+    seen_names = {item.get("machine_name") for item in summary}
+    for mname, strokes in ms_stroke_map.items():
+        if mname in seen_names:
+            continue
+        seen_names.add(mname)
+        item = {
+            "machine_id": mname,
+            "machine_name": mname,
+            "process": "—",
+            "operator": "—",
+            "work_order": "—",
+            "status": "Idle",
+            "stroke_count": strokes,
+            "running_time": "0m",
+            "idle_time": "0m",
+            "downtime": "0m",
+            "unplanned_downtime": "0m",
+            "unplanned_minutes": 0,
+            "rejected_count": 0,
+            "running_minutes": 0.0,
+            "idle_minutes": 0.0,
+            "downtime_minutes": 0.0,
+            "efficiency": 0.0,
+        }
+        summary.append(item)
+        ranking.append(
+            {
+                "machine_id": mname,
+                "stroke_count": strokes,
+                "running_time": "0m",
+                "downtime": "0m",
+                "efficiency": 0.0,
+            }
+        )
+        total_strokes += strokes
 
     active = len(summary)
     total_unplanned = round(total_unplanned, 1)
@@ -628,7 +678,9 @@ def _build_dashboard_payload(db, f: dict[str, Any], plant_code: str) -> dict[str
         ],
         "production_trend": {
             "categories": [t["_id"] or "" for t in trend_rows],
-            "data": [int(t.get("strokes") or 0) for t in trend_rows],
+            "data": [int(t.get("production") or 0) for t in trend_rows],
+            "strokes": stroke_trend_vals,
+            "stroke_categories": stroke_trend_cats,
         },
         "time_distribution": [
             {"name": "Running", "y": round(total_run, 1), "color": "#22c55e"},
@@ -676,23 +728,34 @@ def _build_detail_payload(
     )
     info = latest[0] if latest else {}
 
-    # Stroke trend for machine (hourly)
-    stroke_pipe = [
-        {"$match": _wo_match(f)},
-        {
-            "$group": {
-                "_id": {
-                    "$dateToString": {
-                        "format": "%H:00",
-                        "date": {"$ifNull": ["$timestamp", "$work_start_time"]},
-                    }
-                },
-                "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
-            }
-        },
-        {"$sort": {"_id": 1}},
+    # Stroke trend for machine (hourly) — from machine_status
+    stroke_trend_cats, stroke_trend_vals = get_ms_stroke_hourly(
+        db, f["start"], f["end"], machine_id
+    )
+    if not stroke_trend_cats:
+        stroke_pipe = [
+            {"$match": _wo_match(f)},
+            {
+                "$group": {
+                    "_id": {
+                        "$dateToString": {
+                            "format": "%H:00",
+                            "date": {"$ifNull": ["$timestamp", "$work_start_time"]},
+                        }
+                    },
+                    "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
+                }
+            },
+            {"$sort": {"_id": 1}},
+        ]
+        stroke_rows = list(
+            db[WO_COL].aggregate(stroke_pipe, allowDiskUse=True)
+        )
+        stroke_trend_cats = [r["_id"] for r in stroke_rows]
+        stroke_trend_vals = [int(r.get("strokes") or 0) for r in stroke_rows]
+    stroke_rows = [
+        {"_id": c, "strokes": v} for c, v in zip(stroke_trend_cats, stroke_trend_vals)
     ]
-    stroke_rows = list(db[WO_COL].aggregate(stroke_pipe, allowDiskUse=True))
 
     # Unplanned history for machine (last 14 days)
     d0 = (_parse_date(f["date"]) or production_day(plant_code=plant_code)) - timedelta(

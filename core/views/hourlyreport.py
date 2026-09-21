@@ -1,6 +1,7 @@
 """Hourly machine part count report — category-routed, no external API."""
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -153,7 +154,6 @@ def _hour_spine(start_utc, end_utc, ist):
         hours.append(cur.strftime("%Y-%m-%d %H:00"))
         cur += timedelta(hours=1)
     return hours
-
 
 
 def _get_machine_categories(db, machines):
@@ -528,9 +528,111 @@ def _get_machines(db):
         return []
 
 
-def _resolve_machines(db, machine_param):
-    """Return machine list — one machine if filtered, else all."""
-    all_machines = _get_machines(db)
+def _extract_project_name(cell_id):
+    """Derive project label from cell_id.
+
+    e.g. BMWCELL-1 -> BMW, BOSCH -> BOSCH.
+    Mirrors the same derivation used by core.views.machinedashboard.
+    """
+    if not cell_id:
+        return ""
+    cell = str(cell_id).strip().upper()
+    head = cell.split("-", 1)[0]
+    head = re.sub(r"CELL.*$", "", head)
+    head = re.sub(r"\d+$", "", head)
+    return head or cell
+
+
+def _cells_for_project(db, project_filter):
+    """Return cell_ids whose derived project name matches project_filter."""
+    if not project_filter:
+        return []
+    target = project_filter.strip().upper()
+    matched = []
+    try:
+        for cell in db["PMS_machine_info"].distinct("cell_id"):
+            if not cell:
+                continue
+            if _extract_project_name(cell).upper() == target:
+                matched.append(cell)
+    except Exception:
+        logger.debug("project cell resolution failed", exc_info=True)
+    return matched
+
+
+def _machines_by_cell_ids(db, cell_ids):
+    """Return machine names whose cell_id is in cell_ids."""
+    if not cell_ids:
+        return []
+    try:
+        names = [
+            m
+            for m in db["PMS_machine_info"].distinct(
+                "machine_name", {"cell_id": {"$in": cell_ids}}
+            )
+            if m and str(m).strip()
+        ]
+        return sorted(names)
+    except Exception:
+        logger.exception("Failed to load scoped machine list")
+        return []
+
+
+def _machines_by_cell_name_match(db, cell_name):
+    """Return machine names whose stored cell_name matches the customer/line name."""
+    if not cell_name:
+        return []
+    try:
+        names = [
+            m
+            for m in db["PMS_machine_info"].distinct(
+                "machine_name", {"cell_name": cell_name}
+            )
+            if m and str(m).strip()
+        ]
+        return sorted(names)
+    except Exception:
+        logger.debug("cell_name match query failed", exc_info=True)
+        return []
+
+
+def _session_scope(request):
+    """Customer/project line selected in session.
+
+    Prefers `selected_project` (set by machine dashboard), falls back to
+    `selected_customer_name` (set by core/views/project.py).
+    """
+    if request is None:
+        return ""
+    return (request.session.get("selected_project") or "").strip() or (
+        request.session.get("selected_customer_name") or ""
+    ).strip()
+
+
+def _scoped_machines(db, request=None):
+    """Machines scoped to the session-selected customer/project line.
+
+    Falls back to all machines when no scope is active or no match found.
+    """
+    scope = _session_scope(request)
+    if not scope:
+        return _get_machines(db)
+
+    cells = _cells_for_project(db, scope)
+    if cells:
+        return _machines_by_cell_ids(db, cells)
+
+    # Fallback: customer name may be stored directly as cell_name on the machine.
+    by_name = _machines_by_cell_name_match(db, scope)
+    if by_name:
+        return by_name
+
+    return _get_machines(db)
+
+
+def _resolve_machines(db, machine_param, request=None):
+    """Return machine list — one machine if filtered, else all session-scoped."""
+    all_machines = _scoped_machines(db, request)
     selected = (machine_param or "").strip()
     if not selected or selected.upper() in ("ALL", "*"):
         return all_machines
@@ -551,7 +653,7 @@ def hourly_report_page(request):
         return redirect("signin")
 
     db = get_db_connection_machine(plant_code)
-    machines = _get_machines(db)
+    machines = _scoped_machines(db, request)
     # Default: All machines
     default_machine = ""
 
@@ -629,7 +731,7 @@ def hourly_report_api(request):
 
     try:
         db = get_db_connection_machine(plant_code)
-        machines = _resolve_machines(db, machine_param)
+        machines = _resolve_machines(db, machine_param, request)
 
         if not machines:
             return JsonResponse({"rows": [], "columns": [], "machines": []})

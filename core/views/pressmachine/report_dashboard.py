@@ -13,9 +13,11 @@ from django.views.decorators.http import require_GET
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
 from core.views.pressmachine.wo_utils import (
+    IST,
     WO_COL,
     calendar_today,
     date_range_bounds,
+    get_ms_stroke_daily,
     get_shift_options,
     mongo_field_bounds,
     num,
@@ -150,7 +152,7 @@ def _wo_time_match(start, end) -> dict:
 
 
 def _wo_daily_totals(db, start, end, plant_code: str, machine: str = "") -> list[dict]:
-    """Aggregate production/strokes by business day (single DB pass)."""
+    """Aggregate production/downtime by business day (single DB pass)."""
     start_mins = _shift1_start_minutes(plant_code)
     return _agg(
         db[WO_COL],
@@ -183,6 +185,24 @@ def _wo_daily_totals(db, start, end, plant_code: str, machine: str = "") -> list
             {"$sort": {"_id": 1}},
         ],
     )
+
+
+def _ms_daily_stroke_totals(
+    db, from_s: str, to_s: str, machine: str = ""
+) -> dict[str, int]:
+    """Daily stroke totals from machine_status (IST date of created_at)."""
+    from_dt = (
+        datetime.strptime(from_s, "%Y-%m-%d").replace(tzinfo=IST)
+        if isinstance(from_s, str)
+        else from_s
+    )
+    to_dt = (
+        (datetime.strptime(to_s, "%Y-%m-%d") + timedelta(days=1)).replace(tzinfo=IST)
+        if isinstance(to_s, str)
+        else to_s
+    )
+    cat, vals = get_ms_stroke_daily(db, from_dt, to_dt, machine or None)
+    return {d: v for d, v in zip(cat, vals)}
 
 
 def _wo_emp_downtime(db, start, end, machine: str = "") -> list[dict]:
@@ -366,6 +386,7 @@ def _build_payload(
 
     wo_daily = _wo_daily_totals(db, start, end, plant_code, machine)
     dt_data = _dt_facets(db, from_s, to_s, machine)
+    ms_strokes = _ms_daily_stroke_totals(db, from_s, to_s, machine)
 
     prod_by_day: dict[str, float] = defaultdict(float)
     stroke_by_day: dict[str, float] = defaultdict(float)
@@ -378,6 +399,11 @@ def _build_payload(
         prod_by_day[day] += num(row.get("production"))
         stroke_by_day[day] += num(row.get("strokes"))
         down_by_day[day] += num(row.get("downtime_secs")) / 60.0
+
+    if ms_strokes:
+        stroke_by_day.clear()
+        for day, strokes in ms_strokes.items():
+            stroke_by_day[day] += strokes
 
     emp_by_op: dict[str, float] = defaultdict(float)
     reason_by_day: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))

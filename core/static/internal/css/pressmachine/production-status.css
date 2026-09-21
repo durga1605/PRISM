@@ -1,0 +1,451 @@
+﻿/* Production Status Dashboard — page-scoped under .production-status-dashboard.
+   Reuses existing --pm-* tokens from pressmachine/dashboard.css. No global overrides. */
+
+/* Container width — centered, consistent margins */
+.production-status-dashboard {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+/* Header / title */
+.production-status-dashboard .psd-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--pm-text);
+  margin: 0;
+}
+
+.production-status-dashboard .psd-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.72rem;
+  color: var(--pm-muted);
+}
+
+/* Controls row — right side of .pm-header grid */
+.production-status-dashboard .psd-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.production-status-dashboard .psd-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.production-status-dashboard .psd-filter-label {
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pm-muted);
+  font-weight: 600;
+}
+
+.production-status-dashboard .psd-filter .form-select,
+.production-status-dashboard .psd-filter .form-control {
+  font-size: 0.78rem;
+  min-width: 140px;
+  border-color: var(--pm-border);
+  height: 32px;
+}
+
+.production-status-dashboard .psd-btn {
+  font-weight: 600;
+  white-space: nowrap;
+  height: 32px;
+  padding: 0 12px;
+  align-self: flex-end;
+}
+
+.production-status-dashboard .psd-hamburger {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--pm-border);
+  background: var(--pm-surface);
+  border-radius: 8px;
+  color: var(--pm-text);
+  font-size: 1rem;
+  cursor: pointer;
+  align-self: flex-end;
+}
+
+.production-status-dashboard .psd-hamburger:hover {
+  background: var(--pm-accent-soft);
+}
+
+.production-status-dashboard .psd-export-menu {
+  position: relative;
+}
+
+.production-status-dashboard .psd-export-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 1000;
+  min-width: 190px;
+  background: var(--pm-surface);
+  border: 1px solid var(--pm-border);
+  border-radius: 8px;
+  box-shadow: var(--pm-shadow);
+  padding: 6px;
+  display: none;
+}
+
+.production-status-dashboard .psd-export-dropdown.show {
+  display: block;
+}
+
+.production-status-dashboard .psd-export-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  color: var(--pm-text);
+  cursor: pointer;
+}
+
+.production-status-dashboard .psd-export-item:hover {
+  background: var(--pm-accent-soft);
+}
+
+.production-status-dashboard .psd-export-item i {
+  color: var(--pm-accent);
+}
+
+/* Chart card */
+.production-status-dashboard .psd-chart-card {
+  background: var(--pm-surface);
+  border: 1px solid var(--pm-border);
+  border-radius: var(--pm-radius);
+  box-shadow: var(--pm-shadow);
+  padding: 14px 16px 10px;
+}
+
+.production-status-dashboard .psd-chart-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--pm-text);
+  margin: 0 0 4px;
+}
+
+.production-status-dashboard .psd-chart-sub {
+  font-size: 0.7rem;
+  color: var(--pm-muted);
+  margin: 0 0 10px;
+}
+
+.production-status-dashboard .psd-chart-wrap {
+  position: relative;
+  width: 100%;
+  height: 400px;
+}
+
+.production-status-dashboard #psd-chart {
+  height: 100%;
+}
+
+.production-status-dashboard .psd-chart-wrap svg {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Summary — centered below chart */
+.production-status-dashboard .psd-summary {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.production-status-dashboard .psd-kpi {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--pm-border);
+  border-radius: 10px;
+  background: var(--pm-surface);
+  flex: 0 1 280px;
+}
+
+.production-status-dashboard .psd-kpi-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 1.1rem;
+}
+
+.production-status-dashboard .psd-kpi-icon.planned {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.production-status-dashboard .psd-kpi-icon.actual {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.production-status-dashboard .psd-kpi-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.production-status-dashboard .psd-kpi-label {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pm-muted);
+  font-weight: 600;
+}
+
+.production-status-dashboard .psd-kpi-value {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--pm-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pagination — bottom-right */
+.production-status-dashboard .psd-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.production-status-dashboard .psd-page-btn {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid var(--pm-border);
+  background: var(--pm-surface);
+  color: var(--pm-text);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.production-status-dashboard .psd-page-btn:hover {
+  background: var(--pm-accent-soft);
+}
+
+.production-status-dashboard .psd-page-btn.active {
+  background: var(--pm-accent);
+  border-color: var(--pm-accent);
+  color: #fff;
+}
+
+/* States */
+.production-status-dashboard .psd-empty {
+  text-align: center;
+  color: var(--pm-muted);
+  padding: 40px 12px;
+  font-size: 0.85rem;
+}
+
+.production-status-dashboard .psd-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  font-size: 0.82rem;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.production-status-dashboard .psd-loading {
+  text-align: center;
+  color: var(--pm-muted);
+  padding: 40px 12px;
+  font-size: 0.85rem;
+}
+
+.production-status-dashboard .psd-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 4px;
+}
+
+.production-status-dashboard .psd-live-dot.live {
+  background: #10b981;
+}
+
+.production-status-dashboard .psd-live-dot.updating {
+  background: #f59e0b;
+}
+
+.production-status-dashboard .psd-live-dot.off {
+  background: #ef4444;
+}
+
+.production-status-dashboard .psd-status {
+  font-size: 0.7rem;
+  color: var(--pm-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Machine table */
+.production-status-dashboard .psd-machine-card {
+  background: var(--pm-surface);
+  border: 1px solid var(--pm-border);
+  border-radius: var(--pm-radius);
+  box-shadow: var(--pm-shadow);
+  padding: 14px 16px 10px;
+  margin-top: 12px;
+}
+
+.production-status-dashboard .psd-table-wrap {
+  overflow-x: auto;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.production-status-dashboard .psd-machine-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.production-status-dashboard .psd-machine-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.production-status-dashboard .psd-machine-table th {
+  background: var(--pm-surface);
+  color: var(--pm-muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.68rem;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--pm-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.production-status-dashboard .psd-machine-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--pm-border);
+  color: var(--pm-text);
+  vertical-align: middle;
+}
+
+.production-status-dashboard .psd-machine-table tbody tr:hover {
+  background: var(--pm-accent-soft);
+}
+
+.production-status-dashboard .psd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.production-status-dashboard .psd-badge::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.production-status-dashboard .psd-status-running {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.production-status-dashboard .psd-status-running::before {
+  background: #22c55e;
+}
+
+.production-status-dashboard .psd-status-idle {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.production-status-dashboard .psd-status-idle::before {
+  background: #3b82f6;
+}
+
+.production-status-dashboard .psd-status-interlock {
+  background: #fef9c3;
+  color: #713f12;
+}
+
+.production-status-dashboard .psd-status-interlock::before {
+  background: #eab308;
+}
+
+.production-status-dashboard .psd-status-offline {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.production-status-dashboard .psd-status-offline::before {
+  background: #94a3b8;
+}
+
+.production-status-dashboard .psd-status-setup {
+  background: #fef9c3;
+  color: #713f12;
+}
+
+.production-status-dashboard .psd-status-setup::before {
+  background: #eab308;
+}
+
+.production-status-dashboard .psd-status-down {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.production-status-dashboard .psd-status-down::before {
+  background: #ef4444;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .production-status-dashboard .psd-summary {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .production-status-dashboard .psd-filter .form-select,
+  .production-status-dashboard .psd-filter .form-control {
+    min-width: 120px;
+  }
+}

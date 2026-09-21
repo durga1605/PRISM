@@ -306,7 +306,7 @@
       color: "#0ea5e9",
       xTitle: "Machines",
       yTitle: "STROKE COUNT",
-      emptyMsg: "No stroke_count in work_order_entry",
+      emptyMsg: "No stroke data in machine_status",
       minPointLength: 0,
     });
   }

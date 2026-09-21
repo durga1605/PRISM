@@ -369,7 +369,6 @@ main.main-content:has(.dashboard-container) {
     border: 1px solid rgba(255, 255, 255, 0.12);
     padding: 4px 8px;
     white-space: nowrap;
-    color: var(--srlt-color, #cbd5e1);
 }
 
 .srlt-swatch {
@@ -378,7 +377,6 @@ main.main-content:has(.dashboard-container) {
     height: 0;
     border-top-width: 2px;
     border-top-style: solid;
-    border-top-color: var(--srlt-color, #94a3b8);
     margin-right: 5px;
     vertical-align: middle;
 }
@@ -392,18 +390,9 @@ main.main-content:has(.dashboard-container) {
     font-size: 0.76rem;
 }
 
-.chart-empty {
-    padding: 3rem;
-    text-align: center;
-}
-
-.srlt-btn-icon {
-    margin-right: 4px;
-    vertical-align: -1px;
-}
-
 /* Print: hide everything except printable area */
-@media print {    body>*:not(#single-report-printable) {
+@media print {
+    body>*:not(#single-report-printable) {
         display: none !important;
     }
 

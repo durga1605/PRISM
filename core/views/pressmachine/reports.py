@@ -1220,7 +1220,7 @@ def _hour_bucket_label(hour: int) -> str:
     return f"{hour}-{nxt}"
 
 
-def _build_production_chart(col, f: dict) -> dict[str, Any]:
+def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
     """Chart payload for the six Production Report sub-tabs."""
     report = f["report"]
     match = wu.build_wo_match(f)
@@ -1379,11 +1379,22 @@ def _build_production_chart(col, f: dict) -> dict[str, Any]:
             window_end += timedelta(days=1)
 
         minute_totals: dict[str, int] = defaultdict(int)
-        for row in col.find(
-            match,
-            {"timestamp": 1, "work_start_time": 1, "stroke_count": 1},
-        ).max_time_ms(wu.QUERY_MAX_TIME_MS):
-            ts = row.get("timestamp") or row.get("work_start_time")
+        ms_match: dict[str, Any] = {}
+        tm = wu.ms_time_match(window_start, window_end)
+        mc = wu.ms_machine_match(f.get("machine", ""))
+        if tc := mc:
+            ms_match["$and"] = [tm, tc]
+        else:
+            ms_match.update(tm)
+        for doc in (
+            db[wu.MS_COL]
+            .find(
+                ms_match,
+                {"start_time": 1, "end_time": 1, "stroke_count": 1},
+            )
+            .max_time_ms(wu.QUERY_MAX_TIME_MS)
+        ):
+            ts = doc.get("start_time") or doc.get("end_time")
             if not isinstance(ts, datetime):
                 continue
             if ts.tzinfo is None:
@@ -1393,7 +1404,24 @@ def _build_production_chart(col, f: dict) -> dict[str, Any]:
             if ts < window_start or ts > window_end:
                 continue
             label = ts.strftime("%H:%M")
-            minute_totals[label] += int(wu.num(row.get("stroke_count")))
+            minute_totals[label] += int(wu.num(doc.get("stroke_count")))
+
+        if not minute_totals:
+            for row in col.find(
+                match,
+                {"timestamp": 1, "work_start_time": 1, "stroke_count": 1},
+            ).max_time_ms(wu.QUERY_MAX_TIME_MS):
+                ts = row.get("timestamp") or row.get("work_start_time")
+                if not isinstance(ts, datetime):
+                    continue
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=wu.IST)
+                else:
+                    ts = ts.astimezone(wu.IST)
+                if ts < window_start or ts > window_end:
+                    continue
+                label = ts.strftime("%H:%M")
+                minute_totals[label] += int(wu.num(row.get("stroke_count")))
 
         cursor = window_start
         while cursor <= window_end:
@@ -1417,22 +1445,31 @@ def _build_production_chart(col, f: dict) -> dict[str, Any]:
             hours.append(cursor.hour)
             cursor += timedelta(hours=1)
         totals = {h: 0 for h in hours}
-        for row in col.find(
-            match,
-            {"timestamp": 1, "work_start_time": 1, "stroke_count": 1},
-        ).max_time_ms(wu.QUERY_MAX_TIME_MS):
-            ts = row.get("timestamp") or row.get("work_start_time")
-            if not isinstance(ts, datetime):
-                continue
-            if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=wu.IST)
-            else:
-                ts = ts.astimezone(wu.IST)
-            if ts < start_ist or ts >= end_ist:
-                continue
-            totals[ts.hour] = totals.get(ts.hour, 0) + int(
-                wu.num(row.get("stroke_count"))
-            )
+        ms_cats, ms_vals = wu.get_ms_stroke_hourly(db, start, end, f.get("machine", ""))
+        for cat, val in zip(ms_cats, ms_vals):
+            try:
+                h = int(cat.split(":")[0])
+                if h in totals:
+                    totals[h] += val
+            except (ValueError, IndexError):
+                pass
+        if not ms_cats:
+            for row in col.find(
+                match,
+                {"timestamp": 1, "work_start_time": 1, "stroke_count": 1},
+            ).max_time_ms(wu.QUERY_MAX_TIME_MS):
+                ts = row.get("timestamp") or row.get("work_start_time")
+                if not isinstance(ts, datetime):
+                    continue
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=wu.IST)
+                else:
+                    ts = ts.astimezone(wu.IST)
+                if ts < start_ist or ts >= end_ist:
+                    continue
+                totals[ts.hour] = totals.get(ts.hour, 0) + int(
+                    wu.num(row.get("stroke_count"))
+                )
         for h in hours:
             qty = totals.get(h, 0)
             chart["categories"].append(_hour_bucket_label(h))
@@ -1469,7 +1506,7 @@ def _build_report(col, f: dict) -> tuple[list[str], list[list], str]:
     return headers, rows, REPORT_LABELS.get(key, key)
 
 
-def _build_api_payload(col, f: dict) -> dict[str, Any]:
+def _build_api_payload(db, col, f: dict) -> dict[str, Any]:
     """JSON body for press_reports_api_data."""
     headers, rows, title = _build_report(col, f)
     payload: dict[str, Any] = {
@@ -1493,7 +1530,7 @@ def _build_api_payload(col, f: dict) -> dict[str, Any]:
     }
     if f["report"] in PRODUCTION_CHART_KEYS:
         payload["view"] = "chart"
-        payload["chart"] = _build_production_chart(col, f)
+        payload["chart"] = _build_production_chart(db, col, f)
     else:
         payload["view"] = "table"
     return payload
@@ -1580,7 +1617,7 @@ def press_reports_api_data(request):
         return JsonResponse({"error": "No plant"}, status=401)
     db = get_db_connection_machine(plant_code)
     f = _get_filters(request)
-    payload = _build_api_payload(_col(db), f)
+    payload = _build_api_payload(db, _col(db), f)
     return JsonResponse(payload)
 
 
@@ -1595,7 +1632,7 @@ def press_reports_api_export(request):
     f = _get_filters(request)
     headers, rows, title = _build_report(_col(db), f)
     if f["report"] in PRODUCTION_CHART_KEYS:
-        chart = _build_production_chart(_col(db), f)
+        chart = _build_production_chart(db, _col(db), f)
         headers, rows = _chart_to_rows(chart)
 
     wb = Workbook()

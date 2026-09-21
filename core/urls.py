@@ -80,6 +80,14 @@ from core.views.pressmachine import firststage as pressmachine_firststage
 from core.views.pressmachine import machine_board as pressmachine_machine_board
 from core.views.pressmachine import report_dashboard as pressmachine_report_dashboard
 from core.views.pressmachine import reports as pressmachine_reports
+from core.views.pressmachine import workorder as pressmachine_workorder
+from core.views.pressmachine import (
+    workorder_schedule as pressmachine_workorder_schedule,
+)
+from core.views.pressmachine.production_dashboard import (
+    production_status_dashboard_api,
+    production_status_dashboard_page,
+)
 from core.views.role_module_settings import (
     role_module_settings_list,
     role_module_settings_page,
@@ -250,6 +258,7 @@ Dashboard_OEEproject = [
         name="edit_machine_category",
     ),
     path("edit-machine/", addmachine.edit_machine, name="edit_machine"),
+    path("machine-enabled/", addmachine.toggle_machine_status, name="machine_status"),
     path(
         "update-plan-status/", dailyplan.update_plan_status, name="update_plan_status"
     ),
@@ -536,6 +545,11 @@ Dashboard_OEEproject = [
         "prepackingreport_filter/filter/",
         asspack.prepackingreport_filter,
         name="prepackingreport_filter",
+    ),
+    path(
+        "prepackingreport_pdf/",
+        asspack.prepacking_report_pdf,
+        name="prepackingreport_pdf",
     ),
     path(
         "asspack/",
@@ -1075,6 +1089,71 @@ Dashboard_OEEproject = [
         "pressmachine/api/downtime-reports/export/",
         pressmachine_downtime_reports.downtime_reports_api_export,
         name="downtime_reports_api_export",
+    ),
+    path(
+        "pressmachine/workorder/",
+        pressmachine_workorder.workorder_list_page,
+        name="workorder_list",
+    ),
+    path(
+        "pressmachine/workorder/add/",
+        pressmachine_workorder.workorder_add_page,
+        name="workorder_add",
+    ),
+    path(
+        "pressmachine/workorder/<str:workorder_id>/edit/",
+        pressmachine_workorder.workorder_edit_page,
+        name="workorder_edit",
+    ),
+    path(
+        "pressmachine/api/workorders/",
+        pressmachine_workorder.workorder_api_list,
+        name="workorder_api_list",
+    ),
+    path(
+        "pressmachine/api/workorders/create/",
+        pressmachine_workorder.workorder_api_create,
+        name="workorder_api_create",
+    ),
+    path(
+        "pressmachine/api/workorders/<str:workorder_id>/update/",
+        pressmachine_workorder.workorder_api_update,
+        name="workorder_api_update",
+    ),
+    path(
+        "pressmachine/api/workorders/<str:workorder_id>/delete/",
+        pressmachine_workorder.workorder_api_delete,
+        name="workorder_api_delete",
+    ),
+    path(
+        "pressmachine/api/workorders/<str:workorder_id>/",
+        pressmachine_workorder.workorder_api_detail,
+        name="workorder_api_detail",
+    ),
+    path(
+        "pressmachine/production-status-dashboard/",
+        production_status_dashboard_page,
+        name="production_status_dashboard",
+    ),
+    path(
+        "pressmachine/production-status-dashboard/api/",
+        production_status_dashboard_api,
+        name="production_status_dashboard_api",
+    ),
+    path(
+        "pressmachine/workorder-schedule/",
+        pressmachine_workorder_schedule.workorder_schedule_page,
+        name="workorder_schedule",
+    ),
+    path(
+        "pressmachine/workorder-schedule/add/",
+        pressmachine_workorder_schedule.workorder_schedule_add_page,
+        name="workorder_schedule_add",
+    ),
+    path(
+        "pressmachine/workorder-schedule/<str:workorder_id>/edit/",
+        pressmachine_workorder_schedule.workorder_schedule_edit_page,
+        name="workorder_schedule_edit",
     ),
 ]
 

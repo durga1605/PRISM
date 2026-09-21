@@ -153,7 +153,62 @@
         <span class="item-name">Press</span>
         <i class="right-icon fa fa-chevron-down"></i>
     </a>
+
+
     <ul class="sub-nav collapse" id="menu-press" data-bs-parent="#sidebar-menu">
+
+        <li class="nav-item">
+            <a class="nav-link" data-bs-toggle="collapse" href="#menu-press-management" role="button" aria-expanded="false" aria-controls="menu-press-management">
+
+                <i class="fa fa-cogs text-warning"></i>
+                <span class="item-name">Production</span>
+                <i class="right-icon fa fa-chevron-down"></i>
+            </a>
+
+            <ul class="sub-nav collapse" id="menu-press-management">
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'production_status_dashboard' %}">
+                        <i class="fa fa-industry text-warning"></i>
+                        <span class="item-name">Dashboard</span>
+                    </a>
+                </li>
+
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'press_machine_dashboard' %}">
+                        <i class="fa fa-industry text-warning"></i>
+                        <span class="item-name">Part Management</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'workorder_list' %}">
+                        <i class="fas fa-chart-pie me-2 text-primary"></i>
+                        <span class="item-name">WorkOrder</span>
+                    </a>
+                </li>
+
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'workorder_schedule' %}">
+                        <i class="fas fa-calendar-alt me-2 text-primary"></i>
+                        <span class="item-name">WorkOrder Schedule</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'pressmachine_combined_dashboard' %}">
+                        <i class="fas fa-chart-pie me-2 text-primary"></i>
+                        <span class="item-name">Production Schedule</span>
+                    </a>
+                </li>
+
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'pressmachine_combined_dashboard' %}">
+                        <i class="fas fa-chart-pie me-2 text-primary"></i>
+                        <span class="item-name">Manual Entries</span>
+                    </a>
+                </li>
+            </ul>
+        </li>
+
+
         <li class="nav-item">
             <a class="nav-link" href="{% url 'press_machine_dashboard' %}">
                 <i class="fa fa-industry text-warning"></i>
@@ -182,6 +237,12 @@
             <a class="nav-link" href="{% url 'downtime_reports_page' %}">
                 <i class="fa fa-clock text-danger"></i>
                 <span class="item-name">DownTime Reports</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" href="{% url 'workorder_add' %}">
+                <i class="fa fa-plus-circle text-success"></i>
+                <span class="item-name">Add WorkOrder</span>
             </a>
         </li>
     </ul>

@@ -1,27 +1,29 @@
 {% load static %}
 
-<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/PackingAssemblyreport/prepacking.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'internal/css/PackingAssemblyreport/prepacking.css' %}?v=2">
 
 <div class="container-fluid">
 
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
     <input type="hidden" id="prepackingFilterUrl" value="{% url 'prepackingreport_filter' %}">
+    <input type="hidden" id="prepackingPdfUrl" value="{% url 'prepackingreport_pdf' %}">
 
     <div class="d-flex justify-content-between align-items-center mb-2">
 
         <div class="fw-bold text-primary">
             Total Records: <span id="totalRecords">0</span>
         </div>
-        <!-- <a href="#" class="btn-download" id="generatePdf">
+        <a href="#" class="btn-download" id="generatePdfp">
             <span>Download</span>
             <span>PDF</span>
-        </a> -->
+        </a>
 
         <a href="#" class="btn-download" id="generateExcelp">
             <span>Download</span>
             <span>Excel</span>
         </a>
+        <span id="downloadLoading" class="download-loading">Generating download...</span>
     </div>
 
     <!-- 🔹 FILTER FORM -->
@@ -59,7 +61,7 @@
 
         </div>
     </form>
-    <div id="prepackingLoading" class="text-center fw-bold mb-3" style="display: none;">
+    <div id="prepackingLoading" class="text-center fw-bold mb-3 prepackaging-hide">
         Prepacking Report Loading...
     </div>
 
@@ -67,11 +69,11 @@
     <div class="table-responsive mt-4" id="report-section">
         <div class="d-flex justify-content-between align-items-center mb-2">
             <div class="logo-normal">
-                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid" style="max-height: 30px;">
+                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid report-img">
             </div>
             <h3 class="font-weight-bolder mb-2">PRE PACKING REPORT</h3>
             <div class="logo-normal">
-                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid" style="max-height: 30px;">
+                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid report-img">
             </div>
         </div>
 

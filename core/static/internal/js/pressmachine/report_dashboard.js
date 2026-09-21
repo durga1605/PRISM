@@ -205,7 +205,7 @@
     renderBar("chart-rd-strokes", "strokes", data.categories, data.values, {
       seriesName: "Stroke Count",
       yTitle: "STROKE COUNT",
-      emptyMsg: "No stroke_count data",
+      emptyMsg: "No stroke data in machine_status",
     });
   }
 

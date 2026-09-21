@@ -1,0 +1,104 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/workorder.css' %}">
+<link rel="stylesheet" href="{% static 'assets/Font/css/all.min.css' %}">
+
+{% endblock %}
+
+{% block body %}
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+<div id="wo-form-meta" data-api-create="{% url 'workorder_api_create' %}" data-api-base="/pressmachine/api/workorders/" data-list-url="{% url 'workorder_list' %}" data-mode="{{ mode }}" {% if workorder %}data-workorder-id="{{ workorder.id }}" {% endif %} hidden></div>
+
+<div class="pm-dash">
+  <div class="pm-header pm-header--wo">
+    <div class="pm-brand">
+      <div>
+        <p class="pm-title">{% if mode == 'edit' %}Edit WorkOrder{% else %}Add WorkOrder{% endif %}</p>
+        <p class="pm-subtitle">{% if mode == 'edit' %}Modify existing work order{% else %}Create a new work order{% endif %}</p>
+      </div>
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="wo-cancel-btn">
+      <i class="fas fa-arrow-left me-1"></i> Cancel
+    </button>
+  </div>
+
+  <div class="pm-error" id="wo-form-error" hidden></div>
+
+
+  <form id="wo-form" autocomplete="off">
+    {% if mode == 'edit' %}<input type="hidden" id="wo-edit-id" value="{{ workorder.id }}">{% endif %}
+    <div class="pm-card">
+      <div class="pm-card-h">
+        <h2>Workorder Details</h2>
+      </div>
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label for="workorder_title" class="form-label">Workorder Title <span class="text-danger">*</span></label>
+          <input type="text" class="form-control form-control-sm" id="workorder_title" name="workorder_title" placeholder="Enter The workorder title" value="{{ workorder.workorder_title|default:'' }}" required>
+        </div>
+        <div class="col-md-6">
+          <label for="workorder_code" class="form-label">Workorder Code <span class="text-danger">*</span></label>
+          <input type="text" class="form-control form-control-sm" id="workorder_code" name="workorder_code" placeholder="Enter The Workorder code" value="{{ workorder.workorder_code|default:'' }}" required>
+        </div>
+        <div class="col-md-6">
+          <label for="part" class="form-label">Part <span class="text-danger">*</span></label>
+          <input type="text" class="form-control form-control-sm" id="part" name="part" placeholder="e.g. Default(Default001)" value="{{ workorder.part|default:'' }}" required>
+        </div>
+        <div class="col-md-3">
+          <label for="cavity" class="form-label">Cavity <span class="text-danger">*</span></label>
+          <input type="number" class="form-control form-control-sm" id="cavity" name="cavity" placeholder="0" min="0" value="{{ workorder.cavity|default:0 }}" required>
+        </div>
+        <div class="col-md-3">
+          <label for="quantity" class="form-label">Quantity <span class="text-danger">*</span></label>
+          <input type="number" class="form-control form-control-sm" id="quantity" name="quantity" placeholder="0" min="0" value="{{ workorder.quantity|default:0 }}" required>
+        </div>
+        <div class="col-md-6">
+          <label for="operation" class="form-label">Operation <span class="text-danger">*</span></label>
+          <input type="text" class="form-control form-control-sm" id="operation" name="operation" placeholder="e.g. Assembly" value="{{ workorder.operation|default:'' }}" required>
+        </div>
+        <div class="col-md-6">
+          <label for="description" class="form-label">Description</label>
+          <textarea class="form-control form-control-sm" id="description" name="description" rows="2" placeholder="Enter description">{{ workorder.description|default:'' }}</textarea>
+        </div>
+        <div class="col-md-3">
+          <label for="workorder_color" class="form-label">Workorder Colour</label>
+          <input type="color" class="form-control form-control-sm" id="workorder_color" name="workorder_color" value="{{ workorder.workorder_color|default:'#2196F3' }}">
+        </div>
+        <div class="col-md-3 d-flex align-items-end">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="is_interlock" name="is_interlock" value="true" {% if workorder.is_interlock %}checked{% endif %}>
+            <label class="form-label mb-0" for="is_interlock">Is Interlock?</label>
+          </div>
+        </div>
+        <div class="col-md-3 d-flex align-items-end">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="is_secondary_operation" name="is_secondary_operation" value="true" {% if workorder.is_secondary_operation %}checked{% endif %}>
+            <label class="form-label mb-0" for="is_secondary_operation">Is Secondary Operation?</label>
+          </div>
+        </div>
+
+
+      </div>
+    </div>
+
+    <div class="d-flex justify-content-end gap-2 mt-3">
+      <button type="button" class="btn btn-outline-secondary" id="wo-form-cancel-btn">
+        Cancel
+      </button>
+      <button type="submit" class="btn btn-primary" id="wo-form-submit">
+        {% if mode == 'edit' %}Update{% else %}Save{% endif %}
+      </button>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+<script src="{% static 'internal/js/pressmachine/workorder_form.js' %}?v=1"></script>
+{% endblock %}

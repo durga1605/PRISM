@@ -1093,6 +1093,8 @@ def calculate_bulk_oee_metrics_day(
             mtlink_count = mtlink_count_map.get(machine, 0)
             if mtlink_count > 0:
                 total_part_count = mtlink_count
+            if "rejected_count" not in machine_doc:
+                rejected_count = 0
             # Cycle time: prefer mtlink_data avg cycle, then MBD/machine_data, then cell
             if mtlink_cycle_map.get(machine, 0) > 0:
                 ct_seconds = mtlink_cycle_map[machine]
@@ -1141,6 +1143,8 @@ def calculate_bulk_oee_metrics_day(
         if ct_seconds <= 0:
             ct_seconds = 1
             ct_minutes = round(ct_seconds / 60, 2)
+
+        rejected_count = min(max(0, rejected_count), total_part_count)
 
         has_data = (
             total_part_count > 0
@@ -1570,7 +1574,7 @@ def _get_dashboard_data(request):
     cache_seed = (
         f"{plant_code}|{trace_collection}|{filters['project_filter']}|"
         f"{filters['cell_filter']}|{filters['machine_filter']}|"
-        f"{filters['start_date']}|{filters['end_date']}|mtlink_db_v12"
+        f"{filters['start_date']}|{filters['end_date']}|mtlink_db_v13"
     )
     cache_hash = hashlib.md5(
         cache_seed.encode("utf-8"), usedforsecurity=False
@@ -1590,7 +1594,7 @@ def _get_dashboard_data(request):
                 allow_api_fallback=is_today_filter,
                 plant_code=plant_code,
             )
-            cache_ttl = 180 if is_today_filter else 420
+            cache_ttl = 10 if is_today_filter else 60
             cache.set(oee_cache_key, oee_results, cache_ttl)
         except Exception as exc:
             log_traceability(
@@ -1652,7 +1656,13 @@ def _compute_overall_summary(oee_results):
     """Compute the KPI summary dict from per-machine OEE result dicts."""
     overall_summary = None
     if oee_results:
-        machines_with_data = [m for m in oee_results if m["has_data"]]
+        machines_with_data = [
+            m
+            for m in oee_results
+            if m.get("has_data")
+            or m.get("total_count", 0) > 0
+            or m.get("runtime_minutes", 0) > 0
+        ]
 
         if machines_with_data:
             total_good = sum(

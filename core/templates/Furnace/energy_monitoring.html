@@ -15,11 +15,11 @@
             <div class="em-filter">
                 <label for="machineFilter">Machine</label>
                 <select id="machineFilter">
-                    {% for machine in sqf_machines %}
-                    <option value="{{ machine.label_padded|default:machine.label }}" {% if machine.selected %}selected{% endif %}>{{ machine.label_padded|default:machine.label }}</option>
-                    {% empty %}
-                    <option selected>SQF-01</option>
-                    {% endfor %}
+                    <option selected>SQF-05</option>
+                    <option>SQF-04</option>
+                    <option>SQF-03</option>
+                    <option>SQF-02</option>
+                    <option>SQF-01</option>
                 </select>
             </div>
             <div class="em-filter">
@@ -34,7 +34,7 @@
         </div>
 
         <div class="machine-strip">
-            <h2 class="machine-name">{{ default_machine_label|default:"SQF-01" }}</h2>
+            <h2 class="machine-name">SQF-05</h2>
             <p class="machine-meta">10/03/2026, 18:36:10 to 11/03/2026, 05:58:25</p>
         </div>
 

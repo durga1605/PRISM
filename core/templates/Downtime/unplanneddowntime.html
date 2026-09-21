@@ -32,15 +32,7 @@
                 </select>
             </div>
 
-            <div class="col-md-3">
-                <label class="form-label fw-bold" for="shift">Shift</label>
-                <select name="shift" class="form-control" required>
-                    <option value="">Select Shift</option>
-                    {% for shift_id, shift_label in all_shifts %}
-                    <option value="{{ shift_id }}">{{ shift_label }}</option>
-                    {% endfor %}
-                </select>
-            </div>
+            <div class="col-md-3"></div>
         </div>
 
         <button type="button" class="btn btn-primary mt-3" id="addBreakReason">Add Unplanned Break Type</button>
@@ -75,16 +67,9 @@
                 <option value="">Select Short Text</option>
             </select>
         </div>
-        <div class="col-md-2">
-            <select name="shift" class="form-control shift-select" required>
-                <option value="">Select Shift</option>
-                {% for shift_id, shift_label in all_shifts %}
-                <option value="{{ shift_id }}">{{ shift_label }}</option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="col-md-1">
-            <input type="number" name="time_minutes[]" class="form-control" placeholder="Minutes" min="0" max="59" required>
+        <div class="col-md-3">
+            <input type="number" name="time_minutes[]" class="form-control" placeholder="Enter the Minutes" min="0"
+                max="59" required>
         </div>
         <div class="col-md-1 text-center">
             <button type="button" class="btn btn-danger btn-sm deleteBreak"><i class="fas fa-trash-alt"></i></button>

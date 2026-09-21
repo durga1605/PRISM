@@ -1,0 +1,139 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/production-status.css' %}">
+{% endblock %}
+
+{% block body %}
+<div id="psd-meta" data-api-url="{% url 'production_status_dashboard_api' %}" data-default-date="{{ default_date }}" data-reports-url="{% url 'press_reports_page' %}" hidden></div>
+
+<div class="production-status-dashboard pm-dash">
+  <header class="pm-header">
+    <div class="pm-brand">
+      <div class="pm-brand-mark" aria-hidden="true"></div>
+      <div>
+        <h1 class="psd-title">Production Status</h1>
+        <p class="psd-subtitle">MES · Live production hours by machine</p>
+      </div>
+    </div>
+
+    <div class="psd-controls">
+      <div class="psd-filter">
+        <label for="psd-date" class="psd-filter-label">Date</label>
+        <select id="psd-date" class="form-select form-select-sm">
+          <option value="this_month" selected>This Month</option>
+          <option value="previous_month">Previous Month</option>
+        </select>
+      </div>
+
+      <div class="psd-filter">
+        <label for="psd-group" class="psd-filter-label">Machine Group</label>
+        <select id="psd-group" class="form-select form-select-sm">
+          <option value="default" selected>Default</option>
+        </select>
+      </div>
+
+      <button type="button" class="btn btn-sm btn-outline-secondary psd-btn" id="psd-reports" title="Production Reports">
+        <i class="fas fa-file-alt me-1"></i> Reports
+      </button>
+
+      <div class="psd-export-menu">
+        <button type="button" class="psd-hamburger" id="psd-hamburger" aria-label="Export menu" aria-expanded="false" aria-haspopup="true">
+          <i class="fas fa-bars"></i>
+        </button>
+        <div class="psd-export-dropdown" id="psd-export-dropdown" role="menu">
+          <button type="button" class="psd-export-item" id="psd-download-csv" role="menuitem">
+            <i class="fas fa-file-csv"></i> Download CSV
+          </button>
+          <button type="button" class="psd-export-item" id="psd-download-png" role="menuitem">
+            <i class="fas fa-image"></i> Download PNG
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="psd-error" id="psd-error" hidden>
+    <i class="fas fa-exclamation-triangle me-2"></i>
+    <span id="psd-error-text">Unable to load production data.</span>
+    <button type="button" class="btn btn-sm btn-outline-danger ms-auto" id="psd-retry">Retry</button>
+  </div>
+
+  <div class="psd-status" id="psd-status">
+    <span class="psd-live-dot updating"></span>
+    <span id="psd-status-text">Updating…</span>
+  </div>
+
+  <div class="pm-card psd-chart-card">
+    <p class="psd-chart-title">Production Hours</p>
+    <p class="psd-chart-sub" id="psd-chart-sub">Machine-wise actual production hours for the selected period.</p>
+
+    <div class="psd-chart-wrap" id="psd-chart-wrap">
+      <div class="psd-loading" id="psd-loading">
+        <i class="fas fa-spinner fa-spin me-2"></i> Loading production data…
+      </div>
+      <div class="psd-empty" id="psd-empty" hidden>
+        No production data available
+      </div>
+      <div id="psd-chart"></div>
+    </div>
+
+    <div class="psd-summary">
+      <div class="psd-kpi">
+        <span class="psd-kpi-icon planned"><i class="fas fa-calendar-check"></i></span>
+        <div class="psd-kpi-body">
+          <span class="psd-kpi-label">Planned Hours</span>
+          <span class="psd-kpi-value" id="psd-planned">0.00</span>
+        </div>
+      </div>
+      <div class="psd-kpi">
+        <span class="psd-kpi-icon actual"><i class="fas fa-clock"></i></span>
+        <div class="psd-kpi-body">
+          <span class="psd-kpi-label">Actual Hours</span>
+          <span class="psd-kpi-value" id="psd-actual">0.00</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="psd-pagination" id="psd-pagination" hidden>
+      <button type="button" class="psd-page-btn" id="psd-prev" aria-label="Previous page">‹</button>
+      <div id="psd-page-numbers"></div>
+      <button type="button" class="psd-page-btn" id="psd-next" aria-label="Next page">›</button>
+    </div>
+  </div>
+
+  <!-- <div class="psd-machine-card">
+    <p class="psd-chart-title">Machine Status</p>
+    <p class="psd-chart-sub">Live production and status per machine for the selected period.</p>
+    <div class="psd-table-wrap">
+      <table class="psd-machine-table">
+        <thead>
+          <tr>
+            <th>Machine</th>
+            <th>Status</th>
+            <th>Production</th>
+            <th>Target</th>
+            <th>Achievement</th>
+            <th>Actual Hours</th>
+            <th>Planned Hours</th>
+            <th>Last Update</th>
+          </tr>
+        </thead>
+        <tbody id="psd-machine-table-body">
+          <tr>
+            <td colspan="8" class="psd-empty">Loading machine data…</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div> -->
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
+<script src="{% static 'assets/plugin/js/highcharts/exporting.js' %}"></script>
+<script src="{% static 'internal/js/pressmachine/production_status.js' %}?v=1"></script>
+{% endblock %}

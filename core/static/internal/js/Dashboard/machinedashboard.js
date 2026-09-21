@@ -1191,5 +1191,5 @@ $(document).ready(function () {
 
   loadAllData();
 
-  setInterval(loadAllData, 300000);
+  setInterval(loadAllData, 30000);
 });

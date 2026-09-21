@@ -16,6 +16,8 @@ from core.views.pressmachine.wo_utils import (
     WO_COL,
     calendar_today,
     event_matches_dashboard,
+    get_ms_stroke_hourly,
+    get_ms_stroke_map,
     get_shift_options,
     num,
     production_event_key,
@@ -182,7 +184,7 @@ def _hour_bucket_label(hour: int) -> str:
 def _build_hourly_stroke_buckets(
     wo_rows: list[dict[str, Any]], start: datetime, end: datetime
 ) -> tuple[list[str], list[int]]:
-    """Hourly stroke totals for production day (8→8 IST labels)."""
+    """Hourly stroke totals from work_order_entry (fallback when no machine_status)."""
     start_ist = start if start.tzinfo else start.replace(tzinfo=IST)
     end_ist = end if end.tzinfo else end.replace(tzinfo=IST)
     hours: list[int] = []
@@ -370,12 +372,11 @@ def _build_payload(
         )
         if label and label != "—":
             bucket["label"] = label
-        strokes = int(num(row.get("stroke_count")))
+        bucket["strokes"] += int(num(row.get("stroke_count")))
         production = int(num(row.get("work_order_count")))
         run_s = to_seconds(row.get("running_duration"))
         idle_s = to_seconds(row.get("idle_duration"))
         down_s = to_seconds(row.get("downtime_duration"))
-        bucket["strokes"] += strokes
         bucket["production"] += production
         bucket["run"] += run_s
         bucket["idle"] += idle_s
@@ -390,10 +391,19 @@ def _build_payload(
         if op and op not in ("-", "None"):
             bucket["has_op"] = True
 
+    # Override stroke counts from machine_status collection
+    ms_strokes = get_ms_stroke_map(db, start, end, machine)
+    for mkey, bucket in by_machine.items():
+        mname = bucket.get("label") or mkey
+        bucket["strokes"] = ms_strokes.get(mname, bucket.get("strokes", 0))
+
     if not registry:
         registry = _registry_from_wo(by_machine)
 
     machine_rows = _machine_chart_rows(registry, by_machine)
+    for mrow in machine_rows:
+        if not mrow.get("strokes"):
+            mrow["strokes"] = ms_strokes.get(mrow["label"], 0)
     if not machine_options:
         machine_options = [
             m["label"]
@@ -472,7 +482,9 @@ def _build_payload(
     stroke_vals = [m["strokes"] for m in machine_items]
     stroke_total = sum(stroke_vals)
 
-    hour_cats, hour_vals = _build_hourly_stroke_buckets(wo_rows, start, end)
+    hour_cats, hour_vals = get_ms_stroke_hourly(db, start, end, machine)
+    if not hour_cats:
+        hour_cats, hour_vals = _build_hourly_stroke_buckets(wo_rows, start, end)
     hour_total = sum(hour_vals)
 
     # SPM = stroke_count / running minutes (machine-wise)
@@ -597,7 +609,7 @@ def _build_payload(
             "downtime": _fmt_hhmm_hrs(kpi_down_secs),
         },
         "machine_performance": perf,
-        # Production = work_order_count; Strokes = stroke_count (work_order_entry)
+        # Production = work_order_count; Strokes = machine_status
         "stroke_day": {
             "total": prod_total,
             "categories": machine_cats,

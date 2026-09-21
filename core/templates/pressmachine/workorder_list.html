@@ -1,0 +1,110 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/workorder.css' %}">
+<link rel="stylesheet" href="{% static 'assets/Font/css/all.min.css' %}">
+{% endblock %}
+
+{% block body %}
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+<div id="wo-meta" data-api-list="{% url 'workorder_api_list' %}" data-api-create="{% url 'workorder_api_create' %}" data-api-base="/pressmachine/api/workorders/" data-add-url="{% url 'workorder_add' %}" data-page-size="25" hidden></div>
+
+<div class="pm-dash">
+  <div class="pm-header pm-header--wo">
+    <div class="pm-brand">
+      <div>
+        <p class="pm-title">WorkOrder</p>
+        <p class="pm-subtitle">Manage press machine work orders</p>
+      </div>
+    </div>
+    <button type="button" class="btn btn-sm btn-primary pm-btn-wo" id="wo-add-btn">
+      <i class="fas fa-plus me-1"></i> Add WorkOrder
+    </button>
+  </div>
+
+  <div class="pm-card mb-3">
+    <div class="pm-card-h">
+      <h2>Search</h2>
+    </div>
+    <div class="row g-2 align-items-end">
+      <div class="col-md-4">
+        <label for="wo-search-title" class="form-label mb-0">Workorder Title</label>
+        <input type="text" id="wo-search-title" class="form-control form-control-sm" placeholder="Enter The Workorder Title" autocomplete="off">
+      </div>
+      <div class="col-md-4">
+        <label for="wo-search-code" class="form-label mb-0">Workorder Code</label>
+        <input type="text" id="wo-search-code" class="form-control form-control-sm" placeholder="Enter The Workorder" autocomplete="off">
+      </div>
+      <div class="col-md-auto d-flex gap-2">
+        <button type="button" class="btn btn-sm btn-primary" id="wo-search-btn">
+          <i class="fas fa-search me-1"></i> Search
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="wo-reset-btn">
+          <i class="fas fa-undo me-1"></i> Reset
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="pm-error" id="wo-error" hidden></div>
+
+  <div class="pm-table-card">
+    <div class="table-responsive pm-table-scroll">
+      <table class="table table-sm pm-table mb-0">
+        <thead>
+          <tr>
+            <th>Workorder Title</th>
+            <th>Workorder Code</th>
+            <th>Part</th>
+            <th class="text-center">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="wo-tbody">
+          <tr>
+            <td colspan="4" class="text-center pm-empty">
+              <i class="fas fa-spinner fa-pulse me-2"></i> Loading...
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="pm-card mt-3">
+    <div class="row align-items-center g-2">
+      <div class="col-md-6">
+        <div class="d-flex align-items-center gap-2">
+          <label class="mb-0" for="wo-page-size">Page size:</label>
+          <select id="wo-page-size" class="form-select form-select-sm d-inline-block w-auto">
+            <option value="10">10</option>
+            <option value="25" selected>25</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </div>
+      </div>
+      <div class="col-md-6 text-end">
+        <div id="wo-pagination-info" class="mb-0"></div>
+        <div class="d-flex justify-content-end gap-1 mt-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="wo-prev-page">
+            <i class="fas fa-chevron-left"></i>
+          </button>
+          <span class="d-flex align-items-center px-2" id="wo-page-numbers"></span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="wo-next-page">
+            <i class="fas fa-chevron-right"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+<script src="{% static 'internal/js/pressmachine/workorder.js' %}?v=1"></script>
+{% endblock %}

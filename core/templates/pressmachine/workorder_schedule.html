@@ -1,0 +1,164 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/workorder-schedule.css' %}">
+<link rel="stylesheet" href="{% static 'assets/Font/css/all.min.css' %}">
+{% endblock %}
+
+{% block body %}
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+<div id="wos-meta" data-api-list="{% url 'workorder_api_list' %}" data-api-create="{% url 'workorder_api_create' %}" data-api-base="/pressmachine/api/workorders/" data-add-url="{% url 'workorder_schedule_add' %}" data-page-size="25" hidden></div>
+
+<div class="pm-dash">
+  <div class="pm-header pm-header--wo">
+    <div class="pm-brand">
+      <div>
+        <p class="wos-page-title">Work Order Schedule</p>
+        <p class="wos-page-subtitle">Plan and track work orders across press machines</p>
+      </div>
+    </div>
+    <div class="wos-toolbar">
+      <button type="button" class="btn btn-sm btn-primary pm-btn-wo" id="wos-add-mapping-btn">
+        <i class="fas fa-plus me-1"></i> Add Machine Mapping
+      </button>
+    </div>
+  </div>
+
+  <div class="pm-card mb-3 wos-filter-card">
+    <div class="pm-card-h">
+      <h2>Filters</h2>
+      <span class="pm-hint">Refine the work order schedule</span>
+    </div>
+    <div class="row g-2 align-items-end">
+      <div class="col-md-3">
+        <label for="wos-machine-group" class="form-label">Machine Group</label>
+        <select id="wos-machine-group" class="form-select form-select-sm">
+          <option value="default" selected>Default</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label for="wos-start-date" class="form-label">Start Date</label>
+        <input type="date" id="wos-start-date" class="form-control form-control-sm">
+      </div>
+      <div class="col-md-3">
+        <label for="wos-end-date" class="form-label">End Date</label>
+        <input type="date" id="wos-end-date" class="form-control form-control-sm">
+      </div>
+      <div class="col-md-3 d-flex justify-content-end align-items-end">
+        <div class="wos-filter-actions">
+          <button type="button" class="btn btn-sm btn-primary" id="wos-search-btn">
+            <i class="fas fa-search me-1"></i> Search
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="wos-reset-btn">
+            <i class="fas fa-undo me-1"></i> Reset
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="pm-error" id="wos-error" hidden></div>
+
+  <div class="wos-split">
+    <aside class="wos-machine-panel" aria-label="Machine list">
+      <div class="wos-machine-head">
+        <h2><i class="fas fa-industry me-2"></i>Machine Name</h2>
+        <span class="wos-count" id="wos-machine-count">0</span>
+      </div>
+      <ul class="wos-machine-list" id="wos-machine-list" role="listbox" aria-label="Select a machine">
+        <li class="wos-skel-machine" aria-hidden="true">
+          <span class="wos-skel-circle wos-skeleton"></span>
+          <span class="wos-skel-block wos-skeleton wos-skel-line--md"></span>
+        </li>
+        <li class="wos-skel-machine" aria-hidden="true">
+          <span class="wos-skel-circle wos-skeleton"></span>
+          <span class="wos-skel-block wos-skeleton wos-skel-line--sm"></span>
+        </li>
+        <li class="wos-skel-machine" aria-hidden="true">
+          <span class="wos-skel-circle wos-skeleton"></span>
+          <span class="wos-skel-block wos-skeleton wos-skel-line--lg"></span>
+        </li>
+      </ul>
+    </aside>
+
+    <section class="wos-schedule-card" aria-label="Selected machine schedule">
+      <div class="wos-schedule-head">
+        <h2><i class="fas fa-cogs wos-head-icon"></i><span id="wos-selected-machine">Default</span></h2>
+        <span class="wos-head-meta" id="wos-schedule-meta">0 records</span>
+      </div>
+
+      <div class="wos-schedule-body">
+        <div class="table-responsive pm-table-scroll">
+          <table class="table table-sm pm-table wos-schedule-table mb-0" id="wos-schedule-table" hidden>
+            <thead>
+              <tr>
+                <th>Work Order</th>
+                <th>Operation Name</th>
+                <th>Planned At</th>
+                <th class="text-center">Planned Qty</th>
+                <th class="text-center">Actual Qty</th>
+                <th>Work Status</th>
+                <th class="text-center">Sequence</th>
+                <th class="text-center">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="wos-tbody"></tbody>
+          </table>
+
+          <div class="wos-empty-state" id="wos-loading-state">
+            <div class="wos-empty-icon"><i class="fas fa-spinner fa-spin"></i></div>
+            <p class="wos-empty-title">Loading schedule…</p>
+            <p class="wos-empty-text">Fetching work order records for this machine.</p>
+          </div>
+
+          <div class="wos-empty-state" id="wos-empty-state" hidden>
+            <div class="wos-empty-icon"><i class="fas fa-calendar-times"></i></div>
+            <p class="wos-empty-title">No Work Orders Scheduled</p>
+            <p class="wos-empty-text">There are no planning records for this machine in the selected date range.</p>
+          </div>
+
+          <div class="wos-error-card" id="wos-error-state" hidden>
+            <div class="wos-error-icon"><i class="fas fa-exclamation-triangle"></i></div>
+            <p class="wos-error-title">Unable to load Work Order Schedule</p>
+            <p class="wos-error-text">Please try again.</p>
+            <button type="button" class="btn btn-sm btn-primary" id="wos-retry-btn">
+              <i class="fas fa-sync me-1"></i> Retry
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="wos-schedule-foot">
+        <span class="wos-page-info" id="wos-pagination-info">0 - 0 of 0</span>
+        <div class="d-flex gap-1">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="wos-prev-page" aria-label="Previous page">
+            <i class="fas fa-chevron-left"></i>
+          </button>
+          <span class="d-flex align-items-center px-2" id="wos-page-numbers"></span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="wos-next-page" aria-label="Next page">
+            <i class="fas fa-chevron-right"></i>
+          </button>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <label class="mb-0 wos-page-info" for="wos-page-size">Page size:</label>
+          <select id="wos-page-size" class="form-select form-select-sm w-auto">
+            <option value="10">10</option>
+            <option value="25" selected>25</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+<script src="{% static 'internal/js/pressmachine/workorder_schedule.js' %}?v=1"></script>
+{% endblock %}

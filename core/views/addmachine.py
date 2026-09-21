@@ -79,6 +79,7 @@ def add_machine(request):
                         else None
                     ),
                     "cell_name": cell_name,  # NEW
+                    "enabled": True,
                 }
 
                 machine_collection.insert_one(machine_document)
@@ -193,6 +194,70 @@ def edit_machine_category(request):
             "status": "success",
             "message": "Category saved",
             "category": category,
+        }
+    )
+
+
+@mongo_login_required
+def toggle_machine_status(request):
+    """Toggle enabled status of a machine by _id or serial_number."""
+    if request.method != "POST":
+        return JsonResponse({"status": "error", "message": "POST only"}, status=405)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse(
+            {"status": "error", "message": "Session expired"}, status=400
+        )
+
+    machine_oid = request.POST.get("machine_id", "").strip()
+    serial_number = request.POST.get("serial_number", "").strip()
+    enabled = request.POST.get("enabled", "false").strip().lower() == "true"
+
+    if not machine_oid and not serial_number:
+        return JsonResponse(
+            {"status": "error", "message": "Machine ID is missing"}, status=400
+        )
+
+    db = get_db_connection_machine(plant_code)
+    machine_collection = db["PMS_machine_info"]
+    result = None
+
+    if machine_oid:
+        try:
+            result = machine_collection.update_one(
+                {"_id": ObjectId(machine_oid)},
+                {"$set": {"enabled": enabled}},
+            )
+        except InvalidId:
+            result = None
+
+    if result is None or result.matched_count == 0:
+        serial_values = _serial_match_values(serial_number)
+        result = machine_collection.update_one(
+            {
+                "$or": [
+                    {"serial_number": {"$in": serial_values}},
+                    {"machine_id": {"$in": serial_values}},
+                ]
+            },
+            {"$set": {"enabled": enabled}},
+        )
+
+    if result is None or result.matched_count == 0:
+        return JsonResponse(
+            {
+                "status": "error",
+                "message": f"Machine '{serial_number or machine_oid}' not found",
+            },
+            status=404,
+        )
+
+    return JsonResponse(
+        {
+            "status": "success",
+            "message": "Status saved",
+            "enabled": enabled,
         }
     )
 

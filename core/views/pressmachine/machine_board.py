@@ -16,6 +16,7 @@ from core.views.pressmachine.wo_utils import (
     WO_COL,
     calendar_today,
     event_matches_dashboard,
+    get_ms_stroke_map,
     get_shift_options,
     num,
     parse_event_ts,
@@ -261,6 +262,9 @@ def build_payload(
     if machine:
         machine_names = [n for n in machine_names if n == machine]
 
+    # Stroke counts from machine_status collection (per unique machine)
+    ms_strokes = get_ms_stroke_map(db, start, end, machine)
+
     # Step 3 — unplanned downtime from PMS_unplanneddowntime (minutes → seconds)
     date_str = selected.strftime("%Y-%m-%d")
     unplanned_mins = _load_unplanned_mins(db, date_str, machine)
@@ -286,7 +290,7 @@ def build_payload(
             down_s = to_seconds(
                 (row or {}).get("down_sum") or doc.get("downtime_duration")
             )
-        strokes = int(num((row or {}).get("stroke_sum")))
+        strokes = ms_strokes.get(name, int(num((row or {}).get("stroke_sum"))))
         production = int(num((row or {}).get("prod_sum")))
         planned = int(num(doc.get("planned_qty") or doc.get("target_qty")))
         shift_target = int(num(doc.get("shift_target") or planned))

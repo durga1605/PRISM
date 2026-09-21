@@ -160,8 +160,8 @@
   }
 
   function renderTrend(pt) {
-    const cats = (pt && pt.categories) || [];
-    const data = (pt && pt.data) || [];
+    const cats = (pt && pt.stroke_categories) || [];
+    const data = (pt && pt.strokes) || [];
     const has = data.some(function (v) {
       return v > 0;
     });
@@ -329,12 +329,12 @@
     els.summaryBody.innerHTML = rows
       .map(function (r) {
         return (
-          '<tr data-machine="' +
-          esc(r.machine_id) +
-          '">' +
-          "<td><strong>" +
-          esc(r.machine_id) +
-          "</strong></td>" +
+           '<tr data-machine="' +
+           esc(r.machine_id) +
+           '">' +
+           "<td><strong>" +
+           esc(r.machine_name || r.machine_id) +
+           "</strong></td>" +
           "<td>" +
           esc(r.process) +
           "</td>" +
@@ -382,10 +382,10 @@
         return (
           "<tr>" +
           "<td>" +
-          esc(r.machine_id) +
-          "</td>" +
-          "<td>" +
-          esc(r.operator) +
+           esc(r.machine_name || r.machine_id) +
+           "</td>" +
+           "<td>" +
+           esc(r.operator) +
           "</td>" +
           "<td>" +
           esc(r.work_order) +
@@ -427,7 +427,7 @@
           (i + 1) +
           "</td>" +
           "<td><strong>" +
-          esc(r.machine_id) +
+          esc(r.machine_name || r.machine_id) +
           "</strong></td>" +
           "<td>" +
           r.stroke_count +

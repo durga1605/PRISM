@@ -1,0 +1,89 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/workorder-schedule.css' %}">
+<link rel="stylesheet" href="{% static 'assets/Font/css/all.min.css' %}">
+
+{% endblock %}
+
+{% block body %}
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+<div id="wos-form-meta" data-api-create="{% url 'workorder_api_create' %}" data-api-base="/pressmachine/api/workorders/" data-list-url="{% url 'workorder_schedule' %}" data-mode="{{ mode }}" {% if workorder %}data-workorder-id="{{ workorder.id }}" {% endif %} hidden></div>
+
+<div class="pm-dash">
+  <div class="pm-header pm-header--wo">
+    <div class="pm-brand">
+      <div>
+        <p class="wos-page-title">{% if mode == 'edit' %}Edit Schedule Row{% else %}Add Work Order{% endif %}</p>
+        <p class="wos-page-subtitle">{% if mode == 'edit' %}Modify a scheduled work order row{% else %}Schedule a new work order against the selected machine{% endif %}</p>
+      </div>
+    </div>
+    <div class="wos-toolbar">
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="wos-cancel-btn">
+        <i class="fas fa-arrow-left me-1"></i> Back to Schedule
+      </button>
+      <button type="button" class="btn btn-sm btn-primary pm-btn-wo" id="wos-add-row-btn">
+        <i class="fas fa-plus me-1"></i> Add
+      </button>
+    </div>
+  </div>
+
+  <div class="pm-error" id="wos-form-error" hidden></div>
+
+
+  <div class="pm-card wos-planning-card" id="wos-planning-root">
+    <div class="pm-card-h">
+      <h2>Planning Rows</h2>
+      <span class="pm-hint">Click <strong>Add</strong> in the header to append another row</span>
+    </div>
+
+    <div id="wos-rows-host"></div>
+
+    <div class="wos-planning-actions">
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="wos-cancel-btn-2">
+        Cancel
+      </button>
+      <button type="button" class="btn btn-sm btn-primary" id="wos-submit-btn">
+        {% if mode == 'edit' %}Update{% else %}Submit{% endif %}
+      </button>
+    </div>
+  </div>
+</div>
+
+{% comment %} Hidden template used by JS to clone a new planning row {% endcomment %}
+<template id="wos-row-template">
+  <div class="wos-planning-row" data-row>
+    <div>
+      <label class="form-label">Workorder <span class="text-danger">*</span></label>
+      <select class="form-select form-select-sm" data-field="workorder_title">
+        <option value="">Select workorder…</option>
+      </select>
+    </div>
+    <div>
+      <label class="form-label">Operation <span class="text-danger">*</span></label>
+      <input type="text" class="form-control form-control-sm" data-field="operation" placeholder="e.g. Assembly">
+    </div>
+    <div>
+      <label class="form-label">Sequence <span class="text-danger">*</span></label>
+      <input type="number" class="form-control form-control-sm" data-field="sequence" placeholder="1" min="1" value="1">
+    </div>
+    <div>
+      <label class="form-label">Date <span class="text-danger">*</span></label>
+      <input type="date" class="form-control form-control-sm" data-field="date">
+    </div>
+    <div>
+      <label class="form-label">Quantity <span class="text-danger">*</span></label>
+      <input type="number" class="form-control form-control-sm" data-field="quantity" placeholder="0" min="0" value="0">
+    </div>
+  </div>
+</template>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+<script src="{% static 'internal/js/pressmachine/workorder_schedule_form.js' %}?v=1"></script>
+{% endblock %}
