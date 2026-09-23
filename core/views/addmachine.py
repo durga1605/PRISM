@@ -111,6 +111,7 @@ def Machinelist(request):
     machines = list(machine_collection.find({}))
     for machine in machines:
         machine["id"] = str(machine.get("_id", ""))
+        machine["enabled"] = _coerce_bool(machine.get("enabled", True))
 
     return render(request, "Machine/machinelist.html", {"machine": machines})
 
@@ -126,6 +127,15 @@ def _serial_match_values(serial_number):
     except (ValueError, TypeError):
         pass
     return values
+
+
+def _coerce_bool(value):
+    """Normalize Mongo stored value to a real Python bool (missing -> True)."""
+    if value is True:
+        return True
+    if value in (False,):
+        return False
+    return str(value).strip().lower() in ("true", "1", "yes", "on")
 
 
 @mongo_login_required

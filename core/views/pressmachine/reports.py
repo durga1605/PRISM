@@ -1390,11 +1390,11 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
             db[wu.MS_COL]
             .find(
                 ms_match,
-                {"start_time": 1, "end_time": 1, "stroke_count": 1},
+                {"created_at": 1, "stroke_count": 1},
             )
             .max_time_ms(wu.QUERY_MAX_TIME_MS)
         ):
-            ts = doc.get("start_time") or doc.get("end_time")
+            ts = doc.get("created_at")
             if not isinstance(ts, datetime):
                 continue
             if ts.tzinfo is None:
@@ -1439,6 +1439,9 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
         end = f["end"]
         start_ist = start if start.tzinfo else start.replace(tzinfo=wu.IST)
         end_ist = end if end.tzinfo else end.replace(tzinfo=wu.IST)
+        now_ist = datetime.now(wu.IST)
+        if end_ist > now_ist:
+            end_ist = now_ist
         hours: list[int] = []
         cursor = start_ist
         while cursor < end_ist:
@@ -1453,7 +1456,7 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
                     totals[h] += val
             except (ValueError, IndexError):
                 pass
-        if not ms_cats:
+        if not any(v > 0 for v in ms_vals):
             for row in col.find(
                 match,
                 {"timestamp": 1, "work_start_time": 1, "stroke_count": 1},
