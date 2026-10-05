@@ -3,7 +3,7 @@
 
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=5">
-<link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatmentreport.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatmentreport.css' %}?v=3">
 {% endblock %}
 
 {% block body %}
@@ -30,18 +30,15 @@
         </div>
 
         <div class="col-md-2">
-            <input type="text" name="scanned_machine" class="form-control ht-no-space" placeholder="Machine ID"
-                value="{{ filters.scanned_machine }}">
+            <input type="text" name="scanned_machine" class="form-control ht-no-space" placeholder="Machine ID" value="{{ filters.scanned_machine }}">
         </div>
 
         <div class="col-md-2">
-            <input type="text" name="work_order" class="form-control ht-no-space" placeholder="Work Order"
-                value="{{ filters.work_order }}">
+            <input type="text" name="work_order" class="form-control ht-no-space" placeholder="Work Order" value="{{ filters.work_order }}">
         </div>
 
         <div class="col-md-2">
-            <input type="text" name="operator_id" class="form-control ht-no-space" placeholder="Operator ID"
-                value="{{ filters.operator_id }}">
+            <input type="text" name="operator_id" class="form-control ht-no-space" placeholder="Operator ID" value="{{ filters.operator_id }}">
         </div>
 
         <div class="col-md-2 d-flex flex-wrap justify-content-end align-items-center gap-2">
@@ -66,41 +63,55 @@
                     <tr>
                         <th>S.No</th>
                         <th>Charge No</th>
-                        <th>Batch No</th>
+                        <th>Work Order</th>
                         <th>Operator ID</th>
+                        <th>Batch No</th>
                         <th>Machine</th>
                         <th>Process Name</th>
                         <th>Start Time</th>
                         <th>End Time</th>
-                        <th>Work Orders</th>
                     </tr>
                 </thead>
                 <tbody>
-                    {% for record in records %}
+                    {% if grouped_records %}
+                    {% for group in grouped_records %}
+                    {% with procs=group.processes %}
+                    {% for proc in procs %}
                     <tr>
-                        <td>{{ forloop.counter }}</td>
-                        <td>{{ record.chargeno }}</td>
+                        {% if forloop.first %}
+                        <td>{{ forloop.parentloop.counter }}</td>
+                        <td rowspan="{{ procs|length }}">{{ group.charge_no }}</td>
+                        <td rowspan="{{ procs|length }}">
+                            {% for wo in group.work_order_details %}
+                            {{ wo.wo_no }}{% if wo.old_material %} ({{ wo.old_material }}){% endif %}{% if not forloop.last %}, {% endif %}
+                            {% endfor %}
+                        </td>
+                        <td rowspan="{{ procs|length }}">{{ group.operator_id }}</td>
+                        {% else %}
+                        <td>{{ forloop.parentloop.counter }}.{{ forloop.counter }}</td>
+                        {% endif %}
                         <td>
                             <ul class="mb-0 ps-3 ht-report-list">
-                                {% for b in record.batch_no %}
-                                <li>{{ b.batch_no }}</li>
+                                {% for b in proc.batch_no %}
+                                <li>{{ b }}</li>
+                                {% empty %}
+                                <li style="color:#dc3545">[empty batch_no]</li>
                                 {% endfor %}
                             </ul>
                         </td>
-                        <td>{{ record.operator_id }}</td>
-                        <td>{{ record.scanned_machine }}</td>
-                        <td>{{ record.process_name }}</td>
-                        <td>{{ record.start_time|date:"Y-m-d H:i:s" }}</td>
-                        <td>{{ record.end_time|date:"Y-m-d H:i:s" }}</td>
-                        <td>
-                            <ul class="mb-0 ps-3 ht-report-list">
-                                {% for wo in record.work_orders %}
-                                <li>{{ wo.workorder_no }}</li>
-                                {% endfor %}
-                            </ul>
-                        </td>
+                        <td>{{ proc.scanned_machine }}</td>
+                        <td>{{ proc.process_name }}</td>
+                        <td>{{ proc.start_time }}</td>
+                        <td>{{ proc.end_time }}</td>
                     </tr>
                     {% endfor %}
+                    {% endwith %}
+                    {% endfor %}
+                    {% else %}
+                    <tr>
+                        <td colspan="9" class="text-center">No records found</td>
+                    </tr>
+                    {% endif %}
                 </tbody>
             </table>
         </div>
@@ -116,5 +127,5 @@
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
-<script src="{% static 'internal/js/Heattreatment/heattreatmentreport.js' %}?v=2"></script>
+<script src="{% static 'internal/js/Heattreatment/heattreatmentreport.js' %}?v=3"></script>
 {% endblock %}

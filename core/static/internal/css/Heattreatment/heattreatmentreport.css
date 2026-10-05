@@ -69,6 +69,16 @@
     margin-bottom: 0;
 }
 
+#report-section table#heattable th:nth-child(2),
+#report-section table#heattable td:nth-child(2) {
+    width: 10%;
+}
+
+#report-section table#heattable th:nth-child(3),
+#report-section table#heattable td:nth-child(3) {
+    width: 22%;
+}
+
 #filterForm input {
     font-size: 12px;
 }

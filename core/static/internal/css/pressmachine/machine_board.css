@@ -406,22 +406,148 @@
   }
 }
 
+.mbs-section {
+  background: #fff;
+  border: 1px solid var(--mb-border);
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.mbs-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.65rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--mb-border);
+}
+
+.mbs-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.mbs-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--mb-text);
+}
+
+.mbs-badge {
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.mbs-badge-ok {
+  background: #bbf7d0;
+  color: #14532d;
+}
+
+.mbs-badge-bad {
+  background: #fecaca;
+  color: #7f1d1d;
+}
+
+.mbs-last {
+  font-size: 0.75rem;
+  color: var(--mb-muted);
+}
+
+.mbs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0.55rem;
+}
+
+.mbs-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  border: 1px solid var(--mb-border);
+  border-radius: 6px;
+  padding: 0.45rem 0.55rem;
+  background: #fafafa;
+}
+
+.mbs-name {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--mb-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mbs-status {
+  border-radius: 4px;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.mbs-ok {
+  background: #bbf7d0;
+  color: #14532d;
+}
+
+.mbs-idle {
+  background: #fde68a;
+  color: #78350f;
+}
+
+.mbs-bad {
+  background: #fecaca;
+  color: #7f1d1d;
+}
+
 @media (max-width: 640px) {
-  .mb-summary {
+  .mbs-grid {
     grid-template-columns: 1fr;
   }
+}
 
-  .mb-card-body {
-    grid-template-columns: 1fr;
-  }
 
-  .mb-chart-wrap {
-    width: 100%;
-    height: 110px;
-  }
 
-  .mb-donut {
-    width: 100%;
-    height: 110px;
-  }
+
+.mb-sum-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.mb-status-machine {
+  min-width: 88px;
+  padding: 5px 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.75);
+  color: #64748b;
+  line-height: 1.2;
+}
+
+.mb-status-machine-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #64748b;
+  margin-bottom: 3px;
+}
+
+.mb-status-machine-part {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.mb-status-machine-qty {
+  font-size: 11px;
+  font-weight: 500;
+  margin-top: 2px;
 }

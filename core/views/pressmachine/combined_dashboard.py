@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from django.shortcuts import redirect, render
 
 from core.views.mainviews import mongo_login_required
@@ -9,6 +11,7 @@ from core.views.pressmachine.daily_dashboard import _parse_date as parse_daily_d
 from core.views.pressmachine.report_dashboard import _default_range
 from core.views.pressmachine.wo_utils import calendar_today, get_shift_options
 
+logger = logging.getLogger(__name__)
 VALID_TABS = frozenset({"daily", "report", "machine"})
 
 
@@ -38,6 +41,12 @@ def combined_dashboard_page(request, tab: str | None = None):
     active_tab = (tab or request.GET.get("tab") or "daily").strip().lower()
     if active_tab not in VALID_TABS:
         active_tab = "daily"
+
+    if active_tab == "machine":
+        logger.info(
+            "Combined dashboard serving Machine Dashboard tab for plant_code=%s",
+            plant_code,
+        )
 
     context = _combined_context(active_tab, plant_code=plant_code)
     context["plant_code"] = plant_code

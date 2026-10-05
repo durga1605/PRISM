@@ -44,6 +44,7 @@ $(document).ready(function () {
         $("#no-records-msg").addClass("d-none");
       },
       success: function (data) {
+        console.log("[heattreatment] ajax success", data);
         let tbody = $("#heattable tbody");
         tbody.empty();
         if (!data.records || data.records.length === 0) {
@@ -51,25 +52,43 @@ $(document).ready(function () {
           return;
         }
         $("#no-records-msg").addClass("d-none");
-        $.each(data.records, function (i, rec) {
-          let batchList = rec.batch_no
-            .map((b) => `<li>${escAttr(b)}</li>`)
-            .join("");
-          let woList = rec.work_orders
-            .map((w) => `<li>${escAttr(w)}</li>`)
-            .join("");
-          let row = `<tr>
-                            <td>${i + 1}</td>
-                            <td>${escAttr(rec.chargeno)}</td>
-                            <td><ul class="mb-0 ps-3">${batchList}</ul></td>
-                            <td>${escAttr(rec.operator_id)}</td>
-                            <td>${escAttr(rec.scanned_machine)}</td>
-                            <td>${escAttr(rec.process_name)}</td>
-                            <td>${escAttr(rec.start_time)}</td>
-                            <td>${escAttr(rec.end_time)}</td>
-                            <td><ul class="mb-0 ps-3">${woList}</ul></td>
-                        </tr>`;
-          tbody.append(row);
+        $.each(data.records, function (i, group) {
+          const procs = group.processes || [];
+          $.each(procs, function (j, proc) {
+            const isFirst = j === 0;
+            const rowspan = procs.length > 1 ? procs.length : null;
+            const batchList = (proc.batch_no || [])
+              .map((b) => `<li>${escAttr(b)}</li>`)
+              .join("");
+            const woList = (group.work_order_details || [])
+              .map(
+                (w) =>
+                  `<li>${escAttr(w.wo_no)}${w.old_material ? " (" + escAttr(w.old_material) + ")" : ""}</li>`,
+              )
+              .join("");
+            const serial = isFirst ? i + 1 : `${i + 1}.${j + 1}`;
+            const chargeCell = isFirst
+              ? `<td rowspan="${rowspan}">${escAttr(group.charge_no)}</td>`
+              : "";
+            const woCell = isFirst
+              ? `<td rowspan="${rowspan}"><ul class="mb-0 ps-3">${woList}</ul></td>`
+              : "";
+            const operatorCell = isFirst
+              ? `<td rowspan="${rowspan}">${escAttr(group.operator_id)}</td>`
+              : "";
+            const row = `<tr>
+              <td>${serial}</td>
+              ${chargeCell}
+              ${woCell}
+              ${operatorCell}
+              <td><ul class="mb-0 ps-3">${batchList}</ul></td>
+              <td>${escAttr(proc.scanned_machine)}</td>
+              <td>${escAttr(proc.process_name)}</td>
+              <td>${escAttr(proc.start_time)}</td>
+              <td>${escAttr(proc.end_time)}</td>
+            </tr>`;
+            tbody.append(row);
+          });
         });
       },
       error: function () {
@@ -79,6 +98,8 @@ $(document).ready(function () {
       },
     });
   });
+
+  $("#filterBtn").click();
 
   $("#clearBtn").click(function () {
     $("#filterForm")[0].reset();
@@ -96,13 +117,14 @@ $(document).ready(function () {
     }
     let backupHTML = table.innerHTML;
     $("#heattable tbody tr").each(function () {
-      let batchCell = $(this).find("td").eq(2);
+      let cells = $(this).find("td");
+      let batchCell = cells.eq(4);
       let batchValues = [];
       batchCell.find("li").each(function () {
         batchValues.push($(this).text().trim());
       });
       batchCell.text(batchValues.join(", "));
-      let woCell = $(this).find("td").eq(8);
+      let woCell = cells.eq(2);
       let woValues = [];
       woCell.find("li").each(function () {
         woValues.push($(this).text().trim());

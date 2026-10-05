@@ -1,0 +1,102 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatment_traceability.css' %}?v=1">
+{% endblock %}
+
+{% block body %}
+<div class="container-fluid">
+    <div class="card mb-3">
+        <div class="card-body">
+            <form id="traceabilitySearchForm" class="row g-2 align-items-end">
+                {% csrf_token %}
+                <div class="col-md-4">
+                    <label for="charge_no" class="form-label fw-bold">Charge No</label>
+                    <input type="text" id="charge_no" name="charge_no" class="form-control" placeholder="Enter Charge No" autocomplete="off">
+                </div>
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-primary w-100" id="searchBtn">Search</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="traceabilityResult" class="d-none">
+        <div class="card mb-3">
+            <div class="card-header bg-primary text-white fw-bold">Charge Summary</div>
+            <div class="card-body">
+                <div class="row g-2">
+                    <div class="col-md-3">
+                        <strong>Charge No:</strong>
+                        <div id="summaryChargeNo" class="text-muted">-</div>
+                    </div>
+                    <div class="col-md-3">
+                        <strong>Work Order:</strong>
+                        <div id="summaryWorkOrder" class="text-muted">-</div>
+                    </div>
+                    <div class="col-md-2">
+                        <strong>Total Quantity:</strong>
+                        <div id="summaryTotalQty" class="text-muted">-</div>
+                    </div>
+                    <div class="col-md-2">
+                        <strong>Overall Status:</strong>
+                        <div id="summaryOverallStatus" class="text-muted">-</div>
+                    </div>
+                    <div class="col-md-2">
+                        <strong>Progress:</strong>
+                        <div id="summaryProgress" class="text-muted">-</div>
+                    </div>
+                </div>
+                <div id="missingProcessWarning" class="alert alert-warning mt-2 d-none" role="alert">
+                    <strong>Incomplete Traceability:</strong>
+                    <span id="missingProcessText"></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header bg-dark text-white fw-bold">Process Traceability</div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-bordered mb-0" id="traceabilityTable">
+                        <thead>
+                            <tr>
+                                <th>Seq</th>
+                                <th>Process</th>
+                                <th>Start Time</th>
+                                <th>End Time</th>
+                                <th>Batch No</th>
+                                <th>Machine/Furnace</th>
+                                <th>Operator</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="noDataMsg" class="alert alert-info text-center d-none" role="alert">
+        No data found for the entered Charge No.
+    </div>
+
+    <div id="errorMsg" class="alert alert-danger text-center d-none" role="alert">
+        Error loading traceability data.
+    </div>
+
+    <div id="loadingIndicator" class="text-center py-3 d-none">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+</div>
+
+<div id="traceability-meta" hidden data-url-data="{% url 'heat_treatment_traceability_data' %}"></div>
+{% endblock body %}
+
+{% block page_scripts %}
+<script src="{% static 'internal/js/Heattreatment/heattreatment_traceability.js' %}?v=1"></script>
+{% endblock %}

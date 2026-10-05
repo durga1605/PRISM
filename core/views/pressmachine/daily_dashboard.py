@@ -391,11 +391,15 @@ def _build_payload(
         if op and op not in ("-", "None"):
             bucket["has_op"] = True
 
-    # Override stroke counts from machine_status collection
     ms_strokes = get_ms_stroke_map(db, start, end, machine)
+
+    print("MS STROKES    :", ms_strokes)
+    print("MS TOTAL      :", sum(ms_strokes.values()))
+    print("==============================================")
+
     for mkey, bucket in by_machine.items():
         mname = bucket.get("label") or mkey
-        bucket["strokes"] = ms_strokes.get(mname, bucket.get("strokes", 0))
+        bucket["strokes"] = ms_strokes.get(mname, 0)
 
     if not registry:
         registry = _registry_from_wo(by_machine)

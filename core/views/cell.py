@@ -119,7 +119,6 @@ def get_process_machine_data(request):
         try:
             material = request.POST.get("material")
             plantCode = request.POST.get("sap_plant_code")
-            print(material, plantCode, "qqqqqqqqqqqqqqqqqqqq")
             process_input_data = call_bapi(
                 "ZPP_FM_MATWORKCENTER_DET",
                 {"PLANT": plantCode, "OLD_MATERIAL": material, "LV_FLAG": "M"},

@@ -265,23 +265,38 @@ def get_business_day(dt_ist, plant_code):
 
 
 def _shift_window_on_report_date(shift, report_d, shift1_start):
-    """
-    IST window for one configured shift on report calendar date report_d.
 
-    Uses start_time / end_time from PMS_shift_config (same clocks as the dropdown).
-    """
     start_t = _parse_time(shift["start_time"])
     end_t = _parse_time(shift["end_time"])
+
     if start_t < shift1_start:
-        start_dt = datetime.combine(report_d + timedelta(days=1), start_t, tzinfo=IST)
-    else:
-        start_dt = datetime.combine(report_d, start_t, tzinfo=IST)
-    if end_t <= start_t:
-        end_dt = datetime.combine(
-            start_dt.date() + timedelta(days=1), end_t, tzinfo=IST
+        start_dt = datetime.combine(
+            report_d + timedelta(days=1),
+            start_t,
+            tzinfo=IST,
         )
     else:
-        end_dt = datetime.combine(start_dt.date(), end_t, tzinfo=IST)
+        start_dt = datetime.combine(
+            report_d,
+            start_t,
+            tzinfo=IST,
+        )
+
+    # If end time is earlier than or equal to start time,
+    # the shift crosses midnight.
+    if end_t <= start_t:
+        end_dt = datetime.combine(
+            start_dt.date() + timedelta(days=1),
+            end_t,
+            tzinfo=IST,
+        )
+    else:
+        end_dt = datetime.combine(
+            start_dt.date(),
+            end_t,
+            tzinfo=IST,
+        )
+
     return start_dt, end_dt
 
 

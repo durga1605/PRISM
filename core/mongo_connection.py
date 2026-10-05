@@ -77,6 +77,4 @@ def get_db_connection_machine(plant_code):
 
     client = _CLIENTS[uri]
 
-    client.admin.command("ping")
-
     return client[db_name]

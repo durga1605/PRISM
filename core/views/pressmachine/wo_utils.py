@@ -22,6 +22,18 @@ MS_COL = "machine_status"
 MAX_ROWS = 5000
 QUERY_MAX_TIME_MS = 20000
 
+
+def _machine_status_mongo_time(dt):
+    """Convert a datetime to naive IST for MongoDB queries."""
+    if dt is None:
+        return None
+
+    if dt.tzinfo is not None:
+        return dt.replace(tzinfo=None)
+
+    return dt
+
+
 # ---------------------------------------------------------------------------
 # DB-driven shift resolution (Press module)
 # ---------------------------------------------------------------------------
@@ -262,54 +274,29 @@ def date_range_bounds(
 
 
 def wo_window_match(start: datetime, end: datetime) -> dict[str, Any]:
-    """Match records whose timestamp or work_start_time falls in [start, end).
+    """Match records whose timestamp or work_start_time falls in [start, end)."""
+    return mongo_field_bounds(
+        start,
+        end,
+        "timestamp",
+        "work_start_time",
+    )
 
-    Does not include open/overlapping jobs from other shifts.
-    Handles IST-naive and UTC BSON storage used across plants.
-    """
-    return mongo_field_bounds(start, end, "timestamp", "work_start_time")
 
+def wo_time_match(
+    start: datetime,
+    end: datetime,
+) -> dict[str, Any]:
 
-def wo_time_match(start: datetime, end: datetime) -> dict[str, Any]:
-    """Match work_order_entry rows overlapping the time window."""
-    in_window = mongo_field_bounds(start, end, "timestamp", "work_start_time")
-    start_ist = _as_ist(start)
-    end_ist = _as_ist(end)
-    start_utc = start_ist.astimezone(timezone.utc)
-    end_utc = end_ist.astimezone(timezone.utc)
-    start_naive_ist = start_ist.replace(tzinfo=None)
-    end_naive_ist = end_ist.replace(tzinfo=None)
-    start_naive_utc = start_utc.replace(tzinfo=None)
-    end_naive_utc = end_utc.replace(tzinfo=None)
-    overlap_starts = [
-        start_ist,
-        start_naive_ist,
-        start_utc,
-        start_naive_utc,
-    ]
-    overlap_ends = [
-        end_ist,
-        end_naive_ist,
-        end_utc,
-        end_naive_utc,
-    ]
-    overlap_parts: list[dict[str, Any]] = []
-    for s, e in zip(overlap_starts, overlap_ends):
-        overlap_parts.append(
-            {
-                "$and": [
-                    {"work_start_time": {"$lte": e}},
-                    {
-                        "$or": [
-                            {"work_end_time": {"$gte": s}},
-                            {"work_end_time": None},
-                            {"work_end_time": {"$exists": False}},
-                        ]
-                    },
-                ]
-            }
-        )
-    return {"$or": [in_window, *overlap_parts]}
+    start_utc = _as_utc(start)
+    end_utc = _as_utc(end)
+
+    return {
+        "timestamp": {
+            "$gte": start_utc,
+            "$lt": end_utc,
+        }
+    }
 
 
 def production_event_key(row: dict[str, Any]) -> Any:
@@ -582,13 +569,15 @@ def parse_machine(value: str | None) -> str:
 
 
 def ms_time_match(start: datetime, end: datetime) -> dict[str, Any]:
-    """Match machine_status docs whose created_at falls in [start, end).
-
-    created_at is stored as UTC BSON date. Convert IST input to UTC.
-    """
     start_utc = _as_utc(start)
     end_utc = _as_utc(end)
-    return {"created_at": {"$gte": start_utc, "$lt": end_utc}}
+
+    return {
+        "start_time": {
+            "$gte": start_utc,
+            "$lt": end_utc,
+        }
+    }
 
 
 def ms_machine_match(machine: str | None) -> dict[str, Any]:
@@ -603,41 +592,55 @@ def ms_machine_match(machine: str | None) -> dict[str, Any]:
     }
 
 
-def get_ms_stroke_map(
-    db: Any,
-    start: datetime,
-    end: datetime,
-    machine: str | None = None,
-) -> dict[str, int]:
-    """Return {machine_name: total_stroke_count} from machine_status.
+def get_ms_stroke_map(db, start, end, machine=None):
 
-    Time window applied on created_at.
-    """
     if start is None or end is None:
         return {}
 
-    tm = ms_time_match(start, end)
-    mc = ms_machine_match(machine)
-    match = {"$and": [tm, mc]} if mc else tm
+    mongo_start = _machine_status_mongo_time(start)
+    mongo_end = _machine_status_mongo_time(end)
+
+    match = {
+        "start_time": {
+            "$gte": mongo_start,
+            "$lt": mongo_end,
+        }
+    }
+
+    if machine:
+        match["machine_name"] = machine
 
     cursor = db[MS_COL].aggregate(
         [
             {"$match": match},
             {
                 "$group": {
-                    "_id": "$machine_name",
-                    "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
+                    "_id": {
+                        "machine_id": "$machine_id",
+                        "machine_name": "$machine_name",
+                    },
+                    "total_stroke_count": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
                 }
             },
+            {"$sort": {"_id.machine_name": 1}},
         ],
         allowDiskUse=True,
         maxTimeMS=QUERY_MAX_TIME_MS,
     )
-    return {
-        str(doc["_id"]): int(num(doc.get("strokes")))
-        for doc in cursor
-        if doc.get("_id") is not None
-    }
+
+    result = {}
+
+    for doc in cursor:
+        doc_id = doc.get("_id", {})
+
+        machine_name = doc_id.get("machine_name")
+
+        if machine_name is None:
+            continue
+
+        result[str(machine_name)] = int(doc.get("total_stroke_count", 0))
+
+    return result
 
 
 def get_ms_stroke_hourly(
@@ -646,44 +649,100 @@ def get_ms_stroke_hourly(
     end: datetime,
     machine: str | None = None,
 ) -> tuple[list[str], list[int]]:
-    """Return hourly stroke buckets from machine_status.
+    """Return hourly stroke buckets from machine_status."""
 
-    Returns (categories, values) where categories are "HH:00" labels
-    and values are stroke counts. Sorted by hour ascending.
-    """
     if start is None or end is None:
         return [], []
 
-    tm = ms_time_match(start, end)
-    mc = ms_machine_match(machine)
-    match = {"$and": [tm, mc]} if mc else tm
+    # ---------------------------------------------------------
+    # Mongo datetime range
+    # ---------------------------------------------------------
+    mongo_start = start.replace(tzinfo=None) if start.tzinfo is not None else start
 
+    mongo_end = end.replace(tzinfo=None) if end.tzinfo is not None else end
+
+    tm = {
+        "start_time": {
+            "$gte": mongo_start,
+            "$lt": mongo_end,
+        }
+    }
+
+    if machine:
+        machine_match = {
+            "$or": [
+                {"machine_id": machine},
+                {"machine_name": machine},
+            ]
+        }
+
+        match = {
+            "$and": [
+                tm,
+                machine_match,
+            ]
+        }
+    else:
+        match = tm
+
+    # ---------------------------------------------------------
+    # Aggregation
+    # ---------------------------------------------------------
     cursor = db[MS_COL].aggregate(
         [
             {"$match": match},
             {
                 "$group": {
                     "_id": {
-                        "$dateToString": {
-                            "format": "%H:00",
-                            "date": "$created_at",
-                            "timezone": "Asia/Kolkata",
+                        "hour": {
+                            "$dateToString": {
+                                "format": "%H:00",
+                                "date": "$start_time",
+                                "timezone": "UTC",
+                            }
+                        },
+                        "hour_sort": {
+                            "$dateToString": {
+                                "format": "%Y-%m-%d %H:00:00",
+                                "date": "$start_time",
+                                "timezone": "UTC",
+                            }
+                        },
+                    },
+                    "strokes": {
+                        "$sum": {
+                            "$ifNull": [
+                                "$stroke_count",
+                                0,
+                            ]
                         }
                     },
-                    "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
                 }
             },
-            {"$sort": {"_id": 1}},
+            {"$sort": {"_id.hour_sort": 1}},
         ],
         allowDiskUse=True,
         maxTimeMS=QUERY_MAX_TIME_MS,
     )
+
+    # ---------------------------------------------------------
+    # Result
+    # ---------------------------------------------------------
     categories: list[str] = []
     values: list[int] = []
+
     for doc in cursor:
-        if doc.get("_id"):
-            categories.append(doc["_id"])
-            values.append(int(num(doc.get("strokes"))))
+        doc_id = doc.get("_id", {})
+        hour = doc_id.get("hour")
+
+        if not hour:
+            continue
+
+        strokes = int(num(doc.get("strokes")))
+
+        categories.append(hour)
+        values.append(strokes)
+
     return categories, values
 
 
@@ -698,11 +757,23 @@ def get_ms_stroke_daily(
     Returns (categories, values) where categories are "DD-MM-YYYY" labels
     and values are stroke counts. Sorted by date ascending.
     """
+
     if start is None or end is None:
         return [], []
 
-    tm = ms_time_match(start, end)
+    mongo_start = start.replace(tzinfo=None) if start.tzinfo is not None else start
+
+    mongo_end = end.replace(tzinfo=None) if end.tzinfo is not None else end
+
+    tm = {
+        "start_time": {
+            "$gte": mongo_start,
+            "$lt": mongo_end,
+        }
+    }
+
     mc = ms_machine_match(machine)
+
     match = {"$and": [tm, mc]} if mc else tm
 
     cursor = db[MS_COL].aggregate(
@@ -713,7 +784,7 @@ def get_ms_stroke_daily(
                     "_id": {
                         "$dateToString": {
                             "format": "%d-%m-%Y",
-                            "date": "$created_at",
+                            "date": "$start_time",
                             "timezone": "Asia/Kolkata",
                         }
                     },
@@ -725,10 +796,13 @@ def get_ms_stroke_daily(
         allowDiskUse=True,
         maxTimeMS=QUERY_MAX_TIME_MS,
     )
+
     categories: list[str] = []
     values: list[int] = []
+
     for doc in cursor:
         if doc.get("_id"):
             categories.append(doc["_id"])
             values.append(int(num(doc.get("strokes"))))
+
     return categories, values

@@ -102,9 +102,9 @@
                         <td>{{ trace.machine_id }}</td>
                         <td>{{ trace.machine_description }}</td>
                         <td>{{ trace.work_order }}</td>
-                        <td>{{ trace.work_order_count }}</td>
-                        <td>{{ trace.ok_qty }}</td>
-                        <td>{{ trace.rejected_count|default:"0" }}</td>
+                        <td>{{ trace.woqty|default:0 }}</td>
+                        <td>{{ trace.ok_qty|default:0 }}</td>
+                        <td>{{ trace.rejected_count|default:0 }}</td>
 
                         <td>{{ trace.start_time|default:"-" }}</td>
                         <td>{{ trace.completed_time|default:"-" }}</td>

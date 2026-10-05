@@ -1,0 +1,56 @@
+/* Heat Treatment Charge Traceability Report */
+
+.traceability-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+#traceabilityTable {
+  table-layout: fixed;
+  width: 100%;
+  max-width: 100%;
+  margin-bottom: 0;
+  font-size: 0.85rem;
+  border-collapse: collapse;
+}
+
+#traceabilityTable thead tr {
+  background-color: transparent !important;
+}
+
+#traceabilityTable th,
+#traceabilityTable td {
+  padding: 0.6rem 0.75rem;
+  vertical-align: middle;
+  text-align: center;
+  border: 1px solid #dee2e6;
+  white-space: normal;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+#traceabilityTable thead th {
+  background-color: #20356f !important;
+  color: #ffffff !important;
+  font-weight: 700;
+  text-align: center;
+  border: 1px solid #ffffff !important;
+  box-shadow: inset 0 0 0 1px #20356f;
+}
+
+#traceabilityTable tbody tr:nth-child(even) {
+  background-color: #f8f9fa;
+}
+
+#traceabilityTable tbody tr:hover {
+  background-color: #e2e8f0;
+  transition: background-color 0.2s ease-in-out;
+}
+
+#summaryOverallStatus.text-success {
+  color: #198754 !important;
+}
+
+#summaryOverallStatus.text-danger {
+  color: #dc3545 !important;
+}

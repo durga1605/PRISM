@@ -17,6 +17,7 @@ from core.views import (
     errors,
     finalassembly,
     heattreatment,
+    heattreatment_traceability,
     home,
     hourlyreport,
     machinecost,
@@ -307,12 +308,29 @@ Dashboard_OEEproject = [
     ),
     # WIP Report URLs
     path("wipreport/", wipreport.wipreport, name="wipreport"),
+    path("firststage/", wipreport.firststagereport, name="firststage"),
     path(
         "wipreport_filter/filter/",
         wipreport.wipreport_filter,
         name="wipreport_filter",
     ),
+    path(
+        "firststage/filter/",
+        wipreport.firststage_report_filter,
+        name="firststage_report_filter",
+    ),
     path("parttrace/", wipreport.parttrace, name="parttrace"),
+    path("firststage/", wipreport.firststagereport, name="firststage"),
+    path(
+        "wipreport_filter/filter/",
+        wipreport.wipreport_filter,
+        name="wipreport_filter",
+    ),
+    path(
+        "firststage/filter/",
+        wipreport.firststage_report_filter,
+        name="firststage_report_filter",
+    ),
     path(
         "get_machines_by_partname/",
         dailyplan.get_machines_by_partname,
@@ -464,6 +482,16 @@ Dashboard_OEEproject = [
         name="furnace_scada_alert_history",
     ),
     path("heat_treatment/", heattreatment.heattreatment, name="heat_treatment"),
+    path(
+        "heat_treatment/traceability/",
+        heattreatment_traceability.heat_treatment_traceability_page,
+        name="heat_treatment_traceability",
+    ),
+    path(
+        "heat_treatment/traceability/data/",
+        heattreatment_traceability.heat_treatment_traceability_data,
+        name="heat_treatment_traceability_data",
+    ),
     path(
         "heat_treatment/report/filter/",
         heattreatment.heat_treatment_report_filter,

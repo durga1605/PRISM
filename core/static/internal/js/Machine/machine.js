@@ -8,37 +8,40 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   });
 
-  document.getElementById("fetchSapBtn")?.addEventListener("click", function () {
-    if (!urlSap) return;
+  document
+    .getElementById("fetchSapBtn")
+    ?.addEventListener("click", function () {
+      if (!urlSap) return;
 
-    Swal.fire({
-      title: "Fetching...",
-      text: "Please wait while we load workcenters.",
-      allowOutsideClick: false,
-      didOpen: () => {
-        Swal.showLoading();
-      },
-    });
+      Swal.fire({
+        title: "Fetching...",
+        text: "Please wait while we load workcenters.",
+        allowOutsideClick: false,
+        didOpen: () => {
+          Swal.showLoading();
+        },
+      });
 
-    fetch(urlSap)
-      .then((resp) => resp.json())
-      .then((data) => {
-        Swal.close();
+      fetch(urlSap)
+        .then((resp) => resp.json())
+        .then((data) => {
+          Swal.close();
 
-        if (!data.workcenters || data.workcenters.length === 0) {
-          Swal.fire("No Data", "No SAP Workcenters found.", "warning");
-          return;
-        }
+          if (!data.workcenters || data.workcenters.length === 0) {
+            Swal.fire("No Data", "No SAP Workcenters found.", "warning");
+            return;
+          }
 
-        document.getElementById("machine-wrapper").innerHTML = "";
+          document.getElementById("machine-wrapper").innerHTML = "";
 
-        data.workcenters.forEach((wc) => {
-          const cellOptions = document.getElementById("cell-template").innerHTML;
+          data.workcenters.forEach((wc) => {
+            const cellOptions =
+              document.getElementById("cell-template").innerHTML;
 
-          const block = document.createElement("div");
-          block.classList.add("card", "p-2", "machine-container");
+            const block = document.createElement("div");
+            block.classList.add("card", "p-2", "machine-container");
 
-          block.innerHTML = `
+            block.innerHTML = `
                         <div class="row">
 
                             <div class="col-lg-3">
@@ -88,12 +91,48 @@ document.addEventListener("DOMContentLoaded", function () {
                         </div>
                     `;
 
-          document.getElementById("machine-wrapper").appendChild(block);
+            document.getElementById("machine-wrapper").appendChild(block);
+          });
         });
-      })
-      .catch(() => {
-        Swal.close();
-        Swal.fire("Error", "Failed to fetch SAP workcenters.", "error");
-      });
-  });
+      fetch(urlSap)
+        .then(async (resp) => {
+          const text = await resp.text();
+
+          console.log("HTTP Status:", resp.status);
+          console.log("Response:", text);
+
+          if (!resp.ok) {
+            throw new Error(`HTTP ${resp.status}: ${text}`);
+          }
+
+          try {
+            return JSON.parse(text);
+          } catch (error) {
+            throw new Error("Server did not return valid JSON: " + text);
+          }
+        })
+        .then((data) => {
+          console.log("SAP Workcenter Data:", data);
+
+          Swal.close();
+
+          if (!data.workcenters || data.workcenters.length === 0) {
+            Swal.fire("No Data", "No SAP Workcenters found.", "warning");
+            return;
+          }
+
+          // your existing code...
+        })
+        .catch((error) => {
+          console.error("SAP Fetch Error:", error);
+
+          Swal.close();
+
+          Swal.fire(
+            "Error",
+            error.message || "Failed to fetch SAP workcenters.",
+            "error",
+          );
+        });
+    });
 });

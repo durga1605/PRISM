@@ -51,6 +51,14 @@ def _parse_date(value: str | None) -> date | None:
     return wu.parse_date(value)
 
 
+def _parse_report_datetime(value):
+    """Return MongoDB datetime exactly as stored, without +05:30 conversion."""
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None)
+
+    return None
+
+
 def _fmt_hm(mins: float) -> str:
     """Format minutes as HH:MM."""
     total = max(0, int(round(mins or 0)))
@@ -75,11 +83,7 @@ def _fmt_ts(value: Any) -> str:
     if not value:
         return "-"
     if isinstance(value, datetime):
-        dt = (
-            value.replace(tzinfo=wu.IST)
-            if value.tzinfo is None
-            else value.astimezone(wu.IST)
-        )
+        dt = value.replace(tzinfo=wu.IST) if value.tzinfo is None else value
         return dt.strftime("%d-%m-%Y %H:%M:%S")
     return str(value)[:19]
 
@@ -176,15 +180,41 @@ def _in_time_window(ts: datetime, from_time: str, to_time: str) -> bool:
 
 
 def _load_events(db, f: dict) -> list[dict[str, Any]]:
-    """Load events from database."""
+    """Load downtime events for the selected production date range."""
+
+    from_date = _parse_date(f["from_date"])
+    to_date = _parse_date(f["to_date"])
+
+    if not from_date or not to_date:
+        return []
+
+    # ---------------------------------------------------------
+    # MongoDB calendar-date query
+    # ---------------------------------------------------------
+    query_start_date = from_date.strftime("%Y-%m-%d")
+    query_end_date = to_date.strftime("%Y-%m-%d")
+
     query: dict[str, Any] = {
-        "date": {"$gte": f["from_date"], "$lte": f["to_date"]},
+        "date": {
+            "$gte": query_start_date,
+            "$lte": query_end_date,
+        }
     }
+
+    # ---------------------------------------------------------
+    # Machine filter
+    # ---------------------------------------------------------
     if f.get("machine"):
         m = f["machine"]
+
         query = {
             "$and": [
-                {"date": {"$gte": f["from_date"], "$lte": f["to_date"]}},
+                {
+                    "date": {
+                        "$gte": query_start_date,
+                        "$lte": query_end_date,
+                    }
+                },
                 {
                     "$or": [
                         {"process_name": m},
@@ -195,62 +225,151 @@ def _load_events(db, f: dict) -> list[dict[str, Any]]:
             ]
         }
 
-    events: list[dict[str, Any]] = []
+    events = []
+
     cursor = db[DT_COL].find(query).max_time_ms(QUERY_MAX_TIME_MS)
 
+    # ---------------------------------------------------------
+    # Process MongoDB documents
+    # ---------------------------------------------------------
     for doc in cursor:
+
         machine = str(
             doc.get("process_name")
             or doc.get("machine_name")
             or doc.get("machine_id")
             or "-"
         ).strip()
+
         emp = str(doc.get("operator_id") or doc.get("employee_code") or "-").strip()
+
         wo = str(doc.get("work_order") or "-").strip()
+
         date_str = str(doc.get("date") or "")
 
+        # -----------------------------------------------------
+        # Work-order / employee filters
+        # -----------------------------------------------------
         if f.get("work_order") and wo != f["work_order"]:
             continue
+
         if f.get("employee") and emp != f["employee"]:
             continue
 
-        base = _base_dt(doc, date_str, f.get("plant_code", ""))
-        offset = 0
+        # -----------------------------------------------------
+        # Get created_at
+        # -----------------------------------------------------
+        created_at = None
 
+        for key in (
+            "created_at",
+            "createdat",
+            "createdAt",
+        ):
+            val = doc.get(key)
+
+            if isinstance(val, datetime):
+                created_at = val.replace(tzinfo=None)
+                break
+
+        if created_at is None:
+            continue
+
+        # -----------------------------------------------------
+        # Process downtime entries
+        # -----------------------------------------------------
         for item in doc.get("unplanned_downtime") or []:
+
             reason = _reason_label(item)
+
+            # Reason filter
             if f.get("reason") and reason != f["reason"]:
                 continue
 
             mins = wu.num(item.get("minutes"))
+
+            # Ignore zero/negative duration
             if mins <= 0:
                 continue
 
+            # -------------------------------------------------
+            # Actual stored start/end values
+            # -------------------------------------------------
             start_raw = item.get("start_time") or item.get("from_time")
-            if isinstance(start_raw, datetime):
-                start = (
-                    start_raw.replace(tzinfo=wu.IST)
-                    if start_raw.tzinfo is None
-                    else start_raw.astimezone(wu.IST)
-                )
-            else:
-                start = base + timedelta(minutes=offset)
-                offset += mins
 
             end_raw = item.get("end_time") or item.get("to_time")
+
+            start = None
+            end = None
+
+            if isinstance(start_raw, datetime):
+                start = start_raw.replace(tzinfo=None)
+
             if isinstance(end_raw, datetime):
-                end = (
-                    end_raw.replace(tzinfo=wu.IST)
-                    if end_raw.tzinfo is None
-                    else end_raw.astimezone(wu.IST)
-                )
-            else:
+                end = end_raw.replace(tzinfo=None)
+
+            # -------------------------------------------------
+            # Both actual times exist
+            # -------------------------------------------------
+            if start is not None and end is not None:
+                pass
+
+            # -------------------------------------------------
+            # Only end time exists
+            # -------------------------------------------------
+            elif end is not None:
+                start = end - timedelta(minutes=mins)
+
+            # -------------------------------------------------
+            # Only start time exists
+            # -------------------------------------------------
+            elif start is not None:
                 end = start + timedelta(minutes=mins)
 
+            # -------------------------------------------------
+            # No start/end
+            # Use created_at as END
+            # -------------------------------------------------
+            else:
+                end = created_at
+                start = created_at - timedelta(minutes=mins)
+
+            # -------------------------------------------------
+            # Shift filter
+            # -------------------------------------------------
+            # _get_filters() already calculates the selected shift
+            # boundaries in start_n/end_n. Apply them here so every
+            # report (especially downtime_statics) receives only events
+            # belonging to the selected shift.
+            # -------------------------------------------------
+            # Production-day / Shift filter
+            # -------------------------------------------------
+            if f.get("shift") == "ALL":
+                production_start = datetime.combine(from_date, time(8, 0))
+                production_end = datetime.combine(
+                    to_date + timedelta(days=1), time(8, 0)
+                )
+            else:
+                production_start = f["start_n"]
+                production_end = f["end_n"]
+
+            if not (production_start <= start < production_end):
+                continue
+            # -------------------------------------------------
+            # Hour Basic report time filter
+            # -------------------------------------------------
             if f["report"] == "downtime_hour_basic":
-                if not _in_time_window(start, f["from_time"], f["to_time"]):
+
+                if not _in_time_window(
+                    start,
+                    f["from_time"],
+                    f["to_time"],
+                ):
                     continue
 
+            # -------------------------------------------------
+            # Add event
+            # -------------------------------------------------
             events.append(
                 {
                     "machine": machine,
@@ -264,7 +383,17 @@ def _load_events(db, f: dict) -> list[dict[str, Any]]:
                 }
             )
 
-    events.sort(key=lambda e: (e["date"], e["machine"], e["start"]))
+    # ---------------------------------------------------------
+    # Sort
+    # ---------------------------------------------------------
+    events.sort(
+        key=lambda e: (
+            e["date"],
+            e["machine"],
+            e["start"],
+        )
+    )
+
     return events
 
 
@@ -308,7 +437,7 @@ def _chart_statics(events: list[dict]) -> dict[str, Any]:
 
     return {
         "view": "statics",
-        "total_label": _fmt_hrs_decimal(total_mins),
+        "total_label": _fmt_hm(total_mins),
         "total_minutes": int(round(total_mins)),
         "reason_chart": {
             "categories": reason_cats,
@@ -387,8 +516,8 @@ def _table_rows(events: list[dict]) -> dict[str, Any]:
 
 
 def _build_payload(db, f: dict) -> dict[str, Any]:
-    """Build payload."""
     events = _load_events(db, f)
+
     report = f["report"]
     title = REPORT_LABELS.get(report, report)
 
@@ -414,6 +543,7 @@ def downtime_reports_page(request):
     if not plant_code:
         return redirect("signin")
     today = wu.production_day(plant_code=plant_code).strftime("%Y-%m-%d")
+
     month_start = (
         wu.production_day(plant_code=plant_code).replace(day=1).strftime("%Y-%m-%d")
     )

@@ -350,12 +350,26 @@ def get_sap_workcenters(request):
             )
 
         sap_plant_code = plant_data.get("sap_plant_code")
-
+        print("===================================")
+        print("Session plant_code:", plant_code)
+        print("SAP plant code:", sap_plant_code)
         current_date = datetime.now().strftime("%Y%m%d")
         bapi_response = call_bapi("ZBAPI_WORKCTR_DISP", {"LV_DATE": current_date})
-
+        print("BAPI RESPONSE:")
+        print(bapi_response)
         process_data = []
-
+        print("PROCESS DATA:")
+        for item in process_data:
+            print(
+                "WERKS =",
+                item.get("WERKS"),
+                "| ARBPL =",
+                item.get("ARBPL"),
+                "| KTEXT =",
+                item.get("KTEXT"),
+                "| KTSCH =",
+                item.get("KTSCH"),
+            )
         if isinstance(bapi_response, dict):
             if "data" in bapi_response:
                 data_content = bapi_response["data"]

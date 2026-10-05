@@ -7,6 +7,7 @@
 
 {% block body %}
 <div id="mb-meta" data-api-url="{% url 'press_machine_board_api' %}" data-default-date="{{ default_date }}" hidden></div>
+<div id="mbs-meta" data-api-url="{% url 'press_machine_status_api' %}" hidden></div>
 {% include 'pressmachine/partials/machine_board_content.html' %}
 {% endblock %}
 

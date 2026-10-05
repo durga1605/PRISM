@@ -68,7 +68,7 @@ $(document).ready(function () {
                                     <td>${item.machine_id || "-"}</td>
                                     <td>${item.machine_description || "-"}</td>
                                     <td>${item.work_order || "-"}</td>
-                                    <td>${item.work_order_count || 0}</td>
+                                    <td>${item.woqty || 0}</td>
                                     <td>${item.ok_qty || 0}</td>
                                     <td>${item.rejected_count || 0}</td>
                                     <td>${item.start_time || "-"}</td>

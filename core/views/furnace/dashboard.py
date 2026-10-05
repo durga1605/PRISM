@@ -1238,7 +1238,11 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
                         ]
                     }
                 )
-            ts_query = {"$and": base_clauses}
+            ts_query = (
+                {"$and": [id_bounds, *base_clauses]}
+                if id_bounds
+                else {"$and": base_clauses}
+            )
             ts_docs = list(
                 collection.find(ts_query, projection)
                 .sort("_id", 1)
