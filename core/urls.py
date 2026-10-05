@@ -498,6 +498,11 @@ Dashboard_OEEproject = [
         name="heat_treatment_report_filter",
     ),
     path(
+        "heat_treatment/report/charge-nos/",
+        heattreatment.heat_treatment_charge_nos,
+        name="heat_treatment_charge_nos",
+    ),
+    path(
         "heat_treatment/add/", heattreatment.add_heattreatment, name="add_heattreatment"
     ),
     path(

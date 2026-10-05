@@ -400,3 +400,50 @@ def heat_treatment_report_filter(request):
         result.append(group_data)
 
     return JsonResponse({"records": result})
+
+
+def heat_treatment_charge_nos(request):
+    """Return unique charge numbers for SlimSelect dropdown, filtered by date range."""
+    if request.method != "GET":
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"error": "Session expired"}, status=401)
+
+    db = get_db_connection_machine(plant_code)
+    collection = db["heat_treatment"]
+
+    start_date = request.GET.get("start_date")
+    end_date = request.GET.get("end_date")
+
+    query = {}
+
+    if not start_date and not end_date:
+        today = datetime.now().date()
+        start_dt = datetime.combine(today, datetime.min.time())
+        end_dt = datetime.combine(today, datetime.max.time())
+        query["start_time"] = {"$gte": start_dt, "$lte": end_dt}
+    elif start_date and end_date:
+        start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+        end_dt = datetime.strptime(end_date, "%Y-%m-%d")
+        start_dt = datetime.combine(start_dt.date(), datetime.min.time())
+        end_dt = datetime.combine(end_dt.date(), datetime.max.time())
+        query["start_time"] = {"$gte": start_dt, "$lte": end_dt}
+    elif start_date:
+        start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+        start_dt = datetime.combine(start_dt.date(), datetime.min.time())
+        query["start_time"] = {"$gte": start_dt}
+    elif end_date:
+        end_dt = datetime.strptime(end_date, "%Y-%m-%d")
+        end_dt = datetime.combine(end_dt.date(), datetime.max.time())
+        query["start_time"] = {"$lte": end_dt}
+
+    try:
+        charge_nos = collection.distinct("chargeno", query)
+        charge_nos = [str(c).strip() for c in charge_nos if str(c).strip()]
+        charge_nos.sort()
+    except Exception:
+        charge_nos = []
+
+    return JsonResponse({"charge_nos": charge_nos})

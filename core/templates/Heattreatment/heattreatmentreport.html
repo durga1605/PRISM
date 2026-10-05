@@ -4,6 +4,7 @@
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=5">
 <link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatmentreport.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 {% endblock %}
 
 {% block body %}
@@ -29,16 +30,22 @@
             <input type="date" name="end_date" class="form-control" value="{{ filters.end_date }}">
         </div>
 
-        <div class="col-md-2">
+        <div class="col-md-1">
             <input type="text" name="scanned_machine" class="form-control ht-no-space" placeholder="Machine ID" value="{{ filters.scanned_machine }}">
         </div>
 
-        <div class="col-md-2">
+        <div class="col-md-1">
             <input type="text" name="work_order" class="form-control ht-no-space" placeholder="Work Order" value="{{ filters.work_order }}">
         </div>
 
-        <div class="col-md-2">
+        <div class="col-md-1">
             <input type="text" name="operator_id" class="form-control ht-no-space" placeholder="Operator ID" value="{{ filters.operator_id }}">
+        </div>
+
+        <div class="col-md-2">
+            <select id="chargeNoSelect" name="chargeno" class="form-control slim-select">
+                <option value="">All Charge Nos</option>
+            </select>
         </div>
 
         <div class="col-md-2 d-flex flex-wrap justify-content-end align-items-center gap-2">
@@ -119,7 +126,7 @@
     </div>
 </div>
 
-<div id="heattreatment-report-meta" hidden data-url-filter="{% url 'heat_treatment_report_filter' %}"></div>
+<div id="heattreatment-report-meta" hidden data-url-filter="{% url 'heat_treatment_report_filter' %}" data-url-charge-nos="{% url 'heat_treatment_charge_nos' %}"></div>
 
 {% endblock %}
 
@@ -127,5 +134,6 @@
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
-<script src="{% static 'internal/js/Heattreatment/heattreatmentreport.js' %}?v=3"></script>
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+<script src="{% static 'internal/js/Heattreatment/heattreatmentreport.js' %}?v=4"></script>
 {% endblock %}

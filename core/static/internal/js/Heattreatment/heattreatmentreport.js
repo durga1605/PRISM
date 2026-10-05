@@ -1,5 +1,6 @@
 const _meta = document.getElementById("heattreatment-report-meta").dataset;
 const URL_FILTER = _meta.urlFilter;
+const URL_CHARGE_NOS = _meta.urlChargeNos;
 
 function escAttr(s) {
   return String(s ?? "")
@@ -12,6 +13,67 @@ $(document).ready(function () {
   $("#filterForm .ht-no-space").on("input", function () {
     this.value = this.value.replace(/\s+/g, "");
   });
+
+  let chargeNoSelect = null;
+
+  function initChargeNoSelect() {
+    if (typeof SlimSelect === "undefined") {
+      setTimeout(initChargeNoSelect, 50);
+      return;
+    }
+    chargeNoSelect = new SlimSelect({
+      select: "#chargeNoSelect",
+      placeholder: "All Charge Nos",
+      allowDeselect: true,
+      searchPlaceholder: "Search charge no...",
+      searchText: "No results",
+      closeOnSelect: true,
+    });
+  }
+
+  function loadChargeNos() {
+    if (!URL_CHARGE_NOS) return;
+    const startDate = $('input[name="start_date"]').val() || "";
+    const endDate = $('input[name="end_date"]').val() || "";
+    $.ajax({
+      url: URL_CHARGE_NOS,
+      type: "GET",
+      data: { start_date: startDate, end_date: endDate },
+      dataType: "json",
+      success: function (data) {
+        const list = Array.isArray(data.charge_nos) ? data.charge_nos : [];
+        const options = list.map(function (cn) {
+          return { text: cn, value: cn };
+        });
+        if (chargeNoSelect) {
+          chargeNoSelect.setData(options);
+        } else {
+          const $sel = $("#chargeNoSelect");
+          $sel.empty();
+          $sel.append('<option value="">All Charge Nos</option>');
+          options.forEach(function (opt) {
+            $sel.append(
+              '<option value="' +
+                escAttr(opt.value) +
+                '">' +
+                escAttr(opt.text) +
+                "</option>",
+            );
+          });
+        }
+      },
+    });
+  }
+
+  initChargeNoSelect();
+  loadChargeNos();
+
+  $('input[name="start_date"], input[name="end_date"]').on(
+    "change",
+    function () {
+      loadChargeNos();
+    },
+  );
 
   function setTodayDate() {
     let today = new Date().toISOString().split("T")[0];
@@ -105,6 +167,9 @@ $(document).ready(function () {
     $("#filterForm")[0].reset();
     $('input[name="start_date"]').val("");
     $('input[name="end_date"]').val("");
+    if (chargeNoSelect && typeof chargeNoSelect.set === "function") {
+      chargeNoSelect.set("");
+    }
     $("#filterBtn").click();
   });
 
