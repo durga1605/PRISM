@@ -1404,7 +1404,7 @@ function generatePdf(rows, reportType, totalActual) {
   const doc = new jsPDF({
     orientation: "landscape",
     unit: "pt",
-    format: includeCombinedDayQty ? [820, 920] : [780, 842],
+    format: reportType === "partcount" ? [842, 1190] : [780, 842],
   });
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 28;
@@ -1686,6 +1686,7 @@ function generatePdf(rows, reportType, totalActual) {
           flatStart,
           machine: mk,
           date: dk,
+          line: lineName,
         });
       });
     };
@@ -1801,6 +1802,124 @@ function generatePdf(rows, reportType, totalActual) {
     clean._kind = row._kind;
     return clean;
   });
+
+  if (reportType === "partcount") {
+    const summaryRowIndex = pdfRows.length - 1;
+    pdfRows[summaryRowIndex][0] = {
+      content: "TOTAL PRODUCTION ACTUAL",
+      colSpan: 5,
+      styles: { halign: "left", valign: "middle" },
+    };
+
+    const rowSpans = [];
+    const mergeCells = function (startRow, endRow, columns) {
+      columns.forEach(function (column) {
+        let content = "";
+        for (let rowIndex = startRow; rowIndex <= endRow; rowIndex++) {
+          if (pdfRows[rowIndex][column]) {
+            content = pdfRows[rowIndex][column];
+            break;
+          }
+        }
+        if (!content || endRow === startRow) return;
+        rowSpans.push({ startRow, endRow, column, content });
+      });
+    };
+
+    const targetColumn = includeCombinedDayQty ? 8 : 7;
+    const varianceColumn = targetColumn + 1;
+    for (let dateStart = 0; dateStart < groupInfo.length; ) {
+      const date = groupInfo[dateStart].date;
+      let dateEnd = dateStart;
+      while (
+        dateEnd + 1 < groupInfo.length &&
+        groupInfo[dateEnd + 1].date === date
+      ) {
+        dateEnd++;
+      }
+      mergeCells(dateStart, dateEnd, [0, 1]);
+      if (includeCombinedDayQty) mergeCells(dateStart, dateEnd, [7]);
+
+      for (let lineStart = dateStart; lineStart <= dateEnd; ) {
+        const line = groupInfo[lineStart].line;
+        let lineEnd = lineStart;
+        while (lineEnd + 1 <= dateEnd && groupInfo[lineEnd + 1].line === line) {
+          lineEnd++;
+        }
+        mergeCells(lineStart, lineEnd, [2]);
+        lineStart = lineEnd + 1;
+      }
+
+      for (let machineStart = dateStart; machineStart <= dateEnd; ) {
+        const machine = groupInfo[machineStart].machine;
+        let machineEnd = machineStart;
+        while (
+          machineEnd + 1 <= dateEnd &&
+          groupInfo[machineEnd + 1].machine === machine
+        ) {
+          machineEnd++;
+        }
+        mergeCells(machineStart, machineEnd, [
+          3,
+          6,
+          targetColumn,
+          varianceColumn,
+        ]);
+        machineStart = machineEnd + 1;
+      }
+      dateStart = dateEnd + 1;
+    }
+
+    const spansStartingByRow = Array.from(
+      { length: groupInfo.length },
+      () => [],
+    );
+    const spannedColumnsByRow = Array.from(
+      { length: groupInfo.length },
+      () => new Set(),
+    );
+    rowSpans.forEach(function (span) {
+      spansStartingByRow[span.startRow].push(span);
+      for (
+        let rowIndex = span.startRow + 1;
+        rowIndex <= span.endRow;
+        rowIndex++
+      ) {
+        spannedColumnsByRow[rowIndex].add(span.column);
+      }
+    });
+
+    for (let rowIndex = 0; rowIndex < groupInfo.length; rowIndex++) {
+      const spansStartingHere = spansStartingByRow[rowIndex];
+      const spannedColumns = spannedColumnsByRow[rowIndex];
+      const replacements = new Map(
+        spansStartingHere.map((span) => [
+          span.column,
+          {
+            content: span.content,
+            rowSpan: span.endRow - span.startRow + 1,
+            styles: { valign: "middle" },
+          },
+        ]),
+      );
+      const originalRow = pdfRows[rowIndex];
+      pdfRows[rowIndex] = originalRow.filter(
+        (_, column) => !spannedColumns.has(column),
+      );
+      let removedBeforeColumn = 0;
+      for (let column = 0; column < headers.length; column++) {
+        const replacement = replacements.get(column);
+        if (replacement) {
+          pdfRows[rowIndex].splice(
+            column - removedBeforeColumn,
+            1,
+            replacement,
+          );
+        }
+        if (spannedColumns.has(column)) removedBeforeColumn++;
+      }
+    }
+  }
 
   // For partcount: color lookup by row index
   const pcColorDate = [207, 226, 243]; // #cfe2f3
