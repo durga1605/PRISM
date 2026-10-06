@@ -3,6 +3,8 @@
 from django.test import SimpleTestCase
 
 from core.oee_report_source import (
+    _fetch_mbd_cycle_docs_for_range,
+    _mbd_cycle_doc_counts,
     _fanuc_mtlink_counts_for_window,
     _fanuc_mtlink_stats_for_window,
     _machine_query_clause,
@@ -20,6 +22,35 @@ class _FakeCollection:
 
     def find(self, query=None, projection=None):
         return list(self._docs)
+
+
+class _FakeCursor(list):
+    def limit(self, _count):
+        return self
+
+    def max_time_ms(self, _milliseconds):
+        return self
+
+
+class _FakeCycleCollection:
+    def __init__(self, docs):
+        self.docs = docs
+        self.find_calls = 0
+
+    def find(self, query=None, projection=None):
+        self.find_calls += 1
+        return _FakeCursor(self.docs)
+
+
+class _FakeCycleDB:
+    def __init__(self, docs):
+        self.collection = _FakeCycleCollection(docs)
+
+    def __getitem__(self, _name):
+        return self.collection
+
+    def list_collection_names(self):
+        return ["Mbd"]
 
 
 class _FakeMtlinkDB:
@@ -47,6 +78,50 @@ MACHINES = [
 class OeeReportSourceTests(SimpleTestCase):
     """Category lookup and source-selection helpers."""
 
+    def test_prefetched_mbd_cycle_docs_preserve_window_counts(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        from core.oee_report_source import _mbd_cycle_doc_counts
+
+        ist = ZoneInfo("Asia/Kolkata")
+        start = datetime(2026, 8, 18, 8, 0, tzinfo=ist)
+        middle = datetime(2026, 8, 18, 16, 0, tzinfo=ist)
+        end = datetime(2026, 8, 19, 8, 0, tzinfo=ist)
+        docs = [
+            {
+                "source": "KM-WL-01",
+                "cycle_start": "2026-08-18 09:00:00",
+                "cycle_stop": "2026-08-18 09:01:00",
+            },
+            {
+                "source": "KM-WL-01",
+                "cycle_start": "2026-08-18 17:00:00",
+                "cycle_stop": "2026-08-18 17:01:00",
+            },
+            {
+                "source": "KM-WL-01",
+                "cycle_start": "2026-08-19 09:00:00",
+                "cycle_stop": "2026-08-19 09:01:00",
+            },
+        ]
+        db = _FakeCycleDB(docs)
+
+        legacy_first = _mbd_cycle_doc_counts(db, ["KM-WL-01"], start, middle)
+        legacy_second = _mbd_cycle_doc_counts(db, ["KM-WL-01"], middle, end)
+        db.collection.find_calls = 0
+        prefetched = _fetch_mbd_cycle_docs_for_range(db, ["KM-WL-01"], start, end)
+        first_window = _mbd_cycle_doc_counts(
+            db, ["KM-WL-01"], start, middle, cycle_docs=prefetched
+        )
+        second_window = _mbd_cycle_doc_counts(
+            db, ["KM-WL-01"], middle, end, cycle_docs=prefetched
+        )
+
+        self.assertEqual(first_window, legacy_first)
+        self.assertEqual(second_window, legacy_second)
+        self.assertEqual(db.collection.find_calls, 1)
+
     def test_norm_category_handles_fanuc_variants(self):
         self.assertEqual(_norm_category("FANUC"), "fanuc")
         self.assertEqual(_norm_category("Fanuc FOCAS"), "fanuc_focas")
@@ -65,6 +140,13 @@ class OeeReportSourceTests(SimpleTestCase):
         self.assertEqual(
             fetch_live_daily_records(db, live, "2026-08-17", "2026-08-17", None), []
         )
+
+    def test_selected_machine_list_filters_multiple_sources(self):
+        db = _FakeMtlinkDB(MACHINES, [])
+        fanuc, live = machines_by_oee_source(db, ["KM-BN-01", "KM-WL-01"])
+
+        self.assertEqual(fanuc, ["KM-BN-01"])
+        self.assertEqual(live, ["KM-WL-01"])
 
     def test_selected_non_fanuc_does_not_query_daily_oee(self):
         db = _FakeMtlinkDB(MACHINES, [])

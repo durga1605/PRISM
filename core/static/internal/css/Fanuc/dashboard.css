@@ -1,0 +1,478 @@
+/* FANUC Monitoring Dashboard Styles */
+/* Isolated from existing dashboard styles */
+
+.fanuc-card {
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid #dce3f0;
+    box-shadow: 0 2px 6px rgba(43, 63, 136, 0.08);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    height: 100%;
+}
+
+.fanuc-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 14px rgba(43, 63, 136, 0.14);
+}
+
+.fanuc-card-body {
+    padding: 14px 16px;
+}
+
+.fanuc-machine-name {
+    font-size: 18px;
+    font-weight: 600;
+    color: #1f2a44;
+    margin-bottom: 4px;
+    word-break: break-word;
+}
+
+.fanuc-cell-badge {
+    font-size: 12px;
+    color: #5a6a85;
+    margin-bottom: 10px;
+}
+
+.fanuc-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    margin-bottom: 8px;
+}
+
+.fanuc-status-operate {
+    background: #e6f7ed;
+    color: #1b7a3d;
+}
+
+.fanuc-status-disconnect {
+    background: #fff3e0;
+    color: #b35900;
+}
+
+.fanuc-status-stop {
+    background: #fce8e8;
+    color: #c0392b;
+}
+
+.fanuc-status-alarm {
+    background: #fce8e8;
+    color: #c0392b;
+}
+
+.fanuc-status-suspend {
+    background: #eef2ff;
+    color: #3b4f9e;
+}
+
+.fanuc-status-unknown {
+    background: #f4f6fa;
+    color: #6b7a94;
+}
+
+.fanuc-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.fanuc-metric {
+    text-align: center;
+    padding: 8px;
+    border-radius: 8px;
+    background: #f8fafd;
+}
+
+.fanuc-metric-value {
+    font-size: 16px;
+    font-weight: 700;
+    color: #1f2a44;
+}
+
+.fanuc-metric-label {
+    font-size: 11px;
+    color: #6b7a94;
+    margin-top: 2px;
+}
+
+.fanuc-summary-card {
+    border-radius: 12px;
+    background: #ffffff;
+    border: 1px solid #dce3f0;
+    padding: 16px;
+    text-align: center;
+}
+
+.fanuc-summary-value {
+    font-size: 28px;
+    font-weight: 700;
+    color: #1f2a44;
+}
+
+.fanuc-summary-label {
+    font-size: 13px;
+    color: #5a6a85;
+    margin-top: 4px;
+}
+
+.fanuc-chart {
+    width: 100%;
+    height: 320px;
+}
+
+.fanuc-dashboard {
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 1440px;
+    margin-inline: auto;
+    padding: 14px 20px 28px;
+    color: #18212b;
+    background: #fff;
+}
+
+.fanuc-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 34px;
+    margin: 0 auto 8px;
+    color: #536171;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.fanuc-loading.d-none {
+    display: none !important;
+}
+
+.fanuc-loading-spinner {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    border: 2px solid #dbeafe;
+    border-top-color: #168ce0;
+    border-radius: 50%;
+    animation: fanuc-spin 0.75s linear infinite;
+}
+
+.fanuc-chart {
+    position: relative;
+}
+
+.fanuc-chart.is-loading::before,
+.fanuc-chart.is-loading::after {
+    position: absolute;
+    z-index: 2;
+    top: 50%;
+    left: 50%;
+    content: "";
+    transform: translate(-50%, -50%);
+}
+
+.fanuc-chart.is-loading::before {
+    width: 26px;
+    height: 26px;
+    border: 3px solid #dbeafe;
+    border-top-color: #168ce0;
+    border-radius: 50%;
+    animation: fanuc-spin 0.75s linear infinite;
+}
+
+.fanuc-chart.is-loading::after {
+    top: calc(50% + 27px);
+    color: #667085;
+    content: "Loading chart...";
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.fanuc-chart.is-empty::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    color: #667085;
+    content: "No data available";
+    font-size: 12px;
+    transform: translate(-50%, -50%);
+}
+
+@keyframes fanuc-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.fanuc-filter-bar {
+    display: grid;
+    grid-template-columns: minmax(180px, 1.3fr) repeat(4, minmax(110px, 1fr)) auto;
+    align-items: end;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.fanuc-scope-note {
+    margin: 0 0 8px;
+    color: #667085;
+    font-size: 11px;
+}
+
+.fanuc-page-title {
+    align-self: center;
+    color: #172033;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.fanuc-filter-bar label {
+    display: grid;
+    gap: 3px;
+    margin: 0;
+    color: #667085;
+    font-size: 9px;
+    font-weight: 600;
+}
+
+.fanuc-filter-bar input,
+.fanuc-filter-bar select {
+    width: 100%;
+    height: 30px;
+    padding: 3px 7px;
+    border: 1px solid #d8dde5;
+    border-radius: 4px;
+    background: #fff;
+    color: #344054;
+    font-size: 10px;
+}
+
+#fanuc-filter-btn {
+    height: 30px;
+    padding: 0 15px;
+    border: 0;
+    border-radius: 4px;
+    background: #168ce0;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.fanuc-dashboard-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    align-items: start;
+    column-gap: 20px;
+    row-gap: 14px;
+}
+
+.fanuc-report-panel {
+    grid-column: span 6;
+    min-width: 0;
+    overflow: hidden;
+    padding: 12px 14px 16px;
+    background: #fff;
+}
+
+.fanuc-overview-panel {
+    grid-column: 1 / -1;
+    grid-row: 1;
+}
+
+.fanuc-time-balance-panel {
+    grid-column: 9 / span 4;
+    grid-row: 2;
+}
+
+.fanuc-production-panel {
+    grid-column: 1 / span 8;
+    grid-row: 2;
+}
+
+.fanuc-panel-header {
+    display: flex;
+    min-height: 22px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 1px;
+}
+
+.fanuc-panel-header h2 {
+    overflow: hidden;
+    margin: 0;
+    color: #172033;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fanuc-panel-filter {
+    display: inline-grid;
+    width: 22px;
+    height: 22px;
+    flex: 0 0 22px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid #d7dce4;
+    border-radius: 50%;
+    background: #fff;
+    color: #536171;
+    font-size: 10px;
+}
+
+.fanuc-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+    padding: 2px 0;
+}
+
+.fanuc-summary-card {
+    display: flex;
+    min-height: 76px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 6px;
+    border: 1px solid rgba(35, 42, 56, 0.07);
+    border-radius: 5px;
+    box-shadow: 0 1px 3px rgba(35, 42, 56, 0.12);
+    text-align: center;
+}
+
+.fanuc-summary-card:nth-child(1) {
+    background: #d0f8d1;
+}
+
+.fanuc-summary-card:nth-child(2) {
+    background: #ffedca;
+}
+
+.fanuc-summary-card:nth-child(3) {
+    background: #dcc5ed;
+}
+
+.fanuc-summary-card:nth-child(4) {
+    background: #e4ddff;
+}
+
+.fanuc-summary-card:nth-child(5) {
+    background: #c7e9a5;
+}
+
+.fanuc-summary-card:nth-child(6) {
+    background: #f8d1bd;
+}
+
+.fanuc-summary-value {
+    color: #152033;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.05;
+}
+
+.fanuc-summary-label {
+    color: #202939;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.fanuc-chart-donut {
+    height: 260px;
+}
+
+.fanuc-table-panel .table-responsive {
+    max-height: 176px;
+    overflow: auto;
+}
+
+#fanuc-machine-table {
+    min-width: 560px;
+    font-size: 8px;
+}
+
+#fanuc-machine-table th,
+#fanuc-machine-table td {
+    padding: 3px 4px;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+#fanuc-machine-table thead {
+    background: #f3f4f6;
+}
+
+#fanuc-machine-table .fanuc-status {
+    margin: 0;
+    padding: 2px 5px;
+    font-size: 8px;
+}
+
+@media (max-width: 900px) {
+    .fanuc-dashboard-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .fanuc-time-balance-panel,
+    .fanuc-production-panel {
+        grid-column: span 3;
+    }
+
+    .fanuc-summary-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 760px) {
+    .fanuc-filter-bar {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .fanuc-page-title {
+        grid-column: 1 / -1;
+    }
+
+    .fanuc-dashboard-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .fanuc-report-panel,
+    .fanuc-overview-panel,
+    .fanuc-time-balance-panel,
+    .fanuc-production-panel {
+        grid-column: 1;
+        grid-row: auto;
+    }
+}
+
+@media (max-width: 520px) {
+    .fanuc-dashboard {
+        padding-right: 8px;
+        padding-left: 8px;
+    }
+
+    .fanuc-dashboard-grid {
+        row-gap: 10px;
+    }
+
+    .fanuc-summary-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .fanuc-chart {
+        height: 260px;
+    }
+
+    .fanuc-chart-donut {
+        height: 240px;
+    }
+}

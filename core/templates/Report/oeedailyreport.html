@@ -3,7 +3,8 @@
 
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=6">
+<link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 {% endblock %}
 
 {% block body %}
@@ -22,10 +23,9 @@
                 <input type="date" name="end_date" id="end-date" class="form-control" placeholder="End Date">
             </div>
             <div class="col-md-2">
-                <select name="machine" id="machine-select" class="form-control">
-                    <option value="">All Machines</option>
+                <select name="machine" id="machine-select" class="form-control" multiple>
                     {% for machine in all_machines %}
-                    <option value="{{ machine }}" {% if machine==selected_machine %}selected{% endif %}>{{ machine }}</option>
+                    <option value="{{ machine }}" {% if machine in selected_machines %}selected{% endif %}>{{ machine }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -67,6 +67,7 @@
 </div>
 
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
 <script src="{% static 'internal/js/csrf.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
@@ -76,5 +77,5 @@
 
 <div id="oeedaily-meta" data-url-oeedaily="{% url 'oeedailyreport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" data-selected-project="{{ selected_project }}" hidden></div>
 {{ oee_results|json_script:"oee-initial-data" }}
-<script src="{% static 'internal/js/Report/oeedailyreport.js' %}?v=11"></script>
+<script src="{% static 'internal/js/Report/oeedailyreport.js' %}?v=12"></script>
 {% endblock %}

@@ -14,10 +14,12 @@ let currentReportType =
   document.getElementById("report-type")?.value ||
   "shift";
 let currentData = [];
+let currentTotalActual = 0;
 let allLines = window.__oeereportAllLines || [];
 let allMachines = window.__oeereportAllMachines || [];
 let allShifts = window.__oeereportAllShifts || [];
-let currentSelectedMachine = window.__oeereportSelectedMachine || "";
+let currentSelectedMachines = [];
+let machineSlimSelect = null;
 let tableBuilt = false;
 let pendingRows = window.__oeereportInitialData || [];
 
@@ -74,10 +76,8 @@ function setReportTitle(type) {
 function updateMachineSubtitle() {
   const el = document.getElementById("report-subtitle");
   if (!el) return;
-  const machine =
-    currentSelectedMachine ||
-    (allMachines && allMachines.length === 1 ? allMachines[0] : "");
-  if (machine) el.textContent = `Machine: ${machine}`;
+  if (currentSelectedMachines.length)
+    el.textContent = `Machines: ${currentSelectedMachines.join(", ")}`;
   else if (allMachines && allMachines.length > 0)
     el.textContent = `Machines: ${allMachines.join(", ")}`;
   else el.textContent = "";
@@ -466,13 +466,6 @@ const REPORT_COLUMNS = {
 let oeeTable = null;
 
 // ── Tabulator render ──────────────────────────────────────────────────────────
-function tableHeightPx() {
-  var el = document.getElementById("OeeShiftTable");
-  if (!el) return 520;
-  var rect = el.getBoundingClientRect();
-  return Math.max(420, (window.innerHeight || 0) - rect.top - 80);
-}
-
 function getTabulatorOptions(reportType) {
   var base = {
     placeholder: "No data found",
@@ -483,7 +476,6 @@ function getTabulatorOptions(reportType) {
   if (reportType === "partcount") {
     base.layout = "fitColumns";
     base.renderVertical = "virtual";
-    base.height = tableHeightPx();
     base.rowClass = function (data) {
       return data && data._mlast ? "pc-machine-last" : "";
     };
@@ -504,14 +496,9 @@ function renderRows(data) {
       currentReportType === "partcount"
         ? partCountRowsForTable(data || [])
         : data || [];
-    Promise.resolve(table.setData(toSet))
-      .then(function () {
-        if (oeeTable !== table || !tableBuilt) return;
-        if (currentReportType === "partcount") table.setHeight(tableHeightPx());
-      })
-      .catch(function (err) {
-        console.error("Report table update failed:", err);
-      });
+    table.setData(toSet).catch(function (err) {
+      console.error("Report table update failed:", err);
+    });
   } catch (err) {
     console.error("Report table update failed:", err);
   }
@@ -530,7 +517,6 @@ function applyColumns() {
   }
   var cols = REPORT_COLUMNS[currentReportType] || REPORT_COLUMNS.shift;
   oeeTable.setColumns(cols);
-  if (currentReportType === "partcount") oeeTable.setHeight(tableHeightPx());
 }
 
 function initTabulatorTable(reportType) {
@@ -544,17 +530,19 @@ function initTabulatorTable(reportType) {
   }
   var cols = REPORT_COLUMNS[reportType] || REPORT_COLUMNS.shift;
   var opts = getTabulatorOptions(reportType);
+  var root = document.getElementById("OeeShiftTable");
+  if (root) root.classList.toggle("pc-partcount", reportType === "partcount");
   var table = new Tabulator(
     "#OeeShiftTable",
     Object.assign(opts, { columns: cols }),
   );
   oeeTable = table;
-  tableBuilt = true;
-  renderRows(pendingRows);
-  if (reportType === "partcount") {
-    var root = document.getElementById("OeeShiftTable");
-    if (root) root.classList.add("pc-partcount");
-  }
+  tableBuilt = false;
+  table.on("tableBuilt", function () {
+    if (oeeTable !== table) return;
+    tableBuilt = true;
+    renderRows(pendingRows);
+  });
 }
 
 function destroyTabulatorTable() {
@@ -594,17 +582,26 @@ function updateShiftDropdown(shifts, selectedShift) {
   if (keep && select.find(`option[value="${keep}"]`).length) select.val(keep);
 }
 
-function updateMachineDropdown(machines, selectedMachine) {
-  const select = $("#machine-select");
-  const keep = selectedMachine || select.val() || "";
-  select.find("option:not(:first)").remove();
-  machines.forEach(function (m) {
-    const val =
-      typeof m === "object" ? m.value || m.id || String(m) : String(m);
-    const label = typeof m === "object" ? m.label || String(m) : String(m);
-    select.append($("<option></option>").attr("value", val).text(label));
+function updateMachineDropdown(machines, selectedMachines) {
+  const selected = new Set(
+    (Array.isArray(selectedMachines)
+      ? selectedMachines
+      : selectedMachines
+        ? [selectedMachines]
+        : []
+    ).map(String),
+  );
+  const options = (machines || []).map(function (machine) {
+    const value =
+      typeof machine === "object"
+        ? machine.value || machine.id || String(machine)
+        : String(machine);
+    const label =
+      typeof machine === "object" ? machine.label || String(machine) : value;
+    return { text: label, value, selected: selected.has(value) };
   });
-  if (keep && select.find(`option[value="${keep}"]`).length) select.val(keep);
+  if (machineSlimSelect) machineSlimSelect.setData(options);
+  else $("#machine-select").val(Array.from(selected));
 }
 
 // ── AJAX fetch ────────────────────────────────────────────────────────────────
@@ -619,13 +616,14 @@ function fetchReportData() {
     const data = {
       start_date: $("#start-date").val(),
       end_date: $("#end-date").val(),
-      machine: $("#machine-select").val() || "",
+      machine: $("#machine-select").val() || [],
     };
     $.ajax({
       url: OEE_DAILY_URL,
       type: "POST",
       data: data,
       dataType: "json",
+      traditional: true,
       headers: {
         "X-CSRFToken": getCSRFToken(),
         "X-Requested-With": "XMLHttpRequest",
@@ -636,6 +634,10 @@ function fetchReportData() {
           return;
         }
         currentData = resp.oee_results || [];
+        currentTotalActual = Number(resp.total_actual) || 0;
+        currentSelectedMachines = resp.selected_machines || [];
+        updateMachineDropdown(allMachines, currentSelectedMachines);
+        updateMachineSubtitle();
         applyColumns();
         renderRowsSafe(currentData);
       },
@@ -650,12 +652,8 @@ function fetchReportData() {
     return;
   }
 
-  const formData = $("#filterForm").serializeArray();
-  const data = {};
-  formData.forEach(function (f) {
-    data[f.name] = f.value;
-  });
-  data.report_type = currentReportType;
+  $("#report-type").val(currentReportType);
+  const data = $("#filterForm").serializeArray();
 
   $.ajax({
     url: OEE_SHIFT_URL,
@@ -672,19 +670,21 @@ function fetchReportData() {
         return;
       }
       currentData = resp.oee_results || [];
+      currentTotalActual = Number(resp.total_actual) || 0;
       if (resp.all_lines) allLines = resp.all_lines;
       if (resp.all_machines) allMachines = resp.all_machines;
+      currentSelectedMachines =
+        resp.selected_machines ||
+        (resp.selected_machine ? [resp.selected_machine] : []);
+      updateMachineDropdown(allMachines, currentSelectedMachines);
       if (resp.all_shifts)
         updateShiftDropdown(resp.all_shifts, resp.selected_shift);
-      if (resp.selected_machine !== undefined)
-        updateMachineDropdown(allMachines, resp.selected_machine);
       if (resp.selected_shift !== undefined)
         $("#shift-select").val(resp.selected_shift || "");
       if (resp.start_date) $("#start-date").val(resp.start_date);
       if (resp.end_date) $("#end-date").val(resp.end_date);
       setReportTitle(resp.report_type || currentReportType);
       currentReportType = resp.report_type || currentReportType;
-      currentSelectedMachine = resp.selected_machine || "";
       applyColumns();
       updateMachineSubtitle();
       renderRowsSafe(currentData);
@@ -722,19 +722,33 @@ function setActiveReportTab(type) {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 $(document).ready(function () {
+  const machineFilterContainer = document.getElementById(
+    "machine-filter-container",
+  );
+  if (machineFilterContainer && typeof SlimSelect !== "undefined") {
+    machineSlimSelect = new SlimSelect({
+      select: "#machine-select",
+      settings: {
+        placeholderText: "All Machines",
+        searchPlaceholder: "Find machine...",
+        closeOnSelect: false,
+        maxValuesShown: 2,
+        openPosition: "down",
+        contentLocation: machineFilterContainer,
+      },
+    });
+    const machineMenu = machineSlimSelect.render.content.main;
+    if (machineMenu.parentElement !== machineFilterContainer) {
+      machineFilterContainer.appendChild(machineMenu);
+    }
+  }
+  currentSelectedMachines = $("#machine-select").val() || [];
   setDefaultDates();
   setActiveReportTab(currentReportType);
   setReportTitle(currentReportType);
   updateMachineSubtitle();
 
   initTabulatorTable(currentReportType);
-
-  // Keep the Partcount virtual-table height in sync with the viewport.
-  window.addEventListener("resize", function () {
-    if (oeeTable && tableBuilt && currentReportType === "partcount") {
-      oeeTable.setHeight(tableHeightPx());
-    }
-  });
 
   $("#filterBtn").click(function () {
     fetchReportData();
@@ -743,6 +757,9 @@ $(document).ready(function () {
 
   $("#clearBtn").click(function () {
     $("#filterForm")[0].reset();
+    currentSelectedMachines = [];
+    updateMachineDropdown(allMachines, []);
+    updateMachineSubtitle();
     setDefaultDates();
     $("#filterBtn").click();
   });
@@ -754,9 +771,6 @@ $(document).ready(function () {
     onReportTypeChange();
   });
 
-  $("#machine-select").on("change", function () {
-    fetchReportData();
-  });
   $("#shift-select").on("change", function () {
     fetchReportData();
   });
@@ -784,7 +798,7 @@ $(document).ready(function () {
     ensureLogosLoaded()
       .then(function () {
         try {
-          generatePdf(currentData, currentReportType);
+          generatePdf(currentData, currentReportType, currentTotalActual);
         } catch (err) {
           console.error("PDF export failed:", err);
           alert("Could not generate PDF.");
@@ -1375,17 +1389,22 @@ function exportExcel(rows, reportType) {
 }
 
 // ── PDF export ────────────────────────────────────────────────────────────────
-function generatePdf(rows, reportType) {
+function generatePdf(rows, reportType, totalActual) {
   const { jsPDF } = window.jspdf;
   if (!jsPDF) {
     alert("PDF library not loaded.");
     return;
   }
 
+  const selectedMachineCount = document.querySelectorAll(
+    "#machine-select option:checked",
+  ).length;
+  const includeCombinedDayQty =
+    reportType === "partcount" && selectedMachineCount > 1;
   const doc = new jsPDF({
     orientation: "landscape",
     unit: "pt",
-    format: [780, 842],
+    format: includeCombinedDayQty ? [820, 920] : [780, 842],
   });
   const pageWidth = doc.internal.pageSize.getWidth();
   const margin = 28;
@@ -1400,7 +1419,10 @@ function generatePdf(rows, reportType) {
   const reportName = titles[reportType] || "OEE REPORT";
   const line = document.getElementById("line-select")?.value || "";
   const machine =
-    document.getElementById("machine-select")?.value || "All machines";
+    Array.from(
+      document.querySelectorAll("#machine-select option:checked"),
+      (option) => option.textContent,
+    ).join(", ") || "All machines";
   const shift = document.getElementById("shift-select")?.value || "All shifts";
   const selectedProject = _meta.selectedProject || "";
 
@@ -1579,9 +1601,12 @@ function generatePdf(rows, reportType) {
       "Downtime Min/Hrs",
       "Downtime Reason",
     ];
+    if (includeCombinedDayQty) {
+      headers.splice(7, 0, "Selected Machines Day-wise QTY");
+    }
     tableRows = [];
 
-    // Build structure: line → machine → date → [shiftRows]
+    // Group shift rows by machine and date, then emit date-first rows for multi-select PDFs.
     const pcMachineMap = {}; // machine → date → [rows]
     const pcMachineOrder = []; // insertion order of machines
     const pcLineOf = {}; // machine → line
@@ -1600,61 +1625,124 @@ function generatePdf(rows, reportType) {
 
     pcMachineOrder.sort();
 
-    pcMachineOrder.forEach(function (mk) {
+    const appendMachineDateRows = function (
+      mk,
+      dk,
+      combinedDayQty,
+      combinedMidIdx,
+      rowOffset,
+    ) {
       const lineName = pcLineOf[mk] || "";
-      const dateKeys = Object.keys(pcMachineMap[mk]).sort();
+      const shiftRows = pcMachineMap[mk][dk];
+      const shiftCount = shiftRows.length;
+      const midIdx = Math.floor(shiftCount / 2);
+      const day = getDayName(dk);
+      const dayWiseQty = shiftRows.reduce(function (s, r) {
+        return s + (Number(r.actual) || Number(r.total) || 0);
+      }, 0);
+      const targetQty = shiftRows[0] ? Number(shiftRows[0].target) || 0 : 0;
+      const varianceDayWise = targetQty - dayWiseQty;
+      const flatStart = tableRows.length;
 
-      dateKeys.forEach(function (dk) {
-        const shiftRows = pcMachineMap[mk][dk];
-        const shiftCount = shiftRows.length;
-        const midIdx = Math.floor(shiftCount / 2);
-        const day = getDayName(dk);
-        const dayWiseQty = shiftRows.reduce(function (s, r) {
-          return s + (Number(r.actual) || Number(r.total) || 0);
-        }, 0);
-        const targetQty = shiftRows[0] ? Number(shiftRows[0].target) || 0 : 0;
-        const varianceDayWise = targetQty - dayWiseQty;
-        const flatStart = tableRows.length;
+      shiftRows.forEach(function (r, idx) {
+        const isFirst = idx === 0;
+        const isLast = idx === shiftCount - 1;
+        const isMid = idx === midIdx;
+        const dtVal = Number(r.downtime) || 0;
+        const dtDisplay =
+          dtVal < 60 ? dtVal + " mins" : (dtVal / 60).toFixed(2) + " hrs";
+        const reasonDisplay =
+          r.downtime_entries && r.downtime_entries.length
+            ? r.downtime_entries
+                .map((e) => `${e.short_text}: ${e.minutes} mins`)
+                .join(", ")
+            : "";
+        const dataRow = [
+          isFirst ? formatDateDisplay(dk) : "",
+          isFirst ? day : "",
+          isFirst ? lineName : "",
+          isFirst ? mk : "",
+          r.shift || "",
+          String(r.actual || r.total || 0),
+          isMid ? String(dayWiseQty) : "",
+        ];
+        if (includeCombinedDayQty) {
+          dataRow.push(
+            rowOffset + idx === combinedMidIdx ? String(combinedDayQty) : "",
+          );
+        }
+        dataRow.push(
+          isMid ? String(targetQty) : "",
+          isMid ? String(varianceDayWise) : "",
+          dtDisplay,
+          reasonDisplay,
+        );
+        tableRows.push(dataRow);
 
-        shiftRows.forEach(function (r, idx) {
-          const isFirst = idx === 0;
-          const isLast = idx === shiftCount - 1;
-          const isMid = idx === midIdx;
-          const dtVal = Number(r.downtime) || 0;
-          const dtDisplay =
-            dtVal < 60 ? dtVal + " mins" : (dtVal / 60).toFixed(2) + " hrs";
-          const reasonDisplay =
-            r.downtime_entries && r.downtime_entries.length
-              ? r.downtime_entries
-                  .map((e) => `${e.short_text}: ${e.minutes} mins`)
-                  .join(", ")
-              : "";
-          const dataRow = [
-            isFirst ? formatDateDisplay(dk) : "",
-            isFirst ? day : "",
-            isFirst ? lineName : "",
-            isFirst ? mk : "",
-            r.shift || "",
-            String(r.actual || r.total || 0),
-            isMid ? String(dayWiseQty) : "",
-            isMid ? String(targetQty) : "",
-            isMid ? String(varianceDayWise) : "",
-            dtDisplay,
-            reasonDisplay,
-          ];
-          tableRows.push(dataRow);
-
-          groupInfo.push({
-            isFirstDate: isFirst,
-            isLastDate: isLast,
-            dateCnt: shiftCount,
-            flatStart,
-            machine: mk,
-          });
+        groupInfo.push({
+          isFirstDate: isFirst,
+          isLastDate: isLast,
+          dateCnt: shiftCount,
+          flatStart,
+          machine: mk,
+          date: dk,
         });
       });
-    });
+    };
+
+    if (includeCombinedDayQty) {
+      const dateKeys = Array.from(
+        new Set(pcMachineOrder.flatMap((mk) => Object.keys(pcMachineMap[mk]))),
+      ).sort();
+      dateKeys.forEach(function (dk) {
+        const machinesForDate = pcMachineOrder.filter(
+          (mk) => pcMachineMap[mk][dk],
+        );
+        const totalShiftCount = machinesForDate.reduce(
+          (count, mk) => count + pcMachineMap[mk][dk].length,
+          0,
+        );
+        const combinedMidIdx = Math.floor(totalShiftCount / 2);
+        const combinedDayQty = machinesForDate.reduce(function (sum, mk) {
+          return (
+            sum +
+            pcMachineMap[mk][dk].reduce(function (machineSum, row) {
+              return (
+                machineSum + (Number(row.actual) || Number(row.total) || 0)
+              );
+            }, 0)
+          );
+        }, 0);
+        let rowOffset = 0;
+        machinesForDate.forEach(function (mk) {
+          const shiftRows = pcMachineMap[mk][dk];
+          appendMachineDateRows(
+            mk,
+            dk,
+            combinedDayQty,
+            combinedMidIdx,
+            rowOffset,
+          );
+          rowOffset += shiftRows.length;
+        });
+      });
+    } else {
+      pcMachineOrder.forEach(function (mk) {
+        Object.keys(pcMachineMap[mk])
+          .sort()
+          .forEach(function (dk) {
+            appendMachineDateRows(mk, dk, 0, -1, 0);
+          });
+      });
+    }
   }
+
+  const summaryRow = Array(headers.length).fill("");
+  summaryRow[0] = "TOTAL PRODUCTION ACTUAL";
+  summaryRow[reportType === "shift" ? 10 : reportType === "machine" ? 6 : 5] =
+    String(Number(totalActual) || 0);
+  totalRows.add(tableRows.length);
+  tableRows.push(summaryRow);
 
   const addPageHeader = (data) => {
     const page = data.doc;
@@ -1720,7 +1808,9 @@ function generatePdf(rows, reportType) {
   const pcColorLine = [218, 234, 247]; // #daeaf7
   const pcColorMachine = [232, 242, 251]; // #e8f2fb
   const partCountTableWidth = pageWidth - margin * 2;
-  const partCountColumnWidths = [58, 64, 92, 72, 50, 66, 66, 60, 60, 72, 126];
+  const partCountColumnWidths = includeCombinedDayQty
+    ? [58, 64, 92, 72, 50, 66, 66, 76, 60, 60, 72, 126]
+    : [58, 64, 92, 72, 50, 66, 66, 60, 60, 72, 126];
   const partCountWidthScale =
     partCountTableWidth /
     partCountColumnWidths.reduce((total, width) => total + width, 0);
@@ -1765,16 +1855,28 @@ function generatePdf(rows, reportType) {
             4: { cellWidth: scaledPartCountColumnWidths[4] }, // Shift
             5: { cellWidth: scaledPartCountColumnWidths[5] }, // Shift-wise QTY
             6: { cellWidth: scaledPartCountColumnWidths[6] }, // Day-wise QTY
-            7: { cellWidth: scaledPartCountColumnWidths[7] }, // Target QTY
-            8: { cellWidth: scaledPartCountColumnWidths[8] }, // Variance
-            9: { cellWidth: scaledPartCountColumnWidths[9] }, // Downtime
-            10: { cellWidth: scaledPartCountColumnWidths[10] }, // Downtime Reason
+            7: { cellWidth: scaledPartCountColumnWidths[7] },
+            8: { cellWidth: scaledPartCountColumnWidths[8] },
+            9: { cellWidth: scaledPartCountColumnWidths[9] },
+            10: { cellWidth: scaledPartCountColumnWidths[10] },
+            ...(includeCombinedDayQty
+              ? { 11: { cellWidth: scaledPartCountColumnWidths[11] } }
+              : {}),
           }
         : { 0: { cellWidth: "auto" } },
     didParseCell: function (data) {
       const raw = data.row.raw;
       const ri = data.row.index;
       const ci = data.column.index;
+
+      if (totalRows.has(ri)) {
+        data.cell.styles = {
+          ...data.cell.styles,
+          fillColor: [217, 226, 234],
+          fontStyle: "bold",
+        };
+        return;
+      }
 
       if (reportType === "partcount") {
         if (data.row.section === "head") return;
@@ -1822,6 +1924,10 @@ function generatePdf(rows, reportType) {
             ri % 2 === 0 ? [255, 255, 255] : [244, 247, 251];
           data.cell.styles.textColor = [30, 40, 50];
         }
+        if (includeCombinedDayQty && ci === 7 && raw[ci]) {
+          data.cell.styles.fillColor = [226, 239, 218];
+          data.cell.styles.fontStyle = "bold";
+        }
       } else if (sectionRows.has(ri)) {
         if (ci > 0) {
           data.cell.text = [];
@@ -1837,12 +1943,6 @@ function generatePdf(rows, reportType) {
             colSpan: headers.length,
           };
         }
-      } else if (totalRows.has(ri)) {
-        data.cell.styles = {
-          ...data.cell.styles,
-          fillColor: [217, 226, 234],
-          fontStyle: "bold",
-        };
       }
     },
     didDrawCell: function (data) {
@@ -1855,7 +1955,8 @@ function generatePdf(rows, reportType) {
       if (!gi) return;
 
       const nextGi = groupInfo[ri + 1];
-      const isMachineBoundary = !nextGi || nextGi.machine !== gi.machine;
+      const isMachineBoundary =
+        !nextGi || nextGi.machine !== gi.machine || nextGi.date !== gi.date;
 
       // Draw extra-thick dark separator at bottom of last row for each machine
       if (isMachineBoundary) {

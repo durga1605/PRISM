@@ -87,8 +87,11 @@ def _identity_values(doc):
 def _matches_selected(doc, selected):
     if not selected:
         return True
-    want = selected.strip().upper()
-    return any(val.upper() == want for val in _identity_values(doc))
+    if isinstance(selected, set):
+        wanted = selected
+    else:
+        wanted = {selected.strip().upper()}
+    return any(val.upper() in wanted for val in _identity_values(doc))
 
 
 def machines_by_oee_source(db, selected_machine=None):
@@ -97,7 +100,14 @@ def machines_by_oee_source(db, selected_machine=None):
     FANUC → mtlink_data
     any other (mbd, fanuc_focas, blank) → Mbd + machine_data
     """
-    selected = (selected_machine or "").strip()
+    if isinstance(selected_machine, (list, tuple, set)):
+        selected = {
+            str(machine).strip().upper()
+            for machine in selected_machine
+            if str(machine).strip()
+        }
+    else:
+        selected = str(selected_machine or "").strip().upper()
     by_name = {}
 
     for doc in db["PMS_machine_info"].find(
@@ -273,6 +283,17 @@ def _parse_numeric_value(raw):
         return int(float(s)) if "." in s else int(s)
     except (ValueError, TypeError):
         return None
+
+
+def _sum_actual_counts(rows):
+    """Sum actual production counts from report rows."""
+    total = 0
+    for row in rows:
+        actual = (
+            row.get("actual") or row.get("total_count") or row.get("total_parts") or 0
+        )
+        total += _parse_numeric_value(actual) or 0
+    return total
 
 
 def _parse_mtlink_datetime(value):
@@ -1183,12 +1204,51 @@ def _mbd_cycle_time_query(start_ist, end_ist):
     return {"$or": bounds}
 
 
-def _mbd_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code=None):
+def _fetch_mbd_cycle_docs_for_range(db, machines, start_ist, end_ist):
+    """Fetch MBD cycle docs once for all report windows in requested range."""
+    coll = _collection(db, "Mbd")
+    if coll is None or not machines:
+        return []
+
+    machine_set = set(machines)
+    query = {
+        "$and": [
+            _mbd_cycle_time_query(start_ist, end_ist),
+            {
+                "$or": [
+                    {"source": {"$in": list(machine_set)}},
+                    {"machine_name": {"$in": list(machine_set)}},
+                ]
+            },
+            {
+                "$or": [
+                    {"cycle_start": {"$exists": True, "$nin": [None, ""]}},
+                    {"cycle_stop": {"$exists": True, "$nin": [None, ""]}},
+                ]
+            },
+        ]
+    }
+    return list(
+        coll.find(
+            query,
+            {"source": 1, "machine_name": 1, "cycle_start": 1, "cycle_stop": 1},
+        )
+        .limit(500000)
+        .max_time_ms(30000)
+    )
+
+
+def _mbd_cycle_doc_counts(
+    db, machines, start_ist, end_ist, plant_code=None, cycle_docs=None
+):
     """
     Count Mbd cycle docs in window — each doc = 1 part.
     """
-    coll = _collection(db, "Mbd")
-    if coll is None or not machines:
+    if not machines or (cycle_docs is not None and not cycle_docs):
+        return {}
+
+    coll = None if cycle_docs is not None else _collection(db, "Mbd")
+    if cycle_docs is None and coll is None:
         return {}
 
     machine_set = set(machines)
@@ -1221,14 +1281,22 @@ def _mbd_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code=None):
     cycle_secs_cnt = {m: 0 for m in machines}
 
     try:
-        for doc in (
-            coll.find(
-                query,
-                {"source": 1, "machine_name": 1, "cycle_start": 1, "cycle_stop": 1},
+        docs = cycle_docs
+        if docs is None:
+            docs = (
+                coll.find(
+                    query,
+                    {
+                        "source": 1,
+                        "machine_name": 1,
+                        "cycle_start": 1,
+                        "cycle_stop": 1,
+                    },
+                )
+                .limit(500000)
+                .max_time_ms(30000)
             )
-            .limit(500000)
-            .max_time_ms(30000)
-        ):
+        for doc in docs:
             raw_name = doc.get("source") or doc.get("machine_name")
             if not raw_name:
                 continue
@@ -1281,12 +1349,52 @@ def _mbd_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code=None):
     return out
 
 
-def _focas_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code=None):
+def _fetch_focas_cycle_docs_for_range(db, machines, start_ist, end_ist):
+    """Fetch FOCAS cycle docs once for all report windows in requested range."""
+    coll = _collection(db, "machine_data")
+    if coll is None or not machines:
+        return []
+
+    query = {
+        "$and": [
+            _mbd_cycle_time_query(start_ist, end_ist),
+            {"machine_name": {"$in": list(machines)}},
+            {
+                "$or": [
+                    {"cycle_start": {"$exists": True, "$nin": [None, ""]}},
+                    {"cycle_stop": {"$exists": True, "$nin": [None, ""]}},
+                ]
+            },
+        ]
+    }
+    return list(
+        coll.find(
+            query,
+            {
+                "machine_name": 1,
+                "cycle_start": 1,
+                "cycle_stop": 1,
+                "cycle_start_utc": 1,
+                "cycle_stop_utc": 1,
+                "machine_cycle_time": 1,
+            },
+        )
+        .limit(500000)
+        .max_time_ms(30000)
+    )
+
+
+def _focas_cycle_doc_counts(
+    db, machines, start_ist, end_ist, plant_code=None, cycle_docs=None
+):
     """
     Count machine_data cycle docs in window — each doc = 1 part.
     """
-    coll = _collection(db, "machine_data")
-    if coll is None or not machines:
+    if not machines or (cycle_docs is not None and not cycle_docs):
+        return {}
+
+    coll = None if cycle_docs is not None else _collection(db, "machine_data")
+    if cycle_docs is None and coll is None:
         return {}
 
     machine_set = set(machines)
@@ -1309,21 +1417,24 @@ def _focas_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code=None):
     cycle_secs_cnt = {m: 0 for m in machines}
 
     try:
-        for doc in (
-            coll.find(
-                query,
-                {
-                    "machine_name": 1,
-                    "cycle_start": 1,
-                    "cycle_stop": 1,
-                    "cycle_start_utc": 1,
-                    "cycle_stop_utc": 1,
-                    "machine_cycle_time": 1,
-                },
+        docs = cycle_docs
+        if docs is None:
+            docs = (
+                coll.find(
+                    query,
+                    {
+                        "machine_name": 1,
+                        "cycle_start": 1,
+                        "cycle_stop": 1,
+                        "cycle_start_utc": 1,
+                        "cycle_stop_utc": 1,
+                        "machine_cycle_time": 1,
+                    },
+                )
+                .limit(500000)
+                .max_time_ms(30000)
             )
-            .limit(500000)
-            .max_time_ms(30000)
-        ):
+        for doc in docs:
             m = str(doc.get("machine_name") or "").strip()
             if not m or m not in machine_set:
                 continue
@@ -1383,7 +1494,13 @@ def _focas_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code=None):
 
 
 def _mbd_counts_for_window(
-    db, machines, start_ist, end_ist, plant_code=None, tag_values=None
+    db,
+    machines,
+    start_ist,
+    end_ist,
+    plant_code=None,
+    tag_values=None,
+    cycle_docs=None,
 ):
     """
     Per-machine MBD counts.
@@ -1395,7 +1512,14 @@ def _mbd_counts_for_window(
     always fall back to tag snapshot (they may have no cycle_start/stop fields).
     """
     # Try cycle-doc counting first
-    cycle_counts = _mbd_cycle_doc_counts(db, machines, start_ist, end_ist, plant_code)
+    cycle_counts = _mbd_cycle_doc_counts(
+        db,
+        machines,
+        start_ist,
+        end_ist,
+        plant_code,
+        cycle_docs=cycle_docs,
+    )
 
     # Machines not covered by cycle docs → always run tag fallback
     missing = [m for m in machines if m not in cycle_counts]
@@ -1641,6 +1765,7 @@ def count_each_cycle_map(
     focas_docs=None,
     quiet=False,
     focas_inclusive_end=False,
+    focas_cycle_docs=None,
 ):
     """
     Per-machine part count + cycle time for non-FANUC machines in a time window.
@@ -1675,7 +1800,12 @@ def count_each_cycle_map(
     # --- MBD path: cycle-doc counting (primary) + tag-snapshot (fallback) ---
     if mbd_machines:
         mbd_counts = _mbd_counts_for_window(
-            db, mbd_machines, start_ist, end_ist, plant_code=plant_code
+            db,
+            mbd_machines,
+            start_ist,
+            end_ist,
+            plant_code=plant_code,
+            cycle_docs=mbd_docs,
         )
         # cycle_time already embedded by _mbd_cycle_doc_counts; get tag-based ct
         # only when fallback path was used (no cycle_time key in count_info)
@@ -1709,7 +1839,12 @@ def count_each_cycle_map(
     if focas_machines:
         # Primary: count cycle docs
         focas_cycle = _focas_cycle_doc_counts(
-            db, focas_machines, start_ist, end_ist, plant_code=plant_code
+            db,
+            focas_machines,
+            start_ist,
+            end_ist,
+            plant_code=plant_code,
+            cycle_docs=focas_cycle_docs,
         )
 
         # Fallback for machines with no cycle docs: delta of total_part_count
@@ -2050,6 +2185,20 @@ def fetch_live_shift_records(
 
     mbd_machines, focas_machines = _categorise_live_machines(db, machines)
 
+    mbd_cycle_docs = (
+        _fetch_mbd_cycle_docs_for_range(
+            db, mbd_machines, range_start_ist, range_end_ist
+        )
+        if mbd_machines
+        else []
+    )
+    focas_cycle_docs = (
+        _fetch_focas_cycle_docs_for_range(
+            db, focas_machines, range_start_ist, range_end_ist
+        )
+        if focas_machines
+        else []
+    )
     # Pre-fetch FOCAS docs for the full range (includes 2h lead-in for delta baseline)
     focas_docs = (
         _fetch_focas_docs_for_range(db, focas_machines, range_start_ist, range_end_ist)
@@ -2079,8 +2228,10 @@ def fetch_live_shift_records(
                 plant_code=plant_code,
                 mbd_machines=mbd_machines,
                 focas_machines=focas_machines,
+                mbd_docs=mbd_cycle_docs,
                 focas_docs=focas_docs,
                 quiet=True,
+                focas_cycle_docs=focas_cycle_docs,
             )
             unplanned = _unplanned_downtime_map_from_docs(
                 downtime_docs, machines, start_utc, end_utc
@@ -2161,7 +2312,6 @@ def merge_and_cap(rows, max_rows, include_shift=False):
     return rows, truncated
 
 
-MAX_REPORT_DAYS = 31
 MAX_ROWS = 5000
 
 
@@ -2182,7 +2332,13 @@ def oee_report_source(request):
     yesterday = datetime.now(IST).date() - timedelta(days=1)
     start_date = _param(request, "start_date", yesterday.strftime("%Y-%m-%d"))
     end_date = _param(request, "end_date", start_date)
-    selected_machine = _param(request, "machine") or None
+    selected_machines = request.POST.getlist("machine")
+    if not selected_machines:
+        legacy_machine = _param(request, "machine")
+        selected_machines = [legacy_machine] if legacy_machine else []
+    selected_machines = [
+        machine.strip() for machine in selected_machines if machine.strip()
+    ]
     selected_shift = _param(request, "shift") or None
     report_type = (_param(request, "type", "daily") or "daily").lower()
 
@@ -2191,13 +2347,13 @@ def oee_report_source(request):
         end_d = datetime.strptime(end_date, "%Y-%m-%d").date()
         if end_d < start_d:
             raise ValueError("End date must be on or after start date.")
-        if (end_d - start_d).days > MAX_REPORT_DAYS:
-            raise ValueError(f"Date range cannot exceed {MAX_REPORT_DAYS} days.")
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
 
     db = get_db_connection_machine(plant_code)
-    _fanuc_machines, live_machines = machines_by_oee_source(db, selected_machine)
+    _fanuc_machines, live_machines = machines_by_oee_source(
+        db, selected_machines or None
+    )
 
     if report_type == "shift":
         rows = fetch_live_shift_records(
@@ -2208,11 +2364,13 @@ def oee_report_source(request):
             plant_code,
             selected_shift=selected_shift,
         )
+        total_actual = _sum_actual_counts(rows)
         rows, truncated = merge_and_cap(rows, MAX_ROWS, include_shift=True)
     else:
         rows = fetch_live_daily_records(
             db, live_machines, start_date, end_date, plant_code
         )
+        total_actual = _sum_actual_counts(rows)
         rows, truncated = merge_and_cap(rows, MAX_ROWS)
 
     payload = {
@@ -2221,6 +2379,7 @@ def oee_report_source(request):
         "live_machines": live_machines,
         "start_date": start_date,
         "end_date": end_date,
+        "total_actual": total_actual,
         "type": report_type,
     }
     if truncated:

@@ -4,6 +4,11 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import path
 
+from core.fanuc.dashboard import (
+    fanuc_api_dashboard,
+    fanuc_api_machines,
+    fanuc_dashboard_page,
+)
 from core.oee_report_source import oee_report_source as oee_report_source_view
 from core.views import (
     addmachine,
@@ -413,6 +418,21 @@ Dashboard_OEEproject = [
         "furnace-dashboard/api/data/",
         dashboard.furnace_dashboard_data,
         name="furnace_dashboard_data",
+    ),
+    path(
+        "fanuc/dashboard/",
+        fanuc_dashboard_page,
+        name="fanuc_dashboard",
+    ),
+    path(
+        "fanuc/api/dashboard/",
+        fanuc_api_dashboard,
+        name="fanuc_api_dashboard",
+    ),
+    path(
+        "fanuc/api/machines/",
+        fanuc_api_machines,
+        name="fanuc_api_machines",
     ),
     path("cmbaf/", cmbaf.cmbaf_dashboard, name="cmbaf_dashboard"),
     path("cmbaf/api/data/", cmbaf.cmbaf_data, name="cmbaf_data"),

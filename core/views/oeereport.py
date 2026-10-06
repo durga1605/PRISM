@@ -11,6 +11,7 @@ from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
 from core.oee_report_source import (
+    _sum_actual_counts,
     fetch_fanuc_shift_records,
     fetch_live_shift_records,
     log_traceability,
@@ -26,7 +27,6 @@ def get_plant_shift_options(plant_code, db=None):
 
 
 ist = ZoneInfo("Asia/Kolkata")
-MAX_REPORT_DAYS = 31
 MAX_ROWS = 5000
 
 
@@ -102,7 +102,8 @@ def _get_daily_planning_targets(db, dates, machines):
                         "planning_month": {
                             "$in": [month, month[:3], month.title(), month[:3].title()]
                         },
-                    }
+                    },
+                    {"data": 1, "uploaded_at": 1},
                 ).sort("uploaded_at", -1)
             )
             if not plans:
@@ -214,9 +215,6 @@ def _date_range_query(start_date, end_date):
 
     if end_d < start_d:
         raise ValueError("End date must be on or after start date.")
-
-    if (end_d - start_d).days > MAX_REPORT_DAYS:
-        raise ValueError(f"Date range cannot exceed {MAX_REPORT_DAYS} days.")
 
     start_bound = datetime.combine(start_d, dtime.min, tzinfo=ist)
     end_bound = datetime.combine(
@@ -544,6 +542,7 @@ def oeereport(request):
         report_type = "shift"
 
     start_date, end_date = _default_range()
+    selected_machines = None
     selected_machine = selected_shift = None
     query = {}
     truncated = False
@@ -557,7 +556,23 @@ def oeereport(request):
     if request.method == "POST":
         start_date = request.POST.get("start_date") or start_date
         end_date = request.POST.get("end_date") or end_date
-        selected_machine = (request.POST.get("machine") or "").strip() or None
+        posted_machines = request.POST.getlist("machine")
+        if not posted_machines:
+            legacy_machine = request.POST.get("machine")
+            posted_machines = [legacy_machine] if legacy_machine else []
+        selected_machines = list(
+            dict.fromkeys(
+                machine.strip()
+                for machine in posted_machines
+                if machine and machine.strip() in all_machines
+            )
+        )
+        selected_machines = selected_machines or None
+        selected_machine = (
+            selected_machines[0]
+            if selected_machines and len(selected_machines) == 1
+            else None
+        )
         selected_shift = (request.POST.get("shift") or "").strip() or None
         if selected_shift and selected_shift not in shift_ids:
             selected_shift = None
@@ -569,16 +584,30 @@ def oeereport(request):
                 return JsonResponse({"error": str(exc)}, status=400)
             messages.error(request, str(exc))
             start_date, end_date = _default_range()
-            query = _date_range_query(start_date, end_date)
-
-        # Validate selected_machine is within project scope
-        if selected_machine and selected_machine not in all_machines:
-            selected_machine = None
+            return render(
+                request,
+                "Report/oeereport.html",
+                {
+                    "oee_results": [],
+                    "report_truncated": False,
+                    "max_rows": MAX_ROWS,
+                    "all_machines": all_machines,
+                    "all_shifts": all_shifts,
+                    "selected_machine": None,
+                    "selected_machines": [],
+                    "selected_shift": None,
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "total_actual": 0,
+                    "report_type": report_type,
+                    "selected_project": request.session.get("selected_project", ""),
+                },
+            )
 
         if request.headers.get("x-requested-with") == "XMLHttpRequest":
             try:
                 fanuc_machines, live_machines = machines_by_oee_source(
-                    db, selected_machine
+                    db, selected_machines
                 )
                 fanuc_rows = fetch_fanuc_shift_records(
                     db,
@@ -600,12 +629,13 @@ def oeereport(request):
                 # Always scope to project machines
                 allowed_set = set(all_machines)
                 raw_rows = [r for r in raw_rows if r.get("machine") in allowed_set]
+                total_actual = _sum_actual_counts(raw_rows)
                 raw_rows, truncated = merge_and_cap(
                     raw_rows, MAX_ROWS, include_shift=True
                 )
 
                 machine_line_map = _get_machine_line_map(db)
-                target_machines = set(all_machines)
+                target_machines = set(selected_machines or all_machines)
                 target_machines.update(
                     row.get("machine") for row in raw_rows if row.get("machine")
                 )
@@ -624,7 +654,7 @@ def oeereport(request):
                     )
                 else:
                     results = _build_detailed_part_count_data(
-                        [selected_machine] if selected_machine else all_machines,
+                        selected_machines or all_machines,
                         start_date,
                         end_date,
                         plant_code,
@@ -638,9 +668,11 @@ def oeereport(request):
                     "all_machines": all_machines,
                     "all_shifts": [{"id": s[0], "label": s[1]} for s in all_shifts],
                     "selected_machine": selected_machine,
+                    "selected_machines": selected_machines or [],
                     "selected_shift": selected_shift,
                     "start_date": start_date,
                     "end_date": end_date,
+                    "total_actual": total_actual,
                 }
                 if truncated:
                     payload["truncated"] = True
@@ -649,9 +681,27 @@ def oeereport(request):
             except Exception as exc:
                 return JsonResponse({"error": str(exc)}, status=500)
     else:
-        query = _date_range_query(start_date, end_date)
+        return render(
+            request,
+            "Report/oeereport.html",
+            {
+                "oee_results": [],
+                "report_truncated": False,
+                "max_rows": MAX_ROWS,
+                "all_machines": all_machines,
+                "all_shifts": all_shifts,
+                "selected_machine": None,
+                "selected_machines": [],
+                "selected_shift": None,
+                "start_date": start_date,
+                "end_date": end_date,
+                "total_actual": 0,
+                "report_type": report_type,
+                "selected_project": request.session.get("selected_project", ""),
+            },
+        )
 
-    fanuc_machines, live_machines = machines_by_oee_source(db, selected_machine)
+    fanuc_machines, live_machines = machines_by_oee_source(db, selected_machines)
     fanuc_rows = fetch_fanuc_shift_records(
         db,
         fanuc_machines,
@@ -671,10 +721,11 @@ def oeereport(request):
     raw_rows = fanuc_rows + live_rows
     allowed_set = set(all_machines)
     raw_rows = [r for r in raw_rows if r.get("machine") in allowed_set]
+    total_actual = _sum_actual_counts(raw_rows)
     raw_rows, truncated = merge_and_cap(raw_rows, MAX_ROWS, include_shift=True)
 
     machine_line_map = _get_machine_line_map(db)
-    target_machines = set(all_machines)
+    target_machines = set(selected_machines or all_machines)
     target_machines.update(row.get("machine") for row in raw_rows if row.get("machine"))
     daily_targets = _get_daily_planning_targets(
         db,
@@ -689,7 +740,7 @@ def oeereport(request):
         )
     else:
         oee_results = _build_detailed_part_count_data(
-            [selected_machine] if selected_machine else all_machines,
+            selected_machines or all_machines,
             start_date,
             end_date,
             plant_code,
@@ -707,9 +758,11 @@ def oeereport(request):
             "all_machines": all_machines,
             "all_shifts": all_shifts,
             "selected_machine": selected_machine,
+            "selected_machines": selected_machines or [],
             "selected_shift": selected_shift,
             "start_date": start_date,
             "end_date": end_date,
+            "total_actual": total_actual,
             "report_type": report_type,
             "selected_project": request.session.get("selected_project", ""),
         },

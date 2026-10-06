@@ -1,0 +1,183 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Fanuc/dashboard.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="fanuc-dashboard">
+    <form id="fanuc-csrf-form" class="d-none">
+        {% csrf_token %}
+        <input type="hidden" id="fanuc-initial-machine" value="{{ selected_machine|default:'' }}">
+        <input type="hidden" id="fanuc-initial-cell" value="{{ selected_cell|default:'' }}">
+    </form>
+    <div class="fanuc-filter-bar">
+        <div class="fanuc-page-title">FANUC Machine Monitoring</div>
+        <label>
+            <span>Production Date</span>
+            <input type="date" id="fanuc-date" value="{{ production_date|default:'' }}">
+        </label>
+        <label>
+            <span>Cell</span>
+            <select id="fanuc-cell-select">
+                <option value="">All Cells</option>
+            </select>
+        </label>
+        <label>
+            <span>Machine</span>
+            <select id="fanuc-machine-select">
+                <option value="">All FANUC Machines</option>
+            </select>
+        </label>
+        <label>
+            <span>Shift</span>
+            <select id="fanuc-shift-select">
+                <option value="">All Shifts</option>
+            </select>
+        </label>
+        <button id="fanuc-filter-btn" type="button">
+            <i class="bi bi-funnel-fill" aria-hidden="true"></i>
+            Filter
+        </button>
+    </div>
+    {% if selected_customer %}
+    <div class="fanuc-scope-note">
+        Showing FANUC machines for selected cell group: <strong>{{ selected_customer }}</strong>
+    </div>
+    {% endif %}
+
+    <div id="fanuc-loading" class="fanuc-loading d-none" role="status" aria-live="polite">
+        <span class="fanuc-loading-spinner" aria-hidden="true"></span>
+        <span>Loading dashboard data...</span>
+    </div>
+
+    <div class="fanuc-dashboard-grid">
+        <section class="fanuc-report-panel fanuc-overview-panel">
+            <header class="fanuc-panel-header">
+                <h2 data-report-title="Daily Activity Report">Daily Activity Report</h2>
+                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
+                    <i class="bi bi-funnel" aria-hidden="true"></i>
+                </button>
+            </header>
+            <div id="fanuc-summary" class="fanuc-summary-grid"></div>
+        </section>
+
+        <section class="fanuc-report-panel fanuc-time-balance-panel">
+            <header class="fanuc-panel-header">
+                <h2 data-report-title="Daily Time Balance">Daily Time Balance</h2>
+                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
+                    <i class="bi bi-funnel" aria-hidden="true"></i>
+                </button>
+            </header>
+            <div id="fanuc-time-balance-chart" class="fanuc-chart fanuc-chart-donut is-loading" aria-label="Daily time balance chart loading"></div>
+        </section>
+
+        <section class="fanuc-report-panel fanuc-production-panel">
+            <header class="fanuc-panel-header">
+                <h2 data-report-title="Production by Machine">Production by Machine</h2>
+                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
+                    <i class="bi bi-funnel" aria-hidden="true"></i>
+                </button>
+            </header>
+            <div id="fanuc-machine-production-chart" class="fanuc-chart is-loading" aria-label="Production by machine chart loading"></div>
+        </section>
+
+        <section class="fanuc-report-panel">
+            <header class="fanuc-panel-header">
+                <h2 data-report-title="Hourly Production">Hourly Production</h2>
+                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
+                    <i class="bi bi-funnel" aria-hidden="true"></i>
+                </button>
+            </header>
+            <div id="fanuc-hourly-chart" class="fanuc-chart is-loading" aria-label="Hourly production chart loading"></div>
+        </section>
+
+        <section class="fanuc-report-panel">
+            <header class="fanuc-panel-header">
+                <h2 data-report-title="Run, Downtime and Idle by Machine">Run, Downtime and Idle by Machine</h2>
+                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
+                    <i class="bi bi-funnel" aria-hidden="true"></i>
+                </button>
+            </header>
+            <div id="fanuc-machine-stack-chart" class="fanuc-chart is-loading" aria-label="Runtime, downtime, and idle chart loading"></div>
+        </section>
+
+        <section class="fanuc-report-panel">
+            <header class="fanuc-panel-header">
+                <h2 data-report-title="Shift Summary">Shift Summary</h2>
+                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
+                    <i class="bi bi-funnel" aria-hidden="true"></i>
+                </button>
+            </header>
+            <div id="fanuc-shift-summary-chart" class="fanuc-chart is-loading" aria-label="Shift summary chart loading"></div>
+        </section>
+
+        <section class="fanuc-report-panel">
+            <header class="fanuc-panel-header">
+                <h2 data-report-title="Shift-wise Runtime">Shift-wise Runtime</h2>
+                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
+                    <i class="bi bi-funnel" aria-hidden="true"></i>
+                </button>
+            </header>
+            <div id="fanuc-shift-runtime-chart" class="fanuc-chart is-loading" aria-label="Shift runtime chart loading"></div>
+        </section>
+
+        <section class="fanuc-report-panel">
+            <header class="fanuc-panel-header">
+                <h2 data-report-title="Shift-wise Downtime">Shift-wise Downtime</h2>
+                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
+                    <i class="bi bi-funnel" aria-hidden="true"></i>
+                </button>
+            </header>
+            <div id="fanuc-shift-downtime-chart" class="fanuc-chart is-loading" aria-label="Shift downtime chart loading"></div>
+        </section>
+
+        <section class="fanuc-report-panel">
+            <header class="fanuc-panel-header">
+                <h2 data-report-title="Downtime by Reason">Downtime by Reason</h2>
+                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
+                    <i class="bi bi-funnel" aria-hidden="true"></i>
+                </button>
+            </header>
+            <div id="fanuc-reason-chart" class="fanuc-chart is-loading" aria-label="Downtime reasons chart loading"></div>
+        </section>
+
+        <section class="fanuc-report-panel fanuc-table-panel">
+            <header class="fanuc-panel-header">
+                <h2 data-report-title="Machine Performance">Machine Performance</h2>
+                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
+                    <i class="bi bi-funnel" aria-hidden="true"></i>
+                </button>
+            </header>
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered mb-0" id="fanuc-machine-table">
+                    <thead>
+                        <tr>
+                            <th>Machine</th>
+                            <th>Cell</th>
+                            <th>Status</th>
+                            <th>Scheduled</th>
+                            <th>Runtime</th>
+                            <th>Downtime</th>
+                            <th>Idle</th>
+                            <th>Production</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <div id="fanuc-error" class="alert alert-danger mt-3 d-none" role="alert"></div>
+</div>
+{% endblock body %}
+
+{% block page_scripts %}
+<script>
+    window.FANUC_SELECTED_MACHINE = "{{ selected_machine|default:'' }}";
+</script>
+<script src="{% static 'assets/js/highcharts.js' %}"></script>
+<script src="{% static 'internal/js/Fanuc/dashboard.js' %}"></script>
+{% endblock page_scripts %}

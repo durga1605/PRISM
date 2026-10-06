@@ -7,6 +7,8 @@ const CSRFToken = document.getElementById("csrfToken").value;
 let leftLogoBase64 = null;
 let rightLogoBase64 = null;
 let logosLoading = null;
+let currentData = [];
+let currentTotalActual = 0;
 
 function loadImageAsBase64(url) {
   return new Promise((resolve, reject) => {
@@ -85,6 +87,19 @@ function showTruncationWarning(truncated, maxRows) {
 const OEE_ROWS_PER_PAGE = 20;
 
 $(document).ready(function () {
+  let machineSlimSelect = null;
+  if (typeof SlimSelect !== "undefined") {
+    machineSlimSelect = new SlimSelect({
+      select: "#machine-select",
+      settings: {
+        placeholderText: "All Machines",
+        searchPlaceholder: "Find machine...",
+        closeOnSelect: false,
+        maxValuesShown: 2,
+        contentPosition: "relative",
+      },
+    });
+  }
   setDefaultDates();
 
   const oeeTable = new Tabulator("#OeeDailyTable", {
@@ -117,11 +132,12 @@ $(document).ready(function () {
   });
 
   function renderRows(data) {
+    currentData = data || [];
     console.log("Updating table...");
     console.log(data);
 
     try {
-      oeeTable.setData(data || []);
+      oeeTable.setData(currentData);
       console.log("Updated successfully");
     } catch (e) {
       console.error(e);
@@ -153,6 +169,7 @@ $(document).ready(function () {
         }
 
         showTruncationWarning(resp.truncated, resp.max_rows);
+        currentTotalActual = Number(resp.total_actual) || 0;
         renderRows(resp.oee_results);
       },
       complete: function () {
@@ -172,6 +189,7 @@ $(document).ready(function () {
 
   $("#clearBtn").click(function () {
     $("#filterForm")[0].reset();
+    if (machineSlimSelect) machineSlimSelect.set([]);
     setDefaultDates();
     $("#filterBtn").click();
   });
@@ -194,7 +212,7 @@ $(document).ready(function () {
           title: "",
           autoTable: function (doc) {
             return {
-              margin: { top: 62, left: 14, right: 14 },
+              margin: { top: 62, left: 14, right: 14, bottom: 40 },
               styles: { fontSize: 8, halign: "center" },
               tableWidth: "wrap",
               headStyles: {
@@ -234,8 +252,10 @@ $(document).ready(function () {
                   document.getElementById("start-date")?.value || "";
                 const endVal = document.getElementById("end-date")?.value || "";
                 const machineVal =
-                  document.getElementById("machine-select")?.value ||
-                  "All machines";
+                  Array.from(
+                    document.querySelectorAll("#machine-select option:checked"),
+                    (option) => option.textContent,
+                  ).join(", ") || "All machines";
                 doc.setFontSize(8);
                 doc.setFont("helvetica", "normal");
                 doc.setTextColor(60, 70, 80);
@@ -276,6 +296,32 @@ $(document).ready(function () {
                 doc.text(`Page ${data.pageNumber}`, pageWidth - 14, ph - 10, {
                   align: "right",
                 });
+                if (!currentData.length) {
+                  doc.setFontSize(8);
+                  doc.setFont("helvetica", "bold");
+                  doc.text(
+                    `Total Production Actual: ${currentTotalActual}`,
+                    14,
+                    ph - 30,
+                  );
+                }
+              },
+              didDrawCell: function (data) {
+                if (
+                  data.row.section !== "body" ||
+                  data.row.index !== data.table.body.length - 1 ||
+                  data.column.index !== 0
+                ) {
+                  return;
+                }
+                doc.setFontSize(8);
+                doc.setFont("helvetica", "bold");
+                doc.setTextColor(31, 78, 121);
+                doc.text(
+                  `Total Production Actual: ${currentTotalActual}`,
+                  14,
+                  data.cell.y + data.cell.height + 12,
+                );
               },
             };
           },

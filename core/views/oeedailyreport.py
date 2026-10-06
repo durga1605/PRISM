@@ -12,6 +12,7 @@ from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
 from core.oee_report_source import (
+    _sum_actual_counts,
     dedupe_daily_rows,
     fetch_fanuc_daily_records,
     fetch_live_daily_records,
@@ -21,7 +22,6 @@ from core.oee_report_source import (
 )
 
 ist = ZoneInfo("Asia/Kolkata")
-MAX_REPORT_DAYS = 31
 MAX_ROWS = 5000
 
 OEE_PROJECTION = {
@@ -105,8 +105,6 @@ def _date_range_query(start_date, end_date):
     end_d = datetime.strptime(end_date, "%Y-%m-%d").date()
     if end_d < start_d:
         raise ValueError("End date must be on or after start date.")
-    if (end_d - start_d).days > MAX_REPORT_DAYS:
-        raise ValueError(f"Date range cannot exceed {MAX_REPORT_DAYS} days.")
 
     start_bound = datetime.combine(start_d, dtime(0, 0), tzinfo=ist)
     end_exclusive = datetime.combine(end_d + timedelta(days=1), dtime(0, 0), tzinfo=ist)
@@ -222,7 +220,8 @@ def _combined_daily_results(
     start_date,
     end_date,
     plant_code,
-    selected_machine,
+    selected_machines,
+    allowed_machines,
     request=None,
 ):
     """
@@ -231,8 +230,8 @@ def _combined_daily_results(
     Each report date D uses [D shift1 start, D+1 shift1 start) from PMS_shift_config.
     FOCAS actual count = produced parts (delta of total_part_count), not snapshot.
     """
-    fanuc_machines, live_machines = machines_by_oee_source(db, selected_machine)
-    if selected_machine:
+    fanuc_machines, live_machines = machines_by_oee_source(db, selected_machines)
+    if selected_machines:
         if fanuc_machines:
             category = "FANUC"
             data_source = "mtlink_data"
@@ -247,7 +246,7 @@ def _combined_daily_results(
         data_source = "mtlink_data+Mbd/machine_data"
     log_traceability(
         f"OEE Daily Report: date_range={start_date} to {end_date}, "
-        f"selected_machine={selected_machine}, category={category}, "
+        f"selected_machines={selected_machines or 'all'}, category={category}, "
         f"data_source={data_source}, fanuc_machines={fanuc_machines}, "
         f"live_machines={live_machines}",
         level=1,
@@ -275,15 +274,19 @@ def _combined_daily_results(
     )
     rows.extend(live_rows)
     rows = dedupe_daily_rows(rows)
+    if allowed_machines:
+        rows = [row for row in rows if row.get("machine") in allowed_machines]
+    total_actual = _sum_actual_counts(rows)
     log_traceability(
         f"OEE Daily Report result: category={category}, data_source={data_source}, "
-        f"machine_id={selected_machine}, date_range={start_date} to {end_date}, "
+        f"machines={selected_machines or 'all'}, date_range={start_date} to {end_date}, "
         f"fanuc_records={fanuc_count}, live_records={len(live_rows)}, total={len(rows)}",
         level=1,
         request=request,
         plant_code=plant_code,
     )
-    return merge_and_cap(rows, MAX_ROWS)
+    rows, truncated = merge_and_cap(rows, MAX_ROWS)
+    return rows, truncated, total_actual
 
 
 def oeedailyreport(request):
@@ -309,7 +312,8 @@ def oeedailyreport(request):
     machine_report = db["daily_oee_report"]
 
     start_date = end_date = _default_yesterday_str()
-    selected_machine = selected_shift = None
+    selected_machines = None
+    selected_shift = None
     query = {}
     truncated = False
     oee_results = []
@@ -321,7 +325,18 @@ def oeedailyreport(request):
     if request.method == "POST":
         start_date = request.POST.get("start_date") or start_date
         end_date = request.POST.get("end_date") or end_date
-        selected_machine = request.POST.get("machine") or None
+        posted_machines = request.POST.getlist("machine")
+        if not posted_machines:
+            legacy_machine = request.POST.get("machine")
+            posted_machines = [legacy_machine] if legacy_machine else []
+        selected_machines = list(
+            dict.fromkeys(
+                machine.strip()
+                for machine in posted_machines
+                if machine and machine.strip() in allowed_set
+            )
+        )
+        selected_machines = selected_machines or None
         selected_shift = request.POST.get("shift") or None
 
         try:
@@ -334,24 +349,20 @@ def oeedailyreport(request):
             start_date = end_date = _default_yesterday_str()
             query = _date_range_query(start_date, end_date)
 
-        if selected_machine:
-            selected_machine = selected_machine.strip()
-            # Clamp to project scope
-            if selected_machine not in allowed_set:
-                selected_machine = None
         if selected_shift:
             query["shift"] = selected_shift
 
         if request.headers.get("x-requested-with") == "XMLHttpRequest":
             try:
-                oee_results, truncated = _combined_daily_results(
+                oee_results, truncated, total_actual = _combined_daily_results(
                     db,
                     machine_report,
                     query,
                     start_date,
                     end_date,
                     plant_code,
-                    selected_machine,
+                    selected_machines,
+                    allowed_set,
                     request=request,
                 )
                 # Filter results to project machines and enrich with line
@@ -363,7 +374,11 @@ def oeedailyreport(request):
                 ]
             except Exception as exc:
                 return JsonResponse({"error": str(exc)}, status=500)
-            payload = {"oee_results": oee_results}
+            payload = {
+                "oee_results": oee_results,
+                "total_actual": total_actual,
+                "selected_machines": selected_machines or [],
+            }
             if truncated:
                 payload["truncated"] = True
                 payload["max_rows"] = MAX_ROWS
@@ -378,7 +393,12 @@ def oeedailyreport(request):
             "report_truncated": truncated,
             "max_rows": MAX_ROWS,
             "all_machines": all_machines,
-            "selected_machine": selected_machine,
+            "selected_machine": (
+                selected_machines[0]
+                if selected_machines and len(selected_machines) == 1
+                else None
+            ),
+            "selected_machines": selected_machines or [],
             "selected_shift": selected_shift,
             "start_date": start_date,
             "end_date": end_date,

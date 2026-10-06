@@ -4,14 +4,14 @@
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
 <link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=11">
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Report/oeereport.css' %}?v=6">
 {% endblock %}
 
 {% block body %}
 <div class="container-fluid content-inner oeedaily-page">
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
-
     <h3 class="oeedaily-page-title">OEE / Production Report</h3>
-
     <div class="oeedaily-toolbar">
         <form id="filterForm" class="row g-2 oeedaily-filter-form">
             {% csrf_token %}
@@ -35,12 +35,13 @@
             </div>
             <div class="col-md-2">
                 <label class="form-label fw-semibold mb-1">Machine</label>
-                <select name="machine" id="machine-select" class="form-control">
-                    <option value="">All Machines</option>
-                    {% for machine in all_machines %}
-                    <option value="{{ machine }}" '{% if machine == selected_machine %}' selected{% endif %}>{{ machine }}</option>
-                    {% endfor %}
-                </select>
+                <div class="machine-filter-container" id="machine-filter-container">
+                    <select name="machine" id="machine-select" class="form-control" multiple>
+                        {% for machine in all_machines %}
+                        <option value="{{ machine }}" {% if machine in selected_machines %}selected{% endif %}>{{ machine }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
             </div>
             <div class="col-md-2">
                 <label class="form-label fw-semibold mb-1">Shift</label>
@@ -85,6 +86,7 @@
 </div>
 
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
 <script src="{% static 'internal/js/csrf.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}"></script>
 <script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
@@ -93,5 +95,5 @@
 <script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
 
 <div id="oeeshift-meta" data-url-oeereport="{% url 'oeereport' %}" data-url-oeedaily="{% url 'oeedailyreport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" data-selected-project="{{ selected_project }}" hidden></div>
-<script src="{% static 'internal/js/Report/oeereport.js' %}?v=17"></script>
+<script src="{% static 'internal/js/Report/oeereport.js' %}?v=23"></script>
 {% endblock %}

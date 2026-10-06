@@ -146,33 +146,33 @@ CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = "Asia/Kolkata"
 CELERY_ENABLE_UTC = False
 # Force-load so worker registers collector even if tasks.py side-import misses
-CELERY_IMPORTS = ("core.mtlink_collector", "core.oeetask")
+# CELERY_IMPORTS = ("core.mtlink_collector", "core.oeetask")
 
-MTLINK_API_BASE_URL = config("MTLINK_API_BASE_URL")
-MTLINK_API_USERNAME = config("MTLINK_API_USERNAME")
-MTLINK_API_PASSWORD = config("MTLINK_API_PASSWORD")
-MTLINK_API_TIMEOUT = int(config("MTLINK_API_TIMEOUT", 10))
-if MTLINK_API_TIMEOUT < 5:
-    MTLINK_API_TIMEOUT = 10
+# MTLINK_API_BASE_URL = config("MTLINK_API_BASE_URL")
+# MTLINK_API_USERNAME = config("MTLINK_API_USERNAME")
+# MTLINK_API_PASSWORD = config("MTLINK_API_PASSWORD")
+# MTLINK_API_TIMEOUT = int(config("MTLINK_API_TIMEOUT", 10))
+# if MTLINK_API_TIMEOUT < 5:
+#     MTLINK_API_TIMEOUT = 10
 
-# FANUC MTLink raw event collector (Celery Beat → mtlink_data)
-# Interval in seconds. Change only here.
-FANUC_MTLINK_COLLECTION_INTERVAL = int(
-    config("FANUC_MTLINK_COLLECTION_INTERVAL", default=30)
-)
-# Plant DB that holds PMS_machine_info + mtlink_data
-FANUC_MTLINK_PLANT_CODE = config("FANUC_MTLINK_PLANT_CODE", default="041")
-# First run (no state): how far back to pull
-FANUC_MTLINK_INITIAL_LOOKBACK_MINUTES = int(
-    config("FANUC_MTLINK_INITIAL_LOOKBACK_MINUTES", default=120)
-)
+# # FANUC MTLink raw event collector (Celery Beat → mtlink_data)
+# # Interval in seconds. Change only here.
+# FANUC_MTLINK_COLLECTION_INTERVAL = int(
+#     config("FANUC_MTLINK_COLLECTION_INTERVAL", default=30)
+# )
+# # Plant DB that holds PMS_machine_info + mtlink_data
+# FANUC_MTLINK_PLANT_CODE = config("FANUC_MTLINK_PLANT_CODE", default="041")
+# # First run (no state): how far back to pull
+# FANUC_MTLINK_INITIAL_LOOKBACK_MINUTES = int(
+#     config("FANUC_MTLINK_INITIAL_LOOKBACK_MINUTES", default=120)
+# )
 
-CELERY_BEAT_SCHEDULE = {
-    "collect-mtlink-data": {
-        "task": "collect_mtlink_data",
-        "schedule": schedule(run_every=FANUC_MTLINK_COLLECTION_INTERVAL),
-    },
-}
+# CELERY_BEAT_SCHEDULE = {
+#     "collect-mtlink-data": {
+#         "task": "collect_mtlink_data",
+#         "schedule": schedule(run_every=FANUC_MTLINK_COLLECTION_INTERVAL),
+#     },
+# }
 
 try:
     import django_redis  # noqa: F401
