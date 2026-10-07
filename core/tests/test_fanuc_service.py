@@ -15,7 +15,7 @@ from core.fanuc.repository import (
     get_production_metrics,
     get_runtime_events,
 )
-from core.fanuc.service import build_dashboard_payload
+from core.fanuc.service import _build_hourly_buckets, build_dashboard_payload
 from core.fanuc.utils.timezone import IST
 
 
@@ -213,18 +213,41 @@ class ProductionMetricsQueryTests(TestCase):
         db.__getitem__.return_value = collection
         mock_get_db.return_value = db
 
-        runtime, counts, hourly = get_production_metrics(
+        runtime, counts, hourly, shift_counts = get_production_metrics(
             "041",
             ["KM-TU-13"],
             start,
             end,
             [(start, start.replace(hour=9)), (start.replace(hour=9), end)],
+            [
+                ("Shift 1", start, start.replace(hour=9)),
+                ("Shift 2", start.replace(hour=9), end),
+            ],
         )
 
         self.assertEqual(sum(event["duration_seconds"] for event in runtime), 720)
         self.assertEqual(counts, {"KM-TU-13": 2})
         self.assertEqual(hourly, [2, 0])
+        self.assertEqual(shift_counts, {"Shift 1": 2, "Shift 2": 0})
+        self.assertEqual(sum(hourly), sum(counts.values()))
+        self.assertEqual(sum(shift_counts.values()), sum(counts.values()))
         self.assertEqual(collection.find.call_count, 1)
+
+    def test_hourly_buckets_clip_to_full_day_boundaries(self):
+        start = datetime(2026, 10, 5, 8, 15, tzinfo=IST)
+        end = datetime(2026, 10, 6, 8, 15, tzinfo=IST)
+
+        buckets = _build_hourly_buckets(start, end)
+
+        self.assertEqual(buckets[0], (start, datetime(2026, 10, 5, 9, 0, tzinfo=IST)))
+        self.assertEqual(buckets[-1], (datetime(2026, 10, 6, 8, 0, tzinfo=IST), end))
+        self.assertEqual(
+            sum(
+                (bucket_end - bucket_start).total_seconds()
+                for bucket_start, bucket_end in buckets
+            ),
+            24 * 60 * 60,
+        )
 
 
 class ProductionDayClipTests(TestCase):
@@ -263,6 +286,7 @@ class ProductionDayClipTests(TestCase):
             ],
             {},
             [],
+            {},
         )
         mock_shifts.return_value = [
             {
@@ -305,7 +329,7 @@ class ProductionCalculationTests(TestCase):
             {"machine_name": "KM-TU-13", "cell_id": "C1", "status": "Active"}
         ]
         mock_downtime.return_value = []
-        mock_prod_metrics.return_value = ([], {"KM-TU-13": 50}, [])
+        mock_prod_metrics.return_value = ([], {"KM-TU-13": 50}, [], {})
         mock_shifts.return_value = []
 
         payload = build_dashboard_payload(plant_code="041")
@@ -340,7 +364,7 @@ class SummaryFieldsTests(TestCase):
             {"machine_name": "KM-TU-13", "cell_id": "C1", "status": "Active"}
         ]
         mock_downtime.return_value = []
-        mock_prod_metrics.return_value = ([], {}, [])
+        mock_prod_metrics.return_value = ([], {}, [], {})
         mock_shifts.return_value = []
 
         payload = build_dashboard_payload(plant_code="041")
@@ -382,7 +406,7 @@ class MachineFilterTests(TestCase):
             patch("core.fanuc.service.get_downtime_events", return_value=[]),
             patch(
                 "core.fanuc.service.get_production_metrics",
-                return_value=([], {}, []),
+                return_value=([], {}, [], {}),
             ),
         ):
             payload = build_dashboard_payload(
@@ -422,7 +446,7 @@ class ShiftWindowPayloadTests(TestCase):
                 "name": "Shift 3",
                 "display_order": 3,
                 "start": datetime(2026, 10, 6, 0, 0, tzinfo=IST).isoformat(),
-                "end": datetime(2026, 10, 6, 7, 0, tzinfo=IST).isoformat(),
+                "end": datetime(2026, 10, 6, 8, 0, tzinfo=IST).isoformat(),
             },
         ]
         with (
@@ -438,7 +462,7 @@ class ShiftWindowPayloadTests(TestCase):
             patch("core.fanuc.service.get_downtime_events", return_value=[]),
             patch(
                 "core.fanuc.service.get_production_metrics",
-                return_value=([], {}, []),
+                return_value=([], {}, [], {}),
             ) as counts,
         ):
             payload = build_dashboard_payload(plant_code="041", reference_dt=start)
@@ -446,10 +470,10 @@ class ShiftWindowPayloadTests(TestCase):
         self.assertEqual(counts.call_args_list[0].args[2], start)
         self.assertEqual(
             counts.call_args_list[0].args[3],
-            datetime(2026, 10, 6, 7, 0, tzinfo=IST),
+            datetime(2026, 10, 6, 8, 0, tzinfo=IST),
         )
-        self.assertEqual(payload["summary"]["scheduled_working_seconds"], 82800)
-        self.assertEqual(payload["machines"][0]["scheduled_working_seconds"], 82800)
+        self.assertEqual(payload["summary"]["scheduled_working_seconds"], 86400)
+        self.assertEqual(payload["machines"][0]["scheduled_working_seconds"], 86400)
 
 
 class CurrentShiftIdleTests(TestCase):
@@ -483,6 +507,7 @@ class CurrentShiftIdleTests(TestCase):
             ],
             {"KM-TU-13": 3},
             [],
+            {"Shift 1": 3, "Shift 2": 0, "Shift 3": 0},
         )
         downtime_events.return_value = [
             {
@@ -522,6 +547,19 @@ class CurrentShiftIdleTests(TestCase):
         )
 
         machine = payload["machines"][0]
+        self.assertEqual(production_metrics.call_args.args[2], start)
+        self.assertEqual(production_metrics.call_args.args[3], current)
+        self.assertEqual(
+            production_metrics.call_args.args[5],
+            [("Shift 1", start, current)],
+        )
+        self.assertEqual(
+            production_metrics.call_args.kwargs["runtime_end_ist"], current
+        )
+        self.assertEqual(
+            [shift["name"] for shift in payload["shift_production"]],
+            ["Shift 1"],
+        )
         self.assertEqual(machine["scheduled_working_seconds"], 8460)
         self.assertEqual(machine["runtime_seconds"], 3600)
         self.assertEqual(machine["downtime_seconds"], 600)
@@ -552,7 +590,7 @@ class ScheduledWorkingTimeTests(TestCase):
             {"machine_name": "KM-TU-13", "cell_id": "C1", "status": "Active"}
         ]
         mock_downtime.return_value = []
-        mock_prod_metrics.return_value = ([], {}, [])
+        mock_prod_metrics.return_value = ([], {}, [], {})
         mock_shifts.return_value = []
 
         payload = build_dashboard_payload(plant_code="041")

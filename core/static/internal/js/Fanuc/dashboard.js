@@ -8,6 +8,12 @@
 
   var cellSelect = document.getElementById("fanuc-cell-select");
   var machineSelect = document.getElementById("fanuc-machine-select");
+  var timeBalanceMachineSelect = document.getElementById(
+    "fanuc-time-balance-machine",
+  );
+  var timeBalanceFilterButton = document.getElementById(
+    "fanuc-time-balance-filter",
+  );
   var shiftSelect = document.getElementById("fanuc-shift-select");
   var dateInput = document.getElementById("fanuc-date");
   var filterBtn = document.getElementById("fanuc-filter-btn");
@@ -25,6 +31,8 @@
     : "";
   var selectedCell = initialCellInput ? initialCellInput.value.trim() : "";
   var machineLoadRequest = 0;
+  var timeBalanceRequest = 0;
+  var dashboardLoadRequest = 0;
 
   var chartInstances = {};
 
@@ -64,8 +72,7 @@
     renderHourlyChart([]);
     renderMachineStackChart([]);
     renderShiftSummaryChart([]);
-    renderShiftRuntimeChart([]);
-    renderShiftDowntimeChart([]);
+    renderShiftProductionChart([]);
     renderReasonChart([]);
 
     var charts = document.querySelectorAll(".fanuc-chart");
@@ -82,7 +89,8 @@
     if (state) chart.classList.add(state);
   }
 
-  function renderChartsSequentially(steps, index) {
+  function renderChartsSequentially(steps, index, requestId) {
+    if (requestId !== dashboardLoadRequest) return;
     if (index >= steps.length) {
       setLoading(false);
       return;
@@ -91,6 +99,7 @@
     window.requestAnimationFrame(function () {
       var step = steps[index];
       try {
+        if (requestId !== dashboardLoadRequest) return;
         if (!step.hasData) {
           step.renderEmpty();
           setChartState(step.id, "is-empty");
@@ -103,7 +112,7 @@
         setChartState(step.id, "is-error");
         showError("A dashboard chart could not be rendered.");
       }
-      renderChartsSequentially(steps, index + 1);
+      renderChartsSequentially(steps, index + 1, requestId);
     });
   }
 
@@ -515,63 +524,29 @@
     });
   }
 
-  function renderShiftRuntimeChart(shiftSummary) {
-    destroyChart("fanuc-shift-runtime");
-    var ctx = document.getElementById("fanuc-shift-runtime-chart");
+  function renderShiftProductionChart(shiftSummary) {
+    destroyChart("fanuc-shift-production");
+    var ctx = document.getElementById("fanuc-shift-production-chart");
     if (!ctx || !shiftSummary) return;
 
     var categories = [];
     var data = [];
     for (var i = 0; i < shiftSummary.length; i++) {
       categories.push(shiftSummary[i].name);
-      data.push(shiftSummary[i].runtime_seconds || 0);
+      data.push(shiftSummary[i].production_quantity || 0);
     }
 
-    chartInstances["fanuc-shift-runtime"] = Highcharts.chart(ctx, {
+    chartInstances["fanuc-shift-production"] = Highcharts.chart(ctx, {
       chart: { type: "column" },
       title: { text: null },
       xAxis: { categories: categories },
-      yAxis: timeAxisOptions(),
-      tooltip: timeTooltipOptions(),
-      plotOptions: {
-        column: { dataLabels: durationDataLabelsOptions() },
-      },
+      yAxis: { min: 0, title: { text: null } },
+      plotOptions: { column: { dataLabels: quantityDataLabelsOptions() } },
       series: [
         {
-          name: "Runtime",
+          name: "Production",
           data: data,
-          color: "#22c55e",
-        },
-      ],
-    });
-  }
-
-  function renderShiftDowntimeChart(shiftSummary) {
-    destroyChart("fanuc-shift-downtime");
-    var ctx = document.getElementById("fanuc-shift-downtime-chart");
-    if (!ctx || !shiftSummary) return;
-
-    var categories = [];
-    var data = [];
-    for (var i = 0; i < shiftSummary.length; i++) {
-      categories.push(shiftSummary[i].name);
-      data.push(shiftSummary[i].downtime_seconds || 0);
-    }
-
-    chartInstances["fanuc-shift-downtime"] = Highcharts.chart(ctx, {
-      chart: { type: "column" },
-      title: { text: null },
-      xAxis: { categories: categories },
-      yAxis: timeAxisOptions(),
-      tooltip: timeTooltipOptions(),
-      plotOptions: {
-        column: { dataLabels: durationDataLabelsOptions() },
-      },
-      series: [
-        {
-          name: "Downtime",
-          data: data,
-          color: "#ef4444",
+          color: "#3b82f6",
         },
       ],
     });
@@ -727,6 +702,36 @@
           selectedMachine = "";
         }
         machineSelect.disabled = false;
+
+        if (timeBalanceMachineSelect) {
+          var balanceCurrent = timeBalanceMachineSelect.value;
+          var balanceFragment = document.createDocumentFragment();
+          var balancePlaceholder = document.createElement("option");
+          balancePlaceholder.value = "";
+          balancePlaceholder.textContent = "Select machine";
+          balanceFragment.appendChild(balancePlaceholder);
+          for (var b = 0; b < data.machines.length; b++) {
+            var balanceOption = document.createElement("option");
+            balanceOption.value = data.machines[b].machine_name;
+            balanceOption.textContent = data.machines[b].machine_name;
+            balanceFragment.appendChild(balanceOption);
+          }
+          timeBalanceMachineSelect.innerHTML = "";
+          timeBalanceMachineSelect.appendChild(balanceFragment);
+
+          var balanceNames = data.machines.map(function (item) {
+            return item.machine_name;
+          });
+          if (balanceCurrent && balanceNames.indexOf(balanceCurrent) !== -1) {
+            timeBalanceMachineSelect.value = balanceCurrent;
+          } else if (current && balanceNames.indexOf(current) !== -1) {
+            timeBalanceMachineSelect.value = current;
+          } else if (balanceNames.length) {
+            timeBalanceMachineSelect.value = balanceNames[0];
+          }
+          timeBalanceMachineSelect.disabled = balanceNames.length === 0;
+          loadTimeBalance();
+        }
       })
       .catch(function (err) {
         if (requestId === machineLoadRequest && machineSelect) {
@@ -775,7 +780,58 @@
       });
   }
 
+  function loadTimeBalance() {
+    var requestId = ++timeBalanceRequest;
+    var machine = timeBalanceMachineSelect
+      ? timeBalanceMachineSelect.value
+      : "";
+    var chart = document.getElementById("fanuc-time-balance-chart");
+    if (!machine || !chart) {
+      renderTimeBalanceChart({
+        runtime_seconds: 0,
+        downtime_seconds: 0,
+        idle_seconds: 0,
+      });
+      setChartState("fanuc-time-balance-chart", "is-empty");
+      return;
+    }
+
+    var params = { machine: machine };
+    var cell = cellSelect && cellSelect.value ? cellSelect.value : selectedCell;
+    if (cell) params.cell = cell;
+    if (dateInput && dateInput.value) params.date = dateInput.value;
+    if (shiftSelect && shiftSelect.value) params.shift = shiftSelect.value;
+
+    chart.classList.add("is-loading");
+    chart.classList.remove("is-empty", "is-error");
+    postForm(API_DASHBOARD_URL, params)
+      .then(function (res) {
+        if (!res.ok)
+          throw new Error("Time balance fetch failed: " + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (requestId !== timeBalanceRequest) return;
+        if (data.error) throw new Error(data.error);
+        var summary = data.summary;
+        if (!summary) throw new Error("Invalid time balance response");
+        var hasData =
+          summary.runtime_seconds > 0 ||
+          summary.downtime_seconds > 0 ||
+          summary.idle_seconds > 0;
+        renderTimeBalanceChart(summary);
+        setChartState("fanuc-time-balance-chart", hasData ? "" : "is-empty");
+      })
+      .catch(function (err) {
+        if (requestId !== timeBalanceRequest) return;
+        setChartState("fanuc-time-balance-chart", "is-error");
+        console.error("FANUC time balance error:", err);
+        showError(err.message || "Failed to load time balance");
+      });
+  }
+
   function loadDashboard() {
+    var requestId = ++dashboardLoadRequest;
     setLoading(true);
     setChartsLoading();
     hideError();
@@ -805,6 +861,7 @@
         return res.json();
       })
       .then(function (data) {
+        if (requestId !== dashboardLoadRequest) return;
         console.log("FANUC dashboard data:", data);
         if (data.error) {
           setChartsLoading();
@@ -825,27 +882,9 @@
         var reasons = data.downtime_by_reason || [];
         var hourly = data.hourly_production || [];
         var shifts = data.shift_summary || [];
-        var hasTimeBalance =
-          data.summary &&
-          (data.summary.runtime_seconds > 0 ||
-            data.summary.downtime_seconds > 0 ||
-            data.summary.idle_seconds > 0);
+        loadTimeBalance();
         renderChartsSequentially(
           [
-            {
-              id: "fanuc-time-balance-chart",
-              hasData: hasTimeBalance,
-              renderEmpty: function () {
-                renderTimeBalanceChart({
-                  runtime_seconds: 0,
-                  downtime_seconds: 0,
-                  idle_seconds: 0,
-                });
-              },
-              render: function () {
-                renderTimeBalanceChart(data.summary);
-              },
-            },
             {
               id: "fanuc-machine-production-chart",
               hasData: machines.length > 0,
@@ -887,23 +926,13 @@
               },
             },
             {
-              id: "fanuc-shift-runtime-chart",
-              hasData: shifts.length > 0,
+              id: "fanuc-shift-production-chart",
+              hasData: (data.shift_production || []).length > 0,
               renderEmpty: function () {
-                renderShiftRuntimeChart([]);
+                renderShiftProductionChart([]);
               },
               render: function () {
-                renderShiftRuntimeChart(shifts);
-              },
-            },
-            {
-              id: "fanuc-shift-downtime-chart",
-              hasData: shifts.length > 0,
-              renderEmpty: function () {
-                renderShiftDowntimeChart([]);
-              },
-              render: function () {
-                renderShiftDowntimeChart(shifts);
+                renderShiftProductionChart(data.shift_production || []);
               },
             },
             {
@@ -918,9 +947,11 @@
             },
           ],
           0,
+          requestId,
         );
       })
       .catch(function (err) {
+        if (requestId !== dashboardLoadRequest) return;
         var charts = document.querySelectorAll(".fanuc-chart");
         for (var i = 0; i < charts.length; i++) {
           charts[i].classList.remove("is-loading");
@@ -950,6 +981,14 @@
     if (machineSelect) {
       machineSelect.addEventListener("change", function () {
         selectedMachine = machineSelect.value;
+      });
+    }
+    if (timeBalanceMachineSelect) {
+      timeBalanceMachineSelect.addEventListener("change", loadTimeBalance);
+    }
+    if (timeBalanceFilterButton && timeBalanceMachineSelect) {
+      timeBalanceFilterButton.addEventListener("click", function () {
+        timeBalanceMachineSelect.focus();
       });
     }
     if (cellSelect) {
@@ -995,14 +1034,6 @@
         }
         loadShifts();
         loadDashboard();
-      });
-    }
-    var panelFilterButtons = document.querySelectorAll(
-      "[data-fanuc-filter-trigger]",
-    );
-    for (var i = 0; i < panelFilterButtons.length; i++) {
-      panelFilterButtons[i].addEventListener("click", function () {
-        if (filterBtn) filterBtn.click();
       });
     }
   }

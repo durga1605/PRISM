@@ -23,7 +23,7 @@ $(document).ready(function () {
     }
     chargeNoSelect = new SlimSelect({
       select: "#chargeNoSelect",
-      placeholder: "All Charge Nos",
+      placeholder: "All Charges",
       allowDeselect: true,
       searchPlaceholder: "Search charge no...",
       searchText: "No results",
@@ -31,8 +31,11 @@ $(document).ready(function () {
     });
   }
 
-  function loadChargeNos() {
-    if (!URL_CHARGE_NOS) return;
+  function loadChargeNos(onComplete) {
+    if (!URL_CHARGE_NOS) {
+      if (onComplete) onComplete();
+      return;
+    }
     const startDate = $('input[name="start_date"]').val() || "";
     const endDate = $('input[name="end_date"]').val() || "";
     $.ajax({
@@ -42,15 +45,18 @@ $(document).ready(function () {
       dataType: "json",
       success: function (data) {
         const list = Array.isArray(data.charge_nos) ? data.charge_nos : [];
-        const options = list.map(function (cn) {
-          return { text: cn, value: cn };
-        });
+        const options = [{ text: "All Charges", value: "" }].concat(
+          list.map(function (cn) {
+            return { text: cn, value: cn };
+          }),
+        );
         if (chargeNoSelect) {
           chargeNoSelect.setData(options);
+          chargeNoSelect.set("");
         } else {
           const $sel = $("#chargeNoSelect");
           $sel.empty();
-          $sel.append('<option value="">All Charge Nos</option>');
+          $sel.append('<option value="">All Charges</option>');
           options.forEach(function (opt) {
             $sel.append(
               '<option value="' +
@@ -60,20 +66,14 @@ $(document).ready(function () {
                 "</option>",
             );
           });
+          $sel.val("");
         }
+      },
+      complete: function () {
+        if (onComplete) onComplete();
       },
     });
   }
-
-  initChargeNoSelect();
-  loadChargeNos();
-
-  $('input[name="start_date"], input[name="end_date"]').on(
-    "change",
-    function () {
-      loadChargeNos();
-    },
-  );
 
   function setTodayDate() {
     let today = new Date().toISOString().split("T")[0];
@@ -89,6 +89,17 @@ $(document).ready(function () {
   }
 
   setTodayDate();
+  initChargeNoSelect();
+  loadChargeNos(function () {
+    $("#filterBtn").click();
+  });
+
+  $('input[name="start_date"], input[name="end_date"]').on(
+    "change",
+    function () {
+      loadChargeNos();
+    },
+  );
 
   $("#filterBtn").click(function (e) {
     e.preventDefault();
@@ -160,8 +171,6 @@ $(document).ready(function () {
       },
     });
   });
-
-  $("#filterBtn").click();
 
   $("#clearBtn").click(function () {
     $("#filterForm")[0].reset();

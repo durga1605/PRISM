@@ -237,6 +237,18 @@
                         </th>
 
                         <th>
+                            Status
+                        </th>
+
+                        <th>
+                            Coil No
+                        </th>
+
+                        <th>
+                            Tool ID
+                        </th>
+
+                        <th>
                             Production Qty
                         </th>
 
@@ -277,6 +289,17 @@
                             {{ trace.work_order }}
                         </td>
 
+                        <td>
+                            {{ trace.work_order_status|default:"-" }}
+                        </td>
+
+                        <td>
+                            {{ trace.coil_no|default:"-" }}
+                        </td>
+
+                        <td>
+                            {{ trace.tool_id|default:"-" }}
+                        </td>
 
                         <td>
                             {{ trace.work_order_count }}

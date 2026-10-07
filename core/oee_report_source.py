@@ -130,17 +130,10 @@ def machines_by_oee_source(db, selected_machine=None):
             by_name[name] = "fanuc"
         else:
             by_name[name] = "live"
-        print(
-            f"[OEE CATEGORY] machine={name} category={category or 'blank'} "
-            f"collection={'mtlink_data' if category in FANUC_CATEGORIES else 'Mbd/machine_data'}"
-        )
 
     fanuc_machines = sorted(name for name, src in by_name.items() if src == "fanuc")
     live_machines = sorted(name for name, src in by_name.items() if src == "live")
-    print(
-        f"[OEE SOURCE] FANUC -> mtlink_data: {fanuc_machines}; "
-        f"live machines -> Mbd/machine_data: {live_machines}"
-    )
+
     return fanuc_machines, live_machines
 
 
@@ -910,7 +903,6 @@ def _fanuc_cycle_map_from_mtlink(
             db, machines, start_ist, end_ist, plant_code=plant_code
         )
     if not counts:
-        print(f"[OEE SOURCE] collection=mtlink_data machines={machines} " "counts=0")
         return {}
 
     if cell_cycle_times is None:
@@ -930,10 +922,7 @@ def _fanuc_cycle_map_from_mtlink(
             "cycle_time": ct,
             "source": "mtlink_data",
         }
-    print(
-        "[OEE SOURCE] collection=mtlink_data "
-        + ", ".join(f"{machine} count={counts.get(machine, 0)}" for machine in machines)
-    )
+
     return cycle_map
 
 
@@ -1912,11 +1901,9 @@ def count_each_cycle_map(
                         "source": "machine_data",
                     }
 
-    print("[OEE SOURCE] live collection counts")
     for machine in sorted(set(mbd_machines or []) | set(focas_machines or [])):
         item = result.get(machine, {})
         source = "Mbd" if machine in (mbd_machines or []) else "machine_data"
-        print(f"  {machine}: collection={source} " f"count={item.get('part_count', 0)}")
 
     return result
 
@@ -2027,7 +2014,6 @@ def _oee_rows_from_counts(
         rows.append(row)
 
     if rows:
-        print("[OEE ROWS] final report rows")
         for row in rows:
             print(
                 f"  {row.get('machine')}: source={row.get('source_collection')} "

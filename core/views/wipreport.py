@@ -32,15 +32,27 @@ def _first_stage_datetime(value):
     return value.astimezone(REPORT_TIMEZONE)
 
 
-def _first_stage_report_row(document):
-    """Map first_stage_production fields to the existing report table schema."""
+def _first_stage_work_order_number(item):
+    return (
+        item.get("work_order")
+        or item.get("work_order_no")
+        or item.get("wo_order")
+        or item.get("wonum")
+        or ""
+    )
+
+
+def _first_stage_report_row(document, work_order, status):
+    """Map one production work order to the report table schema."""
 
     item = dict(document)
-
     sap_data = item.get("sap_data") or {}
     created_at = _first_stage_datetime(item.get("created_at"))
-
     report_timestamp = created_at or _first_stage_datetime(item.get("timestamp"))
+    work_order_number = _first_stage_work_order_number(work_order)
+
+    def first_value(*values):
+        return next((value for value in values if value is not None), None)
 
     item.update(
         {
@@ -50,9 +62,18 @@ def _first_stage_report_row(document):
                 else "-"
             ),
             "machine_id": item.get("machine_id") or sap_data.get("WORK_CENTER") or "-",
-            "work_order": item.get("work_order") or "-",
-            "work_order_count": item.get("allocated_qty") or 0,
-            "lot_qty": item.get("lot_qty"),
+            "work_order": work_order_number or "-",
+            "work_order_status": status or work_order.get("status") or "-",
+            "coil_no": work_order.get("coil_no") or item.get("coil_no"),
+            "tool_id": work_order.get("tool_id") or item.get("tool_id"),
+            "work_order_count": first_value(
+                work_order.get("allocated_qty"),
+                work_order.get("consumed_qty"),
+                work_order.get("qty"),
+                item.get("allocated_qty"),
+                0,
+            ),
+            "lot_qty": first_value(work_order.get("lot_qty"), item.get("lot_qty")),
             "completed_time": (
                 item.get("updated_at").strftime("%Y-%m-%d %H:%M:%S")
                 if item.get("updated_at")
@@ -62,6 +83,60 @@ def _first_stage_report_row(document):
     )
 
     return item
+
+
+def _first_stage_report_rows(db, documents, work_order_filter=""):
+    """Expand production batches and join each WO's current status."""
+
+    work_orders = []
+    for document in documents:
+        nested = document.get("work_orders")
+        if isinstance(nested, list) and nested:
+            work_orders.extend(
+                (document, order)
+                for order in nested
+                if isinstance(order, dict)
+            )
+        else:
+            work_orders.append((document, document))
+
+    numbers = {
+        str(_first_stage_work_order_number(order)).strip()
+        for _, order in work_orders
+        if _first_stage_work_order_number(order)
+    }
+    status_by_number = {}
+    if numbers:
+        status_query = {
+            "$or": [
+                {field: {"$in": list(numbers)}}
+                for field in ("work_order", "work_order_no", "wo_order", "wonum")
+            ]
+        }
+        status_documents = db["first_stage_work_orders"].find(
+            status_query,
+            {"_id": 0},
+        ).sort("updated_at", -1)
+        for status_document in status_documents:
+            number = str(_first_stage_work_order_number(status_document)).strip()
+            if number and number not in status_by_number:
+                status_by_number[number] = status_document.get("status")
+
+    filter_value = (work_order_filter or "").strip().casefold()
+    rows = []
+    for document, order in work_orders:
+        number = str(_first_stage_work_order_number(order)).strip()
+        if filter_value and filter_value not in number.casefold():
+            continue
+        rows.append(
+            _first_stage_report_row(
+                document,
+                order,
+                status_by_number.get(number),
+            )
+        )
+
+    return rows
 
 
 def wipreport(request):
@@ -226,13 +301,13 @@ def firststagereport(request):
         }
     }
 
-    data = [
-        _first_stage_report_row(item)
-        for item in db[FIRST_STAGE_COLLECTION].find(
+    documents = list(
+        db[FIRST_STAGE_COLLECTION].find(
             filters,
             {"_id": 0},
         )
-    ]
+    )
+    data = _first_stage_report_rows(db, documents)
 
     # Calculate total OK qty for initial load
     total_count = len(data)
@@ -369,7 +444,19 @@ def _report_filter(request, collection_name):
     if machine_id:
         filters["machine_id"] = machine_id
 
-    if work_order:
+    if work_order and is_first_stage:
+        filters["$or"] = [
+            {field: work_order}
+            for field in (
+                "work_order",
+                "work_order_no",
+                "wonum",
+                "work_orders.wo_order",
+                "work_orders.wonum",
+                "work_orders.work_order_no",
+            )
+        ]
+    elif work_order:
         filters["work_order"] = work_order
 
     if shift and not is_first_stage:
@@ -383,7 +470,7 @@ def _report_filter(request, collection_name):
     )
 
     if is_first_stage:
-        data = [_first_stage_report_row(item) for item in data]
+        data = _first_stage_report_rows(db, data, work_order)
 
     for item in data:
 

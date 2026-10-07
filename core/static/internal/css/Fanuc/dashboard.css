@@ -10,6 +10,36 @@
     height: 100%;
 }
 
+.fanuc-chart-machine-filter {
+    min-width: 110px;
+    margin: 0;
+}
+
+.fanuc-chart-machine-filter select {
+    width: 100%;
+    height: 26px;
+    padding: 2px 20px 2px 6px;
+    border: 1px solid #d8dde5;
+    border-radius: 4px;
+    background: #fff;
+    color: #344054;
+    font-size: 10px;
+}
+
+.fanuc-chart-filter-trigger {
+    display: inline-grid;
+    width: 22px;
+    height: 22px;
+    flex: 0 0 22px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid #d7dce4;
+    border-radius: 50%;
+    background: #fff;
+    color: #536171;
+    font-size: 10px;
+}
+
 .fanuc-card:hover {
     transform: translateY(-2px);
     box-shadow: 0 6px 14px rgba(43, 63, 136, 0.14);
@@ -122,18 +152,19 @@
 
 .fanuc-chart {
     width: 100%;
-    height: 320px;
+    height: 230px;
 }
 
 .fanuc-dashboard {
     position: relative;
     box-sizing: border-box;
     width: 100%;
-    max-width: 1440px;
+    max-width: none;
     margin-inline: auto;
-    padding: 14px 20px 28px;
+    min-height: calc(100vh - 64px);
+    padding: 12px 14px 20px;
     color: #18212b;
-    background: #fff;
+    background: #f1f5f9;
 }
 
 .fanuc-loading {
@@ -211,7 +242,7 @@
 
 .fanuc-filter-bar {
     display: grid;
-    grid-template-columns: minmax(180px, 1.3fr) repeat(4, minmax(110px, 1fr)) auto;
+    grid-template-columns: minmax(180px, 1.3fr) repeat(4, minmax(90px, 1fr)) auto;
     align-items: end;
     gap: 8px;
     margin-bottom: 8px;
@@ -264,74 +295,56 @@
 
 .fanuc-dashboard-grid {
     display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-    column-gap: 20px;
-    row-gap: 14px;
+    gap: 14px;
 }
 
 .fanuc-report-panel {
-    grid-column: span 6;
+    display: flex;
+    min-height: 320px;
+    flex-direction: column;
     min-width: 0;
     overflow: hidden;
-    padding: 12px 14px 16px;
+    padding: 14px 16px 16px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
     background: #fff;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.04);
 }
 
 .fanuc-overview-panel {
-    grid-column: 1 / -1;
-    grid-row: 1;
-}
-
-.fanuc-time-balance-panel {
-    grid-column: 9 / span 4;
-    grid-row: 2;
-}
-
-.fanuc-production-panel {
-    grid-column: 1 / span 8;
-    grid-row: 2;
+    grid-column: auto;
 }
 
 .fanuc-panel-header {
     display: flex;
-    min-height: 22px;
-    align-items: center;
+    min-height: 24px;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 1px;
+    margin-bottom: 8px;
 }
 
 .fanuc-panel-header h2 {
     overflow: hidden;
     margin: 0;
     color: #172033;
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1.25;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.fanuc-panel-filter {
-    display: inline-grid;
-    width: 22px;
-    height: 22px;
-    flex: 0 0 22px;
-    place-items: center;
-    padding: 0;
-    border: 1px solid #d7dce4;
-    border-radius: 50%;
-    background: #fff;
-    color: #536171;
-    font-size: 10px;
-}
+
 
 .fanuc-summary-grid {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex: 1;
     gap: 10px;
-    padding: 2px 0;
+    padding: 2px 0 0;
 }
 
 .fanuc-summary-card {
@@ -388,6 +401,11 @@
 
 .fanuc-chart-donut {
     height: 260px;
+    flex: 1;
+}
+
+.fanuc-report-panel>.fanuc-chart {
+    flex: 1;
 }
 
 .fanuc-table-panel .table-responsive {
@@ -418,17 +436,8 @@
 }
 
 @media (max-width: 900px) {
-    .fanuc-dashboard-grid {
-        grid-template-columns: repeat(6, minmax(0, 1fr));
-    }
-
-    .fanuc-time-balance-panel,
-    .fanuc-production-panel {
-        grid-column: span 3;
-    }
-
     .fanuc-summary-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
@@ -445,12 +454,8 @@
         grid-template-columns: 1fr;
     }
 
-    .fanuc-report-panel,
-    .fanuc-overview-panel,
-    .fanuc-time-balance-panel,
-    .fanuc-production-panel {
-        grid-column: 1;
-        grid-row: auto;
+    .fanuc-report-panel {
+        min-height: 280px;
     }
 }
 
@@ -469,10 +474,10 @@
     }
 
     .fanuc-chart {
-        height: 260px;
+        height: 220px;
     }
 
     .fanuc-chart-donut {
-        height: 240px;
+        height: 210px;
     }
 }

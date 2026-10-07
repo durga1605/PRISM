@@ -310,8 +310,17 @@ def _build_runtime_events(selected_events, start_ist, end_ist):
     return result
 
 
-def get_production_metrics(plant_code, machines, start_ist, end_ist, hourly_buckets):
-    """Read MTLink cycles once and derive runtime, counts, and hourly production."""
+def get_production_metrics(
+    plant_code,
+    machines,
+    start_ist,
+    end_ist,
+    hourly_buckets,
+    shift_windows=None,
+    runtime_end_ist=None,
+):
+    """Read MTLink cycles once and derive runtime, total, hourly, and shift counts."""
+    shift_windows = shift_windows or []
     machine_names = sorted(
         {str(machine).strip() for machine in machines if str(machine).strip()}
     )
@@ -320,6 +329,7 @@ def get_production_metrics(plant_code, machines, start_ist, end_ist, hourly_buck
             [],
             {machine: 0 for machine in machine_names},
             [0 for _ in hourly_buckets],
+            {name: 0 for name, _, _ in shift_windows},
         )
 
     db = _get_db(plant_code)
@@ -344,29 +354,77 @@ def get_production_metrics(plant_code, machines, start_ist, end_ist, hourly_buck
         .sort("start", 1)
     )
     selected_events = _select_mtlink_cycle_events(docs, machine_names)
-    counts = _count_selected_mtlink_events(
-        docs, selected_events, machine_names, start_ist, end_ist
+    runtime_end_ist = runtime_end_ist or end_ist
+    counts = {machine: 0 for machine in machine_names}
+    hourly_counts = [0 for _ in hourly_buckets]
+    shift_counts = {name: 0 for name, _, _ in shift_windows}
+    unbucketed_count = 0
+    unshifted_count = 0
+    unbucketed_records = []
+    unshifted_records = []
+
+    for doc in docs:
+        machine = str(doc.get("machine") or "").strip()
+        start = parse_iso(doc.get("start"))
+        if (
+            machine not in selected_events
+            or start is None
+            or selected_events[machine].get(start.replace(microsecond=0).isoformat())
+            is not doc
+            or not start_ist <= start < end_ist
+        ):
+            continue
+
+        counts[machine] += 1
+        for index, (hour_start, hour_end) in enumerate(hourly_buckets):
+            if hour_start <= start < hour_end:
+                hourly_counts[index] += 1
+                break
+        else:
+            unbucketed_count += 1
+            if len(unbucketed_records) < 200:
+                unbucketed_records.append(
+                    {
+                        "machine": machine,
+                        "source": doc.get("source"),
+                        "start": start.isoformat(),
+                        "value": doc.get("value"),
+                    }
+                )
+
+        for name, shift_start, shift_end in shift_windows:
+            if shift_start <= start < shift_end:
+                shift_counts[name] += 1
+                break
+        else:
+            unshifted_count += 1
+            if len(unshifted_records) < 200:
+                unshifted_records.append(
+                    {
+                        "machine": machine,
+                        "source": doc.get("source"),
+                        "start": start.isoformat(),
+                        "value": doc.get("value"),
+                    }
+                )
+
+    print(
+        "FANUC production bucket audit "
+        f"total={sum(counts.values())} hourly={sum(hourly_counts)} "
+        f"unbucketed={unbucketed_count} shifts={sum(shift_counts.values())} "
+        f"unshifted={unshifted_count} machine_counts={counts} "
+        f"hourly_counts={hourly_counts} shift_counts={shift_counts} "
+        f"unbucketed_records={unbucketed_records} "
+        f"unshifted_records={unshifted_records} "
+        f"omitted_unbucketed={max(0, unbucketed_count - len(unbucketed_records))} "
+        f"omitted_unshifted={max(0, unshifted_count - len(unshifted_records))}"
     )
-    hourly_counts = []
-    for hour_start, hour_end in hourly_buckets:
-        hour_query_start = hour_start - timedelta(hours=1)
-        hour_docs = [
-            doc
-            for doc in docs
-            if hour_query_start.isoformat()
-            <= str(doc.get("start") or "")
-            < hour_end.isoformat()
-        ]
-        hour_selected = _select_mtlink_cycle_events(hour_docs, machine_names)
-        hour_counts = _count_selected_mtlink_events(
-            hour_docs, hour_selected, machine_names, hour_start, hour_end
-        )
-        hourly_counts.append(sum(hour_counts.values()))
 
     return (
-        _build_runtime_events(selected_events, start_ist, end_ist),
+        _build_runtime_events(selected_events, start_ist, runtime_end_ist),
         counts,
         hourly_counts,
+        shift_counts,
     )
 
 

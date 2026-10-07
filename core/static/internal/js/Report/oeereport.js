@@ -1396,9 +1396,11 @@ function generatePdf(rows, reportType, totalActual) {
     return;
   }
 
-  const selectedMachineCount = document.querySelectorAll(
-    "#machine-select option:checked",
-  ).length;
+  const selectedMachineNames = Array.from(
+    document.querySelectorAll("#machine-select option:checked"),
+    (option) => option.textContent,
+  );
+  const selectedMachineCount = selectedMachineNames.length;
   const includeCombinedDayQty =
     reportType === "partcount" && selectedMachineCount > 1;
   const doc = new jsPDF({
@@ -1419,10 +1421,9 @@ function generatePdf(rows, reportType, totalActual) {
   const reportName = titles[reportType] || "OEE REPORT";
   const line = document.getElementById("line-select")?.value || "";
   const machine =
-    Array.from(
-      document.querySelectorAll("#machine-select option:checked"),
-      (option) => option.textContent,
-    ).join(", ") || "All machines";
+    selectedMachineCount > 1
+      ? `${selectedMachineCount} machines selected`
+      : selectedMachineNames[0] || "All machines";
   const shift = document.getElementById("shift-select")?.value || "All shifts";
   const selectedProject = _meta.selectedProject || "";
 
@@ -1625,13 +1626,7 @@ function generatePdf(rows, reportType, totalActual) {
 
     pcMachineOrder.sort();
 
-    const appendMachineDateRows = function (
-      mk,
-      dk,
-      combinedDayQty,
-      combinedMidIdx,
-      rowOffset,
-    ) {
+    const appendMachineDateRows = function (mk, dk, combinedDayQty) {
       const lineName = pcLineOf[mk] || "";
       const shiftRows = pcMachineMap[mk][dk];
       const shiftCount = shiftRows.length;
@@ -1667,9 +1662,7 @@ function generatePdf(rows, reportType, totalActual) {
           isMid ? String(dayWiseQty) : "",
         ];
         if (includeCombinedDayQty) {
-          dataRow.push(
-            rowOffset + idx === combinedMidIdx ? String(combinedDayQty) : "",
-          );
+          dataRow.push(isFirst ? String(combinedDayQty) : "");
         }
         dataRow.push(
           isMid ? String(targetQty) : "",
@@ -1687,6 +1680,7 @@ function generatePdf(rows, reportType, totalActual) {
           machine: mk,
           date: dk,
           line: lineName,
+          combinedDayQty,
         });
       });
     };
@@ -1699,11 +1693,6 @@ function generatePdf(rows, reportType, totalActual) {
         const machinesForDate = pcMachineOrder.filter(
           (mk) => pcMachineMap[mk][dk],
         );
-        const totalShiftCount = machinesForDate.reduce(
-          (count, mk) => count + pcMachineMap[mk][dk].length,
-          0,
-        );
-        const combinedMidIdx = Math.floor(totalShiftCount / 2);
         const combinedDayQty = machinesForDate.reduce(function (sum, mk) {
           return (
             sum +
@@ -1714,17 +1703,8 @@ function generatePdf(rows, reportType, totalActual) {
             }, 0)
           );
         }, 0);
-        let rowOffset = 0;
         machinesForDate.forEach(function (mk) {
-          const shiftRows = pcMachineMap[mk][dk];
-          appendMachineDateRows(
-            mk,
-            dk,
-            combinedDayQty,
-            combinedMidIdx,
-            rowOffset,
-          );
-          rowOffset += shiftRows.length;
+          appendMachineDateRows(mk, dk, combinedDayQty);
         });
       });
     } else {
@@ -1732,7 +1712,7 @@ function generatePdf(rows, reportType, totalActual) {
         Object.keys(pcMachineMap[mk])
           .sort()
           .forEach(function (dk) {
-            appendMachineDateRows(mk, dk, 0, -1, 0);
+            appendMachineDateRows(mk, dk, 0);
           });
       });
     }
@@ -1837,17 +1817,21 @@ function generatePdf(rows, reportType, totalActual) {
       ) {
         dateEnd++;
       }
-      mergeCells(dateStart, dateEnd, [0, 1]);
-      if (includeCombinedDayQty) mergeCells(dateStart, dateEnd, [7]);
+      if (!includeCombinedDayQty) {
+        mergeCells(dateStart, dateEnd, [0, 1]);
 
-      for (let lineStart = dateStart; lineStart <= dateEnd; ) {
-        const line = groupInfo[lineStart].line;
-        let lineEnd = lineStart;
-        while (lineEnd + 1 <= dateEnd && groupInfo[lineEnd + 1].line === line) {
-          lineEnd++;
+        for (let lineStart = dateStart; lineStart <= dateEnd; ) {
+          const line = groupInfo[lineStart].line;
+          let lineEnd = lineStart;
+          while (
+            lineEnd + 1 <= dateEnd &&
+            groupInfo[lineEnd + 1].line === line
+          ) {
+            lineEnd++;
+          }
+          mergeCells(lineStart, lineEnd, [2]);
+          lineStart = lineEnd + 1;
         }
-        mergeCells(lineStart, lineEnd, [2]);
-        lineStart = lineEnd + 1;
       }
 
       for (let machineStart = dateStart; machineStart <= dateEnd; ) {
@@ -1859,12 +1843,13 @@ function generatePdf(rows, reportType, totalActual) {
         ) {
           machineEnd++;
         }
-        mergeCells(machineStart, machineEnd, [
-          3,
-          6,
-          targetColumn,
-          varianceColumn,
-        ]);
+        mergeCells(
+          machineStart,
+          machineEnd,
+          includeCombinedDayQty
+            ? [0, 1, 2, 3, 6, targetColumn, varianceColumn]
+            : [3, 6, targetColumn, varianceColumn],
+        );
         machineStart = machineEnd + 1;
       }
       dateStart = dateEnd + 1;
@@ -1936,6 +1921,7 @@ function generatePdf(rows, reportType, totalActual) {
   const scaledPartCountColumnWidths = partCountColumnWidths.map(
     (width) => width * partCountWidthScale,
   );
+  let selectedMachineDaySegments = null;
 
   doc.autoTable({
     head: [headers],
@@ -2003,6 +1989,16 @@ function generatePdf(rows, reportType, totalActual) {
         const gi = groupInfo[ri];
         if (!gi) return;
 
+        if (includeCombinedDayQty && ci === 7) {
+          data.cell.text = [];
+          data.cell.styles.fillColor = [226, 239, 218];
+          data.cell.styles.fontStyle = "bold";
+          data.cell.styles.lineWidth = 0;
+          data.cell.styles.halign = "center";
+          data.cell.styles.valign = "middle";
+          return;
+        }
+
         // Date col (0) — blue tint, bold, center
         if (ci === 0) {
           data.cell.styles.fillColor = [207, 226, 243];
@@ -2043,10 +2039,6 @@ function generatePdf(rows, reportType, totalActual) {
             ri % 2 === 0 ? [255, 255, 255] : [244, 247, 251];
           data.cell.styles.textColor = [30, 40, 50];
         }
-        if (includeCombinedDayQty && ci === 7 && raw[ci]) {
-          data.cell.styles.fillColor = [226, 239, 218];
-          data.cell.styles.fontStyle = "bold";
-        }
       } else if (sectionRows.has(ri)) {
         if (ci > 0) {
           data.cell.text = [];
@@ -2073,12 +2065,33 @@ function generatePdf(rows, reportType, totalActual) {
       const gi = groupInfo[ri];
       if (!gi) return;
 
+      if (includeCombinedDayQty && ci === 7) {
+        if (!selectedMachineDaySegments) selectedMachineDaySegments = new Map();
+        const segmentKey = `${data.pageNumber}|${gi.date}`;
+        const segment = selectedMachineDaySegments.get(segmentKey);
+        if (segment) {
+          segment.bottom = Math.max(
+            segment.bottom,
+            data.cell.y + data.cell.height,
+          );
+        } else {
+          selectedMachineDaySegments.set(segmentKey, {
+            pageNumber: data.pageNumber,
+            x: data.cell.x,
+            width: data.cell.width,
+            top: data.cell.y,
+            bottom: data.cell.y + data.cell.height,
+            value: String(gi.combinedDayQty),
+          });
+        }
+      }
+
       const nextGi = groupInfo[ri + 1];
       const isMachineBoundary =
         !nextGi || nextGi.machine !== gi.machine || nextGi.date !== gi.date;
 
       // Draw extra-thick dark separator at bottom of last row for each machine
-      if (isMachineBoundary) {
+      if (isMachineBoundary && !(includeCombinedDayQty && ci === 7)) {
         const doc2 = data.doc;
         const cell = data.cell;
         doc2.setDrawColor(31, 78, 121);
@@ -2095,6 +2108,31 @@ function generatePdf(rows, reportType, totalActual) {
     },
     didDrawPage: addPageHeader,
   });
+
+  if (selectedMachineDaySegments) {
+    const currentPage = doc.getNumberOfPages();
+    selectedMachineDaySegments.forEach(function (segment) {
+      doc.setPage(segment.pageNumber);
+      doc.setDrawColor(31, 78, 121);
+      doc.setLineWidth(0.5);
+      doc.rect(
+        segment.x,
+        segment.top,
+        segment.width,
+        segment.bottom - segment.top,
+      );
+      doc.setTextColor(30, 40, 50);
+      doc.setFont(undefined, "bold");
+      doc.setFontSize(9);
+      doc.text(
+        segment.value,
+        segment.x + segment.width / 2,
+        (segment.top + segment.bottom) / 2,
+        { align: "center", baseline: "middle" },
+      );
+    });
+    doc.setPage(currentPage);
+  }
 
   doc.save(
     `OEE_Report_${reportType}_${new Date().toISOString().slice(0, 10)}.pdf`,

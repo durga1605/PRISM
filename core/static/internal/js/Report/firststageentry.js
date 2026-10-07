@@ -111,7 +111,7 @@ $(document).ready(function () {
         if (!data.wipreport || data.wipreport.length === 0) {
           tableBody.append(`
                         <tr>
-                            <td colspan="6"
+                            <td colspan="9"
                                 class="text-center">
                                 No data found
                             </td>
@@ -245,6 +245,14 @@ $(document).ready(function () {
                                             )}
                                         </td>
                                     `;
+
+              row += renderMergedCell(
+                group.records,
+                index,
+                "work_order_status",
+              );
+              row += renderMergedCell(group.records, index, "coil_no");
+              row += renderMergedCell(group.records, index, "tool_id");
 
               // =================================
               // PRODUCTION QTY
@@ -392,6 +400,29 @@ $(document).ready(function () {
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#039;");
+  }
+
+  function renderMergedCell(records, index, key) {
+    var value = records[index][key] || "-";
+    var previousValue = index > 0 ? records[index - 1][key] || "-" : null;
+
+    if (index > 0 && value === previousValue) {
+      return "";
+    }
+
+    var rowspan = 1;
+    for (var next = index + 1; next < records.length; next++) {
+      if ((records[next][key] || "-") !== value) {
+        break;
+      }
+      rowspan++;
+    }
+
+    return `
+      <td rowspan="${rowspan}" class="grouped-cell">
+        ${escapeHtml(value)}
+      </td>
+    `;
   }
 
   // =========================================================

@@ -61,9 +61,12 @@ def _distribute_break(shift_windows, total_break_seconds):
 def _build_hourly_buckets(start_ist, end_ist):
     """Return list of (hour_start, hour_end) tuples for the production day."""
     buckets = []
-    cursor = start_ist.replace(minute=0, second=0, microsecond=0)
+    cursor = start_ist
     while cursor < end_ist:
-        bucket_end = min(cursor + timedelta(hours=1), end_ist)
+        next_hour = cursor.replace(minute=0, second=0, microsecond=0) + timedelta(
+            hours=1
+        )
+        bucket_end = min(next_hour, end_ist)
         buckets.append((cursor, bucket_end))
         cursor = bucket_end
     return buckets
@@ -94,6 +97,7 @@ def build_dashboard_payload(
     machine_names = [m["machine_name"] for m in machines]
 
     start_ist, end_ist = get_production_day_window(reference_dt, plant_code)
+    daily_window_start, daily_window_end = start_ist, end_ist
     print(
         "FANUC service build_dashboard_payload production_window=%s -> %s",
         start_ist,
@@ -108,7 +112,6 @@ def build_dashboard_payload(
         for shift in all_parsed_shifts
         if shift[1] is not None and shift[2] is not None
     ]
-    production_day_start = min((shift[1] for shift in valid_shifts), default=start_ist)
     if shift_filter:
         parsed_shifts = [shift for shift in valid_shifts if shift[0] == shift_filter]
         if not parsed_shifts:
@@ -121,11 +124,20 @@ def build_dashboard_payload(
         end_ist = max(shift[2] for shift in parsed_shifts)
     else:
         start_ist, end_ist = get_production_day_window(reference_dt, plant_code)
+    if shift_filter and parsed_shifts:
+        production_start_ist = min(shift[1] for shift in parsed_shifts)
+        production_end_ist = max(shift[2] for shift in parsed_shifts)
+    else:
+        production_start_ist = daily_window_start
+        production_end_ist = daily_window_end
 
     now_ist = get_ist_now()
-    current_day_start, _ = get_production_day_window(now_ist, plant_code)
-    if production_day_start == current_day_start:
+    if daily_window_start <= now_ist < daily_window_end:
         end_ist = min(end_ist, now_ist)
+        production_end_ist = min(production_end_ist, now_ist)
+    elif now_ist < daily_window_start:
+        end_ist = start_ist
+        production_end_ist = production_start_ist
     if end_ist < start_ist:
         end_ist = start_ist
 
@@ -133,6 +145,11 @@ def build_dashboard_payload(
         (name, shift_start, min(shift_end, end_ist), display_order)
         for name, shift_start, shift_end, display_order in parsed_shifts
         if shift_start < end_ist and shift_start < shift_end
+    ]
+    production_shift_rows = parsed_shifts
+    production_shift_windows = [
+        (name, shift_start, shift_end)
+        for name, shift_start, shift_end, _ in production_shift_rows
     ]
     scheduled_working_seconds = sum(
         max(0.0, (shift_end - shift_start).total_seconds())
@@ -142,13 +159,21 @@ def build_dashboard_payload(
         scheduled_working_seconds = max(0.0, (end_ist - start_ist).total_seconds())
     planned_break_seconds = 0.0
 
-    hourly_buckets = _build_hourly_buckets(start_ist, end_ist)
+    hourly_buckets = _build_hourly_buckets(production_start_ist, production_end_ist)
     downtime_events = get_downtime_events(plant_code, machine_names, start_ist, end_ist)
     print(
         "FANUC service build_dashboard_payload downtime_events=%d", len(downtime_events)
     )
-    runtime_events, counts, hourly_counts = get_production_metrics(
-        plant_code, machine_names, start_ist, end_ist, hourly_buckets
+    runtime_events, counts, hourly_counts, shift_production_counts = (
+        get_production_metrics(
+            plant_code,
+            machine_names,
+            production_start_ist,
+            production_end_ist,
+            hourly_buckets,
+            production_shift_windows,
+            runtime_end_ist=end_ist,
+        )
     )
     print(
         "FANUC service build_dashboard_payload runtime_events=%d", len(runtime_events)
@@ -280,6 +305,36 @@ def build_dashboard_payload(
             }
         )
 
+    shift_production = [
+        {
+            "name": name,
+            "display_order": display_order,
+            "production_quantity": shift_production_counts.get(name, 0),
+        }
+        for name, _, _, display_order in production_shift_rows
+    ]
+    kpi_production_count = sum(counts.values())
+    shift_production_count = sum(
+        item["production_quantity"] for item in shift_production
+    )
+    hourly_production_count = sum(item["quantity"] for item in hourly_production)
+    machine_count_log = {name: counts[name] for name in sorted(counts)}
+    hourly_count_log = {item["hour"]: item["quantity"] for item in hourly_production}
+    shift_count_log = {
+        item["name"]: item["production_quantity"] for item in shift_production
+    }
+    print(
+        "FANUC production audit "
+        f"date={production_date} window={production_start_ist}..{production_end_ist} "
+        f"activity_end={end_ist} shift_filter={shift_filter or 'All'} "
+        f"KPI={kpi_production_count} shift_total={shift_production_count} "
+        f"kpi_minus_shift={kpi_production_count - shift_production_count} "
+        f"hourly_total={hourly_production_count} "
+        f"kpi_minus_hourly={kpi_production_count - hourly_production_count} "
+        f"machine_counts={machine_count_log} "
+        f"hourly_counts={hourly_count_log} shift_counts={shift_count_log}"
+    )
+
     # Downtime by reason
     downtime_by_reason = []
     for reason, secs in sorted(
@@ -317,5 +372,6 @@ def build_dashboard_payload(
         "machines": machine_statuses,
         "hourly_production": hourly_production,
         "shift_summary": shift_summary,
+        "shift_production": shift_production,
         "downtime_by_reason": downtime_by_reason,
     }

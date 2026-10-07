@@ -56,9 +56,6 @@
         <section class="fanuc-report-panel fanuc-overview-panel">
             <header class="fanuc-panel-header">
                 <h2 data-report-title="Daily Activity Report">Daily Activity Report</h2>
-                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
-                    <i class="bi bi-funnel" aria-hidden="true"></i>
-                </button>
             </header>
             <div id="fanuc-summary" class="fanuc-summary-grid"></div>
         </section>
@@ -66,9 +63,13 @@
         <section class="fanuc-report-panel fanuc-time-balance-panel">
             <header class="fanuc-panel-header">
                 <h2 data-report-title="Daily Time Balance">Daily Time Balance</h2>
-                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
-                    <i class="bi bi-funnel" aria-hidden="true"></i>
-                </button>
+                <label class="fanuc-chart-machine-filter">
+                    <span class="visually-hidden">Machine for Daily Time Balance</span>
+                    <select id="fanuc-time-balance-machine" aria-label="Machine for Daily Time Balance">
+                        <option value="">Select machine</option>
+                    </select>
+                </label>
+
             </header>
             <div id="fanuc-time-balance-chart" class="fanuc-chart fanuc-chart-donut is-loading" aria-label="Daily time balance chart loading"></div>
         </section>
@@ -76,9 +77,6 @@
         <section class="fanuc-report-panel fanuc-production-panel">
             <header class="fanuc-panel-header">
                 <h2 data-report-title="Production by Machine">Production by Machine</h2>
-                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
-                    <i class="bi bi-funnel" aria-hidden="true"></i>
-                </button>
             </header>
             <div id="fanuc-machine-production-chart" class="fanuc-chart is-loading" aria-label="Production by machine chart loading"></div>
         </section>
@@ -86,9 +84,6 @@
         <section class="fanuc-report-panel">
             <header class="fanuc-panel-header">
                 <h2 data-report-title="Hourly Production">Hourly Production</h2>
-                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
-                    <i class="bi bi-funnel" aria-hidden="true"></i>
-                </button>
             </header>
             <div id="fanuc-hourly-chart" class="fanuc-chart is-loading" aria-label="Hourly production chart loading"></div>
         </section>
@@ -96,9 +91,6 @@
         <section class="fanuc-report-panel">
             <header class="fanuc-panel-header">
                 <h2 data-report-title="Run, Downtime and Idle by Machine">Run, Downtime and Idle by Machine</h2>
-                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
-                    <i class="bi bi-funnel" aria-hidden="true"></i>
-                </button>
             </header>
             <div id="fanuc-machine-stack-chart" class="fanuc-chart is-loading" aria-label="Runtime, downtime, and idle chart loading"></div>
         </section>
@@ -106,39 +98,20 @@
         <section class="fanuc-report-panel">
             <header class="fanuc-panel-header">
                 <h2 data-report-title="Shift Summary">Shift Summary</h2>
-                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
-                    <i class="bi bi-funnel" aria-hidden="true"></i>
-                </button>
             </header>
             <div id="fanuc-shift-summary-chart" class="fanuc-chart is-loading" aria-label="Shift summary chart loading"></div>
         </section>
 
         <section class="fanuc-report-panel">
             <header class="fanuc-panel-header">
-                <h2 data-report-title="Shift-wise Runtime">Shift-wise Runtime</h2>
-                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
-                    <i class="bi bi-funnel" aria-hidden="true"></i>
-                </button>
+                <h2 data-report-title="Shift-wise Production Count">Shift-wise Production Count</h2>
             </header>
-            <div id="fanuc-shift-runtime-chart" class="fanuc-chart is-loading" aria-label="Shift runtime chart loading"></div>
-        </section>
-
-        <section class="fanuc-report-panel">
-            <header class="fanuc-panel-header">
-                <h2 data-report-title="Shift-wise Downtime">Shift-wise Downtime</h2>
-                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
-                    <i class="bi bi-funnel" aria-hidden="true"></i>
-                </button>
-            </header>
-            <div id="fanuc-shift-downtime-chart" class="fanuc-chart is-loading" aria-label="Shift downtime chart loading"></div>
+            <div id="fanuc-shift-production-chart" class="fanuc-chart is-loading" aria-label="Shift-wise production count chart loading"></div>
         </section>
 
         <section class="fanuc-report-panel">
             <header class="fanuc-panel-header">
                 <h2 data-report-title="Downtime by Reason">Downtime by Reason</h2>
-                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
-                    <i class="bi bi-funnel" aria-hidden="true"></i>
-                </button>
             </header>
             <div id="fanuc-reason-chart" class="fanuc-chart is-loading" aria-label="Downtime reasons chart loading"></div>
         </section>
@@ -146,9 +119,6 @@
         <section class="fanuc-report-panel fanuc-table-panel">
             <header class="fanuc-panel-header">
                 <h2 data-report-title="Machine Performance">Machine Performance</h2>
-                <button type="button" class="fanuc-panel-filter" data-fanuc-filter-trigger aria-label="Apply dashboard filters">
-                    <i class="bi bi-funnel" aria-hidden="true"></i>
-                </button>
             </header>
             <div class="table-responsive">
                 <table class="table table-sm table-bordered mb-0" id="fanuc-machine-table">
