@@ -30,10 +30,26 @@ class FirstStageWorkOrderCollection:
         )
 
 
+class FirstStageProductionCollection:
+    def find(self, query, projection):
+        self.query = query
+        return SortedCursor(
+            [
+                {
+                    "transaction_id": "TX-1",
+                    "coil_changed": True,
+                    "changed_coil": "COIL-2",
+                    "updated_at": datetime(2026, 1, 3, tzinfo=timezone.utc),
+                }
+            ]
+        )
+
+
 class FirstStageDatabase(dict):
     def __init__(self):
         super().__init__()
         self["first_stage_work_orders"] = FirstStageWorkOrderCollection()
+        self["first_stage_production"] = FirstStageProductionCollection()
 
 
 class FirstStageReportTests(SimpleTestCase):
@@ -86,3 +102,23 @@ class FirstStageReportTests(SimpleTestCase):
         )
 
         self.assertEqual([row["work_order"] for row in rows], ["WO-2"])
+
+    def test_coil_change_details_join_by_transaction_id(self):
+        db = FirstStageDatabase()
+        rows = _first_stage_report_rows(
+            db,
+            [
+                {
+                    "transaction_id": "TX-1",
+                    "coil_no": "COIL-1",
+                    "work_orders": [{"wo_order": "WO-1"}],
+                }
+            ],
+        )
+
+        self.assertEqual(
+            db["first_stage_production"].query,
+            {"transaction_id": {"$in": ["TX-1"]}},
+        )
+        self.assertEqual(rows[0]["coil_changed"], "Yes")
+        self.assertEqual(rows[0]["changed_coil"], "COIL-2")

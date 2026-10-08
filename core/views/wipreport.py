@@ -10,7 +10,8 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 from core.mongo_connection import get_db_connection_machine
 
-FIRST_STAGE_COLLECTION = "first_stage_production"
+FIRST_STAGE_COLLECTION = "first_stage_pre_production"
+FIRST_STAGE_PRODUCTION_COLLECTION = "first_stage_production"
 REPORT_TIMEZONE = ZoneInfo("Asia/Kolkata")
 
 
@@ -38,21 +39,44 @@ def _first_stage_work_order_number(item):
         or item.get("work_order_no")
         or item.get("wo_order")
         or item.get("wonum")
+        or item.get("WO_ORDER")
         or ""
     )
 
 
-def _first_stage_report_row(document, work_order, status):
+def _first_stage_report_row(document, work_order, status, production_details=None):
     """Map one production work order to the report table schema."""
 
     item = dict(document)
+    production_details = production_details or {}
     sap_data = item.get("sap_data") or {}
-    created_at = _first_stage_datetime(item.get("created_at"))
-    report_timestamp = created_at or _first_stage_datetime(item.get("timestamp"))
+    report_timestamp = _first_stage_datetime(
+        item.get("timestamp") or item.get("created_at")
+    )
     work_order_number = _first_stage_work_order_number(work_order)
 
     def first_value(*values):
-        return next((value for value in values if value is not None), None)
+        return next((value for value in values if value not in (None, "")), None)
+
+    completed_at = _first_stage_datetime(
+        item.get("updated_at")
+        or item.get("completed_time")
+        or item.get("end_time")
+        or item.get("timestamp")
+    )
+    is_approved = work_order.get("approved") or work_order.get("flag") in (1, "1")
+    coil_changed = production_details.get(
+        "coil_changed",
+        document.get("coil_changed"),
+    )
+    if coil_changed is None or coil_changed == "":
+        coil_changed_label = "-"
+    elif isinstance(coil_changed, str):
+        coil_changed_label = (
+            "Yes" if coil_changed.strip().casefold() in {"true", "1", "yes"} else "No"
+        )
+    else:
+        coil_changed_label = "Yes" if coil_changed else "No"
 
     item.update(
         {
@@ -63,21 +87,53 @@ def _first_stage_report_row(document, work_order, status):
             ),
             "machine_id": item.get("machine_id") or sap_data.get("WORK_CENTER") or "-",
             "work_order": work_order_number or "-",
-            "work_order_status": status or work_order.get("status") or "-",
-            "coil_no": work_order.get("coil_no") or item.get("coil_no"),
-            "tool_id": work_order.get("tool_id") or item.get("tool_id"),
+            "work_order_status": (
+                status
+                or work_order.get("status")
+                or ("Approved" if is_approved else "-")
+            ),
+            "coil_no": (
+                work_order.get("coil_no")
+                or work_order.get("coil_code")
+                or work_order.get("RM_COIL_BATCH")
+                or item.get("coil_no")
+                or item.get("coil_code")
+            ),
+            "coil_changed": coil_changed_label,
+            "changed_coil": (
+                production_details.get("changed_coil")
+                or document.get("changed_coil")
+                or "-"
+            ),
+            "tool_id": (
+                work_order.get("tool_id")
+                or work_order.get("tool_code")
+                or work_order.get("TOOL_CODE")
+                or item.get("tool_id")
+                or item.get("tool_code")
+            ),
             "work_order_count": first_value(
                 work_order.get("allocated_qty"),
                 work_order.get("consumed_qty"),
                 work_order.get("qty"),
+                work_order.get("work_order_count"),
+                work_order.get("PROD_QTY"),
+                work_order.get("production_count"),
                 item.get("allocated_qty"),
+                item.get("work_order_count"),
+                item.get("PROD_QTY"),
+                item.get("production_count"),
                 0,
             ),
-            "lot_qty": first_value(work_order.get("lot_qty"), item.get("lot_qty")),
+            "lot_qty": first_value(
+                work_order.get("lot_qty"),
+                work_order.get("planned_qty"),
+                work_order.get("LOT_QTY"),
+                item.get("lot_qty"),
+                item.get("planned_qty"),
+            ),
             "completed_time": (
-                item.get("updated_at").strftime("%Y-%m-%d %H:%M:%S")
-                if item.get("updated_at")
-                else "-"
+                completed_at.strftime("%Y-%m-%d %H:%M:%S") if completed_at else "-"
             ),
         }
     )
@@ -93,12 +149,38 @@ def _first_stage_report_rows(db, documents, work_order_filter=""):
         nested = document.get("work_orders")
         if isinstance(nested, list) and nested:
             work_orders.extend(
-                (document, order)
-                for order in nested
-                if isinstance(order, dict)
+                (document, order) for order in nested if isinstance(order, dict)
             )
         else:
             work_orders.append((document, document))
+
+    transaction_ids = {
+        str(document["transaction_id"]).strip()
+        for document, _ in work_orders
+        if document.get("transaction_id")
+    }
+    production_by_transaction = {}
+    if transaction_ids:
+        production_documents = (
+            db[FIRST_STAGE_PRODUCTION_COLLECTION]
+            .find(
+                {"transaction_id": {"$in": list(transaction_ids)}},
+                {
+                    "_id": 0,
+                    "transaction_id": 1,
+                    "coil_changed": 1,
+                    "changed_coil": 1,
+                    "updated_at": 1,
+                },
+            )
+            .sort("updated_at", -1)
+        )
+        for production_document in production_documents:
+            transaction_id = str(
+                production_document.get("transaction_id") or ""
+            ).strip()
+            if transaction_id and transaction_id not in production_by_transaction:
+                production_by_transaction[transaction_id] = production_document
 
     numbers = {
         str(_first_stage_work_order_number(order)).strip()
@@ -113,10 +195,14 @@ def _first_stage_report_rows(db, documents, work_order_filter=""):
                 for field in ("work_order", "work_order_no", "wo_order", "wonum")
             ]
         }
-        status_documents = db["first_stage_work_orders"].find(
-            status_query,
-            {"_id": 0},
-        ).sort("updated_at", -1)
+        status_documents = (
+            db["first_stage_work_orders"]
+            .find(
+                status_query,
+                {"_id": 0},
+            )
+            .sort("updated_at", -1)
+        )
         for status_document in status_documents:
             number = str(_first_stage_work_order_number(status_document)).strip()
             if number and number not in status_by_number:
@@ -128,11 +214,13 @@ def _first_stage_report_rows(db, documents, work_order_filter=""):
         number = str(_first_stage_work_order_number(order)).strip()
         if filter_value and filter_value not in number.casefold():
             continue
+        transaction_id = str(document.get("transaction_id") or "").strip()
         rows.append(
             _first_stage_report_row(
                 document,
                 order,
                 status_by_number.get(number),
+                production_by_transaction.get(transaction_id),
             )
         )
 
@@ -605,11 +693,11 @@ def wipreport_filter(request):
 
 
 def firststage_report_filter(request):
-    """Filter the First Stage report from first_stage_production."""
+    """Filter the First Stage report from first_stage_pre_production."""
 
     return _report_filter(
         request,
-        "first_stage_production",
+        FIRST_STAGE_COLLECTION,
     )
 
 

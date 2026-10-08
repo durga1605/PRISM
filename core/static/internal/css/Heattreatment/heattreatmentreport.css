@@ -1,14 +1,22 @@
-/* Heat Treatment Report — aligned with Work Order Report (wipreport) theme */
-
 .ht-report-title {
     color: #20356f;
     font-weight: 700;
-    font-size: 1rem;
+    font-size: 1.15rem;
+    text-align: center;
+}
+
+.ht-report-header {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
 }
 
 #report-section {
     overflow: visible !important;
     width: 100%;
+    padding: 0.5rem;
+    background: #ffffff;
 }
 
 #report-section .htreport-table-wrap {
@@ -21,7 +29,7 @@
     width: 100%;
     max-width: 100%;
     margin-bottom: 0;
-    font-size: 0.85rem;
+    font-size: 0.78rem;
     border-collapse: collapse;
 }
 
@@ -30,18 +38,19 @@
 }
 
 #report-section table#heattable thead tr {
-    background-color: transparent !important;
+    background-color: #20356f !important;
 }
 
 #report-section table#heattable th,
 #report-section table#heattable td {
-    padding: 0.6rem 0.75rem;
+    padding: 0.45rem 0.5rem;
     vertical-align: middle;
     text-align: center;
     border: 1px solid #dee2e6;
     white-space: normal;
     word-wrap: break-word;
     overflow-wrap: anywhere;
+    page-break-inside: avoid;
 }
 
 #report-section table#heattable thead th {
@@ -50,16 +59,14 @@
     font-weight: 700;
     text-align: center;
     border: 1px solid #ffffff !important;
-    box-shadow: inset 0 0 0 1px #20356f;
 }
 
 #report-section table#heattable tbody tr:nth-child(even) {
     background-color: #f8f9fa;
 }
 
-#report-section table#heattable tbody tr:hover {
-    background-color: #e2e8f0;
-    transition: background-color 0.2s ease-in-out;
+#report-section table#heattable tbody tr {
+    page-break-inside: avoid;
 }
 
 #report-section table#heattable .ht-report-list {
@@ -69,14 +76,41 @@
     margin-bottom: 0;
 }
 
-#report-section table#heattable th:nth-child(2),
-#report-section table#heattable td:nth-child(2) {
-    width: 10%;
+#report-section table#heattable th:nth-child(1) {
+    width: 5%;
 }
 
-#report-section table#heattable th:nth-child(3),
-#report-section table#heattable td:nth-child(3) {
-    width: 22%;
+#report-section table#heattable th:nth-child(2) {
+    width: 9%;
+}
+
+#report-section table#heattable th:nth-child(3) {
+    width: 19%;
+}
+
+#report-section table#heattable th:nth-child(4) {
+    width: 9%;
+}
+
+#report-section table#heattable th:nth-child(5) {
+    width: 13%;
+}
+
+#report-section table#heattable th:nth-child(6) {
+    width: 8%;
+}
+
+#report-section table#heattable th:nth-child(7) {
+    width: 12%;
+}
+
+#report-section table#heattable th:nth-child(8),
+#report-section table#heattable th:nth-child(9) {
+    width: 12.5%;
+}
+
+#report-section table#heattable thead {
+    display: table-header-group;
 }
 
 #filterForm input {
@@ -86,4 +120,11 @@
 #filterForm .btn {
     white-space: nowrap;
     min-width: 4.5rem;
+}
+
+@media (max-width: 576px) {
+    .ht-report-title {
+        font-size: 0.9rem;
+    }
+
 }

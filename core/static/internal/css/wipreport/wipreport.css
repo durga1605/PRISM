@@ -184,7 +184,7 @@
     transition: background-color 0.2s ease-in-out;
 }
 
-/* Column widths (sum 100%) — 8 columns */
+/* Column widths (sum 100%) — 11 columns */
 #report-section table#wipreport th:nth-child(1),
 #report-section table#wipreport td:nth-child(1) {
     width: 9%;
@@ -197,24 +197,45 @@
 
 #report-section table#wipreport th:nth-child(3),
 #report-section table#wipreport td:nth-child(3) {
-    width: 10%;
+    width: 12%;
 }
 
 #report-section table#wipreport th:nth-child(4),
 #report-section table#wipreport td:nth-child(4) {
-    width: 28%;
+    width: 13%;
 }
 
 #report-section table#wipreport th:nth-child(5),
 #report-section table#wipreport td:nth-child(5) {
-    width: 14%;
+    width: 10%;
 }
 
 #report-section table#wipreport th:nth-child(6),
-#report-section table#wipreport td:nth-child(6),
+#report-section table#wipreport td:nth-child(6) {
+    width: 8%;
+}
+
 #report-section table#wipreport th:nth-child(7),
-#report-section table#wipreport td:nth-child(7),
+#report-section table#wipreport td:nth-child(7) {
+    width: 10%;
+}
+
 #report-section table#wipreport th:nth-child(8),
 #report-section table#wipreport td:nth-child(8) {
-    width: 10%;
+    width: 8%;
+}
+
+#report-section table#wipreport th:nth-child(9),
+#report-section table#wipreport td:nth-child(9) {
+    width: 8%;
+}
+
+#report-section table#wipreport th:nth-child(10),
+#report-section table#wipreport td:nth-child(10) {
+    width: 7%;
+}
+
+#report-section table#wipreport th:nth-child(11),
+#report-section table#wipreport td:nth-child(11) {
+    width: 6%;
 }

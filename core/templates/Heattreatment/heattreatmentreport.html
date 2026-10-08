@@ -3,7 +3,7 @@
 
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=5">
-<link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatmentreport.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatmentreport.css' %}?v=6">
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 {% endblock %}
 
@@ -55,14 +55,8 @@
     </form>
 
     <div class="table-responsive mt-3" id="report-section">
-        <div class="d-flex justify-content-between align-items-center mb-2">
-            <div class="logo-normal">
-                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid report-img-max-h-30">
-            </div>
+        <div class="ht-report-header mb-3">
             <h3 class="font-weight-bolder mb-0 ht-report-title">HEAT TREATMENT REPORT</h3>
-            <div class="logo-normal">
-                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Rolon Logo" class="img-fluid report-img-max-h-30">
-            </div>
         </div>
         <div class="htreport-table-wrap table-responsive">
             <table class="table table-bordered mb-0" id="heattable">
@@ -126,14 +120,13 @@
     </div>
 </div>
 
-<div id="heattreatment-report-meta" hidden data-url-filter="{% url 'heat_treatment_report_filter' %}" data-url-charge-nos="{% url 'heat_treatment_charge_nos' %}"></div>
+<div id="heattreatment-report-meta" hidden data-url-filter="{% url 'heat_treatment_report_filter' %}" data-url-charge-nos="{% url 'heat_treatment_charge_nos' %}" data-logo-url="{% static 'assets/images/LGB_Logo.png' %}"></div>
 
 {% endblock %}
 
 {% block page_scripts %}
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
-<script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
-<script src="{% static 'internal/js/Heattreatment/heattreatmentreport.js' %}?v=6"></script>
+<script src="{% static 'internal/js/Heattreatment/heattreatmentreport.js' %}?v=13"></script>
 {% endblock %}
