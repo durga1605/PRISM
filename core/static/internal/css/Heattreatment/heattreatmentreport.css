@@ -6,10 +6,29 @@
 }
 
 .ht-report-header {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    min-height: 48px;
+}
+
+.ht-report-logo {
     display: flex;
     align-items: center;
-    justify-content: center;
-    min-height: 48px;
+}
+
+.ht-report-logo-left {
+    justify-content: flex-start;
+}
+
+.ht-report-logo-right {
+    justify-content: flex-end;
+}
+
+.ht-report-logo img {
+    max-width: 135px;
+    max-height: 42px;
+    object-fit: contain;
 }
 
 #report-section {
@@ -127,4 +146,8 @@
         font-size: 0.9rem;
     }
 
+    .ht-report-logo img {
+        max-width: 75px;
+        max-height: 32px;
+    }
 }

@@ -3,7 +3,8 @@
 
 {% block page_css %}
 
-<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=8">
+<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=9">
+<link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
 
 {% endblock %}
 
@@ -116,121 +117,7 @@
             </div>
         </div>
         <div class="wipreport-table-wrap table-responsive">
-            <table class="table table-bordered mb-0" id="wipreport">
-                <thead>
-
-                    <tr>
-
-                        <th>
-                            Date
-                        </th>
-
-                        <th>
-                            Machine ID
-                        </th>
-
-                        <th>
-                            Work Order
-                        </th>
-
-                        <th>
-                            Status
-                        </th>
-
-                        <th>
-                            Coil No
-                        </th>
-
-                        <th>
-                            Coil Changed
-                        </th>
-
-                        <th>
-                            Changed Coil
-                        </th>
-
-                        <th>
-                            Tool ID
-                        </th>
-
-                        <th>
-                            Production Qty
-                        </th>
-
-                        <th>
-                            Lot Qty
-                        </th>
-
-                        <th>
-                            Time
-                        </th>
-
-                    </tr>
-
-                </thead>
-
-
-
-
-
-                <tbody>
-
-
-                    {% for trace in wipreport %}
-
-                    <tr>
-
-                        <td>
-                            {{ trace.timestamp|slice:":10" }}
-                        </td>
-
-
-                        <td>
-                            {{ trace.machine_id }}
-                        </td>
-
-
-                        <td>
-                            {{ trace.work_order }}
-                        </td>
-
-                        <td>
-                            {{ trace.work_order_status|default:"-" }}
-                        </td>
-
-                        <td>
-                            {{ trace.coil_no|default:"-" }}
-                        </td>
-
-                        <td>
-                            {{ trace.tool_id|default:"-" }}
-                        </td>
-
-                        <td>
-                            {{ trace.work_order_count }}
-                        </td>
-
-
-                        <td>
-                            {{ trace.lot_qty }}
-                        </td>
-
-
-                        <td>
-                            {{ trace.completed_time|default:"-" }}
-                        </td>
-
-                    </tr>
-
-                    {% endfor %}
-
-
-                </tbody>
-
-
-            </table>
-
-
+            <div id="wipreport"></div>
         </div>
 
     </div>
@@ -245,6 +132,7 @@
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}">
 </script>
 
+<script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
 
 <script src="{% static 'internal/js/csrf.js' %}">
 </script>
@@ -264,7 +152,7 @@
 
 
 
-<script src="{% static 'internal/js/Report/firststageentry.js' %}?v=20261007a">
+<script src="{% static 'internal/js/Report/firststageentry.js' %}?v=20261008a">
 </script>
 
 

@@ -137,6 +137,38 @@
     overflow-x: auto;
 }
 
+#report-section #wipreport .tabulator {
+    width: 100%;
+    border: 1px solid #dee2e6;
+    font-size: 0.85rem;
+}
+
+#report-section #wipreport .tabulator-header,
+#report-section #wipreport .tabulator-col,
+#report-section #wipreport .tabulator-col .tabulator-col-content {
+    background-color: #20356f;
+    color: #ffffff;
+    font-weight: 700;
+}
+
+#report-section #wipreport .tabulator-col-title,
+#report-section #wipreport .tabulator-cell {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+#report-section #wipreport .tabulator-cell {
+    text-align: center;
+}
+
+#report-section #wipreport .tabulator-row:nth-child(even) {
+    background-color: #f8f9fa;
+}
+
+#report-section #wipreport .tabulator-row:hover {
+    background-color: #e2e8f0;
+}
+
 /* Full-width table; columns share space (fixes empty gap on the right) */
 #report-section table#wipreport {
     table-layout: fixed;
