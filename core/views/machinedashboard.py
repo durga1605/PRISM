@@ -917,10 +917,7 @@ def get_mtlink_data_count_map(db, machines, shift_start, shift_end, plant_code=N
     # _fanuc_mtlink_stats_from_docs is proven correct — it matches the OEE report output.
     # It handles: PartCounter vs PartsNum_path1 separation, start_key dedup,
     # _count_counter_values on sorted values, cycle time from start/end delta.
-    from core.oee_report_source import (
-        _fanuc_mtlink_stats_from_docs,
-        _parse_mtlink_datetime,
-    )
+    from core.oee_report_source import _fanuc_mtlink_stats_from_docs
 
     raw_docs = list(
         mtlink_coll.find(
@@ -951,16 +948,6 @@ def get_mtlink_data_count_map(db, machines, shift_start, shift_end, plant_code=N
 
     non_zero = {m: c for m, c in counts.items() if c > 0}
     _log.info("MTLINK DB COUNT | final map (non-zero): %s", non_zero)
-
-    print(f"\n{'='*60}")
-    print(f"MTLINK DB COUNT | window: {start_iso_ist}  →  {end_iso_ist}")
-    print(f"MTLINK DB COUNT | fanuc machines queried: {machine_list}")
-    print(f"MTLINK DB COUNT | counts returned:")
-    for m in machine_list:
-        c = counts.get(m, "NOT IN RESULT")
-        print(f"  {m:20s}  count={c}")
-    print(f"MTLINK DB COUNT | total machines with count>0: {len(non_zero)}")
-    print(f"{'='*60}\n")
 
     return counts, cycle_times
 

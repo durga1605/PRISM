@@ -1464,6 +1464,9 @@ document.addEventListener("DOMContentLoaded", function () {
         backgroundColor: "transparent",
         height: chartH,
         spacing: [12, 16, 8, 8],
+        events: {
+          mouseOut: resetSingleReportLegendValues,
+        },
       },
       title: { text: null },
       credits: { enabled: false },
@@ -1471,11 +1474,7 @@ document.addEventListener("DOMContentLoaded", function () {
       accessibility: { enabled: false },
       time: { timezoneOffset: -330 },
       legend: {
-        enabled: true,
-        itemStyle: { color: "#94a3b8", fontSize: "10px", fontWeight: "normal" },
-        layout: "horizontal",
-        align: "center",
-        verticalAlign: "bottom",
+        enabled: false,
       },
       xAxis,
       yAxis: yAxes,
@@ -1483,9 +1482,19 @@ document.addEventListener("DOMContentLoaded", function () {
         shared: true,
         backgroundColor: "#1a1f26",
         style: { color: "#e2e8f0", fontSize: "11px" },
+        formatter: function () {
+          const points = this.points || [this];
+          updateSingleReportLegendValues(points);
+          const chart = points[0].series.chart;
+          return chart.tooltip.defaultFormatter.call(this, chart.tooltip);
+        },
       },
       series: seriesData,
-      plotOptions: { series: { states: { hover: { lineWidthPlus: 0 } } } },
+      plotOptions: {
+        series: {
+          states: { hover: { lineWidthPlus: 0 } },
+        },
+      },
     });
 
     buildSingleReportLegend(data, seriesData);
@@ -1524,27 +1533,95 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     const seriesRow = table.insertRow();
-    seriesData.forEach((s) => {
-      const td = seriesRow.insertCell();
+    const seriesCell = seriesRow.insertCell();
+    seriesCell.colSpan = infoRow.cells.length;
+    seriesCell.className = "srlt-series-wrap";
+    const seriesGrid = document.createElement("div");
+    seriesGrid.className = "srlt-series-grid";
+    const columns = [];
+    const columnByName = Object.create(null);
+
+    seriesData.forEach((s, index) => {
+      const isSetpoint = /\sSP$/i.test(s.name);
+      const groupName = s.name.replace(/\s+(?:PV|SP)$/i, "");
+      if (columnByName[groupName] == null) {
+        columnByName[groupName] = columns.length;
+        columns.push(groupName);
+      }
+
+      const td = document.createElement("div");
       td.className = "srlt-series-cell";
+      td.style.gridColumn = String(columnByName[groupName] + 1);
+      td.style.gridRow = isSetpoint ? "1" : "2";
       // CSS custom property driven by the class — avoids inline style="..."
       // which is blocked by the page CSP.
       td.style.setProperty("--srlt-color", s.color);
 
+      const toggle = document.createElement("label");
+      toggle.className = "srlt-toggle";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "srlt-checkbox";
+      checkbox.checked = true;
+      checkbox.setAttribute("aria-label", `Show ${s.name}`);
+      checkbox.addEventListener("change", () => {
+        const chartSeries = singleReportChart?.series[index];
+        chartSeries?.setVisible(checkbox.checked);
+      });
+
       const swatch = document.createElement("span");
       swatch.className = `srlt-swatch${s.dashStyle === "Dash" ? " srlt-swatch--dash" : ""}`;
+      swatch.style.borderTopColor = s.color;
 
       const label = document.createElement("span");
       label.className = "srlt-label";
+      label.dataset.seriesIndex = String(index);
+      label.dataset.seriesName = s.name;
       const last = s.data?.length ? s.data[s.data.length - 1][1] : null;
-      label.textContent = `${s.name}${last != null ? ` ${last.toFixed(2)}` : ""}`;
+      label.dataset.lastValue = last != null ? last.toFixed(2) : "—";
+      label.textContent = `${s.name} ${label.dataset.lastValue}`;
 
-      td.appendChild(swatch);
-      td.appendChild(label);
+      toggle.appendChild(checkbox);
+      toggle.appendChild(swatch);
+      toggle.appendChild(label);
+      td.appendChild(toggle);
+      seriesGrid.appendChild(td);
     });
+
+    seriesGrid.style.setProperty("--srlt-column-count", String(columns.length));
+    seriesCell.appendChild(seriesGrid);
 
     el.innerHTML = "";
     el.appendChild(table);
+  }
+
+  function updateSingleReportLegendValues(points) {
+    const legend = document.getElementById("single_report_legend");
+    if (!legend) return;
+    const labels = legend.querySelectorAll("[data-series-index]");
+    labels.forEach((label) => {
+      label.textContent = `${label.dataset.seriesName} —`;
+    });
+    points.forEach((point) => {
+      const label = legend.querySelector(
+        `[data-series-index="${point.series.index}"]`,
+      );
+      if (!label) return;
+      const numericValue = Number(point.y);
+      label.textContent = `${label.dataset.seriesName} ${
+        point.y != null && Number.isFinite(numericValue)
+          ? numericValue.toFixed(2)
+          : "—"
+      }`;
+    });
+  }
+
+  function resetSingleReportLegendValues() {
+    document
+      .querySelectorAll("#single_report_legend [data-series-index]")
+      .forEach((label) => {
+        label.textContent = `${label.dataset.seriesName} ${label.dataset.lastValue}`;
+      });
   }
 
   async function openSingleReport() {

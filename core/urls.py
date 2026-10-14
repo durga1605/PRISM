@@ -279,7 +279,6 @@ Dashboard_OEEproject = [
     path("logs/", mainviews.view_logs, name="view_logs"),
     path("get-processes/", dailyplan.get_processes_by_part, name="get_processes"),
     path("get-machines/", dailyplan.get_machines_by_process, name="get_machines"),
-    # Quality Feeder URLs
     path("qualityfeeder/", qualityfeeder.quality_feeder, name="qualityfeeder"),
     path(
         "qualityfeeder/filter/",
@@ -311,7 +310,6 @@ Dashboard_OEEproject = [
         setup_inspection.approve_setup_workorder,
         name="approve_setup_workorder",
     ),
-    # WIP Report URLs
     path("wipreport/", wipreport.wipreport, name="wipreport"),
     path("firststage/", wipreport.firststagereport, name="firststage"),
     path(
@@ -513,6 +511,11 @@ Dashboard_OEEproject = [
         name="heat_treatment_traceability_data",
     ),
     path(
+        "heat_treatment/traceability/history-card/",
+        heattreatment_traceability.heat_treatment_traceability_history_card,
+        name="heat_treatment_traceability_history_card",
+    ),
+    path(
         "heat_treatment/report/filter/",
         heattreatment.heat_treatment_report_filter,
         name="heat_treatment_report_filter",
@@ -598,6 +601,11 @@ Dashboard_OEEproject = [
         "prepackingreport_filter/filter/",
         asspack.prepackingreport_filter,
         name="prepackingreport_filter",
+    ),
+    path(
+        "prepackingreport_filter/options/",
+        asspack.prepackingreport_filter_options,
+        name="prepackingreport_filter_options",
     ),
     path(
         "prepackingreport_pdf/",

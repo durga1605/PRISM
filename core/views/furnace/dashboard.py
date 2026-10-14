@@ -299,11 +299,12 @@ def _record_chart_ms(record):
     return None
 
 
-def _doc_chart_ms(doc):
+def _doc_chart_ms(doc, record=None):
     """Resolve chart x (ms) from message record or document-level timestamps."""
     if not doc:
         return None
-    record = _record_from_doc(doc)
+    if record is None:
+        record = _record_from_doc(doc)
     if record:
         ts = _record_chart_ms(record)
         if ts is not None:
@@ -1515,6 +1516,10 @@ def _build_trends_single_pass(  # pylint: disable=too-many-arguments
         val = _record_numeric_value(record)
         if ts is None or val is None:
             continue
+        if matched_key in ("cp", "cp_sp"):
+            val = _normalize_cp_value(val)
+            if val is None:
+                continue
         if filtered and (ts < start_ms or ts >= end_ms):
             continue
 
@@ -1757,6 +1762,7 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 shift_end,
                 limit=scan_limit,
                 max_time_ms=30000 if is_today_window else 30000,
+                tag_names=canonical_tags,
             )
         had_range_docs = bool(range_docs)
         if is_today_window and shift_start and shift_end:
@@ -1787,11 +1793,24 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                         limit=min(scan_limit, 8000),
                         max_time_ms=30000,
                     )
-                    if len(big_recent) > len(range_docs):
-                        range_docs = big_recent[:scan_limit]
-                        had_range_docs = bool(range_docs)
+                    known_ids = {doc.get("_id") for doc in range_docs}
+                    range_docs.extend(
+                        doc
+                        for doc in big_recent
+                        if doc.get("_id") not in known_ids
+                        and _doc_in_time_range(doc, shift_start, shift_end)
+                    )
+                    range_docs.sort(key=lambda doc: _doc_chart_ms(doc) or 0)
+                    had_range_docs = bool(range_docs)
                 except Exception:
-                    pass
+                    log_traceability(
+                        level=0,
+                        message=(
+                            "Error supplementing furnace trend range: "
+                            f"{traceback.format_exc()}"
+                        ),
+                        plant_code=plant_code,
+                    )
         trend_docs = range_docs or recent_docs
         kpi_docs = recent_docs if recent_docs else trend_docs
 

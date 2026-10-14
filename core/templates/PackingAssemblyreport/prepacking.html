@@ -1,115 +1,164 @@
 {% load static %}
 
-<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=2">
-<link rel="stylesheet" href="{% static 'internal/css/PackingAssemblyreport/prepacking.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/PackingAssemblyreport/prepacking.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
 
-<div class="container-fluid">
+<div class="container-fluid prepacking-page">
 
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
     <input type="hidden" id="prepackingFilterUrl" value="{% url 'prepackingreport_filter' %}">
+    <input type="hidden" id="prepackingOptionsUrl" value="{% url 'prepackingreport_filter_options' %}">
     <input type="hidden" id="prepackingPdfUrl" value="{% url 'prepackingreport_pdf' %}">
 
-    <div class="d-flex justify-content-between align-items-center mb-2">
-
-        <div class="fw-bold text-primary">
-            Total Records: <span id="totalRecords">0</span>
+    <!-- Toolbar: active range + export buttons -->
+    <div class="prepacking-toolbar">
+        <div class="prepacking-range-info">
+            <i class="bi bi-calendar-range"></i>
+            <span id="prepackingRangeText">Loading range…</span>
         </div>
-        <a href="#" class="btn-download" id="generatePdfp">
-            <span>Download</span>
-            <span>PDF</span>
-        </a>
-
-        <a href="#" class="btn-download" id="generateExcelp">
-            <span>Download</span>
-            <span>Excel</span>
-        </a>
-        <span id="downloadLoading" class="download-loading">Generating download...</span>
+        <div class="prepacking-exports">
+            <span id="downloadLoading" class="download-loading">Generating download...</span>
+            <a href="#" class="btn-download" id="generatePdfp">
+                <span>Download</span>
+                <span>PDF</span>
+            </a>
+            <a href="#" class="btn-download" id="generateExcelp">
+                <span>Download</span>
+                <span>Excel</span>
+            </a>
+        </div>
     </div>
 
-    <!-- 🔹 FILTER FORM -->
-    <form id="prepackingFilterForm" class="row g-2 mb-3">
-        <div class="col-md-1">
-            <input type="date" name="startdate" class="form-control">
+    <!-- Aggregation stat cards -->
+    <div class="prepacking-stats" id="prepackingStats">
+        <div class="prepacking-stat-card">
+            <div class="prepacking-stat-icon prepacking-stat-icon--primary"><i class="bi bi-collection"></i></div>
+            <div class="prepacking-stat-body">
+                <span class="prepacking-stat-value" id="statTotalRecords">0</span>
+                <span class="prepacking-stat-label">Total Records</span>
+            </div>
         </div>
-        <div class="col-md-1">
-            <input type="time" name="starttime" class="form-control">
+        <div class="prepacking-stat-card">
+            <div class="prepacking-stat-icon prepacking-stat-icon--info"><i class="bi bi-list-ol"></i></div>
+            <div class="prepacking-stat-body">
+                <span class="prepacking-stat-value" id="statComponents">0</span>
+                <span class="prepacking-stat-label">Total Components</span>
+            </div>
         </div>
-        <div class="col-md-1">
-            <input type="date" name="enddate" class="form-control">
+        <div class="prepacking-stat-card">
+            <div class="prepacking-stat-icon prepacking-stat-icon--success"><i class="bi bi-person-badge"></i></div>
+            <div class="prepacking-stat-body">
+                <span class="prepacking-stat-value" id="statOperators">0</span>
+                <span class="prepacking-stat-label">Operators</span>
+            </div>
         </div>
-        <div class="col-md-1">
-            <input type="time" name="endtime" class="form-control">
+        <div class="prepacking-stat-card">
+            <div class="prepacking-stat-icon prepacking-stat-icon--warning"><i class="bi bi-cpu"></i></div>
+            <div class="prepacking-stat-body">
+                <span class="prepacking-stat-value" id="statMachines">0</span>
+                <span class="prepacking-stat-label">Machines</span>
+            </div>
         </div>
-        <div class="col-md-1">
-            <input type="text" name="operator_id" class="form-control" placeholder="Operator ID">
+        <div class="prepacking-stat-card">
+            <div class="prepacking-stat-icon prepacking-stat-icon--danger"><i class="bi bi-box-seam"></i></div>
+            <div class="prepacking-stat-body">
+                <span class="prepacking-stat-value" id="statParts">0</span>
+                <span class="prepacking-stat-label">Unique Parts</span>
+            </div>
         </div>
-        <div class="col-md-2">
-            <input type="text" name="machine_id" class="form-control" placeholder="Machine ID">
+        <div class="prepacking-stat-card">
+            <div class="prepacking-stat-icon prepacking-stat-icon--secondary"><i class="bi bi-graph-up-arrow"></i></div>
+            <div class="prepacking-stat-body">
+                <span class="prepacking-stat-value prepacking-stat-value--sm" id="statPeakDay">–</span>
+                <span class="prepacking-stat-label">Peak Day <span id="statPeakDayCount" class="prepacking-stat-sub"></span></span>
+            </div>
         </div>
-        <div class="col-md-2">
-            <input type="text" name="process_name" class="form-control" placeholder="Part Name">
-        </div>
-        <div class="col-md-2">
-            <input type="text" name="part_qr" class="form-control" placeholder="Part QR">
-        </div>
+    </div>
 
-        <div class="col-md-1">
-            <button type="button" id="prepackingFilterBtn" class="btn btn-outline-primary">
-                Filter
-            </button>
-            <button type="button" id="prepackingClearBtn" class="btn btn-outline-danger">Clear</button>
-
+    <!-- Filter card -->
+    <div class="prepacking-filter-card">
+        <div class="prepacking-filter-head">
+            <span class="prepacking-filter-title"><i class="bi bi-funnel"></i> Filters</span>
+            <div class="prepacking-quick-ranges">
+                <span class="prepacking-quick-label">Quick range</span>
+                <button type="button" class="prepacking-range-btn" data-range="today">Today</button>
+                <button type="button" class="prepacking-range-btn" data-range="7d">7 Days</button>
+                <button type="button" class="prepacking-range-btn" data-range="month">This Month</button>
+                <button type="button" class="prepacking-range-btn" data-range="lastmonth">Last Month</button>
+            </div>
         </div>
-    </form>
-    <div id="prepackingLoading" class="text-center fw-bold mb-3 prepackaging-hide">
-        Prepacking Report Loading...
+        <form id="prepackingFilterForm" class="row g-2 prepacking-filter-form">
+            <div class="col-md-2">
+                <input type="text" id="prepackingStartDt" class="form-control prepacking-dt-input"
+                    placeholder="Start date & time">
+                <input type="hidden" name="startdate" id="prepackingStartDate">
+                <input type="hidden" name="starttime" id="prepackingStartTime">
+            </div>
+            <div class="col-md-2">
+                <input type="text" id="prepackingEndDt" class="form-control prepacking-dt-input"
+                    placeholder="End date & time">
+                <input type="hidden" name="enddate" id="prepackingEndDate">
+                <input type="hidden" name="endtime" id="prepackingEndTime">
+            </div>
+            <div class="col-md-2">
+                <select name="operator_id" id="prepackingOperatorSelect"
+                    class="form-control prepacking-select" data-all-label="All Operators">
+                    <option value="">All Operators</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <select name="machine_id" id="prepackingMachineSelect"
+                    class="form-control prepacking-select" data-all-label="All Machines">
+                    <option value="">All Machines</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <select name="process_name" id="prepackingPartSelect"
+                    class="form-control prepacking-select" data-all-label="All Part Names">
+                    <option value="">All Part Names</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <input type="text" name="part_qr" class="form-control" placeholder="Part QR">
+            </div>
+            <div class="col-12 prepacking-filter-actions">
+                <button type="button" id="prepackingFilterBtn" class="btn btn-primary">
+                    <i class="bi bi-search"></i> Filter
+                </button>
+                <button type="button" id="prepackingClearBtn" class="btn btn-outline-danger">
+                    <i class="bi bi-arrow-counterclockwise"></i> Clear
+                </button>
+            </div>
+        </form>
     </div>
 
     <!-- Report Section -->
     <div class="table-responsive mt-4" id="report-section">
         <div class="d-flex justify-content-between align-items-center mb-2">
             <div class="logo-normal">
-                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid report-img">
+                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo"
+                    class="img-fluid report-img-max-h-30">
             </div>
             <h3 class="font-weight-bolder mb-2">PRE PACKING REPORT</h3>
             <div class="logo-normal">
-                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid report-img">
+                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo"
+                    class="img-fluid report-img-max-h-30">
             </div>
         </div>
 
-        <div class="table-responsive report-scroll">
-            <table class="table table-bordered" id="prepackingTable">
-                <thead class="table-primary text-center">
-                    <tr>
-                        <th>SL NO</th>
-                        <th>DATE & TIME</th>
-                        <th>OPERATOR</th>
-                        <th>MACHINE</th>
-                        <th>PART NAME</th>
-                        <th>PART QR</th>
-                        <th>WORKORDER</th>
-                        <th>DESCRIPTION</th>
-                    </tr>
-                </thead>
-                <tbody id="tableBody">
-                    {% for doc in prepacking_data %}
-                    {% for desc, wo in doc.subprocess_data.items %}
-                    <tr>
-                        {% if forloop.first %}
-                        <td rowspan="{{ doc.subprocess_data|length }}">{{ forloop.parentloop.counter }}</td>
-                        <td rowspan="{{ doc.subprocess_data|length }}">{{ doc.submitted_at }}</td>
-                        <td rowspan="{{ doc.subprocess_data|length }}">{{ doc.operator_id }}</td>
-                        <td rowspan="{{ doc.subprocess_data|length }}">{{ doc.machine_id }}</td>
-                        <td rowspan="{{ doc.subprocess_data|length }}">{{ doc.process_name }}</td>
-                        <td rowspan="{{ doc.subprocess_data|length }}">{{ doc.qr_code }}</td>
-                        {% endif %}
-                        <td>{{ wo }}</td>
-                        <td>{{ desc }}</td>
-                    </tr>
-                    {% endfor %}
-                    {% endfor %}
-                </tbody>
-            </table>
+        <div class="prepacking-table-wrap">
+            <div id="prepackingTable"></div>
         </div>
     </div>
 </div>
+
+<!-- Loading overlay with backdrop blur -->
+<div class="prepacking-overlay" id="prepackingOverlay" aria-hidden="true">
+    <div class="prepacking-overlay-card">
+        <div class="prepacking-spinner"></div>
+        <div class="prepacking-overlay-text" id="prepackingOverlayText">Loading prepacking report…</div>
+    </div>
+</div>
+
+<script src="{% static 'assets/js/flatpickr.js' %}"></script>

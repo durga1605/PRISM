@@ -103,7 +103,7 @@
   function renderRows(rows) {
     if (!rows || !rows.length) {
       tableBody.innerHTML =
-        '<tr><td colspan="7" class="text-center text-muted py-4">No parts found.</td></tr>';
+        '<tr><td colspan="6" class="text-center text-muted py-4">No parts found.</td></tr>';
       setSummary("0 parts");
       return;
     }
@@ -144,7 +144,7 @@
     }
 
     tableBody.innerHTML =
-      '<tr><td colspan="7" class="text-center text-muted py-4">Loading parts...</td></tr>';
+      '<tr><td colspan="6" class="text-center text-muted py-4">Loading parts...</td></tr>';
 
     try {
       const response = await fetch(`${LIST_URL}?${params.toString()}`, {
@@ -157,7 +157,7 @@
       }
       renderRows(data.rows || []);
     } catch (error) {
-      tableBody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4">${escapeHtml(error.message)}</td></tr>`;
+      tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4">${escapeHtml(error.message)}</td></tr>`;
       setSummary("Error");
     }
   }
@@ -244,10 +244,7 @@
           row.children[2]?.textContent === "-"
             ? ""
             : row.children[2]?.textContent || "",
-        remarks:
-          row.children[3]?.textContent === "-"
-            ? ""
-            : row.children[3]?.textContent || "",
+        remarks: "",
       });
       return;
     }

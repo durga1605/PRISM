@@ -11,6 +11,7 @@ from django.test import RequestFactory
 from core.fanuc.dashboard import fanuc_api_dashboard, fanuc_api_machines
 from core.fanuc.repository import (
     get_fanuc_cells_for_customer,
+    get_live_machine_metrics,
     get_production_counts,
     get_production_metrics,
     get_runtime_events,
@@ -248,6 +249,102 @@ class ProductionMetricsQueryTests(TestCase):
             ),
             24 * 60 * 60,
         )
+
+
+class LiveCategoryMetricsTests(TestCase):
+    @patch("core.fanuc.repository._get_db")
+    def test_focas_counts_each_machine_data_cycle_and_sums_runtime(self, get_db):
+        start = datetime(2026, 10, 8, 15, 0, tzinfo=IST)
+        end = datetime(2026, 10, 8, 16, 0, tzinfo=IST)
+        cycle = {
+            "machine_name": "KM-TMC-38",
+            "cycle_start": "2026-10-08 15:05:09",
+            "cycle_stop": "2026-10-08 15:07:51",
+            "machine_cycle_time": 161.97,
+            "overall_run_time": 161.97,
+            "machine_down_time": 0,
+            "total_part_count": 84,
+            "timestamp": "2026-10-08 15:07:51",
+        }
+        machine_data = MagicMock()
+        machine_data.find.return_value = [cycle]
+        db = MagicMock()
+        db.__getitem__.return_value = machine_data
+        get_db.return_value = db
+
+        metrics = get_live_machine_metrics(
+            "041",
+            [{"machine_name": "KM-TMC-38", "category": "fanuc_focas"}],
+            start,
+            end,
+            [("Shift 1", start, end)],
+        )
+
+        self.assertEqual(metrics["KM-TMC-38"]["parts"], 1)
+        self.assertEqual(metrics["KM-TMC-38"]["runtime_seconds"], 162)
+        self.assertEqual(metrics["KM-TMC-38"]["downtime_seconds"], 0)
+        self.assertEqual(metrics["KM-TMC-38"]["runtime_by_shift"]["Shift 1"], 162)
+
+    @patch("core.fanuc.repository._get_db")
+    def test_mbd_uses_cycle_stop_and_tag_counter_deltas(self, get_db):
+        start = datetime(2026, 10, 8, 8, 0, tzinfo=IST)
+        end = datetime(2026, 10, 8, 16, 0, tzinfo=IST)
+        docs = [
+            {
+                "source": "KM-BN-01",
+                "tag": "OVER ALL RUN TIME",
+                "timestamp": "2026-10-08 07:30:00",
+                "value": 1_000_000,
+            },
+            {
+                "source": "KM-BN-01",
+                "tag": "OVER ALL RUN TIME",
+                "timestamp": "2026-10-08 10:00:00",
+                "value": 1_600_000,
+            },
+            {
+                "source": "KM-BN-01",
+                "tag": "MACHINE DOWN TIME STATION 1",
+                "timestamp": "2026-10-08 07:30:00",
+                "value": 0,
+            },
+            {
+                "source": "KM-BN-01",
+                "tag": "MACHINE DOWN TIME STATION 1",
+                "timestamp": "2026-10-08 10:00:00",
+                "value": 120_000,
+            },
+            {
+                "source": "KM-BN-01",
+                "tag": "CYCLE STOP STATION 3",
+                "timestamp": "2026-10-08 09:59:00",
+                "value": False,
+            },
+            {
+                "source": "KM-BN-01",
+                "tag": "CYCLE STOP STATION 3",
+                "timestamp": "2026-10-08 10:00:00",
+                "value": True,
+            },
+        ]
+        mbd = MagicMock()
+        mbd.find.return_value.sort.return_value = docs
+        db = MagicMock()
+        db.__getitem__.return_value = mbd
+        get_db.return_value = db
+
+        metrics = get_live_machine_metrics(
+            "041",
+            [{"machine_name": "KM-BN-01", "category": "mbd"}],
+            start,
+            end,
+            [("Shift 1", start, end)],
+        )
+
+        self.assertEqual(metrics["KM-BN-01"]["parts"], 1)
+        self.assertEqual(metrics["KM-BN-01"]["runtime_seconds"], 600)
+        self.assertEqual(metrics["KM-BN-01"]["downtime_seconds"], 120)
+        self.assertEqual(metrics["KM-BN-01"]["runtime_by_shift"]["Shift 1"], 600)
 
 
 class ProductionDayClipTests(TestCase):

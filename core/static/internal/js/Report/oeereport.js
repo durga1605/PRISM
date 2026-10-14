@@ -272,6 +272,18 @@ const REPORT_COLUMNS = {
       minWidth: 100,
     },
     { title: "Downtime Reason", field: "remarks", minWidth: 100 },
+    {
+      title: "Run Time (min)",
+      field: "run_time",
+      hozAlign: "center",
+      minWidth: 100,
+    },
+    {
+      title: "Idle Time (min)",
+      field: "idle_time",
+      hozAlign: "center",
+      minWidth: 100,
+    },
   ],
   machine: [
     { title: "Line", field: "line", minWidth: 80 },
@@ -313,6 +325,18 @@ const REPORT_COLUMNS = {
       minWidth: 100,
     },
     { title: "Downtime Reason", field: "remarks", minWidth: 100 },
+    {
+      title: "Run Time (min)",
+      field: "run_time",
+      hozAlign: "center",
+      minWidth: 100,
+    },
+    {
+      title: "Idle Time (min)",
+      field: "idle_time",
+      hozAlign: "center",
+      minWidth: 100,
+    },
   ],
   partcount: [
     {
@@ -1084,6 +1108,8 @@ function exportExcel(rows, reportType) {
       "Variance",
       "Downtime (min)",
       "Remarks",
+      "Run Time (min)",
+      "Idle Time (min)",
     ];
     wsData.push(headers);
     buildShiftWiseGroups(rows).forEach(function (g) {
@@ -1113,6 +1139,8 @@ function exportExcel(rows, reportType) {
           g.variance,
           "",
           "",
+          "",
+          "",
         ]);
       } else if (g.type === "daily_total") {
         wsData.push([
@@ -1128,6 +1156,8 @@ function exportExcel(rows, reportType) {
           g.target,
           g.actual,
           g.variance,
+          "",
+          "",
           "",
           "",
         ]);
@@ -1148,6 +1178,8 @@ function exportExcel(rows, reportType) {
           r.variance,
           r.downtime,
           r.remarks,
+          r.run_time,
+          r.idle_time,
         ]);
       }
     });
@@ -1176,6 +1208,8 @@ function exportExcel(rows, reportType) {
       "Quality (%)",
       "Downtime (min)",
       "Remarks",
+      "Run Time (min)",
+      "Idle Time (min)",
     ];
     wsData.push(headers);
     buildMachineWiseGroups(rows).forEach(function (g) {
@@ -1202,6 +1236,8 @@ function exportExcel(rows, reportType) {
           g.quality,
           "",
           "",
+          "",
+          "",
         ]);
       } else if (g.type === "row") {
         const r = g.data;
@@ -1220,6 +1256,8 @@ function exportExcel(rows, reportType) {
           r.quality,
           r.downtime,
           r.remarks,
+          r.run_time,
+          r.idle_time,
         ]);
       }
     });

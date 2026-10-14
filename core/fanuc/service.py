@@ -8,6 +8,7 @@ from django.conf import settings
 from core.fanuc.repository import (
     get_downtime_events,
     get_fanuc_machines,
+    get_live_machine_metrics,
     get_production_metrics,
 )
 from core.fanuc.utils.format import format_duration
@@ -94,7 +95,14 @@ def build_dashboard_payload(
     if machine_filter:
         machines = [m for m in machines if m["machine_name"] == machine_filter]
     print("FANUC service build_dashboard_payload machines=%d", len(machines))
-    machine_names = [m["machine_name"] for m in machines]
+    fanuc_machines = [
+        machine
+        for machine in machines
+        if str(machine.get("category") or "fanuc").strip().lower() == "fanuc"
+    ]
+    live_machines = [machine for machine in machines if machine not in fanuc_machines]
+    machine_names = [m["machine_name"] for m in fanuc_machines]
+    live_machine_names = [m["machine_name"] for m in live_machines]
 
     start_ist, end_ist = get_production_day_window(reference_dt, plant_code)
     daily_window_start, daily_window_end = start_ist, end_ist
@@ -175,6 +183,27 @@ def build_dashboard_payload(
             runtime_end_ist=end_ist,
         )
     )
+    live_metrics = get_live_machine_metrics(
+        plant_code,
+        live_machines,
+        production_start_ist,
+        production_end_ist,
+        production_shift_windows,
+    )
+    for name in live_machine_names:
+        metric = live_metrics.get(name, {})
+        counts[name] = int(metric.get("parts") or 0)
+        for event_time in metric.get("production_events", []):
+            for index, (hour_start, hour_end) in enumerate(hourly_buckets):
+                if hour_start <= event_time < hour_end:
+                    hourly_counts[index] += 1
+                    break
+            for shift_name, shift_start, shift_end in production_shift_windows:
+                if shift_start <= event_time < shift_end:
+                    shift_production_counts[shift_name] = (
+                        shift_production_counts.get(shift_name, 0) + 1
+                    )
+                    break
     print(
         "FANUC service build_dashboard_payload runtime_events=%d", len(runtime_events)
     )
@@ -194,11 +223,19 @@ def build_dashboard_payload(
         if event["machine"] not in machine_status_map:
             machine_status_map[event["machine"]] = event.get("value", "NO DATA")
 
+    for name, metric in live_metrics.items():
+        if metric.get("runtime_seconds") or metric.get("parts"):
+            machine_status_map[name] = "OPERATE"
+
     machine_statuses = []
     for m in machines:
         name = m["machine_name"]
         runtime_secs = machine_runtime_map.get(name, 0.0)
         downtime_secs = machine_downtime_map.get(name, 0.0)
+        live_metric = live_metrics.get(name)
+        if live_metric is not None:
+            runtime_secs = live_metric.get("runtime_seconds", runtime_secs)
+            downtime_secs = live_metric.get("downtime_seconds", downtime_secs)
         current_status = machine_status_map.get(name, "NO DATA")
 
         machine_statuses.append(
@@ -231,6 +268,13 @@ def build_dashboard_payload(
             machine_downtime[event["machine"]] += overlap_secs
             reason_downtime[reason] += overlap_secs
 
+    for name, metric in live_metrics.items():
+        machine_downtime[name] += metric.get("downtime_seconds", 0)
+        for reason, seconds in metric.get("downtime_by_reason", {}).items():
+            reason_downtime[reason] += seconds
+        for shift_name, seconds in metric.get("downtime_by_shift", {}).items():
+            shift_downtime[name][shift_name] += seconds
+
     # Runtime aggregation
     shift_runtime = defaultdict(lambda: defaultdict(float))
     machine_runtime = defaultdict(float)
@@ -244,6 +288,11 @@ def build_dashboard_payload(
         ):
             shift_runtime[event["machine"]][shift_name] += overlap_secs
             machine_runtime[event["machine"]] += overlap_secs
+
+    for name, metric in live_metrics.items():
+        machine_runtime[name] += metric.get("runtime_seconds", 0)
+        for shift_name, seconds in metric.get("runtime_by_shift", {}).items():
+            shift_runtime[name][shift_name] += seconds
 
     # Apply calculated runtime/downtime to machines
     for item in machine_statuses:

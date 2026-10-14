@@ -419,6 +419,9 @@
           backgroundColor: "transparent",
           height: chartH,
           spacing: [12, 16, 8, 8],
+          events: {
+            mouseOut: resetLegendValues,
+          },
         },
         title: { text: null },
         credits: { enabled: false },
@@ -426,15 +429,7 @@
         accessibility: { enabled: false },
         time: { timezoneOffset: IST_OFFSET_MIN },
         legend: {
-          enabled: true,
-          itemStyle: {
-            color: textColor,
-            fontSize: "10px",
-            fontWeight: "normal",
-          },
-          layout: "horizontal",
-          align: "center",
-          verticalAlign: "bottom",
+          enabled: false,
         },
         xAxis: xAxis,
         yAxis: yAxes,
@@ -442,9 +437,49 @@
           shared: true,
           backgroundColor: theme.tooltipBg,
           style: { color: theme.tooltipText, fontSize: "11px" },
+          formatter: function () {
+            var points = this.points || [this];
+            updateLegendValues(points);
+            var chart = points[0].series.chart;
+            return chart.tooltip.defaultFormatter.call(this, chart.tooltip);
+          },
         },
         series: seriesData,
-        plotOptions: { series: { states: { hover: { lineWidthPlus: 0 } } } },
+        plotOptions: {
+          series: {
+            states: { hover: { lineWidthPlus: 0 } },
+          },
+        },
+      });
+    }
+
+    function updateLegendValues(points) {
+      var el = $id(config.legendId);
+      if (!el) return;
+      el.querySelectorAll("[data-series-index]").forEach(function (label) {
+        label.textContent = label.dataset.seriesName + " —";
+      });
+      points.forEach(function (point) {
+        var label = el.querySelector(
+          '[data-series-index="' + point.series.index + '"]',
+        );
+        if (!label) return;
+        var numericValue = Number(point.y);
+        label.textContent =
+          label.dataset.seriesName +
+          " " +
+          (point.y != null && isFinite(numericValue)
+            ? numericValue.toFixed(2)
+            : "—");
+      });
+    }
+
+    function resetLegendValues() {
+      var el = $id(config.legendId);
+      if (!el) return;
+      el.querySelectorAll("[data-series-index]").forEach(function (label) {
+        label.textContent =
+          label.dataset.seriesName + " " + label.dataset.lastValue;
       });
     }
 
@@ -468,10 +503,39 @@
       });
 
       var seriesRow = table.insertRow();
-      seriesData.forEach(function (s) {
-        var td = seriesRow.insertCell();
+      var seriesCell = seriesRow.insertCell();
+      seriesCell.colSpan = infoRow.cells.length;
+      seriesCell.className = "srlt-series-wrap";
+      var seriesGrid = document.createElement("div");
+      seriesGrid.className = "srlt-series-grid";
+      var columns = [];
+      var columnByName = Object.create(null);
+
+      seriesData.forEach(function (s, index) {
+        var isSetpoint = /\sSP$/i.test(s.name);
+        var groupName = s.name.replace(/\s+(?:PV|SP)$/i, "");
+        if (columnByName[groupName] == null) {
+          columnByName[groupName] = columns.length;
+          columns.push(groupName);
+        }
+
+        var td = document.createElement("div");
         td.className = "srlt-series-cell";
+        td.style.gridColumn = String(columnByName[groupName] + 1);
+        td.style.gridRow = isSetpoint ? "1" : "2";
         td.style.setProperty("--series-color", s.color);
+
+        var toggle = document.createElement("label");
+        toggle.className = "srlt-toggle";
+        var checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.className = "srlt-checkbox";
+        checkbox.checked = true;
+        checkbox.setAttribute("aria-label", "Show " + s.name);
+        checkbox.addEventListener("change", function () {
+          var chartSeries = state.chart && state.chart.series[index];
+          if (chartSeries) chartSeries.setVisible(checkbox.checked);
+        });
 
         var swatch = document.createElement("span");
         swatch.className =
@@ -480,15 +544,26 @@
 
         var label = document.createElement("span");
         label.className = "srlt-label";
+        label.dataset.seriesIndex = String(index);
+        label.dataset.seriesName = s.name;
         var last =
           s.data && s.data.length ? s.data[s.data.length - 1][1] : null;
-        label.textContent =
-          s.name + (last != null ? " " + last.toFixed(2) : "");
+        label.dataset.lastValue = last != null ? last.toFixed(2) : "—";
+        label.textContent = s.name + " " + label.dataset.lastValue;
 
-        td.appendChild(swatch);
-        td.appendChild(label);
+        toggle.appendChild(checkbox);
+        toggle.appendChild(swatch);
+        toggle.appendChild(label);
+        td.appendChild(toggle);
         td.style.color = s.color;
+        seriesGrid.appendChild(td);
       });
+
+      seriesGrid.style.setProperty(
+        "--srlt-column-count",
+        String(columns.length),
+      );
+      seriesCell.appendChild(seriesGrid);
 
       el.innerHTML = "";
       el.appendChild(table);

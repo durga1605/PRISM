@@ -15,3 +15,4 @@ PRODUCTION_COLLECTION = "mtlink_data"
 SHIFT_COLLECTION = "PMS_shift_config"
 
 DEFAULT_FANUC_CATEGORY = "fanuc"
+SUPPORTED_DASHBOARD_CATEGORIES = ("fanuc", "fanuc_focas", "mbd")

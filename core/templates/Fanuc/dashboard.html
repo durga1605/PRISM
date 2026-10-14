@@ -13,7 +13,7 @@
         <input type="hidden" id="fanuc-initial-cell" value="{{ selected_cell|default:'' }}">
     </form>
     <div class="fanuc-filter-bar">
-        <div class="fanuc-page-title">FANUC Machine Monitoring</div>
+        <div class="fanuc-page-title">Machine Monitoring</div>
         <label>
             <span>Production Date</span>
             <input type="date" id="fanuc-date" value="{{ production_date|default:'' }}">
@@ -27,7 +27,7 @@
         <label>
             <span>Machine</span>
             <select id="fanuc-machine-select">
-                <option value="">All FANUC Machines</option>
+                <option value="">All Machines</option>
             </select>
         </label>
         <label>
@@ -43,7 +43,7 @@
     </div>
     {% if selected_customer %}
     <div class="fanuc-scope-note">
-        Showing FANUC machines for selected cell group: <strong>{{ selected_customer }}</strong>
+        Showing machines for selected cell group: <strong>{{ selected_customer }}</strong>
     </div>
     {% endif %}
 

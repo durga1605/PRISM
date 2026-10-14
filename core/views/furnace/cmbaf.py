@@ -97,46 +97,93 @@ def _stamp_datetime(value):
 
 @require_GET
 def cmbaf_data(request):
-    """Return CMBAF latest values and paired time series."""
+
     start = _parse_date(request.GET.get("from"))
     end = _parse_date(request.GET.get("to"))
+
     db = get_db_connection_machine("003")
+
     collection = _collection(db)
-    query = {"topic": {"$regex": r"^annur/furnace/cmbaf", "$options": "i"}}
+
+    query = {
+        "topic": {
+            "$regex": r"^annur/furnace/cmbaf",
+            "$options": "i",
+        }
+    }
+
+    if start and end:
+
+        start_timestamp = start.timestamp()
+        end_timestamp = end.timestamp()
+
+        query["message.timestamp"] = {
+            "$gte": start_timestamp,
+            "$lte": end_timestamp,
+        }
+
     projection = {
         "_id": 1,
         "message": 1,
-        "name": 1,
-        "value": 1,
-        "timestamp": 1,
-        "timestamp_ist": 1,
     }
-    docs = list(collection.find(query, projection).sort("_id", -1).limit(100000))
-    docs.reverse()
+
+    docs = list(
+        collection.find(query, projection).sort("message.timestamp", 1).limit(10000)
+    )
+
     latest = {}
+
     trends = {name: [] for name in PARAMETERS}
+
     for doc in docs:
-        value, name, stamp = _value(doc)
-        if name not in PARAMETERS or value is None or stamp is None:
+
+        try:
+            value, name, stamp = _value(doc)
+
+        except Exception as exc:
+            print("Error reading document:", exc)
             continue
-        stamp_dt = _stamp_datetime(stamp)
-        if start and end and (not stamp_dt or not start <= stamp_dt <= end):
+
+        if name not in PARAMETERS:
             continue
+
+        if value is None:
+            continue
+
+        if stamp is None:
+            continue
+
         try:
             numeric = float(value)
+
         except (TypeError, ValueError):
             continue
+
+        try:
+
+            stamp_dt = _stamp_datetime(stamp)
+
+            if stamp_dt is None:
+                continue
+
+        except Exception as exc:
+            print("Timestamp conversion error:", exc)
+            continue
+
         point = {
-            "x": stamp.isoformat() if hasattr(stamp, "isoformat") else stamp,
+            "x": (stamp_dt.isoformat() if hasattr(stamp_dt, "isoformat") else stamp_dt),
             "y": numeric,
         }
+
         latest[name] = numeric
+
         trends[name].append(point)
-    return JsonResponse(
-        {
-            "parameters": latest,
-            "trends": trends,
-            "from": request.GET.get("from", ""),
-            "to": request.GET.get("to", ""),
-        }
-    )
+
+    response = {
+        "parameters": latest,
+        "trends": trends,
+        "from": request.GET.get("from", ""),
+        "to": request.GET.get("to", ""),
+    }
+
+    return JsonResponse(response)

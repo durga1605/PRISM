@@ -359,6 +359,62 @@ MBD_CYCLE_TAGS = (
     "MACHINE CYCLE TIME STATION 2",
     "MACHINE CYCLE TIME STATION 3",
 )
+MBD_DURATION_TAGS = (
+    "OVER ALL RUN TIME",
+    "MACHINE DOWN TIME",
+    "MACHINE DOWN TIME STATION 1",
+    "MACHINE DOWN TIME STATION 2",
+    "MACHINE DOWN TIME STATION 3",
+)
+
+
+def _machine_data_cycle_seconds(doc):
+    """Elapsed seconds for one valid cycle_start → cycle_stop window."""
+    start = _parse_window_timestamp(doc.get("cycle_start_utc"))
+    stop = _parse_window_timestamp(doc.get("cycle_stop_utc"))
+    if start is None:
+        start = _as_ist_wall(doc.get("cycle_start"))
+    if stop is None:
+        stop = _as_ist_wall(doc.get("cycle_stop"))
+    if start is None or stop is None or stop <= start:
+        return 0
+    duration = int((stop - start).total_seconds())
+    return duration if 1 <= duration <= 3600 else 0
+
+
+def _machine_data_duration_seconds(value):
+    """Parse machine_data runtime/downtime values, stored in seconds."""
+    if isinstance(value, str) and ":" in value:
+        return parse_hhmmss_to_seconds(value)
+    try:
+        return max(0, int(round(float(value or 0))))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _mbd_duration_stats(tag_values, machine):
+    """Convert MBD run/downtime tags (stored in milliseconds) to seconds."""
+    from core.mbd_cycle_utils import mbd_value_to_seconds
+
+    values = tag_values.get(machine, {})
+    run_raw = values.get("OVER ALL RUN TIME")
+    runtime = mbd_value_to_seconds(run_raw) if run_raw not in (None, "") else None
+
+    station_down = [
+        mbd_value_to_seconds(values[tag])
+        for tag in MBD_DURATION_TAGS[2:]
+        if values.get(tag) not in (None, "")
+    ]
+    down_raw = values.get("MACHINE DOWN TIME")
+    downtime = (
+        sum(station_down)
+        if station_down
+        else mbd_value_to_seconds(down_raw) if down_raw not in (None, "") else None
+    )
+    return (
+        max(0, int(round(runtime))) if runtime is not None else None,
+        max(0, int(round(downtime))) if downtime is not None else None,
+    )
 
 
 def _iter_report_shift_windows(start_date, end_date, plant_code, selected_shift=None):
@@ -1068,7 +1124,12 @@ def _latest_mbd_tag_values(db, machines, start_ist, end_ist, tags, plant_code=No
     if coll is None:
         return {}
 
-    CUMULATIVE_TAGS = {"TOTAL PART COUNT", "OK PART COUNT", "NOT OK PART COUNT"}
+    CUMULATIVE_TAGS = {
+        "TOTAL PART COUNT",
+        "OK PART COUNT",
+        "NOT OK PART COUNT",
+        *MBD_DURATION_TAGS,
+    }
 
     # --- Pre-window baseline (last doc per machine+tag strictly before window start) ---
     pre_ts_match = _timestamp_match(
@@ -1268,6 +1329,7 @@ def _mbd_cycle_doc_counts(
     counts = {m: 0 for m in machines}
     cycle_secs_sum = {m: 0.0 for m in machines}
     cycle_secs_cnt = {m: 0 for m in machines}
+    runtime_secs_sum = {m: 0 for m in machines}
 
     try:
         docs = cycle_docs
@@ -1307,8 +1369,7 @@ def _mbd_cycle_doc_counts(
                 delta = (ce - cs).total_seconds()
                 # Sanity: reject sub-1s and >1h cycles
                 if 1 <= delta <= 3600:
-                    # If delta looks like minutes (very small, e.g. 0.5–5.0),
-                    # the normalize helper converts it
+                    runtime_secs_sum[m] += int(round(delta))
                     cycle_secs_sum[m] += delta
                     cycle_secs_cnt[m] += 1
     except Exception as exc:
@@ -1334,6 +1395,8 @@ def _mbd_cycle_doc_counts(
             "good_count": total,
             "reject_count": 0,
             "cycle_time": avg_ct,
+            "run_time_seconds": runtime_secs_sum[m],
+            "runtime_from_cycles": True,
         }
     return out
 
@@ -1366,6 +1429,7 @@ def _fetch_focas_cycle_docs_for_range(db, machines, start_ist, end_ist):
                 "cycle_start_utc": 1,
                 "cycle_stop_utc": 1,
                 "machine_cycle_time": 1,
+                "machine_down_time": 1,
             },
         )
         .limit(500000)
@@ -1404,6 +1468,8 @@ def _focas_cycle_doc_counts(
     counts = {m: 0 for m in machines}
     cycle_secs_sum = {m: 0.0 for m in machines}
     cycle_secs_cnt = {m: 0 for m in machines}
+    runtime_secs_sum = {m: 0 for m in machines}
+    downtime_secs_sum = {m: 0 for m in machines}
 
     try:
         docs = cycle_docs
@@ -1418,6 +1484,7 @@ def _focas_cycle_doc_counts(
                         "cycle_start_utc": 1,
                         "cycle_stop_utc": 1,
                         "machine_cycle_time": 1,
+                        "machine_down_time": 1,
                     },
                 )
                 .limit(500000)
@@ -1434,11 +1501,17 @@ def _focas_cycle_doc_counts(
 
             counts[m] += 1
 
-            # Prefer machine_cycle_time field; fall back to timestamp delta
+            duration = _machine_data_cycle_seconds(doc)
+            runtime_secs_sum[m] += duration
+            downtime_secs_sum[m] += _machine_data_duration_seconds(
+                doc.get("machine_down_time")
+            )
+
+            # Prefer machine_cycle_time field for per-part performance.
             ct_raw = doc.get("machine_cycle_time")
             if ct_raw not in (None, ""):
                 ct = structured_doc_cycle_seconds(
-                    {"machine_cycle_time": ct_raw}, plant_code=plant_code
+                    {"machine_cycle_time": ct_raw}, plant_code=None
                 )
                 if ct > 0:
                     cycle_secs_sum[m] += ct
@@ -1478,6 +1551,9 @@ def _focas_cycle_doc_counts(
             "good_count": total,
             "reject_count": 0,
             "cycle_time": avg_ct,
+            "run_time_seconds": runtime_secs_sum[m],
+            "downtime_seconds": downtime_secs_sum[m],
+            "runtime_from_cycles": True,
         }
     return out
 
@@ -1703,7 +1779,7 @@ def _focas_cycle_time_for_window(db, machines, start_ist, end_ist, plant_code=No
                 continue
             ct = structured_doc_cycle_seconds(
                 {"machine_cycle_time": d["machine_cycle_time"]},
-                plant_code=plant_code,
+                plant_code=None,
             )
             if ct > 0:
                 result[name] = ct
@@ -1796,6 +1872,14 @@ def count_each_cycle_map(
             plant_code=plant_code,
             cycle_docs=mbd_docs,
         )
+        mbd_duration_tags = _latest_mbd_tag_values(
+            db,
+            mbd_machines,
+            start_ist,
+            end_ist,
+            MBD_DURATION_TAGS,
+            plant_code=plant_code,
+        )
         # cycle_time already embedded by _mbd_cycle_doc_counts; get tag-based ct
         # only when fallback path was used (no cycle_time key in count_info)
         mbd_ct_tag = {}
@@ -1815,12 +1899,24 @@ def count_each_cycle_map(
             ct = int(count_info.get("cycle_time") or 0)
             if ct == 0:
                 ct = mbd_ct_tag.get(machine, 0)
+            runtime = int(count_info.get("run_time_seconds") or 0)
+            downtime = count_info.get("downtime_seconds")
+            tag_runtime, tag_downtime = _mbd_duration_stats(mbd_duration_tags, machine)
+            if runtime <= 0 and tag_runtime is not None:
+                runtime = tag_runtime
+            if downtime is None:
+                downtime = tag_downtime
             if total > 0 or ct > 0:
                 result[machine] = {
                     "part_count": total,
                     "good_count": good,
                     "reject_count": reject,
                     "cycle_time": ct,
+                    "run_time_seconds": runtime,
+                    "downtime_seconds": downtime,
+                    "runtime_from_cycles": bool(
+                        count_info.get("runtime_from_cycles") and runtime > 0
+                    ),
                     "source": "Mbd",
                 }
 
@@ -1871,6 +1967,15 @@ def count_each_cycle_map(
                         "good_count": good,
                         "reject_count": reject,
                         "cycle_time": ct,
+                        "run_time_seconds": int(
+                            count_info.get("run_time_seconds") or 0
+                        ),
+                        "downtime_seconds": int(
+                            count_info.get("downtime_seconds") or 0
+                        ),
+                        "runtime_from_cycles": bool(
+                            count_info.get("runtime_from_cycles")
+                        ),
                         "source": "machine_data",
                     }
             else:
@@ -1887,9 +1992,9 @@ def count_each_cycle_map(
                 total = max(0, int(total or 0))
                 good = max(0, int(good or 0))
                 reject = max(0, int(reject or 0))
-                ct = structured_doc_cycle_seconds(doc, plant_code=plant_code)
-                run_time = parse_hhmmss_to_seconds(doc.get("overall_run_time"))
-                down_time = parse_hhmmss_to_seconds(doc.get("machine_down_time"))
+                ct = structured_doc_cycle_seconds(doc, plant_code=None)
+                run_time = _machine_data_duration_seconds(doc.get("overall_run_time"))
+                down_time = _machine_data_duration_seconds(doc.get("machine_down_time"))
                 if total > 0 or ct > 0:
                     result[machine] = {
                         "part_count": total,
@@ -1898,6 +2003,7 @@ def count_each_cycle_map(
                         "cycle_time": ct,
                         "run_time_seconds": run_time,
                         "downtime_seconds": down_time,
+                        "runtime_from_cycles": False,
                         "source": "machine_data",
                     }
 
@@ -1959,24 +2065,58 @@ def _oee_rows_from_counts(
 
         ct_seconds = int(data.get("cycle_time") or 0)
 
-        unplanned_minutes = float(unplanned.get(machine) or 0)
+        source_runtime = max(0, int(data.get("run_time_seconds") or 0))
+        runtime_is_cycle_sum = bool(data.get("runtime_from_cycles"))
         machine_runtime_seconds = actual_runtime_seconds
-        scoped_runtime = shift_scoped_machine_runtime_seconds(
-            int(data.get("run_time_seconds") or 0),
-            machine_runtime_seconds,
-        )
-        if scoped_runtime > 0:
-            machine_runtime_seconds = scoped_runtime
+        has_source_runtime = False
+        if source_runtime > 0:
+            if runtime_is_cycle_sum:
+                if source_runtime <= actual_runtime_seconds * 1.1:
+                    machine_runtime_seconds = min(
+                        float(source_runtime), actual_runtime_seconds
+                    )
+                    has_source_runtime = True
+            else:
+                scoped_runtime = shift_scoped_machine_runtime_seconds(
+                    source_runtime, actual_runtime_seconds
+                )
+                if scoped_runtime > 0:
+                    machine_runtime_seconds = scoped_runtime
+                    has_source_runtime = True
 
         machine_runtime_seconds = max(0.0, machine_runtime_seconds)
-        actual_runtime_minutes = machine_runtime_seconds / 60.0
-        total_runtime = max(0.0, actual_runtime_minutes - unplanned_minutes)
-
-        availability = (
-            round((total_runtime / actual_runtime_minutes) * 100, 2)
-            if actual_runtime_minutes > 0
-            else 0
+        has_source_downtime = data.get("downtime_seconds") is not None
+        source_downtime_seconds = max(0, int(data.get("downtime_seconds") or 0))
+        if (
+            has_source_downtime
+            and source_downtime_seconds <= actual_runtime_seconds * 1.1
+        ):
+            downtime_seconds = min(
+                float(source_downtime_seconds), actual_runtime_seconds
+            )
+        else:
+            downtime_seconds = max(0.0, float(unplanned.get(machine) or 0) * 60)
+        unplanned_minutes = downtime_seconds / 60.0
+        idle_seconds = max(
+            0.0,
+            actual_runtime_seconds - machine_runtime_seconds - downtime_seconds,
         )
+
+        if has_source_runtime:
+            availability = (
+                round((machine_runtime_seconds / actual_runtime_seconds) * 100, 2)
+                if actual_runtime_seconds > 0
+                else 0
+            )
+        else:
+            total_runtime = max(
+                0.0, (actual_runtime_seconds / 60.0) - unplanned_minutes
+            )
+            availability = (
+                round((total_runtime / (actual_runtime_seconds / 60.0)) * 100, 2)
+                if actual_runtime_seconds > 0
+                else 0
+            )
         performance = (
             round(((ct_seconds * part_count) / machine_runtime_seconds) * 100, 2)
             if machine_runtime_seconds > 0
@@ -2002,10 +2142,11 @@ def _oee_rows_from_counts(
             "good_count": good_count,
             "reject_count": reject_count,
             "cycle_time_seconds": ct_seconds,
-            "run_time_seconds": int(machine_runtime_seconds),
-            "downtime_seconds": int(
-                data.get("downtime_seconds") or (unplanned_minutes * 60)
+            "run_time_seconds": (
+                int(machine_runtime_seconds) if has_source_runtime else None
             ),
+            "downtime_seconds": int(downtime_seconds),
+            "idle_time_seconds": int(idle_seconds) if has_source_runtime else None,
             "source_collection": data.get("source") or "unknown",
             "shift": shift,
             "created_at": date_value,

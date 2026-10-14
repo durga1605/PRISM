@@ -1,5 +1,6 @@
 """Module for adding, listing machines and fetching SAP Workcenters."""
 
+import logging
 from datetime import datetime
 
 from bson import ObjectId
@@ -12,6 +13,8 @@ from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
 
 from ..Callbapi import call_bapi
+
+logger = logging.getLogger(__name__)
 
 
 @mongo_login_required
@@ -355,21 +358,27 @@ def get_sap_workcenters(request):
         print("SAP plant code:", sap_plant_code)
         current_date = datetime.now().strftime("%Y%m%d")
         bapi_response = call_bapi("ZBAPI_WORKCTR_DISP", {"LV_DATE": current_date})
-        print("BAPI RESPONSE:")
-        print(bapi_response)
-        process_data = []
-        print("PROCESS DATA:")
-        for item in process_data:
-            print(
-                "WERKS =",
-                item.get("WERKS"),
-                "| ARBPL =",
-                item.get("ARBPL"),
-                "| KTEXT =",
-                item.get("KTEXT"),
-                "| KTSCH =",
-                item.get("KTSCH"),
+        if not isinstance(bapi_response, dict) or not bapi_response.get("status"):
+            detail = (
+                bapi_response.get("data")
+                if isinstance(bapi_response, dict)
+                else bapi_response
             )
+            logger.error(
+                "SAP workcenter BAPI failed for plant %s: %s",
+                sap_plant_code,
+                detail,
+            )
+            return JsonResponse(
+                {
+                    "status": "error",
+                    "message": "SAP workcenters could not be fetched. "
+                    "Check the SAP function module and connection.",
+                },
+                status=502,
+            )
+
+        process_data = []
         if isinstance(bapi_response, dict):
             if "data" in bapi_response:
                 data_content = bapi_response["data"]

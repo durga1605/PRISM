@@ -443,10 +443,10 @@ class DuplicateEventKeyTests(TestCase):
         self.assertEqual(len(events), 1)
 
 
-class NonFanucMachineTests(TestCase):
+class SupportedDashboardMachineTests(TestCase):
     @patch("core.fanuc.repository._get_db")
-    def test_non_fanuc_machine_not_returned(self, mock_get_db):
-        """Only category=fanuc machines should be returned."""
+    def test_supported_categories_are_returned_only(self, mock_get_db):
+        """Return FANUC, FOCAS, and MBD machines; exclude unsupported categories."""
         mock_db = _FakeDb(
             "PMS_machine_info",
             [
@@ -468,6 +468,24 @@ class NonFanucMachineTests(TestCase):
                     "cell_id": "C1",
                     "enabled": True,
                 },
+                {
+                    "machine_name": "KM-FOCAS-01",
+                    "machine_id": "KM-FOCAS-01",
+                    "category": "fanuc_focas",
+                    "machine_type": "CNC",
+                    "status": "Active",
+                    "cell_id": "C1",
+                    "enabled": True,
+                },
+                {
+                    "machine_name": "KM-MBD-01",
+                    "machine_id": "KM-MBD-01",
+                    "category": "mbd",
+                    "machine_type": "Machining",
+                    "status": "Active",
+                    "cell_id": "C2",
+                    "enabled": True,
+                },
             ],
         )
         mock_get_db.return_value = mock_db
@@ -477,6 +495,8 @@ class NonFanucMachineTests(TestCase):
         machines = get_fanuc_machines("041")
         names = [m["machine_name"] for m in machines]
         self.assertIn("KM-CNC-01", names)
+        self.assertIn("KM-FOCAS-01", names)
+        self.assertIn("KM-MBD-01", names)
         self.assertNotIn("KM-Press-01", names)
 
 

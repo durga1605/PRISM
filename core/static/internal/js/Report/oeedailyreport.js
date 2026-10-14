@@ -91,13 +91,7 @@ $(document).ready(function () {
   if (typeof SlimSelect !== "undefined") {
     machineSlimSelect = new SlimSelect({
       select: "#machine-select",
-      settings: {
-        placeholderText: "All Machines",
-        searchPlaceholder: "Find machine...",
-        closeOnSelect: false,
-        maxValuesShown: 2,
-        contentPosition: "relative",
-      },
+      settings: { placeholderText: "All Machines" },
     });
   }
   setDefaultDates();

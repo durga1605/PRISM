@@ -368,40 +368,13 @@ def asspack(request):
     )
 
 
-def prepackingreport_filter(request):
+def _build_prepacking_date_filter(startdate, starttime, enddate, endtime):
     """
-    AJAX POST filter
+    Shared date-range parser for the prepacking filter / options views.
+
+    Returns a Mongo query fragment for ``submitted_at`` (empty dict when no
+    valid dates were supplied).
     """
-    if request.method != "POST":
-        return JsonResponse({"error": "Invalid request"}, status=400)
-
-    plant_code = request.session.get("plant_code")
-    if not plant_code:
-        return JsonResponse({"error": "Session expired"}, status=401)
-
-    db = get_db_connection_machine(plant_code)
-    collection = db["pre_packing"]
-
-    operator_id = request.POST.get("operator_id", "").strip()
-    machine_id = request.POST.get("machine_id", "").strip()
-    part_qr = request.POST.get("part_qr", "").strip()
-    process_name = request.POST.get("process_name", "").strip()
-    startdate = request.POST.get("startdate", "").strip()
-    starttime = request.POST.get("starttime", "").strip()
-    enddate = request.POST.get("enddate", "").strip()
-    endtime = request.POST.get("endtime", "").strip()
-
-    query = {}
-
-    if operator_id:
-        query["operator_id"] = operator_id
-    if machine_id:
-        query["machine_id"] = machine_id
-    if part_qr:
-        query["qr_code"] = part_qr
-    if process_name:
-        query["process_name"] = process_name
-
     date_filter = {}
     try:
         start_dt = None
@@ -438,6 +411,46 @@ def prepackingreport_filter(request):
             message="Invalid date/time format in filter",
         )
 
+    return date_filter
+
+
+def prepackingreport_filter(request):
+    """
+    AJAX POST filter
+    """
+    if request.method != "POST":
+        return JsonResponse({"error": "Invalid request"}, status=400)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"error": "Session expired"}, status=401)
+
+    db = get_db_connection_machine(plant_code)
+    collection = db["pre_packing"]
+    collection.create_index("submitted_at")
+
+    operator_id = request.POST.get("operator_id", "").strip()
+    machine_id = request.POST.get("machine_id", "").strip()
+    part_qr = request.POST.get("part_qr", "").strip()
+    process_name = request.POST.get("process_name", "").strip()
+    startdate = request.POST.get("startdate", "").strip()
+    starttime = request.POST.get("starttime", "").strip()
+    enddate = request.POST.get("enddate", "").strip()
+    endtime = request.POST.get("endtime", "").strip()
+
+    query = {}
+
+    if operator_id:
+        query["operator_id"] = operator_id
+    if machine_id:
+        query["machine_id"] = machine_id
+    if part_qr:
+        query["qr_code"] = part_qr
+    if process_name:
+        query["process_name"] = process_name
+
+    date_filter = _build_prepacking_date_filter(startdate, starttime, enddate, endtime)
+
     # ✅ Default → today
     if not date_filter and not any([operator_id, machine_id, part_qr, process_name]):
         today = datetime.now().date()
@@ -458,6 +471,62 @@ def prepackingreport_filter(request):
     documents = _dedupe_prepacking_documents(documents)
 
     return JsonResponse({"documents": documents})
+
+
+def prepackingreport_filter_options(request):
+    """
+    AJAX POST: distinct operator / machine / part-name values for the filter
+    dropdowns, scoped to the selected date range (all-time when no dates are
+    supplied). A single aggregation pass keeps it fast for month-wide ranges.
+    """
+    if request.method != "POST":
+        return JsonResponse({"error": "Invalid request"}, status=400)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"error": "Session expired"}, status=401)
+
+    db = get_db_connection_machine(plant_code)
+    collection = db["pre_packing"]
+    collection.create_index("submitted_at")
+
+    date_filter = _build_prepacking_date_filter(
+        request.POST.get("startdate", "").strip(),
+        request.POST.get("starttime", "").strip(),
+        request.POST.get("enddate", "").strip(),
+        request.POST.get("endtime", "").strip(),
+    )
+
+    pipeline = [
+        {"$match": {"submitted_at": date_filter}} if date_filter else {"$match": {}},
+        {
+            "$group": {
+                "_id": None,
+                "operators": {"$addToSet": "$operator_id"},
+                "machines": {"$addToSet": "$machine_id"},
+                "part_names": {"$addToSet": "$process_name"},
+            }
+        },
+    ]
+
+    result = next(iter(collection.aggregate(pipeline)), {})
+
+    def _clean(values):
+        return sorted(
+            {
+                str(v).strip()
+                for v in (values or [])
+                if v is not None and str(v).strip()
+            }
+        )
+
+    return JsonResponse(
+        {
+            "operators": _clean(result.get("operators")),
+            "machines": _clean(result.get("machines")),
+            "part_names": _clean(result.get("part_names")),
+        }
+    )
 
 
 def prepacking_report_pdf(request):
@@ -497,40 +566,7 @@ def prepacking_report_pdf(request):
     if process_name:
         query["process_name"] = process_name
 
-    date_filter = {}
-    start_dt = None
-    end_dt = None
-    try:
-        if startdate:
-            sd = datetime.strptime(startdate, "%Y-%m-%d").date()
-            st = (
-                datetime.strptime(starttime, "%H:%M").time()
-                if starttime
-                else time(0, 0, 0)
-            )
-            start_dt = datetime.combine(sd, st)
-        if enddate:
-            ed = datetime.strptime(enddate, "%Y-%m-%d").date()
-            et = (
-                datetime.strptime(endtime, "%H:%M").time()
-                if endtime
-                else time(23, 59, 59)
-            )
-            end_dt = datetime.combine(ed, et)
-    except ValueError:
-        log_traceability(
-            request=None,
-            level=2,
-            message="Invalid date/time format in PDF filter",
-        )
-
-    if start_dt and end_dt:
-        date_filter["$gte"] = start_dt
-        date_filter["$lte"] = end_dt
-    elif start_dt:
-        date_filter["$gte"] = start_dt
-    elif end_dt:
-        date_filter["$lte"] = end_dt
+    date_filter = _build_prepacking_date_filter(startdate, starttime, enddate, endtime)
 
     # Default -> today (matches the UI behaviour)
     if not date_filter and not any([operator_id, machine_id, part_qr, process_name]):

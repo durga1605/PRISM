@@ -1,7 +1,7 @@
 """MongoDB data access layer for the FANUC monitoring dashboard."""
 
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from django.conf import settings
 
@@ -11,8 +11,9 @@ from core.fanuc.constants import (
     EVENT_COLLECTION,
     MACHINE_COLLECTION,
     PRODUCTION_COLLECTION,
+    SUPPORTED_DASHBOARD_CATEGORIES,
 )
-from core.fanuc.utils.timezone import parse_iso
+from core.fanuc.utils.timezone import IST, parse_iso
 from core.mongo_connection import get_db_connection_machine
 
 
@@ -29,10 +30,10 @@ def _resolve_plant_code(plant_code=None):
 
 
 def get_fanuc_machines(plant_code, cell_filter=None, customer_filter=None):
-    """Return list of FANUC machines from PMS_machine_info."""
+    """Return supported machine categories from PMS_machine_info."""
     print("FANUC repo get_fanuc_machines start plant_code=%s", plant_code)
     db = _get_db(plant_code)
-    query = {"category": DEFAULT_FANUC_CATEGORY}
+    query = {"category": {"$in": list(SUPPORTED_DASHBOARD_CATEGORIES)}}
     if cell_filter:
         query["cell_id"] = cell_filter
     if customer_filter:
@@ -82,7 +83,13 @@ def get_fanuc_machines(plant_code, cell_filter=None, customer_filter=None):
                 "machine_type": str(doc.get("machine_type") or ""),
                 "status": str(doc.get("status") or ""),
                 "cell_id": str(doc.get("cell_id") or ""),
-                "category": str(doc.get("category") or DEFAULT_FANUC_CATEGORY),
+                "category": (
+                    str(doc.get("category") or DEFAULT_FANUC_CATEGORY)
+                    .strip()
+                    .lower()
+                    .replace("-", "_")
+                    .replace(" ", "_")
+                ),
                 "enabled": enabled,
             }
         )
@@ -90,11 +97,12 @@ def get_fanuc_machines(plant_code, cell_filter=None, customer_filter=None):
 
 
 def get_all_cells(plant_code, customer_filter=None):
-    """Return sorted list of distinct cell_ids for FANUC machines."""
+    """Return sorted cell IDs for supported dashboard machines."""
     db = _get_db(plant_code)
     try:
         cells = db[MACHINE_COLLECTION].distinct(
-            "cell_id", {"category": DEFAULT_FANUC_CATEGORY}
+            "cell_id",
+            {"category": {"$in": list(SUPPORTED_DASHBOARD_CATEGORIES)}},
         )
     except Exception:
         return []
@@ -106,14 +114,14 @@ def get_all_cells(plant_code, customer_filter=None):
 
 
 def get_fanuc_cells_for_customer(plant_code, customer_name):
-    """Resolve customer/project scope to FANUC cell IDs in machine metadata."""
+    """Resolve customer/project scope to dashboard machine cell IDs."""
     customer = str(customer_name or "").strip().upper()
     if not customer:
         return []
 
     db = _get_db(plant_code)
     documents = db[MACHINE_COLLECTION].find(
-        {"category": DEFAULT_FANUC_CATEGORY},
+        {"category": {"$in": list(SUPPORTED_DASHBOARD_CATEGORIES)}},
         {"cell_id": 1, "cell_name": 1, "_id": 0},
     )
     matching_cells = set()
@@ -573,4 +581,427 @@ def get_runtime_events(plant_code, machines, start_ist, end_ist):
                 }
             )
 
+    return result
+
+
+MBD_RUN_TAG = "OVER ALL RUN TIME"
+MBD_DOWN_TAGS = (
+    "MACHINE DOWN TIME",
+    "MACHINE DOWN TIME STATION 1",
+    "MACHINE DOWN TIME STATION 2",
+    "MACHINE DOWN TIME STATION 3",
+)
+
+
+def _parse_dashboard_time(value):
+    if isinstance(value, datetime):
+        parsed = value
+    elif value:
+        text = str(value).strip().replace("Z", "+00:00")
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=IST)
+    return parsed.astimezone(IST)
+
+
+def _time_query(fields, start_ist, end_ist):
+    """Mongo time bounds for BSON dates and common local/ISO strings."""
+    start_utc = start_ist.astimezone(timezone.utc)
+    end_utc = end_ist.astimezone(timezone.utc)
+    start_naive = start_ist.replace(tzinfo=None)
+    end_naive = end_ist.replace(tzinfo=None)
+    start_utc_naive = start_utc.replace(tzinfo=None)
+    end_utc_naive = end_utc.replace(tzinfo=None)
+    start_text = start_naive.strftime("%Y-%m-%d %H:%M:%S")
+    end_text = end_naive.strftime("%Y-%m-%d %H:%M:%S")
+    start_iso = start_naive.strftime("%Y-%m-%dT%H:%M:%S")
+    end_iso = end_naive.strftime("%Y-%m-%dT%H:%M:%S")
+    clauses = []
+    for field in fields:
+        clauses.extend(
+            [
+                {field: {"$gte": start_ist, "$lt": end_ist}},
+                {field: {"$gte": start_utc, "$lt": end_utc}},
+                {field: {"$gte": start_naive, "$lt": end_naive}},
+                {field: {"$gte": start_utc_naive, "$lt": end_utc_naive}},
+                {field: {"$gte": start_text, "$lt": end_text}},
+                {field: {"$gte": start_iso, "$lt": end_iso}},
+            ]
+        )
+    return {"$or": clauses}
+
+
+def _cycle_bounds(doc):
+    start = _parse_dashboard_time(doc.get("cycle_start_utc")) or _parse_dashboard_time(
+        doc.get("cycle_start")
+    )
+    stop = _parse_dashboard_time(doc.get("cycle_stop_utc")) or _parse_dashboard_time(
+        doc.get("cycle_stop")
+    )
+    if start is None or stop is None or stop <= start:
+        return None, None
+    return start, stop
+
+
+def _duration_seconds(value):
+    if isinstance(value, str) and ":" in value:
+        parts = value.strip().split(":")
+        try:
+            if len(parts) == 3:
+                seconds = (
+                    float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2])
+                )
+                return max(0, int(round(seconds)))
+        except ValueError:
+            return 0
+    try:
+        number = float(value or 0)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, int(round(number)))
+
+
+def _counter_delta(rows, start_ist, end_ist):
+    """Seconds from a cumulative MBD counter within one shift window."""
+    before = None
+    in_values = []
+    for timestamp, value in rows:
+        if timestamp < start_ist:
+            before = value
+        elif timestamp < end_ist:
+            in_values.append(value)
+    if not in_values:
+        return 0
+    if before is None:
+        return max(in_values)
+    delta = 0
+    previous = before
+    for current in in_values:
+        delta += current - previous if current >= previous else current
+        previous = current
+    return max(0, delta)
+
+
+def _mbd_cycle_stop_tag(tag):
+    tag = str(tag or "").strip().upper()
+    if tag == "CYCLE STOP":
+        return 0
+    prefix = "CYCLE STOP STATION "
+    if tag.startswith(prefix):
+        try:
+            return int(tag[len(prefix) :])
+        except ValueError:
+            return 0
+    return None
+
+
+def get_live_machine_metrics(plant_code, machines, start_ist, end_ist, shift_windows):
+    """Read MBD/FOCAS dashboard stats from their own collections."""
+    if not machines or start_ist is None or end_ist is None:
+        return {}
+
+    result = {
+        machine["machine_name"]: {
+            "runtime_seconds": 0,
+            "downtime_seconds": 0,
+            "parts": 0,
+            "runtime_by_shift": {},
+            "downtime_by_shift": {},
+            "production_events": [],
+            "downtime_by_reason": {},
+        }
+        for machine in machines
+    }
+    by_category = {}
+    for machine in machines:
+        name = machine["machine_name"]
+        category = str(machine.get("category") or "mbd").strip().lower()
+        by_category.setdefault(category, []).append(name)
+
+    db = _get_db(plant_code)
+    windows = shift_windows or [("", start_ist, end_ist)]
+
+    focas_names = by_category.get("fanuc_focas", [])
+    if focas_names:
+        try:
+            cycle_docs = db["machine_data"].find(
+                {
+                    "$and": [
+                        {"machine_name": {"$in": focas_names}},
+                        _time_query(
+                            ("cycle_start", "cycle_stop", "timestamp"),
+                            start_ist - timedelta(hours=1),
+                            end_ist,
+                        ),
+                    ]
+                },
+                {
+                    "machine_name": 1,
+                    "cycle_start": 1,
+                    "cycle_stop": 1,
+                    "cycle_start_utc": 1,
+                    "cycle_stop_utc": 1,
+                    "overall_run_time": 1,
+                    "machine_down_time": 1,
+                    "timestamp": 1,
+                    "_id": 0,
+                },
+            )
+            for doc in cycle_docs:
+                name = str(doc.get("machine_name") or "").strip()
+                if name not in result:
+                    continue
+                cycle_start, cycle_stop = _cycle_bounds(doc)
+                if cycle_start is None or cycle_stop is None:
+                    continue
+                cycle_end = min(cycle_stop, end_ist)
+                cycle_begin = max(cycle_start, start_ist)
+                if cycle_begin >= cycle_end:
+                    continue
+                item = result[name]
+                if start_ist <= cycle_stop < end_ist:
+                    item["parts"] += 1
+                    item["production_events"].append(cycle_stop)
+                runtime = int((cycle_end - cycle_begin).total_seconds())
+                item["runtime_seconds"] += runtime
+                for shift_name, shift_start, shift_end in windows:
+                    overlap_start = max(cycle_begin, shift_start)
+                    overlap_end = min(cycle_end, shift_end)
+                    if overlap_start < overlap_end:
+                        item["runtime_by_shift"][shift_name] = item[
+                            "runtime_by_shift"
+                        ].get(shift_name, 0) + int(
+                            (overlap_end - overlap_start).total_seconds()
+                        )
+                downtime = _duration_seconds(doc.get("machine_down_time"))
+                if downtime:
+                    item["downtime_seconds"] += downtime
+                    item["downtime_by_reason"]["MACHINE_DATA"] = (
+                        item["downtime_by_reason"].get("MACHINE_DATA", 0) + downtime
+                    )
+                    shift = next(
+                        (
+                            shift_name
+                            for shift_name, shift_start, shift_end in windows
+                            if shift_start <= cycle_stop < shift_end
+                        ),
+                        None,
+                    )
+                    if shift is not None:
+                        item["downtime_by_shift"][shift] = (
+                            item["downtime_by_shift"].get(shift, 0) + downtime
+                        )
+        except Exception as exc:
+            raise RuntimeError(f"machine_data dashboard query failed: {exc}") from exc
+
+    mbd_names = by_category.get("mbd", [])
+    if mbd_names:
+        query_start = start_ist - timedelta(hours=24)
+        tags = [
+            MBD_RUN_TAG,
+            *MBD_DOWN_TAGS,
+            "TOTAL PART COUNT",
+            "CYCLE STOP",
+            "CYCLE STOP STATION 1",
+            "CYCLE STOP STATION 2",
+            "CYCLE STOP STATION 3",
+        ]
+        try:
+            docs = list(
+                db["Mbd"]
+                .find(
+                    {
+                        "$and": [
+                            {"source": {"$in": mbd_names}},
+                            {"tag": {"$in": tags}},
+                            _time_query(
+                                ("timestamp", "cycle_start", "cycle_stop"),
+                                query_start,
+                                end_ist,
+                            ),
+                        ]
+                    },
+                    {
+                        "source": 1,
+                        "tag": 1,
+                        "value": 1,
+                        "timestamp": 1,
+                        "cycle_start": 1,
+                        "cycle_stop": 1,
+                        "machine_down_time": 1,
+                        "_id": 0,
+                    },
+                )
+                .sort("timestamp", 1)
+            )
+        except Exception as exc:
+            raise RuntimeError(f"Mbd dashboard query failed: {exc}") from exc
+
+        rows_by_machine_tag = {}
+        stop_rows = {}
+        direct_cycle_machines = set()
+        direct_cycle_keys = set()
+        for doc in docs:
+            name = str(doc.get("source") or "").strip()
+            tag = str(doc.get("tag") or "").strip().upper()
+            if name not in result:
+                continue
+            cycle_start, cycle_stop = _cycle_bounds(doc)
+            timestamp = _parse_dashboard_time(doc.get("timestamp")) or cycle_stop
+            if timestamp is None:
+                continue
+            if (
+                cycle_start is not None
+                and cycle_start < end_ist
+                and cycle_stop > start_ist
+            ):
+                cycle_key = (name, cycle_start, cycle_stop)
+                if cycle_key not in direct_cycle_keys:
+                    direct_cycle_keys.add(cycle_key)
+                    item = result[name]
+                    clipped_start = max(cycle_start, start_ist)
+                    clipped_stop = min(cycle_stop, end_ist)
+                    if clipped_start < clipped_stop:
+                        duration = int((clipped_stop - clipped_start).total_seconds())
+                        if start_ist <= cycle_stop < end_ist:
+                            item["parts"] += 1
+                            item["production_events"].append(cycle_stop)
+                        item["runtime_seconds"] += duration
+                        direct_cycle_machines.add(name)
+                        downtime = _duration_seconds(doc.get("machine_down_time"))
+                        if downtime:
+                            item["downtime_seconds"] += downtime
+                            item["downtime_by_reason"]["MBD_TAGS"] = (
+                                item["downtime_by_reason"].get("MBD_TAGS", 0) + downtime
+                            )
+                            downtime_shift = next(
+                                (
+                                    shift_name
+                                    for shift_name, shift_start, shift_end in windows
+                                    if shift_start <= cycle_stop < shift_end
+                                ),
+                                None,
+                            )
+                            if downtime_shift is not None:
+                                item["downtime_by_shift"][downtime_shift] = (
+                                    item["downtime_by_shift"].get(downtime_shift, 0)
+                                    + downtime
+                                )
+                        for shift_name, shift_start, shift_end in windows:
+                            overlap_start = max(clipped_start, shift_start)
+                            overlap_end = min(clipped_stop, shift_end)
+                            if overlap_start < overlap_end:
+                                item["runtime_by_shift"][shift_name] = item[
+                                    "runtime_by_shift"
+                                ].get(shift_name, 0) + int(
+                                    (overlap_end - overlap_start).total_seconds()
+                                )
+            stop_station = _mbd_cycle_stop_tag(tag)
+            if stop_station is not None:
+                stop_rows.setdefault(name, []).append(
+                    (timestamp, stop_station, doc.get("value"))
+                )
+            try:
+                value = float(doc.get("value"))
+            except (TypeError, ValueError):
+                continue
+            rows_by_machine_tag.setdefault((name, tag), []).append((timestamp, value))
+
+        for name in mbd_names:
+            item = result[name]
+            stop_events = stop_rows.get(name, [])
+            if name in direct_cycle_machines:
+                stop_events = []
+            stop_stations = [
+                station for _, station, _ in stop_events if station is not None
+            ]
+            selected_station = max(stop_stations) if stop_stations else None
+            if selected_station is None:
+                selected_station = 0
+            previous = False
+            for timestamp, station, raw_value in sorted(
+                stop_events, key=lambda row: (row[0], row[1])
+            ):
+                if station != selected_station:
+                    continue
+                is_stopped = str(raw_value).strip().lower() in (
+                    "true",
+                    "1",
+                    "on",
+                )
+                if is_stopped and not previous and start_ist <= timestamp < end_ist:
+                    item["parts"] += 1
+                    item["production_events"].append(timestamp)
+                previous = is_stopped
+
+            for shift_name, shift_start, shift_end in windows:
+                run_rows = rows_by_machine_tag.get((name, MBD_RUN_TAG), [])
+                run_milliseconds = _counter_delta(run_rows, shift_start, shift_end)
+                runtime = (
+                    item["runtime_by_shift"].get(shift_name, 0)
+                    if name in direct_cycle_machines
+                    else int(round(run_milliseconds / 1000))
+                )
+                down_station_tags = [
+                    f"MACHINE DOWN TIME STATION {station}" for station in (1, 2, 3)
+                ]
+                station_values = [
+                    _counter_delta(
+                        rows_by_machine_tag.get((name, tag), []),
+                        shift_start,
+                        shift_end,
+                    )
+                    for tag in down_station_tags
+                ]
+                generic_down = _counter_delta(
+                    rows_by_machine_tag.get((name, "MACHINE DOWN TIME"), []),
+                    shift_start,
+                    shift_end,
+                )
+                downtime = int(
+                    round(
+                        (sum(station_values) if any(station_values) else generic_down)
+                        / 1000
+                    )
+                )
+                if name not in direct_cycle_machines:
+                    item["runtime_by_shift"][shift_name] = runtime
+                item["downtime_by_shift"][shift_name] = (
+                    item["downtime_by_shift"].get(shift_name, 0) + downtime
+                )
+                if name not in direct_cycle_machines:
+                    item["runtime_seconds"] += runtime
+                item["downtime_seconds"] += downtime
+
+            if item["runtime_seconds"] or item["downtime_seconds"]:
+                item["downtime_by_reason"]["MBD_TAGS"] = item["downtime_seconds"]
+
+            if not stop_events and name not in direct_cycle_machines:
+                count_rows = rows_by_machine_tag.get((name, "TOTAL PART COUNT"), [])
+                for shift_name, shift_start, shift_end in windows:
+                    count = _counter_delta(count_rows, shift_start, shift_end)
+                    if count <= 0:
+                        continue
+                    item["parts"] += int(count)
+                    count_times = [
+                        timestamp
+                        for timestamp, _ in count_rows
+                        if shift_start <= timestamp < shift_end
+                    ]
+                    if count_times:
+                        item["production_events"].extend(
+                            [max(count_times)] * int(count)
+                        )
+
+    for item in result.values():
+        item["downtime_by_reason"] = {
+            reason: seconds
+            for reason, seconds in item["downtime_by_reason"].items()
+            if seconds > 0
+        }
     return result

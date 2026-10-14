@@ -30,6 +30,7 @@ from core.views.furnace.dashboard import (
     _machine_display_label,
     _machine_tag_variants,
     _machine_topics,
+    _normalize_cp_value,
     _normalize_machine_id,
     _record_from_doc,
     _record_numeric_value,
@@ -384,6 +385,12 @@ def _build_trend_point_cache(  # pylint: disable=too-many-arguments
     start_ms = int(range_start.timestamp() * 1000) if range_start else None
     end_ms = int(range_end.timestamp() * 1000) if range_end else None
     filtered = start_ms is not None and end_ms is not None
+    cp_tags = {
+        tag
+        for variants in tag_variant_lists
+        for tag in variants or []
+        if tag and tag.upper().endswith(("_CP_PV", "_CP_SP"))
+    }
     bare_suffixes = _bare_tag_suffixes(tag_set, machine_id)
     topic_set = set(machine_topics) if machine_topics else None
     by_tag = defaultdict(list)
@@ -416,10 +423,14 @@ def _build_trend_point_cache(  # pylint: disable=too-many-arguments
             ):
                 continue
 
-        ts = _doc_chart_ms(doc)
+        ts = _doc_chart_ms(doc, record=record)
         val = _record_numeric_value(record)
         if ts is None or val is None:
             continue
+        if cache_key in cp_tags:
+            val = _normalize_cp_value(val)
+            if val is None:
+                continue
         if filtered and (ts < start_ms or ts >= end_ms):
             continue
         by_tag[cache_key].append({"x": ts, "y": val})
@@ -475,6 +486,7 @@ def _build_chart_grid(
     metric_variants,
     matched_metrics,
     tag_lookup,
+    requested_chart=None,
 ):
     machine_id = _normalize_machine_id(machine_id)
 
@@ -515,29 +527,93 @@ def _build_chart_grid(
         )
 
     cache = trend_cache
-    agit_pv = _trend_series(cache, tag_lookup.get(f"{machine_id}_AGIT_SPEED_PV", []))
-    agit_sp = _trend_series(cache, tag_lookup.get(f"{machine_id}_AGIT_SPEED_SP", []))
-    rpm_data = _trend_series(cache, tag_lookup.get(f"{machine_id}_Furnace_RPM", []))
-    oil_l = _trend_series(
-        cache, tags_for(["oil_temp_l_pv", "oil_temp_pv"], "OIL_TEMP_L_PV")
-    )
-    oil_r = _trend_series(cache, tags_for("oil_temp_r_pv", "OIL_TEMP_R_PV"))
+    charts = []
 
-    alarm_series = []
-    alarm_colors = ["#f87171", "#fb923c", "#60a5fa", "#4ade80"]
-    for idx, alarm in enumerate(["Alarm1", "Alarm2", "Alarm3", "Alarm4"], start=1):
-        alarm_data = _trend_series(
-            cache,
-            tag_lookup.get(f"{machine_id}_{alarm}", [alarm, f"{machine_id}_{alarm}"]),
-        )
-        if alarm_data:
-            alarm_series.append(
-                _line_series(
-                    f"Alarm {idx}",
-                    alarm_data,
-                    alarm_colors[idx - 1],
-                )
+    build_temp = requested_chart in (None, "", "temp")
+    build_cp = requested_chart in (None, "", "cp")
+    build_agit = requested_chart in (None, "", "agit")
+    build_oil_temp = requested_chart in (None, "", "oil_temp")
+    build_rpm = requested_chart in (None, "", "rpm")
+    build_alarms = requested_chart in (None, "", "alarms")
+    build_optional = requested_chart in (None, "") or requested_chart in {
+        "oil_level",
+        "gas_pressure",
+        "intake_air",
+        "stack_temp",
+        "diff_pressure",
+        "power",
+    }
+
+    if build_temp:
+        charts.append(
+            pv_sp_chart(
+                "temp",
+                "Furnace Temperature",
+                "°C",
+                "temp_pv",
+                "temp_sp",
+                "FURNACE_TEMP_PV",
+                "FURNACE_TEMP_SP",
+                CHART_COLORS["pv"],
             )
+        )
+    if build_cp:
+        charts.append(
+            pv_sp_chart(
+                "cp",
+                "Carbon Potential",
+                "%",
+                "cp_pv",
+                "cp_sp",
+                "FURNACE_CP_PV",
+                "FURNACE_CP_SP",
+                CHART_COLORS["cp_pv"],
+            )
+        )
+    if build_agit:
+        agit_pv = _trend_series(
+            cache, tag_lookup.get(f"{machine_id}_AGIT_SPEED_PV", [])
+        )
+        agit_sp = _trend_series(
+            cache, tag_lookup.get(f"{machine_id}_AGIT_SPEED_SP", [])
+        )
+        charts.append(
+            _chart_entry(
+                "agit",
+                "Agitator Speed",
+                "RPM",
+                [
+                    _line_series("PV", agit_pv, CHART_COLORS["agit"]),
+                    _line_series("SP", agit_sp, CHART_COLORS["sp"], "Dash"),
+                ],
+            )
+        )
+    if build_oil_temp:
+        oil_l = _trend_series(
+            cache, tags_for(["oil_temp_l_pv", "oil_temp_pv"], "OIL_TEMP_L_PV")
+        )
+        oil_r = _trend_series(cache, tags_for("oil_temp_r_pv", "OIL_TEMP_R_PV"))
+        charts.append(
+            _chart_entry(
+                "oil_temp",
+                "Oil Temperature",
+                "°C",
+                [
+                    _line_series("Left PV", oil_l, CHART_COLORS["oil"]),
+                    _line_series("Right PV", oil_r, "#38bdf8"),
+                ],
+            )
+        )
+    if build_rpm:
+        rpm_data = _trend_series(cache, tag_lookup.get(f"{machine_id}_Furnace_RPM", []))
+        charts.append(
+            _chart_entry(
+                "rpm",
+                "Furnace RPM",
+                "RPM",
+                [_line_series("PV", rpm_data, CHART_COLORS["rpm"])],
+            )
+        )
 
     optional_charts = [
         (
@@ -572,73 +648,48 @@ def _build_chart_grid(
         ),
     ]
 
-    charts = [
-        pv_sp_chart(
-            "temp",
-            "Furnace Temperature",
-            "°C",
-            "temp_pv",
-            "temp_sp",
-            "FURNACE_TEMP_PV",
-            "FURNACE_TEMP_SP",
-            CHART_COLORS["pv"],
-        ),
-        pv_sp_chart(
-            "cp",
-            "Carbon Potential",
-            "%",
-            "cp_pv",
-            "cp_sp",
-            "FURNACE_CP_PV",
-            "FURNACE_CP_SP",
-            CHART_COLORS["cp_pv"],
-        ),
-        _chart_entry(
-            "agit",
-            "Agitator Speed",
-            "RPM",
-            [
-                _line_series("PV", agit_pv, CHART_COLORS["agit"]),
-                _line_series("SP", agit_sp, CHART_COLORS["sp"], "Dash"),
-            ],
-        ),
-        _chart_entry(
-            "oil_temp",
-            "Oil Temperature",
-            "°C",
-            [
-                _line_series("Left PV", oil_l, CHART_COLORS["oil"]),
-                _line_series("Right PV", oil_r, "#38bdf8"),
-            ],
-        ),
-        _chart_entry(
-            "rpm",
-            "Furnace RPM",
-            "RPM",
-            [_line_series("PV", rpm_data, CHART_COLORS["rpm"])],
-        ),
-    ]
+    if build_optional:
+        for key, title, unit, suffixes, color in optional_charts:
+            if requested_chart not in (None, "") and requested_chart != key:
+                continue
+            tag_names = _machine_tag_variants(machine_id, suffixes)
+            data = _trend_series(cache, tag_names)
+            charts.append(
+                _chart_entry(
+                    key,
+                    title,
+                    unit,
+                    [_line_series("PV", data, color)],
+                )
+            )
 
-    for key, title, unit, suffixes, color in optional_charts:
-        tag_names = _machine_tag_variants(machine_id, suffixes)
-        data = _trend_series(cache, tag_names)
+    if build_alarms:
+        alarm_series = []
+        alarm_colors = ["#f87171", "#fb923c", "#60a5fa", "#4ade80"]
+        for idx, alarm in enumerate(["Alarm1", "Alarm2", "Alarm3", "Alarm4"], start=1):
+            alarm_data = _trend_series(
+                cache,
+                tag_lookup.get(
+                    f"{machine_id}_{alarm}", [alarm, f"{machine_id}_{alarm}"]
+                ),
+            )
+            if alarm_data:
+                alarm_series.append(
+                    _line_series(
+                        f"Alarm {idx}",
+                        alarm_data,
+                        alarm_colors[idx - 1],
+                    )
+                )
+
         charts.append(
             _chart_entry(
-                key,
-                title,
-                unit,
-                [_line_series("PV", data, color)],
+                "alarms",
+                "Alarm Status",
+                "",
+                alarm_series,
             )
         )
-
-    charts.append(
-        _chart_entry(
-            "alarms",
-            "Alarm Status",
-            "",
-            alarm_series,
-        )
-    )
 
     return [chart for chart in charts if chart and chart["series"]]
 
@@ -971,9 +1022,8 @@ def furnace_trend_dashboard_data(request):
             metric_variants,
             {},
             tag_lookup,
+            requested_chart=requested_chart,
         )
-        if requested_chart:
-            charts = [chart for chart in charts if chart["key"] == requested_chart]
 
         if not charts:
             try:

@@ -957,7 +957,33 @@
 .srlt-series-cell {
     border: 1px solid rgba(255, 255, 255, 0.12);
     padding: 4px 8px;
-    white-space: nowrap;
+    min-width: 0;
+}
+
+.srlt-series-wrap {
+    padding: 0 !important;
+    white-space: normal !important;
+}
+
+.srlt-series-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--srlt-column-count), minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(30px, auto));
+    width: 100%;
+}
+
+.srlt-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.srlt-checkbox {
+    margin: 0;
+    accent-color: currentColor;
+    cursor: pointer;
 }
 
 .srlt-swatch {
@@ -977,4 +1003,6 @@
 .srlt-label {
     vertical-align: middle;
     font-size: 0.76rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }

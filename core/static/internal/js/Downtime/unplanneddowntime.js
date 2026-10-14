@@ -72,7 +72,6 @@ $(document).ready(function () {
       code: [],
       code_group: [],
       short_text: [],
-      shift: [],
       time_minutes: [],
     };
 
@@ -80,7 +79,6 @@ $(document).ready(function () {
       formData.code.push($(this).find("[name='code']").val());
       formData.code_group.push($(this).find("[name='code_group']").val());
       formData.short_text.push($(this).find("[name='short_text']").val());
-      formData.shift.push($(this).find("[name='shift']").val());
       formData.time_minutes.push($(this).find("[name='time_minutes[]']").val());
     });
 

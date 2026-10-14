@@ -238,7 +238,7 @@
     if (!summaryContainer || !summary) return;
     var items = [
       {
-        label: "Total FANUC Machines",
+        label: "Total Machines",
         value: (summary.total_machines || 0).toString(),
       },
       {
@@ -283,7 +283,7 @@
     if (!tbody) return;
     if (!machines || machines.length === 0) {
       tbody.innerHTML =
-        '<tr><td colspan="8" class="text-center text-muted">No FANUC machines found.</td></tr>';
+        '<tr><td colspan="8" class="text-center text-muted">No machines found.</td></tr>';
       return;
     }
 
@@ -678,7 +678,7 @@
         var fragment = document.createDocumentFragment();
         var option = document.createElement("option");
         option.value = "";
-        option.textContent = "All FANUC Machines";
+        option.textContent = "All Machines";
         fragment.appendChild(option);
 
         for (var i = 0; i < data.machines.length; i++) {

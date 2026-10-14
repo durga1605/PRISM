@@ -123,6 +123,7 @@ def get_process_machine_data(request):
                 "ZPP_FM_MATWORKCENTER_DET",
                 {"PLANT": plantCode, "OLD_MATERIAL": material, "LV_FLAG": "M"},
             )
+            print(process_input_data, "process_input_data")
             process_data = process_input_data["data"].get("IT_WORKCENTER_DET", [])
             process_result = [
                 {
@@ -132,7 +133,7 @@ def get_process_machine_data(request):
                 }
                 for item in process_data
             ]
-
+            print(process_result, "process_result")
             machine_data = []
             process_dict = {}
 

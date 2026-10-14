@@ -448,7 +448,9 @@ document.addEventListener("DOMContentLoaded", function () {
     if (times.from > times.to && times.to !== "00:00") {
       const d = new Date(fromDate);
       d.setDate(d.getDate() + 1);
-      toDate = d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+      toDate = d.toLocaleDateString("en-CA", {
+        timeZone: "Asia/Kolkata",
+      });
     }
     if (fromDate === todayIst && toTime !== "00:00" && toTime > nowTimeIst()) {
       toTime = nowTimeIst();
@@ -572,32 +574,22 @@ document.addEventListener("DOMContentLoaded", function () {
     if (!background) setLoading(true);
 
     try {
-      let combined = null;
-      const loadChart = async (layout) => {
-        const reqUrl = `${API_URL}?${chartQueryParams(layout.key)}`;
-        const response = await fetch(reqUrl, {
-          credentials: "same-origin",
-          signal: controller.signal,
-          cache: "no-store",
-          headers: { "X-Requested-With": "XMLHttpRequest" },
-        });
-        const data = await parseJsonResponse(response);
-        if (seq !== dataSeq) return;
-        if (!response.ok || data.error) {
-          if (!background) showError(data.error || "Unable to load trend data");
-          return;
-        }
-        clearError();
-        combined = combined || { ...data, charts: [] };
-        combined.charts = combined.charts.concat(data.charts || []);
-        lastPayload = combined;
-        renderDashboard(combined, seq, layout.key);
-      };
-      await Promise.all(CHART_LAYOUT.map(loadChart));
-
-      if (!combined && !background) {
-        showError("Unable to load trend data");
+      const reqUrl = `${API_URL}?${queryParams()}`;
+      const response = await fetch(reqUrl, {
+        credentials: "same-origin",
+        signal: controller.signal,
+        cache: "no-store",
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+      });
+      const data = await parseJsonResponse(response);
+      if (seq !== dataSeq) return;
+      if (!response.ok || data.error) {
+        if (!background) showError(data.error || "Unable to load trend data");
+        return;
       }
+      clearError();
+      lastPayload = data;
+      renderDashboard(data, seq);
 
       if (!initialLoadDone) {
         initialLoadDone = true;
@@ -1192,7 +1184,10 @@ document.addEventListener("DOMContentLoaded", function () {
         opposite: true,
       },
       {
-        title: { text: "Alarm", style: { color: "#f87171", fontSize: "10px" } },
+        title: {
+          text: "Alarm",
+          style: { color: "#f87171", fontSize: "10px" },
+        },
         labels: { style: { color: "#f87171", fontSize: "10px" } },
         gridLineWidth: 0,
         opposite: true,
@@ -1226,6 +1221,9 @@ document.addEventListener("DOMContentLoaded", function () {
         backgroundColor: "transparent",
         height: chartH,
         spacing: [12, 16, 8, 8],
+        events: {
+          mouseOut: resetSingleReportLegendValues,
+        },
       },
       title: { text: null },
       credits: { enabled: false },
@@ -1235,11 +1233,7 @@ document.addEventListener("DOMContentLoaded", function () {
       accessibility: { enabled: true },
       time: { timezoneOffset: IST_OFFSET_MIN },
       legend: {
-        enabled: true,
-        itemStyle: { color: textColor, fontSize: "10px", fontWeight: "normal" },
-        layout: "horizontal",
-        align: "center",
-        verticalAlign: "bottom",
+        enabled: false,
       },
       xAxis,
       yAxis: yAxes,
@@ -1247,9 +1241,19 @@ document.addEventListener("DOMContentLoaded", function () {
         shared: true,
         backgroundColor: theme.tooltipBg,
         style: { color: theme.tooltipText, fontSize: "11px" },
+        formatter: function () {
+          const points = this.points || [this];
+          updateSingleReportLegendValues(points);
+          const chart = points[0].series.chart;
+          return chart.tooltip.defaultFormatter.call(this, chart.tooltip);
+        },
       },
       series: seriesData,
-      plotOptions: { series: { states: { hover: { lineWidthPlus: 0 } } } },
+      plotOptions: {
+        series: {
+          states: { hover: { lineWidthPlus: 0 } },
+        },
+      },
     });
 
     // Build legend table
@@ -1299,31 +1303,99 @@ document.addEventListener("DOMContentLoaded", function () {
 
     // Series row
     const seriesRow = table.insertRow();
-    seriesData.forEach((s) => {
-      const td = seriesRow.insertCell();
+    const seriesCell = seriesRow.insertCell();
+    seriesCell.colSpan = infoRow.cells.length;
+    seriesCell.className = "srlt-series-wrap";
+    const seriesGrid = document.createElement("div");
+    seriesGrid.className = "srlt-series-grid";
+    const columns = [];
+    const columnByName = Object.create(null);
+
+    seriesData.forEach((s, index) => {
+      const isSetpoint = /\sSP$/i.test(s.name);
+      const groupName = s.name.replace(/\s+(?:PV|SP)$/i, "");
+      if (columnByName[groupName] == null) {
+        columnByName[groupName] = columns.length;
+        columns.push(groupName);
+      }
+
+      const td = document.createElement("div");
       td.className = "srlt-series-cell";
+      td.style.gridColumn = String(columnByName[groupName] + 1);
+      td.style.gridRow = isSetpoint ? "1" : "2";
       td.dataset.color = s.color; // set via JS property (not style attr)
       td.style.setProperty("--series-color", s.color); // CSS var OK with self src
+
+      const toggle = document.createElement("label");
+      toggle.className = "srlt-toggle";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "srlt-checkbox";
+      checkbox.checked = true;
+      checkbox.setAttribute("aria-label", `Show ${s.name}`);
+      checkbox.addEventListener("change", () => {
+        const chartSeries = singleReportChart?.series[index];
+        chartSeries?.setVisible(checkbox.checked);
+      });
 
       const swatch = document.createElement("span");
       swatch.className = `srlt-swatch${s.dashStyle === "Dash" ? " srlt-swatch--dash" : ""}`;
       swatch.dataset.color = s.color;
+      swatch.style.borderTopColor = s.color;
 
       const label = document.createElement("span");
       label.className = "srlt-label";
+      label.dataset.seriesIndex = String(index);
+      label.dataset.seriesName = s.name;
       const last = s.data?.length ? s.data[s.data.length - 1][1] : null;
-      label.textContent = `${s.name}${last != null ? ` ${last.toFixed(2)}` : ""}`;
+      label.dataset.lastValue = last != null ? last.toFixed(2) : "—";
+      label.textContent = `${s.name} ${label.dataset.lastValue}`;
 
-      td.appendChild(swatch);
-      td.appendChild(label);
+      toggle.appendChild(checkbox);
+      toggle.appendChild(swatch);
+      toggle.appendChild(label);
+      td.appendChild(toggle);
+      seriesGrid.appendChild(td);
 
       // Apply color via JS (not inline style attr — bypasses CSP attr restriction)
       td.style.color = s.color;
       swatch.style.borderTopColor = s.color;
     });
 
+    seriesGrid.style.setProperty("--srlt-column-count", String(columns.length));
+    seriesCell.appendChild(seriesGrid);
+
     el.innerHTML = "";
     el.appendChild(table);
+  }
+
+  function updateSingleReportLegendValues(points) {
+    const legend = document.getElementById("single_report_legend");
+    if (!legend) return;
+    const labels = legend.querySelectorAll("[data-series-index]");
+    labels.forEach((label) => {
+      label.textContent = `${label.dataset.seriesName} —`;
+    });
+    points.forEach((point) => {
+      const label = legend.querySelector(
+        `[data-series-index="${point.series.index}"]`,
+      );
+      if (!label) return;
+      const numericValue = Number(point.y);
+      label.textContent = `${label.dataset.seriesName} ${
+        point.y != null && Number.isFinite(numericValue)
+          ? numericValue.toFixed(2)
+          : "—"
+      }`;
+    });
+  }
+
+  function resetSingleReportLegendValues() {
+    document
+      .querySelectorAll("#single_report_legend [data-series-index]")
+      .forEach((label) => {
+        label.textContent = `${label.dataset.seriesName} ${label.dataset.lastValue}`;
+      });
   }
 
   // ── Single Report — Image download via Highcharts SVG → Canvas → PNG ──────
@@ -1458,8 +1530,9 @@ document.addEventListener("DOMContentLoaded", function () {
       [],
       [
         "Generated",
-        new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) +
-          " IST",
+        new Date().toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+        }) + " IST",
       ],
     ];
     const wsInfo = XLSX.utils.aoa_to_sheet(infoRows);

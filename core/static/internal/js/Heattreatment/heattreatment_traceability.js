@@ -1,5 +1,6 @@
-const _meta = document.getElementById("traceability-meta").dataset;
-const URL_DATA = _meta.urlData;
+const meta = document.getElementById("traceability-meta");
+const URL_DATA = meta?.dataset.urlData;
+const URL_HISTORY_CARD = meta?.dataset.urlHistoryCard;
 
 function escAttr(s) {
   return String(s ?? "")
@@ -31,6 +32,17 @@ function setLoading(active) {
 }
 
 function renderSummary(data) {
+  const downloadUrl = historyCardUrl(data.charge_no);
+  const printUrl = historyCardUrl(data.charge_no, true);
+  const downloadLink = document.getElementById("downloadHistoryCard");
+  const printLink = document.getElementById("printHistoryCard");
+  if (downloadUrl && printUrl) {
+    downloadLink.href = downloadUrl;
+    printLink.href = printUrl;
+  } else {
+    downloadLink.removeAttribute("href");
+    printLink.removeAttribute("href");
+  }
   document.getElementById("summaryChargeNo").textContent = escAttr(
     data.charge_no,
   );
@@ -85,9 +97,26 @@ function renderTable(data) {
   });
 }
 
-$(document).ready(function () {
+function historyCardUrl(chargeNo, print = false) {
+  const normalizedChargeNo = String(chargeNo ?? "").trim();
+  if (
+    !URL_HISTORY_CARD ||
+    !normalizedChargeNo ||
+    normalizedChargeNo.toLowerCase() === "undefined"
+  ) {
+    return null;
+  }
+
+  const url = new URL(URL_HISTORY_CARD, window.location.href);
+  url.searchParams.set("charge_no", normalizedChargeNo);
+  if (print) {
+    url.searchParams.set("print", "1");
+  }
+  return url.toString();
+}
+
+function initializeTraceabilitySearch() {
   const form = document.getElementById("traceabilitySearchForm");
-  const searchBtn = document.getElementById("searchBtn");
 
   if (form) {
     form.addEventListener("submit", function (e) {
@@ -97,6 +126,11 @@ $(document).ready(function () {
       ).trim();
       if (!chargeNo) {
         alert("Please enter a Charge No.");
+        return;
+      }
+      if (!URL_DATA || URL_DATA.toLowerCase().includes("undefined")) {
+        hide("traceabilityResult");
+        show("errorMsg");
         return;
       }
 
@@ -148,4 +182,10 @@ $(document).ready(function () {
         });
     });
   }
-});
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initializeTraceabilitySearch);
+} else {
+  initializeTraceabilitySearch();
+}

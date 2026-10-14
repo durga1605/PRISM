@@ -3,12 +3,15 @@
 from django.test import SimpleTestCase
 
 from core.oee_report_source import (
-    _fetch_mbd_cycle_docs_for_range,
-    _mbd_cycle_doc_counts,
     _fanuc_mtlink_counts_for_window,
     _fanuc_mtlink_stats_for_window,
+    _fetch_mbd_cycle_docs_for_range,
+    _focas_cycle_doc_counts,
     _machine_query_clause,
+    _mbd_cycle_doc_counts,
+    _mbd_duration_stats,
     _norm_category,
+    _oee_rows_from_counts,
     apply_fanuc_machine_filter,
     dedupe_daily_rows,
     fetch_live_daily_records,
@@ -77,6 +80,107 @@ MACHINES = [
 
 class OeeReportSourceTests(SimpleTestCase):
     """Category lookup and source-selection helpers."""
+
+    def test_mbd_cycle_docs_count_once_and_sum_cycle_runtime(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        from core.oee_report_source import _mbd_cycle_doc_counts
+
+        ist = ZoneInfo("Asia/Kolkata")
+        start = datetime(2026, 8, 18, 8, 0, tzinfo=ist)
+        end = datetime(2026, 8, 18, 16, 0, tzinfo=ist)
+        docs = [
+            {
+                "source": "KM-WL-01",
+                "cycle_start": "2026-08-18 09:00:00",
+                "cycle_stop": "2026-08-18 09:01:00",
+            },
+            {
+                "source": "KM-WL-01",
+                "cycle_start": "2026-08-18 10:00:00",
+                "cycle_stop": "2026-08-18 10:02:00",
+            },
+        ]
+
+        result = _mbd_cycle_doc_counts(None, ["KM-WL-01"], start, end, cycle_docs=docs)
+
+        self.assertEqual(result["KM-WL-01"]["part_count"], 2)
+        self.assertEqual(result["KM-WL-01"]["run_time_seconds"], 180)
+
+    def test_focas_cycle_docs_use_elapsed_time_and_down_time(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        ist = ZoneInfo("Asia/Kolkata")
+        start = datetime(2026, 8, 18, 8, 0, tzinfo=ist)
+        end = datetime(2026, 8, 18, 16, 0, tzinfo=ist)
+        docs = [
+            {
+                "machine_name": "KM-FC-01",
+                "cycle_start": "2026-08-18 09:00:00",
+                "cycle_stop": "2026-08-18 09:01:00",
+                "machine_down_time": 10,
+            },
+            {
+                "machine_name": "KM-FC-01",
+                "cycle_start": "2026-08-18 10:00:00",
+                "cycle_stop": "2026-08-18 10:02:00",
+                "machine_down_time": 5,
+            },
+        ]
+
+        result = _focas_cycle_doc_counts(
+            None, ["KM-FC-01"], start, end, cycle_docs=docs
+        )
+
+        self.assertEqual(result["KM-FC-01"]["part_count"], 2)
+        self.assertEqual(result["KM-FC-01"]["run_time_seconds"], 180)
+        self.assertEqual(result["KM-FC-01"]["downtime_seconds"], 15)
+
+    def test_mbd_duration_tags_convert_milliseconds_and_sum_stations(self):
+        runtime, downtime = _mbd_duration_stats(
+            {
+                "KM-BN-01": {
+                    "OVER ALL RUN TIME": 2_000_000,
+                    "MACHINE DOWN TIME STATION 1": 1_000_000,
+                    "MACHINE DOWN TIME STATION 2": 500_000,
+                }
+            },
+            "KM-BN-01",
+        )
+
+        self.assertEqual(runtime, 2000)
+        self.assertEqual(downtime, 1500)
+
+    def test_oee_rows_calculate_run_downtime_and_idle(self):
+        from datetime import datetime, timezone
+
+        start = datetime(2026, 8, 18, 8, 0, tzinfo=timezone.utc)
+        end = datetime(2026, 8, 18, 11, 0, tzinfo=timezone.utc)
+        rows = _oee_rows_from_counts(
+            None,
+            {
+                "KM-FC-01": {
+                    "part_count": 10,
+                    "cycle_time": 120,
+                    "run_time_seconds": 3600,
+                    "downtime_seconds": 1800,
+                    "runtime_from_cycles": True,
+                }
+            },
+            start,
+            end,
+            "2026-08-18",
+            "041",
+            total_time_minutes=180,
+            unplanned_map={},
+        )
+
+        self.assertEqual(rows[0]["run_time_seconds"], 3600)
+        self.assertEqual(rows[0]["downtime_seconds"], 1800)
+        self.assertEqual(rows[0]["idle_time_seconds"], 5400)
+        self.assertEqual(rows[0]["availability"], 33.33)
 
     def test_prefetched_mbd_cycle_docs_preserve_window_counts(self):
         from datetime import datetime

@@ -1,17 +1,28 @@
 """Heat treatment charge traceability report."""
 
+import base64
+import io
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
+from django.views.decorators.http import require_GET
 
+from core.history_card_template_data import HISTORY_CARD_TEMPLATE_PDF_B64
 from core.mongo_connection import get_db_connection_machine
 
 logger = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
+
+try:
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+except ImportError:
+    ImageReader = canvas = None
 
 
 def _safe_str(value: Any) -> str:
@@ -40,6 +51,130 @@ def _format_display(value: Optional[datetime]) -> str:
         return value.strftime("%d-%m-%Y %H:%M:%S")
     except Exception:
         return "N/A"
+
+
+def _history_card_template() -> tuple[bytes, bytes, float, float]:
+    """Load the embedded scanned history-card pages."""
+    pdf_data = base64.b64decode(HISTORY_CARD_TEMPLATE_PDF_B64)
+    images = []
+
+    for match in re.finditer(rb"(\d+)\s+0\s+obj\s*(.*?)stream\r?\n", pdf_data, re.S):
+        dictionary = match.group(2)
+        if not re.search(rb"/Subtype\s*/Image", dictionary):
+            continue
+        length_ref = re.search(rb"/Length\s+(\d+)\s+0\s+R", dictionary)
+        if not length_ref or not re.search(rb"/DCTDecode", dictionary):
+            raise ValueError("History card image stream is not a supported JPEG.")
+        length_object = re.search(
+            rb"\b" + length_ref.group(1) + rb"\s+0\s+obj\s+(\d+)\s+endobj",
+            pdf_data,
+        )
+        if not length_object:
+            raise ValueError("History card image length is missing.")
+        stream_start = match.end()
+        stream_end = stream_start + int(length_object.group(1))
+        images.append(pdf_data[stream_start:stream_end])
+
+    page_boxes = [
+        tuple(float(value) for value in match.groups())
+        for match in re.finditer(
+            rb"/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]",
+            pdf_data,
+        )
+    ]
+    if len(images) != 2 or not page_boxes:
+        raise ValueError("History card template must contain two scanned pages.")
+    _, _, width, height = page_boxes[0]
+    return images[0], images[1], width, height
+
+
+def _draw_history_card_page(
+    pdf_canvas,
+    image_data: bytes,
+    width: float,
+    height: float,
+    values: Dict[str, str],
+    fill_fields: bool = False,
+) -> None:
+    """Draw a scanned template page and fill its known charge fields."""
+    pdf_canvas.drawImage(
+        ImageReader(io.BytesIO(image_data)), 0, 0, width=width, height=height
+    )
+    page_one_fields = (
+        ("product_no", 184, 786, 80),
+        ("product_name", 184, 770, 80),
+        ("total_qty", 184, 754, 80),
+        ("material_grade", 184, 740, 80),
+        ("heat_code", 184, 725, 80),
+        ("date", 495, 786, 80),
+        ("shift", 518, 771, 57),
+        ("charge_no", 495, 754, 80),
+        ("scanned_machine", 495, 739, 80),
+    )
+    if fill_fields:
+        for field, x, y, max_width in page_one_fields:
+            value = values.get(field, "")
+            if value:
+                text = value.replace("\r", " ").replace("\n", " ")
+                text = text.encode("cp1252", "replace").decode("cp1252")
+                font_size = 7
+                while (
+                    font_size > 4
+                    and pdf_canvas.stringWidth(text, "Helvetica", font_size) > max_width
+                ):
+                    font_size -= 0.5
+                pdf_canvas.setFont("Helvetica", font_size)
+                pdf_canvas.drawString(x, y, text)
+    pdf_canvas.showPage()
+
+
+def _build_history_card_pdf(
+    values: Dict[str, str],
+) -> bytes:
+    """Fill charge details over the original scanned history-card pages."""
+    page_one, page_two, width, height = _history_card_template()
+    output = io.BytesIO()
+    pdf_canvas = canvas.Canvas(output, pagesize=(width, height))
+    _draw_history_card_page(
+        pdf_canvas, page_one, width, height, values, fill_fields=True
+    )
+    _draw_history_card_page(pdf_canvas, page_two, width, height, values)
+    pdf_canvas.save()
+    return output.getvalue()
+
+
+def _history_card_values(
+    charge_no: str, records: List[Dict[str, Any]]
+) -> Dict[str, str]:
+    """Get charge fields present in heat-treatment records."""
+    record = records[0]
+    start_time = _safe_datetime(record.get("start_time"))
+    values = {
+        "charge_no": charge_no,
+        "date": start_time.strftime("%d-%m-%Y") if start_time else "",
+        "total_qty": (
+            _safe_str(record.get("total_qty"))
+            if record.get("total_qty") is not None
+            else ""
+        ),
+        "scanned_machine": (
+            _safe_str(record.get("scanned_machine"))
+            if record.get("scanned_machine")
+            else ""
+        ),
+        "shift": _safe_str(record.get("shift")) if record.get("shift") else "",
+        "work_orders": ", ".join(
+            dict.fromkeys(
+                work_order
+                for item in records
+                for work_order in _extract_work_orders(item)
+            )
+        ),
+    }
+    for field in ("product_no", "product_name", "material_grade", "heat_code"):
+        if record.get(field):
+            values[field] = _safe_str(record[field])
+    return values
 
 
 def _get_process_sequence(db) -> List[Dict[str, Any]]:
@@ -243,3 +378,44 @@ def heat_treatment_traceability_data(request):
     except Exception:
         logger.exception("Traceability error for charge %s", charge_no)
         return JsonResponse({"error": "Unable to load traceability data."}, status=500)
+
+
+@require_GET
+def heat_treatment_traceability_history_card(request):
+    """Download or print the history card for one charge."""
+    if canvas is None or ImageReader is None:
+        logger.error("ReportLab is required to generate heat-treatment history cards")
+        return JsonResponse(
+            {"error": "PDF generation is not available on this server."}, status=503
+        )
+
+    plant_code = (request.session.get("plant_code") or "").strip()
+    if not plant_code:
+        return JsonResponse({"error": "Session expired"}, status=401)
+
+    charge_filter = (request.GET.get("charge_no") or "").strip()
+    if not charge_filter:
+        return JsonResponse({"error": "Charge No is required."}, status=400)
+
+    try:
+        collection = get_db_connection_machine(plant_code)["heat_treatment"]
+        records = list(
+            collection.find({"chargeno": charge_filter}).sort("start_time", 1)
+        )
+        if not records:
+            return JsonResponse({"error": "Charge not found."}, status=404)
+
+        values = _history_card_values(charge_filter, records)
+        pdf_data = _build_history_card_pdf(values)
+        filename = f"history_card_{re.sub(r'[^A-Za-z0-9_-]+', '_', charge_filter)}.pdf"
+        response = HttpResponse(pdf_data, content_type="application/pdf")
+        disposition = "inline" if request.GET.get("print") == "1" else "attachment"
+        response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+        return response
+    except Http404:
+        raise
+    except Exception:
+        logger.exception(
+            "Unable to generate history card PDF for charge %s", charge_filter
+        )
+        return JsonResponse({"error": "Unable to generate history cards."}, status=500)

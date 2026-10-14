@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatment_traceability.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatment_traceability.css' %}?v=3">
 {% endblock %}
 
 {% block body %}
@@ -24,7 +24,13 @@
 
     <div id="traceabilityResult" class="d-none">
         <div class="card mb-3">
-            <div class="card-header bg-primary text-white fw-bold">Charge Summary</div>
+            <div class="card-header bg-primary text-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span class="fw-bold">Charge Summary</span>
+                <div class="d-flex gap-2">
+                    <a id="downloadHistoryCard" class="btn btn-sm btn-light" href="#">Download PDF</a>
+                    <a id="printHistoryCard" class="btn btn-sm btn-outline-light" href="#" target="_blank" rel="noopener">Print</a>
+                </div>
+            </div>
             <div class="card-body">
                 <div class="row g-2">
                     <div class="col-md-3">
@@ -94,9 +100,9 @@
     </div>
 </div>
 
-<div id="traceability-meta" hidden data-url-data="{% url 'heat_treatment_traceability_data' %}"></div>
+<div id="traceability-meta" hidden data-url-data="{% url 'heat_treatment_traceability_data' %}" data-url-history-card="{% url 'heat_treatment_traceability_history_card' %}"></div>
 {% endblock body %}
 
 {% block page_scripts %}
-<script src="{% static 'internal/js/Heattreatment/heattreatment_traceability.js' %}?v=1"></script>
+<script src="{% static 'internal/js/Heattreatment/heattreatment_traceability.js' %}?v=4"></script>
 {% endblock %}
