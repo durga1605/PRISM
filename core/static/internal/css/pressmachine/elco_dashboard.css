@@ -1,0 +1,124 @@
+.elco-page {
+  padding: 1.25rem;
+}
+
+.elco-header,
+.elco-filters,
+.elco-kpis,
+.elco-charts {
+  display: flex;
+  gap: 1rem;
+}
+
+.elco-header {
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.elco-header h1 {
+  margin: 0.35rem 0 0;
+  font-size: 1.65rem;
+}
+
+.elco-back {
+  color: var(--bs-primary);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.elco-filters {
+  align-items: end;
+  flex-wrap: wrap;
+}
+
+.elco-field {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 10rem;
+}
+
+.elco-field label,
+.elco-label {
+  color: #64748b;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.elco-kpis {
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.elco-card {
+  min-width: 0;
+  flex: 1 1 18rem;
+  padding: 1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: #fff;
+  box-shadow: 0 0.25rem 1rem rgb(15 23 42 / 5%);
+}
+
+.elco-kpi {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.elco-kpi strong {
+  color: #0f172a;
+  font-size: 1.35rem;
+}
+
+.elco-charts {
+  flex-wrap: wrap;
+}
+
+.elco-activity-note {
+  margin: 0 0 1rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid #f2d08a;
+  border-radius: 0.5rem;
+  color: #704b00;
+  background: #fff8e6;
+}
+
+.elco-card-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.elco-chart {
+  min-height: 19rem;
+  margin-top: 0.75rem;
+}
+
+.elco-chart-tall {
+  min-height: 24rem;
+}
+
+.elco-card-wide {
+  flex-basis: 100%;
+}
+
+.elco-error {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #fecaca;
+  border-radius: 0.5rem;
+  color: #991b1b;
+  background: #fef2f2;
+}
+
+@media (max-width: 640px) {
+  .elco-page {
+    padding: 0.75rem;
+  }
+
+  .elco-filters,
+  .elco-field,
+  .elco-filters button {
+    width: 100%;
+  }
+}

@@ -5,12 +5,14 @@ import re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from bson import ObjectId
 from django.contrib import messages
 from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
+from core.utility.shift_utils import get_shift_windows_for_report_date
 from core.views.mainviews import mongo_login_required
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -39,7 +41,7 @@ def _hour_key_in_range(hour_key, min_hour, end_ist):
 
 def _as_ist_wall(value, ist):
     """
-    Treat stored timestamps as IST wall clocks (no UTC→IST conversion).
+    Treat naive stored timestamps as IST; convert timezone-aware values to IST.
     """
     if value is None:
         return None
@@ -50,20 +52,12 @@ def _as_ist_wall(value, ist):
         if not raw:
             return None
         try:
-            cleaned = raw.replace("Z", "").split("+")[0].split(".")[0]
-            dt = datetime.fromisoformat(cleaned[:19])
+            dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
         except (TypeError, ValueError):
             return None
-    return datetime(
-        dt.year,
-        dt.month,
-        dt.day,
-        dt.hour,
-        dt.minute,
-        dt.second,
-        dt.microsecond,
-        tzinfo=ist,
-    )
+    if dt.tzinfo is not None:
+        return dt.astimezone(ist)
+    return dt.replace(tzinfo=ist)
 
 
 def _norm_machine_key(name):
@@ -450,7 +444,7 @@ def _get_hourly_data(machines, start_utc, end_utc, db, ist):
 
     pms_machines = list(machines)
     cache_key = (
-        f"hourly:v11:{','.join(sorted(pms_machines))}:"
+        f"hourly:v12:{','.join(sorted(pms_machines))}:"
         f"{start_utc.isoformat()}:{end_utc.isoformat()}"
     )
     try:
@@ -645,6 +639,280 @@ def _resolve_machines(db, machine_param, request=None):
     return [selected]
 
 
+def _cycle_time_seconds(value):
+    """Read PMS_oee_cell cycle time as seconds (MM:SS or HH:MM:SS)."""
+    text = str(value or "").strip()
+    if not text:
+        return 0
+    if ":" not in text:
+        try:
+            return max(0, int(float(text)))
+        except (TypeError, ValueError):
+            return 0
+
+    try:
+        parts = [int(part) for part in text.split(":")]
+    except ValueError:
+        return 0
+    if len(parts) == 2:
+        minutes, seconds = parts
+        if minutes < 0 or not 0 <= seconds < 60:
+            return 0
+        return minutes * 60 + seconds
+    if len(parts) == 3:
+        hours, minutes, seconds = parts
+        if hours < 0 or not 0 <= minutes < 60 or not 0 <= seconds < 60:
+            return 0
+        return hours * 3600 + minutes * 60 + seconds
+    return 0
+
+
+def _machine_plan_metadata(db, machines):
+    """Return latest configured part/process/cycle time for each machine."""
+    result = {}
+    machine_keys = {_norm_machine_key(machine): machine for machine in machines}
+    try:
+        docs = db["PMS_oee_cell"].find(
+            {"processes.process.machines.machineName": {"$in": list(machines)}},
+            {
+                "partno_id": 1,
+                "part_name": 1,
+                "processes.cell_name": 1,
+                "processes.process.processno": 1,
+                "processes.process.description": 1,
+                "processes.process.machines": 1,
+            },
+        )
+        for doc in docs:
+            for cell in doc.get("processes", []):
+                for process in cell.get("process", []):
+                    for machine_data in process.get("machines", []):
+                        name = str(machine_data.get("machineName") or "").strip()
+                        machine = machine_keys.get(_norm_machine_key(name))
+                        if not machine or not name:
+                            continue
+                        status = str(machine_data.get("processStatus") or "").strip()
+                        if status and status.lower() != "active":
+                            continue
+
+                        created_at = machine_data.get("createdAt")
+                        created_key = (
+                            created_at.isoformat()
+                            if isinstance(created_at, datetime)
+                            else str(created_at or "")
+                        )
+                        candidate = {
+                            "partno_id": str(doc.get("partno_id") or ""),
+                            "part_name": str(doc.get("part_name") or ""),
+                            "cell_name": str(cell.get("cell_name") or ""),
+                            "processno": str(process.get("processno") or ""),
+                            "description": str(process.get("description") or ""),
+                            "cycle_seconds": _cycle_time_seconds(
+                                machine_data.get("cycleTime")
+                            ),
+                            "_created_key": created_key,
+                        }
+                        current = result.get(machine)
+                        if (
+                            not current
+                            or candidate["_created_key"] > current["_created_key"]
+                        ):
+                            result[machine] = candidate
+    except Exception:
+        logger.exception("Failed to load machine plan data from PMS_oee_cell")
+        raise
+
+    part_ids = set()
+    for metadata in result.values():
+        part_id = metadata["partno_id"]
+        if ObjectId.is_valid(part_id):
+            part_ids.add(ObjectId(part_id))
+    part_numbers = {}
+    if part_ids:
+        try:
+            for part in db["PMS_partno"].find(
+                {"_id": {"$in": list(part_ids)}},
+                {"part_number": 1},
+            ):
+                part_numbers[str(part["_id"])] = str(part.get("part_number") or "")
+        except Exception:
+            logger.exception("Failed to load part numbers from PMS_partno")
+            raise
+
+    for metadata in result.values():
+        metadata["part_number"] = part_numbers.get(metadata["partno_id"], "")
+        metadata.pop("_created_key", None)
+    return result
+
+
+def _shift_report_rows(db, plant_code, machines, start_ist, end_ist):
+    """Build one readable report row per machine and configured shift."""
+    hour_starts = []
+    hour_cursor = start_ist.replace(minute=0, second=0, microsecond=0)
+    while hour_cursor < end_ist:
+        hour_starts.append(hour_cursor)
+        hour_cursor += timedelta(hours=1)
+
+    metadata = _machine_plan_metadata(db, machines)
+    day_groups = []
+    report_date = start_ist.date() - timedelta(days=1)
+    while report_date <= end_ist.date():
+        windows = get_shift_windows_for_report_date(report_date, plant_code, db=db)
+        if windows:
+            day_groups.append((report_date, windows))
+        report_date += timedelta(days=1)
+
+    rows = []
+    for _, windows in day_groups:
+        first_start, last_end = windows[0][1], windows[-1][2]
+        schedule_seconds = max(0, (last_end - first_start).total_seconds())
+        if schedule_seconds <= 0:
+            continue
+        working_ratio = max(0, schedule_seconds - 90 * 60) / schedule_seconds
+
+        shift_counts_by_window = {}
+        for _, shift_start, shift_end in windows:
+            query_start = max(shift_start, start_ist)
+            query_end = min(shift_end, end_ist)
+            if query_start >= query_end:
+                continue
+            shift_hourly_rows, _, _ = _get_hourly_data(
+                machines,
+                query_start.astimezone(timezone.utc),
+                query_end.astimezone(timezone.utc),
+                db,
+                IST,
+            )
+            counts_by_machine = {machine: {} for machine in machines}
+            for hourly_row in shift_hourly_rows:
+                hour = hourly_row.get("hour")
+                if not hour:
+                    continue
+                for machine in machines:
+                    counts_by_machine[machine][hour] = int(hourly_row.get(machine) or 0)
+            shift_counts_by_window[(shift_start, shift_end)] = counts_by_machine
+
+        for machine in machines:
+            machine_meta = metadata.get(machine, {})
+            cycle_seconds = machine_meta.get("cycle_seconds", 0)
+            hourly_target = int(3600 // cycle_seconds) if cycle_seconds else 0
+
+            shift_rows = []
+            for shift_name, shift_start, shift_end in windows:
+                clipped_start = max(shift_start, start_ist)
+                clipped_end = min(shift_end, end_ist)
+                if clipped_start >= clipped_end:
+                    continue
+
+                effective_seconds = (
+                    clipped_end - clipped_start
+                ).total_seconds() * working_ratio
+                shift_rows.append(
+                    {
+                        "shift": shift_name,
+                        "start": shift_start,
+                        "end": shift_end,
+                        "effective_seconds": effective_seconds,
+                        "planned_qty": 0,
+                    }
+                )
+
+            if cycle_seconds and shift_rows:
+                raw_plans = [
+                    item["effective_seconds"] / cycle_seconds for item in shift_rows
+                ]
+                planned_total = int(
+                    sum(item["effective_seconds"] for item in shift_rows)
+                    // cycle_seconds
+                )
+                base_plans = [int(value) for value in raw_plans]
+                remainder = max(0, planned_total - sum(base_plans))
+                order = sorted(
+                    range(len(shift_rows)),
+                    key=lambda idx: (-(raw_plans[idx] - base_plans[idx]), idx),
+                )
+                for idx, qty in enumerate(base_plans):
+                    shift_rows[idx]["planned_qty"] = qty
+                for idx in order[:remainder]:
+                    shift_rows[idx]["planned_qty"] += 1
+
+            for shift_row in shift_rows:
+                shift_start = shift_row["start"]
+                shift_end = shift_row["end"]
+                query_start = max(shift_start, start_ist)
+                query_end = min(shift_end, end_ist)
+                hourly_counts = shift_counts_by_window.get(
+                    (shift_start, shift_end), {}
+                ).get(machine, {})
+
+                actual_by_hour = {}
+                for hour_start in hour_starts:
+                    hour_end = hour_start + timedelta(hours=1)
+                    if max(hour_start, query_start) < min(hour_end, query_end):
+                        hour_key = hour_start.strftime("%Y-%m-%d %H:00")
+                        actual_by_hour[hour_key] = hourly_counts.get(hour_key, 0)
+
+                planned_qty = shift_row["planned_qty"]
+                actual_qty = sum(actual_by_hour.values())
+                rows.append(
+                    {
+                        "machine": machine,
+                        "shift": shift_row["shift"],
+                        "date": shift_start.strftime("%d-%m-%Y"),
+                        "part_name": machine_meta.get("part_name", ""),
+                        "part_number": machine_meta.get("part_number", ""),
+                        "op_no": machine_meta.get("processno", ""),
+                        "operator_name": "—",
+                        "hourly_target": hourly_target,
+                        **{
+                            f"hour_{idx + 1}": actual_by_hour.get(
+                                hour_start.strftime("%Y-%m-%d %H:00"), ""
+                            )
+                            for idx, hour_start in enumerate(hour_starts)
+                        },
+                        "planned_qty": planned_qty,
+                        "actual_qty": actual_qty,
+                        "gap_pct": (
+                            round((planned_qty - actual_qty) * 100 / planned_qty)
+                            if planned_qty
+                            else None
+                        ),
+                    }
+                )
+
+    columns = [
+        {"title": "Machine name", "field": "machine", "width": 150},
+        {"title": "Shift", "field": "shift", "width": 95},
+        # {"title": "Date", "field": "date", "width": 105},
+        # {"title": "Part name", "field": "part_name", "width": 140},
+        {"title": "Part number", "field": "part_number", "width": 110},
+        # {"title": "Op. no.", "field": "op_no", "width": 80},
+        # {"title": "Operator name", "field": "operator_name", "width": 120},
+        {"title": "Hourly target", "field": "hourly_target", "width": 105},
+    ]
+    columns.extend(
+        {
+            "title": (
+                f"{hour_start.strftime('%H:%M')}–"
+                f"{(hour_start + timedelta(hours=1)).strftime('%H:%M')}"
+            ),
+            "field": f"hour_{idx}",
+            "width": 72,
+            "headerWordWrap": True,
+            "cssClass": "hourly-time-column",
+        }
+        for idx, hour_start in enumerate(hour_starts, start=1)
+    )
+    columns.extend(
+        [
+            {"title": "Planned qty.", "field": "planned_qty", "width": 105},
+            {"title": "Actual qty.", "field": "actual_qty", "width": 100},
+            {"title": "Gap %", "field": "gap_pct", "width": 80},
+        ]
+    )
+    return rows, columns
+
+
 @mongo_login_required
 def hourly_report_page(request):
     plant_code = request.session.get("plant_code")
@@ -736,41 +1004,12 @@ def hourly_report_api(request):
         if not machines:
             return JsonResponse({"rows": [], "columns": [], "machines": []})
 
-        rows, _all_hours, machines = _get_hourly_data(
-            machines, from_utc, to_utc, db, IST
-        )
-
-        for row in rows:
-            row["_total"] = sum(row.get(m, 0) or 0 for m in machines)
-
-        columns = [
-            {
-                "title": "Hour (IST)",
-                "field": "hour",
-                "hozAlign": "left",
-                "width": 160,
-                "frozen": True,
-            }
-        ]
-        for machine in machines:
-            columns.append(
-                {
-                    "title": machine,
-                    "field": machine,
-                    "hozAlign": "center",
-                    "width": 130,
-                    "headerWordWrap": False,
-                }
-            )
-        columns.append(
-            {
-                "title": "Total",
-                "field": "_total",
-                "hozAlign": "center",
-                "width": 100,
-                "frozen": True,
-                "headerHozAlign": "center",
-            }
+        rows, columns = _shift_report_rows(
+            db,
+            plant_code,
+            machines,
+            from_dt_ist,
+            to_dt_ist,
         )
 
         return JsonResponse(

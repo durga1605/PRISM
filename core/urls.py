@@ -90,6 +90,10 @@ from core.views.pressmachine import workorder as pressmachine_workorder
 from core.views.pressmachine import (
     workorder_schedule as pressmachine_workorder_schedule,
 )
+from core.views.pressmachine.elco_dashboard import (
+    elco_dashboard_api,
+    elco_dashboard_page,
+)
 from core.views.pressmachine.production_dashboard import (
     production_status_dashboard_api,
     production_status_dashboard_page,
@@ -1027,6 +1031,16 @@ Dashboard_OEEproject = [
         "pressmachine/",
         pressmachine_dashboard.press_machine_dashboard,
         name="press_machine_dashboard",
+    ),
+    path(
+        "pressmachine/elco/",
+        elco_dashboard_page,
+        name="elco_dashboard_page",
+    ),
+    path(
+        "pressmachine/elco/api/",
+        elco_dashboard_api,
+        name="elco_dashboard_api",
     ),
     path(
         "pressmachine/dashboards/",

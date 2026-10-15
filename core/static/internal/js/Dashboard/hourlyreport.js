@@ -31,7 +31,7 @@
     rowFormatter: function (row) {
       const data = row.getData();
 
-      // Highlight the final Machine Total row
+      // Highlight the final summary row
       if (data._isTotalRow) {
         row.getElement().style.fontWeight = "bold";
         row.getElement().style.backgroundColor = "#f0f0f0";
@@ -118,43 +118,39 @@
   }
 
   // ------------------------------------------------------------
-  // Add Machine Total row
+  // Add report totals
   // ------------------------------------------------------------
-  function addMachineTotalRow(columns, rows) {
+  function addSummaryRow(columns, rows) {
     if (!rows || !rows.length) {
       return rows;
     }
 
     const totalRow = {
-      hour: "Machine Total",
+      machine: "TOTAL",
       _isTotalRow: true,
     };
 
-    let grandTotal = 0;
-
     columns.forEach(function (col) {
       const field = col.field;
-
-      // Skip Hour column
-      if (field === "hour") {
+      if (
+        field !== "planned_qty" &&
+        field !== "actual_qty" &&
+        !/^hour_\d+$/.test(field || "")
+      ) {
         return;
       }
 
-      // Calculate machine total
-      // For "_total", this will calculate the grand total.
-      const total = rows.reduce(function (sum, row) {
+      totalRow[field] = rows.reduce(function (sum, row) {
         return sum + (Number(row[field]) || 0);
       }, 0);
-
-      totalRow[field] = total;
-
-      if (field !== "_total") {
-        grandTotal += total;
-      }
     });
 
-    // Grand total of all machines
-    totalRow["_total"] = grandTotal;
+    totalRow.gap_pct = totalRow.planned_qty
+      ? Math.round(
+          ((totalRow.planned_qty - totalRow.actual_qty) * 100) /
+            totalRow.planned_qty,
+        )
+      : null;
 
     return rows.concat([totalRow]);
   }
@@ -181,7 +177,7 @@
       params.set("machine", machineVal);
     }
 
-    const cacheKey = `hourly:v8:${fromVal}:${toVal}:${machineVal || "ALL"}`;
+    const cacheKey = `hourly:v9:${fromVal}:${toVal}:${machineVal || "ALL"}`;
 
     // Use cached data
     if (loadCache && loadCache.key === cacheKey) {
@@ -236,13 +232,28 @@
 
         const data = result.data;
 
-        const columns = data.columns || [];
+        const columns = (data.columns || []).map(function (column) {
+          if (column.field === "gap_pct") {
+            return Object.assign({}, column, {
+              formatter: function (cell) {
+                const value = cell.getValue();
+                return value == null ? "—" : value + "%";
+              },
+              hozAlign: "center",
+              headerHozAlign: "center",
+            });
+          }
+          return Object.assign({}, column, {
+            hozAlign: "center",
+            headerHozAlign: "center",
+          });
+        });
         const rows = data.rows || [];
 
         // ------------------------------------------------------
-        // Add Machine Total row at the bottom
+        // Add report totals at the bottom
         // ------------------------------------------------------
-        const rowsWithTotal = addMachineTotalRow(columns, rows);
+        const rowsWithTotal = addSummaryRow(columns, rows);
 
         // Cache the data including the total row
         loadCache = {
@@ -362,44 +373,21 @@
 
       const { jsPDF } = window.jspdf;
 
-      // ── Transpose: machines = rows, hours = columns ──────────────────
-      const allCols = table.getColumns();
-      const machineFields = allCols
-        .map(function (c) {
-          return c.getField();
-        })
-        .filter(function (f) {
-          return f && f !== "hour" && f !== "_total";
+      const columns = table.getColumns().map(function (column) {
+        return column.getDefinition();
+      });
+      const pdfHead = columns.map(function (column) {
+        return column.title || column.field;
+      });
+      const pdfBody = rows.map(function (row) {
+        return columns.map(function (column) {
+          const value = row[column.field];
+          if (column.field === "gap_pct") {
+            return value == null ? "—" : value + "%";
+          }
+          return value == null ? "" : value;
         });
-
-      const hourRows = rows.filter(function (r) {
-        return !r._isTotalRow;
       });
-      const hourLabels = hourRows.map(function (r) {
-        return (r.hour || "").slice(-5) || r.hour;
-      });
-
-      const pdfHead = ["Machine"].concat(hourLabels).concat(["Total"]);
-
-      const pdfBody = machineFields.map(function (f) {
-        const vals = hourRows.map(function (r) {
-          return Number(r[f]) || 0;
-        });
-        const total = vals.reduce(function (s, v) {
-          return s + v;
-        }, 0);
-        return [f].concat(vals).concat([total]);
-      });
-
-      const grandTotals = hourRows.map(function (r) {
-        return machineFields.reduce(function (s, f) {
-          return s + (Number(r[f]) || 0);
-        }, 0);
-      });
-      const grandTotal = grandTotals.reduce(function (s, v) {
-        return s + v;
-      }, 0);
-      pdfBody.push(["Total"].concat(grandTotals).concat([grandTotal]));
 
       // ── Load logos (use Django static URLs from meta) ─────────────────
       const logoLeft = meta.logoLeft || "";
@@ -479,9 +467,9 @@
         head: [pdfHead],
         body: pdfBody,
         theme: "grid",
-        styles: { fontSize: 6.5, cellPadding: 2.5, halign: "center" },
+        styles: { fontSize: 5.5, cellPadding: 2, halign: "center" },
         headStyles: {
-          fillColor: [39, 55, 111],
+          fillColor: [145, 22, 22],
           textColor: 255,
           fontStyle: "bold",
           halign: "center",
@@ -491,12 +479,9 @@
         },
         alternateRowStyles: { fillColor: [245, 247, 250] },
         didParseCell: function (data) {
-          if (
-            data.section === "body" &&
-            data.row.index === pdfBody.length - 1
-          ) {
+          if (data.section === "body" && rows[data.row.index]?._isTotalRow) {
             data.cell.styles.fontStyle = "bold";
-            data.cell.styles.fillColor = [220, 230, 241];
+            data.cell.styles.fillColor = [245, 225, 225];
           }
         },
         didDrawPage: function () {

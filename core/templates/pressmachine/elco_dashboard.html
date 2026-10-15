@@ -1,0 +1,83 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/pressmachine/elco_dashboard.css' %}">
+{% endblock %}
+
+{% block body %}
+<div id="elco-meta" data-api-url="{% url 'elco_dashboard_api' %}" data-default-date="{{ default_date }}" hidden></div>
+<div class="elco-page">
+  <header class="elco-header">
+    <div>
+      <a class="elco-back" href="{% url 'press_machine_dashboard' %}">Press Machine Dashboard</a>
+      <h1>ELCO Stroke Dashboard</h1>
+    </div>
+    <form id="elco-filters" class="elco-filters" autocomplete="off">
+      <div class="elco-field">
+        <label for="elco-machine">Machine</label>
+        <select id="elco-machine" name="machine_name" class="form-select form-select-sm">
+          <option value="">All machines</option>
+        </select>
+      </div>
+      <div class="elco-field">
+        <label for="elco-start-date">Start date</label>
+        <input id="elco-start-date" name="start_date" type="date" class="form-control form-control-sm" value="{{ default_date }}">
+      </div>
+      <div class="elco-field">
+        <label for="elco-end-date">End date</label>
+        <input id="elco-end-date" name="end_date" type="date" class="form-control form-control-sm" value="{{ default_date }}">
+      </div>
+      <button class="btn btn-primary btn-sm" type="submit">Apply</button>
+    </form>
+  </header>
+
+  <div id="elco-error" class="elco-error d-none" role="alert"></div>
+
+  <section class="elco-kpis" aria-label="Production summary">
+    <article class="elco-card elco-kpi">
+      <span class="elco-label">Machine</span>
+      <strong id="elco-machine-label">All machines</strong>
+    </article>
+    <article class="elco-card elco-kpi">
+      <span class="elco-label">Current total strokes</span>
+      <strong id="elco-latest-strokes">—</strong>
+    </article>
+    <article class="elco-card elco-kpi">
+      <span class="elco-label">Strokes in selected period</span>
+      <strong id="elco-total-strokes">—</strong>
+    </article>
+    <article class="elco-card elco-kpi">
+      <span class="elco-label">Production day timing (Shift 1 start → Shift 3 end)</span>
+      <strong id="elco-day-timing">—</strong>
+    </article>
+  </section>
+  <p id="elco-activity-note" class="elco-activity-note d-none" role="status"></p>
+
+  <section class="elco-charts" aria-label="Stroke charts">
+    <article class="elco-card">
+      <header class="elco-card-head">
+        <h2>Shift-wise strokes</h2>
+      </header>
+      <div id="elco-shift-chart" class="elco-chart" role="img" aria-label="Stroke count by shift"></div>
+    </article>
+    <article class="elco-card">
+      <header class="elco-card-head">
+        <h2>Hourly strokes</h2>
+      </header>
+      <div id="elco-hour-chart" class="elco-chart" role="img" aria-label="Stroke count by hour"></div>
+    </article>
+    <article class="elco-card elco-card-wide">
+      <header class="elco-card-head">
+        <h2>Strokes per minute</h2>
+      </header>
+      <div id="elco-minute-chart" class="elco-chart elco-chart-tall" role="img" aria-label="Stroke count per minute"></div>
+    </article>
+  </section>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
+<script src="{% static 'internal/js/pressmachine/elco_dashboard.js' %}"></script>
+{% endblock %}

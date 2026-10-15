@@ -1,0 +1,29 @@
+#hourlyTable .tabulator-header .tabulator-col {
+    background-color: #971b1e;
+    color: #fff;
+    border-right-color: #fff;
+}
+
+#hourlyTable .tabulator-header .tabulator-col .tabulator-col-title {
+    color: #fff;
+    font-weight: 700;
+}
+
+#hourlyTable .tabulator-header .hourly-time-column .tabulator-col-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    line-height: 1.1;
+}
+
+#hourlyTable .tabulator-row:nth-child(even) .tabulator-cell {
+    background-color: #f7f7f7;
+}
+
+#hourlyTable .tabulator-row:hover .tabulator-cell {
+    background-color: #f3e5e5;
+}
+
+#hourlyTable .tabulator-cell[tabulator-field="gap_pct"] {
+    background-color: #dce4f7;
+}

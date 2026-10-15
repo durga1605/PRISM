@@ -3,6 +3,7 @@
 
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator_bootstrap5.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Dashboard/hourlyreport.css' %}">
 {% endblock %}
 
 {% block body %}
@@ -10,6 +11,10 @@
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
     <h4 class="mb-3 fw-bold">HOURLY MACHINE REPORT</h4>
+    <p class="small text-muted mb-2">
+        Plan uses cycle time and shift hours, less 1.5 hours per 24-hour day.
+        Operator name is not tracked in current production data.
+    </p>
 
     <div id="filterForm" class="row g-2 align-items-end mb-3">
         <div class="col-md-3">
