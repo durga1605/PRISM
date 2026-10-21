@@ -67,9 +67,22 @@ from core.views.furnace import (
     furnace_part_spec,
     furnace_report,
     furnace_scada_params,
+    single_report_excel,
     furnace_trend_dashboard,
     loading_time_analysis,
     utilization_analysis,
+)
+from core.views.line_master import (
+    line_master_delete_api,
+    line_master_list_api,
+    line_master_page,
+    line_master_save_api,
+    line_master_update_api,
+)
+from core.views.line_monitoring import (
+    line_monitoring,
+    line_monitoring_dashboard,
+    line_monitoring_project_select,
 )
 from core.views.module_settings import (
     module_settings_list,
@@ -203,6 +216,11 @@ Dashboard_OEEproject = [
         name="furnace_trend_dashboard_data",
     ),
     path(
+        "furnace/single-report/excel/",
+        single_report_excel.single_report_excel,
+        name="furnace_single_report_excel",
+    ),
+    path(
         "furnace/ajax/charge-nos/",
         furnace_trend_dashboard.furnace_trend_charge_nos,
         name="furnace_trend_charge_nos",
@@ -268,6 +286,11 @@ Dashboard_OEEproject = [
         name="edit_machine_category",
     ),
     path("edit-machine/", addmachine.edit_machine, name="edit_machine"),
+    path(
+        "update-machine-line/",
+        addmachine.update_machine_line,
+        name="update_machine_line",
+    ),
     path("machine-enabled/", addmachine.toggle_machine_status, name="machine_status"),
     path(
         "update-plan-status/", dailyplan.update_plan_status, name="update_plan_status"
@@ -1027,6 +1050,37 @@ Dashboard_OEEproject = [
         role_module_settings_toggle,
         name="role_module_settings_toggle",
     ),
+    # ---------- Line Master ----------
+    path("line-master/", line_master_page, name="line_master"),
+    # ---------- Line Monitoring Dashboard ----------
+    path(
+        "line-monitoring/",
+        line_monitoring_project_select,
+        name="line_monitoring_project_select",
+    ),
+    path(
+        "line-monitoring/dashboard/",
+        line_monitoring,
+        name="line_monitoring",
+    ),
+    path(
+        "line-monitoring/production-dashboard/",
+        line_monitoring_dashboard,
+        name="line_monitoring_dashboard",
+    ),
+    path("api/line-master/", line_master_list_api, name="line_master_list"),
+    path("api/line-master/save/", line_master_save_api, name="line_master_save"),
+    path(
+        "api/line-master/<str:line_id>/update/",
+        line_master_update_api,
+        name="line_master_update",
+    ),
+    path(
+        "api/line-master/<str:line_id>/delete/",
+        line_master_delete_api,
+        name="line_master_delete",
+    ),
+    # ---------- Press Machine ----------
     path(
         "pressmachine/",
         pressmachine_dashboard.press_machine_dashboard,

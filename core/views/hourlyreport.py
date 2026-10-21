@@ -893,11 +893,11 @@ def _shift_report_rows(db, plant_code, machines, start_ist, end_ist):
     columns.extend(
         {
             "title": (
-                f"{hour_start.strftime('%H:%M')}–"
+                f"{hour_start.strftime('%H:%M')} – "
                 f"{(hour_start + timedelta(hours=1)).strftime('%H:%M')}"
             ),
             "field": f"hour_{idx}",
-            "width": 72,
+            "width": 150,
             "headerWordWrap": True,
             "cssClass": "hourly-time-column",
         }
@@ -910,6 +910,8 @@ def _shift_report_rows(db, plant_code, machines, start_ist, end_ist):
             {"title": "Gap %", "field": "gap_pct", "width": 80},
         ]
     )
+    for column in columns:
+        column["headerWordWrap"] = True
     return rows, columns
 
 

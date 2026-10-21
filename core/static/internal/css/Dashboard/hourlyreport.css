@@ -9,11 +9,22 @@
     font-weight: 700;
 }
 
-#hourlyTable .tabulator-header .hourly-time-column .tabulator-col-title {
+#hourlyTable .tabulator-header .tabulator-col-title.tabulator-col-title-wrap {
     white-space: normal;
     overflow-wrap: anywhere;
-    text-overflow: clip;
-    line-height: 1.1;
+    word-break: normal;
+    text-overflow: initial;
+    line-height: 1.2;
+    text-align: center;
+}
+
+#hourlyTable .tabulator-header .tabulator-col-content {
+    white-space: normal;
+}
+
+#hourlyTable .tabulator-header .hourly-time-column {
+    min-width: 72px;
+    width: 72px;
 }
 
 #hourlyTable .tabulator-row:nth-child(even) .tabulator-cell {

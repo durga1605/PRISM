@@ -7,7 +7,7 @@
 {% endblock %}
 
 {% block body %}
-<div id="furnace-trend-meta" data-api-url="{% url 'furnace_trend_dashboard_data' %}" data-charge-nos-url="{% url 'furnace_trend_charge_nos' %}" data-plant-code="{{ default_plant_code }}" data-default-machine="{{ default_machine }}" data-default-date="{{ default_date }}" data-default-time-from="{{ default_time_from }}" data-default-time-to="{{ default_time_to }}"></div>
+<div id="furnace-trend-meta" data-api-url="{% url 'furnace_trend_dashboard_data' %}" data-excel-export-url="{% url 'furnace_single_report_excel' %}" data-csrf-token="{{ csrf_token }}" data-charge-nos-url="{% url 'furnace_trend_charge_nos' %}" data-plant-code="{{ default_plant_code }}" data-default-machine="{{ default_machine }}" data-default-date="{{ default_date }}" data-default-time-from="{{ default_time_from }}" data-default-time-to="{{ default_time_to }}"></div>
 
 <div class="trend-dashboard">
     <header class="trend-header">

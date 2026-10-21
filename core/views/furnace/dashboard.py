@@ -8,13 +8,16 @@ import json
 import re
 import traceback
 from datetime import datetime, time, timedelta, timezone
+from pathlib import Path
 
 from bson import ObjectId
+from django.conf import settings
 from django.core.cache import cache
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
 from openpyxl import Workbook
+from openpyxl.drawing.image import Image
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -192,28 +195,35 @@ def _sqf_number_from_scanned_name(name):
 
 def _discover_sqf_machines(db, max_time_ms=8000, plant_code=None):
     """
-    Discover SQF furnace numbers present in this plant's MongoDB.
-    Uses sqf_data topics/names and heat_treatment scanned_machine values.
+    Discover SQF numbers from available records and include numbering gaps.
     """
     numbers = set()
+    topic_numbers = set()
     sqf_col = _get_sqf_collection(db, plant_code=plant_code)
 
     try:
         topics = sqf_col.distinct(
             "topic",
-            {"topic": {"$regex": r"factory/opcua/SQF", "$options": "i"}},
+            {"topic": {"$regex": r"^factory/opcua/SQF"}},
             maxTimeMS=max_time_ms,
         )
         for topic in topics:
             n = _sqf_number_from_topic(topic)
             if n:
                 numbers.add(n)
+                topic_numbers.add(n)
     except Exception:
         log_traceability(
             level=0,
             message=f"Error discovering SQF machines from topics: {traceback.format_exc()}",
             plant_code=plant_code,
         )
+
+    topic_ids = [f"SQF{number}" for number in sorted(topic_numbers)]
+    print(
+        f"Plant {plant_code or 'unknown'}: {len(topic_ids)} SQFs in topic keys "
+        f"({', '.join(topic_ids) or 'none'})"
+    )
 
     try:
         for doc in _scan_recent_docs(sqf_col, limit=8000, max_time_ms=max_time_ms):
@@ -252,6 +262,7 @@ def _discover_sqf_machines(db, max_time_ms=8000, plant_code=None):
 
     if not numbers:
         return ["SQF1"]
+    numbers.update(range(1, max(numbers) + 1))
     return [f"SQF{n}" for n in sorted(numbers)]
 
 
@@ -561,6 +572,86 @@ def _has_any_data_today(collection, machine_id, max_time_ms=3000):
         return collection.count_documents(query, maxTimeMS=max_time_ms) > 0
     except Exception:
         return True
+
+
+def _has_machine_data_in_range(
+    collection, machine_id, range_start, range_end, plant_code="", max_time_ms=1200
+):
+    """Check for one machine record in a time window without scanning its trends."""
+    if collection is None or not machine_id:
+        return None
+    if not range_start or not range_end:
+        return False
+
+    try:
+        id_start = ObjectId.from_datetime(
+            (range_start - timedelta(hours=2))
+            .astimezone(timezone.utc)
+            .replace(tzinfo=None)
+        )
+        id_end = ObjectId.from_datetime(
+            (range_end + timedelta(hours=2))
+            .astimezone(timezone.utc)
+            .replace(tzinfo=None)
+        )
+        time_clauses = [
+            {
+                "_id": {
+                    "$gte": ObjectId.from_datetime(
+                        range_start.astimezone(timezone.utc).replace(tzinfo=None)
+                    ),
+                    "$lt": ObjectId.from_datetime(
+                        range_end.astimezone(timezone.utc).replace(tzinfo=None)
+                    ),
+                }
+            }
+        ]
+        for field in (
+            "timestamp",
+            "timestamp_ist",
+            "message.timestamp",
+            "message.timestamp_ist",
+        ):
+            time_clauses.extend(
+                [
+                    {field: {"$gte": range_start, "$lt": range_end}},
+                    {
+                        field: {
+                            "$gte": range_start.timestamp(),
+                            "$lt": range_end.timestamp(),
+                        }
+                    },
+                    {
+                        field: {
+                            "$gte": range_start.timestamp() * 1000,
+                            "$lt": range_end.timestamp() * 1000,
+                        }
+                    },
+                ]
+            )
+
+        machine_clauses = [_machine_topic_query(machine_id)]
+        tag_queries = _machine_tag_queries(machine_id)
+        machine_clauses.extend(
+            tag_queries[index] for index in (0, 2) if index < len(tag_queries)
+        )
+        query = {
+            "$and": [
+                {"_id": {"$gte": id_start, "$lt": id_end}},
+                {"$or": machine_clauses},
+                _value_present_clause(),
+                {"$or": time_clauses},
+            ]
+        }
+        cursor = collection.find(query, {"_id": 1}).limit(1).max_time_ms(max_time_ms)
+        return next(iter(cursor), None) is not None
+    except Exception:
+        log_traceability(
+            level=0,
+            message=f"Error checking SQF data for selected window: {traceback.format_exc()}",
+            plant_code=plant_code,
+        )
+        return None
 
 
 def _time_range_or_clause(range_start, range_end):
@@ -1624,13 +1715,7 @@ def furnace_dashboard(request):
 
     if plant_code:
         try:
-            cache_key = f"sqf_machine_list_{plant_code}"
-
-            # Get machine list from cache
-            machine_ids = cache.get(cache_key)
-
-            if machine_ids is None:
-                machine_ids = get_cached_sqf_machine_ids(plant_code)
+            machine_ids = get_cached_sqf_machine_ids(plant_code)
 
             requested = _normalize_machine_id(request.GET.get("machine"))
             default_machine = (
@@ -1666,6 +1751,7 @@ def furnace_dashboard(request):
         {
             "plant_code": plant_code,
             "sqf_machines": sqf_machines,
+            "sqf_count": len(sqf_machines),
             "default_machine": default_machine,
         },
     )
@@ -1685,9 +1771,10 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
 
     machine_id = _normalize_machine_id(request.GET.get("machine", "SQF1"))
     lite = request.GET.get("lite") == "1" or request.GET.get("today_shift") == "1"
+    shift_start, shift_end = _shift_range_from_request(request)
 
     _cache_key = (
-        f"furnace_dashboard_data_v2:"
+        f"furnace_dashboard_data_v3:"
         f"{plant_code}:{machine_id}:{lite}:{request.GET.get('today_shift','')}"
         f":{request.GET.get('start_date','')}:{request.GET.get('end_date','')}"
     )
@@ -1701,6 +1788,46 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
     try:
         db = get_db_connection_machine(plant_code)
         sqf_data = _get_sqf_collection(db)
+        has_window_data = _has_machine_data_in_range(
+            sqf_data,
+            machine_id,
+            shift_start,
+            shift_end,
+            plant_code=plant_code,
+        )
+        if has_window_data is None:
+            return JsonResponse(
+                {
+                    "error": (
+                        "Unable to check SQF data for the selected date/time. "
+                        "Please try again."
+                    )
+                },
+                status=503,
+            )
+        if has_window_data is False:
+            date_filter = None
+            if shift_start and shift_end:
+                date_filter = {
+                    "start_date": request.GET.get("start_date", ""),
+                    "end_date": request.GET.get("end_date", ""),
+                    "window_start": _format_dt(shift_start),
+                    "window_end": _format_dt(shift_end),
+                    "window_start_ms": int(shift_start.timestamp() * 1000),
+                    "window_end_ms": int(shift_end.timestamp() * 1000),
+                }
+            return JsonResponse(
+                {
+                    "no_data": True,
+                    "message": (
+                        f"No data is available in DB for "
+                        f"{_machine_display_label(machine_id)} for this date/time."
+                    ),
+                    "machine_id": machine_id,
+                    "date_filter": date_filter,
+                }
+            )
+
         heat_treatment = db["heat_treatment"]
         machine_id = _normalize_machine_id(machine_id)
         machine_topics = _machine_topics(machine_id)
@@ -1737,7 +1864,6 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
             tag_lookup[canonical] = [canonical, a_tag]
             canonical_tags.extend([canonical, a_tag])
 
-        shift_start, shift_end = _shift_range_from_request(request)
         is_today_window = _is_today_window(shift_start, shift_end)
         # Range scan is required for the full 8AM→8AM trend window. Do not
         # skip it based on the today-data probe — that probe can return False
@@ -2464,19 +2590,14 @@ def _as_ist_wall(dt):
     return dt.replace(tzinfo=IST)
 
 
-def _build_2min_timeline(start_dt, end_dt):
+def _build_30sec_timeline(start_dt, end_dt):
     start_dt = _ist(start_dt)
     end_dt = _ist(end_dt)
     if not start_dt or not end_dt or end_dt < start_dt:
         return []
-    timeline = []
-    current = start_dt
-    max_points = 2000
-    step = 2
-    while current <= end_dt and len(timeline) < max_points:
-        timeline.append(current)
-        current += timedelta(minutes=step)
-    return timeline
+    step = timedelta(seconds=30)
+    point_count = int((end_dt - start_dt) // step) + 1
+    return [start_dt + step * index for index in range(point_count)]
 
 
 def _carry_forward_points(series, timeline):
@@ -2493,7 +2614,7 @@ def _carry_forward_points(series, timeline):
 
 
 def _resample_telemetry(docs, params, timeline):
-    """Map raw telemetry docs onto a 2-minute grid (last value carried forward)."""
+    """Map raw telemetry docs onto a 30-second grid (last value carried forward)."""
     param_points = {p: [] for p in params}
     for doc in docs:
         record = _record_from_doc(doc)
@@ -2524,6 +2645,76 @@ def _resample_telemetry(docs, params, timeline):
             row[param] = values_by_param[param][i]
         result.append(row)
     return result
+
+
+def _charge_excel_params(docs):
+    """Return raw telemetry tag names, excluding alarms and numeric SP slots."""
+    excluded = re.compile(r"(?:^|_)(?:Alarm\d*|SP\d+)$", re.IGNORECASE)
+    return sorted(
+        {
+            record["name"]
+            for doc in docs
+            if (record := _record_from_doc(doc))
+            and isinstance(record.get("name"), str)
+            and record["name"]
+            and not excluded.search(record["name"])
+        }
+    )
+
+
+def _charge_excel_scan_limit(window_minutes):
+    """Allow enough raw tag docs for 30-second sampling across charge window."""
+    return min(250000, max(5000, int(window_minutes * 120)))
+
+
+def _charge_excel_boundary(request, boundary, fallback):
+    date_value = (request.GET.get(f"{boundary}_date") or "").strip()
+    time_keys = (
+        ("time_from", "start_time") if boundary == "start" else ("time_to", "end_time")
+    )
+    time_value = next(
+        (request.GET.get(key, "").strip() for key in time_keys if request.GET.get(key)),
+        "",
+    )
+    if not date_value and not time_value:
+        return _as_ist_wall(fallback)
+    if not date_value or not time_value:
+        raise ValueError(f"Both {boundary} date and time are required.")
+    try:
+        return datetime.strptime(
+            f"{date_value} {time_value}", "%Y-%m-%d %H:%M:%S"
+        ).replace(tzinfo=IST)
+    except ValueError as exc:
+        raise ValueError(f"Invalid charge {boundary} date or time.") from exc
+
+
+def _charge_excel_window(request, charge_doc):
+    start_dt = _charge_excel_boundary(
+        request, "start", _safe_datetime(charge_doc.get("start_time"))
+    )
+    end_dt = _charge_excel_boundary(
+        request, "end", _safe_datetime(charge_doc.get("end_time"))
+    )
+    if start_dt and end_dt and end_dt < start_dt:
+        raise ValueError("Charge end must be after charge start.")
+    return start_dt, end_dt
+
+
+def _add_charge_report_logos(sheet):
+    logo_dir = Path(settings.BASE_DIR) / "core" / "static" / "assets" / "images"
+    logos = (
+        ("LGB_Logo.png", "A1"),
+        ("Rolon Logo.png", "G1"),
+    )
+    sheet.row_dimensions[1].height = 48
+    for filename, anchor in logos:
+        logo_path = logo_dir / filename
+        if not logo_path.is_file():
+            raise FileNotFoundError(f"Report logo is missing: {filename}")
+        image = Image(str(logo_path))
+        image.height = 180 * image.height / image.width
+        image.width = 180
+        sheet.add_image(image, anchor)
 
 
 def _write_excel_sheet(ws, headers, rows, row_mapper, freeze=True):
@@ -2605,9 +2796,12 @@ def furnace_charge_report_excel(request):
         machine_id = (
             f"SQF{num}" if num is not None else _normalize_machine(scanned_machine)
         )
-        start_dt = _safe_datetime(doc.get("start_time"))
-        raw_end_dt = _safe_datetime(doc.get("end_time"))
-        end_dt = raw_end_dt or (datetime.now(IST) if start_dt else None)
+        try:
+            start_dt, end_dt = _charge_excel_window(request, doc)
+        except ValueError as exc:
+            return JsonResponse({"error": str(exc)}, status=400)
+        if not end_dt and start_dt:
+            end_dt = datetime.now(IST)
         # heat_treatment start/end are an IST wall-clock returned tz-aware UTC by the
         # tz_aware Mongo client; telemetry timestamp_ist is real IST. The modal
         # chart stays aligned by interpreting this wall-clock as IST — mirror that
@@ -2631,7 +2825,7 @@ def furnace_charge_report_excel(request):
             window_hours = window_minutes / 60.0
             # Scale scan limit and timeout with window size so long charge
             # windows (overnight, multi-shift) return data for the full range.
-            scan_limit = min(50000, max(1000, int(window_minutes * 15)))
+            scan_limit = _charge_excel_scan_limit(window_minutes)
             if window_hours > 12:
                 scan_timeout = 45000
             elif window_hours > 6:
@@ -2689,13 +2883,7 @@ def furnace_charge_report_excel(request):
                     )
                 ]
 
-        params = sorted(
-            {
-                record.get("name")
-                for doc in trend_docs
-                if (record := _record_from_doc(doc)) and record.get("name")
-            }
-        )
+        params = _charge_excel_params(trend_docs)
 
         wb = Workbook()
         ws_details = wb.active
@@ -2734,6 +2922,17 @@ def furnace_charge_report_excel(request):
 
         ws_details.column_dimensions["A"].width = 18
         ws_details.column_dimensions["B"].width = 30
+        ws_details.insert_rows(1, 4)
+        ws_details.merge_cells("A5:H5")
+        title_cell = ws_details["A5"]
+        title_cell.fill = PatternFill("solid", fgColor="1F4E79")
+        title_cell.font = Font(bold=True, color="FFFFFF", size=14)
+        title_cell.alignment = Alignment(vertical="center")
+        ws_details.row_dimensions[5].height = 26
+        for column in "CDEFG":
+            ws_details.column_dimensions[column].width = 14
+        ws_details.column_dimensions["H"].width = 22
+        _add_charge_report_logos(ws_details)
 
         # Sheet 2: Work Order Details
         wo_headers = ["Work Order", "Material", "WO Quantity"]
@@ -2749,13 +2948,13 @@ def furnace_charge_report_excel(request):
             freeze=False,
         )
 
-        # Sheet 3: 2 Min Telemetry
+        # Sheet 3: 30-second telemetry
         if params and start_dt and end_dt:
-            timeline = _build_2min_timeline(start_dt, end_dt)
+            timeline = _build_30sec_timeline(start_dt, end_dt)
             if timeline:
                 telemetry_rows = _resample_telemetry(trend_docs, params, timeline)
                 tel_headers = ["Timestamp", "Date", "Time"] + params
-                ws_telemetry = wb.create_sheet("2 Min Telemetry")
+                ws_telemetry = wb.create_sheet("30 Sec Telemetry")
                 _write_excel_sheet(
                     ws_telemetry,
                     tel_headers,
@@ -3031,17 +3230,12 @@ def furnace_cycle_data(request):
         return JsonResponse({"error": str(e)}, status=500)
 
 
-def get_cached_sqf_machine_ids(plant_code, max_time_ms=8000):
+def get_cached_sqf_machine_ids(plant_code, max_time_ms=30000):
     """Cached plant SQF ids (SQF1, SQF2, …) — shared by all furnace dashboards."""
     if not plant_code:
         return ["SQF1"]
-    cache_key = f"sqf_machine_list_v7_{plant_code}"
+    cache_key = f"sqf_machine_list_v8_{plant_code}"
     machine_ids = cache.get(cache_key)
-    if machine_ids is None:
-        legacy_key = f"sqf_machine_list_{plant_code}"
-        machine_ids = cache.get(legacy_key)
-        if machine_ids is not None:
-            cache.set(cache_key, machine_ids, timeout=3600)
     if machine_ids is None:
         db = get_db_connection_machine(plant_code)
         machine_ids = _discover_sqf_machines(

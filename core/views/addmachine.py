@@ -157,7 +157,7 @@ def edit_machine_category(request):
     serial_number = request.POST.get("serial_number", "").strip()
     category = request.POST.get("category", "").strip()
 
-    VALID_CATEGORIES = {"fanuc", "mbd", "fanuc_focas"}
+    VALID_CATEGORIES = {"fanuc", "mbd", "fanuc_focas", "manual"}
     if category not in VALID_CATEGORIES:
         return JsonResponse(
             {"status": "error", "message": "Invalid category"}, status=400
@@ -207,6 +207,111 @@ def edit_machine_category(request):
             "status": "success",
             "message": "Category saved",
             "category": category,
+        }
+    )
+
+
+@mongo_login_required
+def update_machine_line(request):
+    """Set the Machine ID (serial_number) of a machine to the selected line.
+
+    The target machine is resolved by its unique identifier (``_id``, falling
+    back to its current ``serial_number``) — never by the new line value.
+    Machine ID stays unique, matching the rule enforced by ``add_machine``.
+    """
+    if request.method != "POST":
+        return JsonResponse({"status": "error", "message": "POST only"}, status=405)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse(
+            {"status": "error", "message": "Session expired"}, status=400
+        )
+
+    machine_oid = request.POST.get("machine_id", "").strip()
+    serial_number = request.POST.get("serial_number", "").strip()
+    line = request.POST.get("line", "").strip()
+
+    if not machine_oid and not serial_number:
+        return JsonResponse(
+            {"status": "error", "message": "Machine ID is missing"}, status=400
+        )
+    if not line:
+        return JsonResponse(
+            {"status": "error", "message": "Line is required"}, status=400
+        )
+
+    db = get_db_connection_machine(plant_code)
+    machine_collection = db["PMS_machine_info"]
+
+    # Resolve the target machine using its own unique identifier.
+    target = None
+    if machine_oid:
+        try:
+            target = machine_collection.find_one(
+                {"_id": ObjectId(machine_oid)}, {"_id": 1, "serial_number": 1}
+            )
+        except InvalidId:
+            target = None
+    if target is None and serial_number:
+        serial_values = _serial_match_values(serial_number)
+        target = machine_collection.find_one(
+            {
+                "$or": [
+                    {"serial_number": {"$in": serial_values}},
+                    {"machine_id": {"$in": serial_values}},
+                ]
+            },
+            {"_id": 1, "serial_number": 1},
+        )
+    if target is None:
+        return JsonResponse(
+            {
+                "status": "error",
+                "message": f"Machine '{serial_number or machine_oid}' not found",
+            },
+            status=404,
+        )
+
+    # Validate the line against PMS_line_master (read-only).
+    valid_lines = {
+        str(doc.get("line_name") or "").strip()
+        for doc in db["PMS_line_master"].find({}, {"line_name": 1, "_id": 0})
+    }
+    valid_lines.discard("")
+    if line not in valid_lines:
+        return JsonResponse(
+            {"status": "error", "message": f"Invalid line '{line}'"}, status=400
+        )
+
+    # Machine ID must remain unique — same rule as add_machine.
+    conflict = machine_collection.find_one(
+        {"serial_number": line, "_id": {"$ne": target["_id"]}}, {"_id": 1}
+    )
+    if conflict:
+        return JsonResponse(
+            {
+                "status": "error",
+                "message": f"Machine ID '{line}' is already used by another machine.",
+            },
+            status=409,
+        )
+
+    result = machine_collection.update_one(
+        {"_id": target["_id"]},
+        {"$set": {"serial_number": line}, "$unset": {"line": ""}},
+    )
+    if result.matched_count == 0:
+        return JsonResponse(
+            {"status": "error", "message": "Machine not found"}, status=404
+        )
+
+    return JsonResponse(
+        {
+            "status": "success",
+            "message": "Line saved",
+            "line": line,
+            "serial_number": line,
         }
     )
 

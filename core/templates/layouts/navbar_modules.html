@@ -48,6 +48,12 @@
             </a>
         </li>
         <li class="nav-item">
+            <a class="nav-link" href="{% url 'line_monitoring_project_select' %}">
+                <i class="fas fa-layer-group me-2 text-primary"></i>
+                <span class="item-name">Line Monitoring</span>
+            </a>
+        </li>
+        <li class="nav-item">
             <a class="nav-link" href="{% url 'fanuc_dashboard' %}">
                 <i class="fa fa-tv text-primary"></i>
                 <span class="item-name">Machine Monitor</span>
@@ -354,6 +360,25 @@
             <a class="nav-link" href="{% url 'cellmaster' %}">
                 <i class="fa fa-plus text-success"></i>
                 <span class="item-name">Add Customer</span>
+            </a>
+        </li>
+    </ul>
+</li>
+{% endif %}
+
+<!-- Line Master -->
+{% if nav_modules_enabled.line_master %}
+<li class="nav-item">
+    <a class="nav-link" data-bs-toggle="collapse" href="#menu-line-master" role="button" aria-expanded="false" aria-controls="menu-line-master">
+        <i class="fa fa-layer-group"></i>
+        <span class="item-name">Line Master</span>
+        <i class="right-icon fa fa-chevron-down"></i>
+    </a>
+    <ul class="sub-nav collapse" id="menu-line-master" data-bs-parent="#sidebar-menu">
+        <li class="nav-item">
+            <a class="nav-link" href="{% url 'line_master' %}">
+                <i class="fa fa-industry text-success"></i>
+                <span class="item-name">Line Master</span>
             </a>
         </li>
     </ul>

@@ -1,0 +1,371 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'internal/css/LineMonitoring/line_production_dashboard.css' %}">
+
+<div class="production-monitor-dashboard">
+    <!-- Top Banner -->
+    <div class="pm-topbar">
+        <div class="pm-brand">
+            <span class="pm-dot live"></span>
+            <span class="pm-title">PRODUCTION MONITOR</span>
+            <span class="pm-line" id="pmLineName">{{ line_name }}</span>
+            <span class="pm-live">LIVE</span>
+        </div>
+        <div class="pm-header-right">
+            <span class="pm-clock" id="pmClock">10:24:18 AM</span>
+            <span class="pm-date" id="pmDate">16 Oct 2026</span>
+        </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="pm-filter-bar">
+        <div class="pm-filter-group">
+            <label class="pm-filter-label">Production Date</label>
+            <select class="pm-filter-select" id="pmFilterDate">
+                <option value="16 Oct 2026" selected>16 Oct 2026</option>
+            </select>
+        </div>
+        <div class="pm-filter-group">
+            <label class="pm-filter-label">Shift</label>
+            <select class="pm-filter-select" id="pmFilterShift">
+                <option value="all" selected>All Shifts</option>
+                <option value="1">Shift 1</option>
+                <option value="2">Shift 2</option>
+                <option value="3">Shift 3</option>
+            </select>
+        </div>
+        <div class="pm-filter-group">
+            <label class="pm-filter-label">Time Range</label>
+            <select class="pm-filter-select" id="pmFilterTimeRange">
+                <option value="fullday" selected>Full Day (08:00 - 08:00)</option>
+            </select>
+        </div>
+        <div class="pm-filter-group">
+            <label class="pm-filter-label">Work Order</label>
+            <select class="pm-filter-select" id="pmFilterWorkOrder">
+                <option value="all" selected>All Work Orders</option>
+            </select>
+        </div>
+        <div class="pm-filter-group">
+            <label class="pm-filter-label">Part Number</label>
+            <select class="pm-filter-select" id="pmFilterPartNumber">
+                <option value="all" selected>All Parts</option>
+            </select>
+        </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <div class="pm-kpi-row">
+        <div class="pm-kpi-card">
+            <div class="pm-kpi-label">Total Machines</div>
+            <div class="pm-kpi-value">{{ total_machines }}</div>
+            <div class="pm-kpi-sub">8 Machines</div>
+        </div>
+        <div class="pm-kpi-card pm-kpi-running">
+            <div class="pm-kpi-icon"><i class="fas fa-play"></i></div>
+            <div class="pm-kpi-value">{{ running }}</div>
+            <div class="pm-kpi-label">Running</div>
+        </div>
+        <div class="pm-kpi-card pm-kpi-idle">
+            <div class="pm-kpi-icon"><i class="fas fa-pause"></i></div>
+            <div class="pm-kpi-value">{{ idle }}</div>
+            <div class="pm-kpi-label">Idle</div>
+        </div>
+        <div class="pm-kpi-card pm-kpi-stopped">
+            <div class="pm-kpi-icon"><i class="fas fa-stop"></i></div>
+            <div class="pm-kpi-value">{{ stopped }}</div>
+            <div class="pm-kpi-label">Stopped</div>
+        </div>
+        <div class="pm-kpi-card">
+            <div class="pm-kpi-icon"><i class="fas fa-users"></i></div>
+            <div class="pm-kpi-value">{{ demo_operators }}</div>
+            <div class="pm-kpi-label">Active Operators</div>
+        </div>
+        <div class="pm-kpi-card pm-kpi-production">
+            <div class="pm-kpi-label">Total Production (Today)</div>
+            <div class="pm-kpi-value">{{ demo_total_production }}</div>
+            <div class="pm-kpi-sub">Target {{ demo_target }} Units</div>
+        </div>
+        <div class="pm-kpi-card pm-kpi-achievement">
+            <div class="pm-kpi-label">Target Achievement</div>
+            <div class="pm-kpi-value">{{ demo_achievement }}%</div>
+            <div class="pm-achievement-ring">
+                <svg class="pm-ring-svg" viewBox="0 0 50 50">
+                    <circle class="pm-ring-bg" cx="25" cy="25" r="20"></circle>
+                    <circle class="pm-ring-progress" cx="25" cy="25" r="20" stroke-dasharray="125.66" stroke-dashoffset="{{ demo_ring_offset|floatformat:1 }}"></circle>
+                </svg>
+            </div>
+        </div>
+    </div>
+
+    <!-- Machine Production Flow -->
+    <div class="pm-section">
+        <div class="pm-section-header">
+            <h4 class="pm-section-title">Production Flow (Left &rarr; Right)</h4>
+        </div>
+        <div class="pm-flow-container" id="pmFlowContainer">
+            {% for card in machine_cards %}
+            <div class="pm-machine-card {{ card.status_class }}">
+                <div class="pm-machine-header">
+                    <span class="pm-machine-id">{{ forloop.counter }}</span>
+                    <span class="pm-machine-name">{{ card.machine_name }}</span>
+                </div>
+                <div class="pm-machine-image">
+                    <svg class="pm-machine-svg" viewBox="0 0 100 100">
+                        <rect x="20" y="20" width="60" height="60" rx="8" fill="#1e2a3a" stroke="#4cc9f0" stroke-width="2" />
+                        <circle cx="35" cy="35" r="8" fill="#4cc9f0" />
+                        <rect x="45" y="55" width="10" height="20" rx="2" fill="#0a192f" />
+                    </svg>
+                </div>
+                <div class="pm-machine-status-badge {{ card.status_class }}">
+                    {{ card.status }}
+                </div>
+                <div class="pm-machine-details">
+                    <div class="pm-detail-row">
+                        <span class="pm-detail-label">Work Order</span>
+                        <span class="pm-detail-value">{{ card.work_order }}</span>
+                    </div>
+                    <div class="pm-detail-row">
+                        <span class="pm-detail-label">Part Number</span>
+                        <span class="pm-detail-value">{{ card.part_no }}</span>
+                    </div>
+                    <div class="pm-detail-row pm-operators">
+                        <span class="pm-detail-label">Operators</span>
+                        <span class="pm-detail-value">{{ card.operators }}</span>
+                        <span class="pm-operator-list">({{ card.operator_ids|join:", " }})</span>
+                    </div>
+                </div>
+                <div class="pm-machine-metrics">
+                    <div class="pm-metric">
+                        <span class="pm-metric-label">Today</span>
+                        <span class="pm-metric-value">{{ card.today_production }}</span>
+                    </div>
+                    <div class="pm-metric">
+                        <span class="pm-metric-label">This Hour</span>
+                        <span class="pm-metric-value">{{ card.current_hour }}</span>
+                    </div>
+                    <div class="pm-metric">
+                        <span class="pm-metric-label">Target</span>
+                        <span class="pm-metric-value">{{ card.target }}</span>
+                    </div>
+                </div>
+                <div class="pm-progress-bar">
+                    <div class="pm-progress-fill {{ card.status_class }}" style="width: {{ card.achievement }}%;"></div>
+                    <span class="pm-progress-text">{{ card.achievement }}%</span>
+                </div>
+            </div>
+            {% if not forloop.last %}
+            <div class="pm-flow-arrow">&#9654;</div>
+            {% endif %}
+            {% empty %}
+            <div class="pm-empty-state">
+                <p>No machines assigned to line <strong>{{ line_name }}</strong>.</p>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Bottom Sections Grid -->
+    <div class="pm-bottom-grid">
+        <!-- Hourly Production Chart -->
+        <div class="pm-card pm-grid-hourly">
+            <div class="pm-card-header">
+                <h5>Hourly Production (All Machines)</h5>
+            </div>
+            <div class="pm-chart-container">
+                <canvas id="pmHourlyChart" width="400" height="200"></canvas>
+            </div>
+        </div>
+
+        <!-- Part-wise Production -->
+        <div class="pm-card pm-grid-partwise">
+            <div class="pm-card-header">
+                <h5>Part-wise Production (Today)</h5>
+            </div>
+            <div class="pm-table-wrap">
+                <table class="pm-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Part No</th>
+                            <th>Part Name</th>
+                            <th>Work Orders</th>
+                            <th>Quantity</th>
+                            <th>Target</th>
+                            <th>Achv.</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in part_wise %}
+                        <tr>
+                            <td>{{ p.no }}</td>
+                            <td class="pm-part-no">{{ p.part_no }}</td>
+                            <td>{{ p.name }}</td>
+                            <td>{{ p.wo }}</td>
+                            <td>{{ p.quantity }}</td>
+                            <td>{{ p.target }}</td>
+                            <td><span class="pm-badge pm-badge-success">{{ p.achievement }}%</span></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Production Summary Doughnut -->
+        <div class="pm-card pm-grid-summary">
+            <div class="pm-card-header">
+                <h5>Production Summary (Today)</h5>
+            </div>
+            <div class="pm-doughnut-wrap">
+                <canvas id="pmDoughnutChart" width="200" height="200"></canvas>
+                <div class="pm-doughnut-center">
+                    <div class="pm-doughnut-total">{{ demo_total_production }}</div>
+                    <div class="pm-doughnut-sub">Units</div>
+                </div>
+            </div>
+            <div class="pm-summary-totals">
+                <div class="pm-summary-total">
+                    <div class="pm-summary-value">{{ demo_total_production }}</div>
+                    <div class="pm-summary-label">Total Units</div>
+                </div>
+                <div class="pm-summary-target">
+                    <div class="pm-summary-value">{{ demo_target }}</div>
+                    <div class="pm-summary-label">Target (Today)</div>
+                </div>
+                <div class="pm-summary-ach">
+                    <div class="pm-summary-value">{{ demo_achievement }}%</div>
+                    <div class="pm-summary-label">Achievement</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Work Order Summary -->
+        <div class="pm-card pm-grid-workorder">
+            <div class="pm-card-header">
+                <h5>Work Order Summary (Today)</h5>
+            </div>
+            <div class="pm-table-wrap">
+                <table class="pm-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Work Order</th>
+                            <th>Part No</th>
+                            <th>Machines</th>
+                            <th>Produced</th>
+                            <th>Target</th>
+                            <th>Achv.</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for w in work_order_summary %}
+                        <tr>
+                            <td>{{ w.no }}</td>
+                            <td class="pm-wo">{{ w.wo }}</td>
+                            <td>{{ w.part_no }}</td>
+                            <td>{{ w.machines }}</td>
+                            <td>{{ w.produced }}</td>
+                            <td>{{ w.target }}</td>
+                            <td><span class="pm-badge pm-badge-success">{{ w.achievement }}%</span></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Active Operators -->
+        <div class="pm-card pm-grid-operators">
+            <div class="pm-card-header">
+                <h5>Active Operators (Current: 9)</h5>
+            </div>
+            <div class="pm-table-wrap">
+                <table class="pm-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Employee ID</th>
+                            <th>Name</th>
+                            <th>Machine</th>
+                            <th>Since</th>
+                            <th>Duration</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for op in active_operators %}
+                        <tr>
+                            <td>{{ op.no }}</td>
+                            <td>{{ op.emp_id }}</td>
+                            <td>{{ op.name }}</td>
+                            <td>{{ op.machine }}</td>
+                            <td>{{ op.since }}</td>
+                            <td>{{ op.duration }}</td>
+                            <td><span class="pm-badge pm-badge-success">{{ op.status }}</span></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Machine-wise Production -->
+        <div class="pm-card pm-grid-machinewise">
+            <div class="pm-card-header">
+                <h5>Machine Wise Production (Today)</h5>
+            </div>
+            <div class="pm-table-wrap">
+                <table class="pm-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Machine</th>
+                            <th>Work Order</th>
+                            <th>Part No</th>
+                            <th>Quantity</th>
+                            <th>Target</th>
+                            <th>Achv.</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in machine_wise %}
+                        <tr>
+                            <td>{{ m.no }}</td>
+                            <td class="pm-machine-name-cell">{{ m.machine }}</td>
+                            <td>{{ m.wo }}</td>
+                            <td>{{ m.part_no }}</td>
+                            <td>{{ m.quantity }}</td>
+                            <td>{{ m.target }}</td>
+                            <td><span class="pm-badge pm-badge-success">{{ m.achievement }}%</span></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Back to Lines -->
+    <div class="pm-back-row mt-4">
+        <a href="{% url 'line_monitoring_project_select' %}" class="pm-back-btn">
+            <i class="bi bi-arrow-left me-1"></i> Back to Lines
+        </a>
+    </div>
+</div>
+
+<script src="{% static 'internal/js/LineMonitoring/line_production_dashboard.js' %}"></script>
+
+{% endblock body %}
+
+{% block page_scripts %}
+<script>
+    window.pmLineName = "{{ line_name|escapejs }}";
+    window.pmIsDemoData = true;
+    window.pmHourlyLabels = {{ hourly_labels | safe }};
+    window.pmHourlyUnits = {{ hourly_units | safe }};
+    window.pmHourlyOperators = {{ hourly_operators | safe }};
+</script>
+{% endblock page_scripts %}

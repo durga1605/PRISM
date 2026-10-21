@@ -6,7 +6,7 @@
 
 {% block page_css %}
 
-<link rel="stylesheet" href="{% static 'internal/css/Furnace/furnace_dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Furnace/furnace_dashboard.css' %}?v=3">
 
 {% endblock %}
 
@@ -14,7 +14,7 @@
 
 {% block body %}
 
-<div id="furnace-dashboard-meta" data-api-url="{% url 'furnace_dashboard_data' %}" data-plant-code="{{ plant_code }}" data-default-machine="{{ default_machine }}"></div>
+<div id="furnace-dashboard-meta" data-api-url="{% url 'furnace_dashboard_data' %}" data-excel-export-url="{% url 'furnace_single_report_excel' %}" data-csrf-token="{{ csrf_token }}" data-plant-code="{{ plant_code }}" data-default-machine="{{ default_machine }}"></div>
 
 
 
@@ -43,12 +43,13 @@
         <div class="header-controls">
 
             <select id="machine_select" class="form-select form-select-sm" style="width: 150px;">
-
-                {% for machine in sqf_machines %}
-                <option value="{{ machine.id }}" {% if machine.selected %} selected{% endif %}>{{ machine.label }}</option>
-                {% empty %}
-                <option value="SQF1" selected>SQF-1</option>
-                {% endfor %}
+                <optgroup label="SQFs ({{ sqf_count }})">
+                    {% for machine in sqf_machines %}
+                    <option value="{{ machine.id }}" {% if machine.selected %} selected{% endif %}>{{ machine.label }}</option>
+                    {% empty %}
+                    <option value="SQF1" selected>SQF-1</option>
+                    {% endfor %}
+                </optgroup>
 
             </select>
 
@@ -582,6 +583,6 @@
 <script src="{% static 'assets/plugin/js/highcharts/accessibility.js' %}"></script>
 
 <script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
-<script src="{% static 'internal/js/Furnace/furnace_dashboard.js' %}?v=2"></script>
+<script src="{% static 'internal/js/Furnace/furnace_dashboard.js' %}?v=3"></script>
 
 {% endblock %}

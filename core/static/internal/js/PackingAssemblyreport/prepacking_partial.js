@@ -441,88 +441,61 @@ if (typeof window.jQuery === "undefined") {
   });
 
   /* =======================
-      TABLE RENDERING (Tabulator, one entry per record)
+     TABLE RENDERING
      ======================= */
-  let prepackingTable = null;
-
-  // Parent columns (SL NO / DATE / EMPLOYEE / MACHINE / PART / PART QR) render
-  // their value ONLY on the first row of each record, so each record's
-  // identifying fields appear once — like a rowspan table, but Tabulator-safe.
-  function parentCellFormatter(cell, params, onRendered) {
-    const data = cell.getRow().getData();
-    if (!data.__recordStart) return "";
-    return escapeHtml(cell.getValue());
-  }
-
-  function ensurePrepackingTable() {
-    if (prepackingTable) return prepackingTable;
-    prepackingTable = new Tabulator("#prepackingTable", {
-      layout: "fitColumns",
-      placeholder: "No data found",
-      renderVertical: "virtual",
-      renderHorizontal: "virtual",
-      autoResize: false,
-      movableColumns: true,
-      resizableColumns: true,
-      pagination: false,
-      height: "60vh",
-      columns: [
-        { title: "SL NO", field: "sl_no", sorter: "number", hozAlign: "center", formatter: parentCellFormatter, cssClass: "prepacking-parent-col", widthGrow: 0.5, headerSort: true },
-        { title: "DATE & TIME", field: "submitted_at", sorter: "string", hozAlign: "center", formatter: parentCellFormatter, cssClass: "prepacking-parent-col", widthGrow: 1.5 },
-        { title: "EMPLOYEE", field: "operator_id", sorter: "string", hozAlign: "center", formatter: parentCellFormatter, cssClass: "prepacking-parent-col", widthGrow: 1.2 },
-        { title: "MACHINE", field: "machine_id", sorter: "string", hozAlign: "center", formatter: parentCellFormatter, cssClass: "prepacking-parent-col", widthGrow: 1.2 },
-        { title: "PART NAME", field: "process_name", sorter: "string", hozAlign: "center", formatter: parentCellFormatter, cssClass: "prepacking-parent-col", widthGrow: 1.2 },
-        { title: "PART QR", field: "qr_code", sorter: "string", hozAlign: "center", formatter: parentCellFormatter, cssClass: "prepacking-parent-col", widthGrow: 1.2 },
-        { title: "WORKORDER", field: "workorder", sorter: "string", hozAlign: "center", widthGrow: 1.6 },
-        { title: "DESCRIPTION", field: "description", sorter: "string", hozAlign: "left", widthGrow: 2.6 },
-      ],
-    });
-    // keep the "first row of record" flag correct after the user sorts
-    prepackingTable.on("sorted", function () {
-      const data = prepackingTable.getData();
-      markRecordStart(data);
-      prepackingTable.redraw(true);
-    });
-    return prepackingTable;
-  }
-
-  // flatten a document list into one row per (workorder, description) entry,
-  // carrying the record-level (parent) fields on every row.
-  function flattenPrepackingRows(documents) {
-    const rows = [];
-    (documents || []).forEach((doc, index) => {
-      const entries = dedupeSubprocessEntries(doc.subprocess_data);
-      const displayRows = entries.length ? entries : [["", ""]];
-      const recordSlNo = index + 1;
-      displayRows.forEach((entry) => {
-        rows.push({
-          sl_no: recordSlNo,
-          submitted_at: doc.submitted_at || "",
-          operator_id: doc.operator_id || "",
-          machine_id: doc.machine_id || "",
-          process_name: doc.process_name || "",
-          qr_code: doc.qr_code || "",
-          workorder: entry[1] || "",
-          description: entry[0] || "",
-        });
-      });
-    });
-    markRecordStart(rows);
-    return rows;
-  }
-
-  function markRecordStart(rows) {
-    let prev = null;
-    rows.forEach((r) => {
-      r.__recordStart = (r.sl_no !== prev);
-      prev = r.sl_no;
-    });
-  }
-
   function renderTable(documents) {
-    const rows = flattenPrepackingRows(documents);
-    const table = ensurePrepackingTable();
-    table.setData(rows);
+    const tbody = $("#tableBody");
+    tbody.empty();
+
+    if (!documents.length) {
+      tbody.append(
+        `<tr><td colspan="8" class="text-center">No data found</td></tr>`,
+      );
+      return;
+    }
+
+    // build one HTML string, then a single DOM insert — much faster for
+    // month-wide result sets than per-row appends
+    let totalRows = 0;
+    documents.forEach(function (doc) {
+      const rows = dedupeSubprocessEntries(doc.subprocess_data);
+      totalRows += rows.length || 1;
+    });
+    const animate = totalRows <= 500;
+
+    let html = "";
+    let slNo = 1;
+
+    documents.forEach((doc) => {
+      const rows = dedupeSubprocessEntries(doc.subprocess_data);
+      const rowspan = rows.length || 1;
+      const displayRows = rows.length ? rows : [["", ""]];
+
+      displayRows.forEach((row, index) => {
+        html += animate
+          ? "<tr class='prepacking-row-enter'>"
+          : "<tr>";
+
+        if (index === 0) {
+          html +=
+            `<td rowspan="${rowspan}">${slNo}</td>` +
+            `<td rowspan="${rowspan}">${escapeHtml(doc.submitted_at)}</td>` +
+            `<td rowspan="${rowspan}">${escapeHtml(doc.operator_id)}</td>` +
+            `<td rowspan="${rowspan}">${escapeHtml(doc.machine_id)}</td>` +
+            `<td rowspan="${rowspan}">${escapeHtml(doc.process_name)}</td>` +
+            `<td rowspan="${rowspan}">${escapeHtml(doc.qr_code)}</td>`;
+        }
+
+        html +=
+          `<td>${escapeHtml(row[1])}</td>` +
+          `<td>${escapeHtml(row[0])}</td>` +
+          "</tr>";
+      });
+
+      slNo++;
+    });
+
+    tbody.html(html);
   }
 
   /* =======================

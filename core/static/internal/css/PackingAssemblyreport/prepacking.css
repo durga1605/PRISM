@@ -1,79 +1,36 @@
-/* ============ Report table container (Tabulator manages its own scroll) ============ */
-.prepacking-table-wrap {
-    overflow: visible;
+/* Report table scroll handling */
+.report-scroll {
+    max-height: 65vh;
+    /* Adjust as needed */
+    overflow-y: auto;
+    overflow-x: auto;
 }
 
-/* ============ Tabulator report table ============ */
-#prepackingTable {
-    font-size: 13px;
-    background-color: #ffffff;
-    border: 1px solid #d5dbe8;
-    border-radius: 10px;
-    overflow: hidden;
-    color: #2a3350;
+/* Keep header sticky */
+#prepackingTable thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    /* same as table-primary */
 }
 
-#prepackingTable .tabulator-header {
-    background-color: #27376f;
-    border-bottom: 2px solid #27376f;
+/* Smooth scrolling */
+.report-scroll::-webkit-scrollbar {
+    width: 8px;
 }
 
-#prepackingTable .tabulator-header .tabulator-col {
-    background-color: transparent;
-    border-right: 1px solid #d5dbe8;
-    padding: 0 6px;
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    color: #ffffff;
-    text-align: center;
+.report-scroll::-webkit-scrollbar-thumb {
+    background: #9fb4cc;
+    border-radius: 4px;
 }
 
-#prepackingTable .tabulator-header .tabulator-col:last-child {
-    border-right: none;
+table {
+    font-size: 9px !important;
 }
 
-#prepackingTable .tabulator-header .tabulator-col .tabulator-col-content {
-    justify-content: center;
-    padding: 4px 4px;
-}
-
-/* left-align text columns in header */
-#prepackingTable .tabulator-header .tabulator-col:nth-child(7),
-#prepackingTable .tabulator-header .tabulator-col:nth-child(8) {
-    text-align: left;
-}
-
-#prepackingTable .tabulator-row {
-    border-bottom: 1px solid #eef0f6;
-    color: #2a3350;
-}
-
-#prepackingTable .tabulator-row:hover {
-    background-color: rgba(39, 55, 111, 0.05);
-}
-
-#prepackingTable .tabulator-cell {
-    padding: 8px 10px;
-}
-
-#prepackingTable .tabulator-cell.prepacking-parent-col {
-    text-align: center;
-    background-color: rgba(39, 55, 111, 0.035);
-}
-#prepackingTable .tabulator-cell.prepacking-parent-col.prepacking-cell-anchor {
-    font-weight: 700;
-}
-#prepackingTable .tabulator-col.prepacking-parent-col .tabulator-col-title {
-    text-align: center;
-}
-
-#prepackingTable .tabulator-placeholder {
-    font-size: 14px;
-    font-weight: 600;
-    color: #7a8194;
-    padding: 24px 0;
+td,
+th {
+    font-size: 9px !important;
 }
 
 .btn-download {

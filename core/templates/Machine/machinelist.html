@@ -11,7 +11,7 @@
             <thead class="table-primary">
                 <tr>
                     <th>SNo</th>
-                    <th>Machine ID</th>
+                    <th>Line</th>
                     <th>Machine Name</th>
                     <th>Machine Type</th>
                     <th>Status</th>
@@ -26,7 +26,7 @@
                 {% for machine in machine %}
                 <tr>
                     <td>{{ forloop.counter }}</td>
-                    <td>{{ machine.serial_number }}</td>
+                    <td class="machine-id-cell">{{ machine.serial_number }}</td>
                     <td>{{ machine.machine_name }}</td>
                     <td>{{ machine.machine_type }}</td>
                     <td>{{ machine.status }}</td>
@@ -37,7 +37,7 @@
                         <input type="checkbox" class="enable-toggle" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" {% if machine.enabled %}checked{% endif %}>
                     </td>
                     <td>
-                        <button type="button" class="btn btn-sm btn-primary btn-edit-category" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" data-category="{{ machine.category|default:'' }}" data-enabled="{{ machine.enabled|yesno:'true,false' }}" data-bs-toggle="modal" data-bs-target="#categoryModal">
+                        <button type="button" class="btn btn-sm btn-primary btn-edit-category" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" data-category="{{ machine.category|default:'' }}" data-line="{{ machine.serial_number }}" data-enabled="{{ machine.enabled|yesno:'true,false' }}" data-bs-toggle="modal" data-bs-target="#categoryModal">
                             Edit
                         </button>
                     </td>
@@ -49,7 +49,7 @@
 </div>
 
 <div class="modal fade" id="categoryModal" tabindex="-1" aria-labelledby="categoryModalLabel" aria-modal="true" role="dialog">
-    <div class="modal-dialog modal-sm">
+    <div class="modal-dialog">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="categoryModalLabel">Edit Machine</h5>
@@ -63,11 +63,16 @@
                     <option value="fanuc">fanuc</option>
                     <option value="mbd">mbd</option>
                     <option value="fanuc_focas">fanuc_focas</option>
+                    <option value="manual">manual</option>
                 </select>
                 <div class="form-check mt-2">
                     <input type="checkbox" id="enableCheckbox" class="form-check-input">
                     <label for="enableCheckbox" class="form-check-label">Enable</label>
                 </div>
+                <label for="lineSelect" class="form-label mt-2">Line</label>
+                <select id="lineSelect" class="form-select">
+                    <option value="">Select Line</option>
+                </select>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -85,7 +90,10 @@
     window.machineCategoryCsrf = "{{ csrf_token }}";
     window.machineStatusUrl = "{% url 'machine_status' %}";
     window.machineStatusCsrf = "{{ csrf_token }}";
+    window.machineLineUrl = "{% url 'update_machine_line' %}";
+    window.machineLineCsrf = "{{ csrf_token }}";
+    window.machineLineListUrl = "{% url 'line_master_list' %}";
 </script>
 <script src="{% static 'internal/js/Machine/machinelist.js' %}?v=2"></script>
-<script src="{% static 'internal/js/Machine/machinelist_edit.js' %}?v=3"></script>
+<script src="{% static 'internal/js/Machine/machinelist_edit.js' %}?v=4"></script>
 {% endblock page_scripts %}

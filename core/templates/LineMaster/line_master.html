@@ -1,0 +1,64 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/LineMaster/line_master.css' %}?v=3">
+{% endblock page_css %}
+
+{% block body %}
+<div class="container-fluid content-inner mt-n5 p-3 line-master-page">
+    <div class="row">
+        <!-- LEFT PANEL: LINE MASTER -->
+        <div class="col-md-6 col-lg-5">
+            <div class="card shadow-sm h-100">
+                <div class="card-header-custom">
+                    <span class="me-2"><i class="fa fa-industry me-1"></i>Line Master</span>
+                </div>
+                <div class="card-body">
+                    <form id="lineMasterForm" novalidate>
+                        {% csrf_token %}
+                        <div class="mb-3">
+                            <label for="lineName" class="form-label required">Line <span class="text-danger">*</span></label>
+                            <input type="text" id="lineName" name="line_name" class="form-control" placeholder="Enter line name (e.g. RAD)">
+                            <div class="invalid-feedback d-none" id="lineNameError"></div>
+                        </div>
+                        <div class="d-grid gap-2">
+                            <button type="button" id="saveLineBtn" class="btn btn-primary">Save</button>
+                        </div>
+                        <div class="mt-2 save-status" id="saveStatus"></div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- RIGHT PANEL: PRODUCTION LINES TABLE -->
+        <div class="col-md-6 col-lg-7">
+            <div class="card shadow-sm h-100">
+                <div class="card-header-custom">
+                    <span><i class="fa fa-list me-1 text-info"></i>Production Lines</span>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0 align-middle w-100" id="linesTable">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Line Name</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="linesTableBody"></tbody>
+                        </table>
+                    </div>
+                    <div class="text-center p-4 text-danger d-none" id="linesError"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="line-master-meta" class="d-none" data-csrf-token="{{ csrf_token }}" data-url-api="{% url 'line_master_list' %}" data-url-save="{% url 'line_master_save' %}"></div>
+{% endblock body %}
+
+{% block page_scripts %}
+<script src="{% static 'internal/js/LineMaster/line_master.js' %}?v=6"></script>
+{% endblock page_scripts %}

@@ -27,7 +27,7 @@ def call_bapi(bapi, params):
         login_response = requests.post(
             bapi_api,
             headers=headers,
-            json={"apitype": "login", "client": "RQS"},
+            json={"apitype": "login", "client": "RPS"},
             timeout=10,
         )
         login_response.raise_for_status()

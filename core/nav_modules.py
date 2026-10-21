@@ -35,6 +35,7 @@ NAV_MODULES = [
     {"key": "furnace", "label": "Furnace", "code": "016", "order": 16},
     {"key": "email", "label": "Email", "code": "017", "order": 17},
     {"key": "press", "label": "press", "code": "018", "order": 18},
+    {"key": "line_master", "label": "Line Master", "code": "019", "order": 19},
 ]
 
 NAV_MODULE_KEYS = {m["key"] for m in NAV_MODULES}
@@ -118,4 +119,9 @@ URL_NAME_TO_KEY = {
     "machinecostreport": "costing",
     "addpartcost": "costing",
     "partcostreport": "costing",
+    "line_master": "line_master",
+    "line_master_list": "line_master",
+    "line_master_save": "line_master",
+    "line_master_update": "line_master",
+    "line_master_delete": "line_master",
 }

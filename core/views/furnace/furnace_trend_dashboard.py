@@ -45,10 +45,11 @@ from core.views.mainviews import mongo_login_required, resolve_plant_code
 IST = timezone(timedelta(hours=5, minutes=30))
 
 # Charts downsample to 400 pts, but raw docs must cover full time window first.
-_TREND_SCAN_LIMIT = 100000
+_TREND_SCAN_LIMIT = 1000000
 _TREND_SCAN_SLICES = 3
 _TREND_SCAN_MAX_MS = 30000
 _LONG_WINDOW_SECONDS = 6 * 3600
+_TREND_SAMPLE_INTERVAL_SECONDS = 30
 
 # Cache TTL (seconds). Past shifts frozen → long. Today live → short.
 _CACHE_TTL_PAST = 3600  # 1 hr — past windows never change
@@ -110,7 +111,7 @@ def _trend_cache_key(plant_code, machine_id, range_start, range_end, chart_key="
         bucket = math.floor(range_end.timestamp() / 30) * 30
     else:
         bucket = int(range_end.timestamp()) if range_end else None
-    raw = f"ftd|v7|{plant_code}|{machine_id}|{range_start}|{bucket}|{chart_key}"
+    raw = f"ftd|v9|{plant_code}|{machine_id}|{range_start}|{bucket}|{chart_key}"
     return "ftd_" + hashlib.md5(raw.encode()).hexdigest()
 
 
@@ -371,8 +372,9 @@ def _build_trend_point_cache(  # pylint: disable=too-many-arguments
     range_start,
     range_end,
     max_points=TREND_DOWNSAMPLE_MAX,
+    sample_interval_seconds=None,
 ):
-    """One Mongo doc scan → downsampled points per tag."""
+    """One Mongo doc scan → sampled or downsampled points per tag."""
     tag_set = set()
     for variants in tag_variant_lists:
         for tag in variants or []:
@@ -437,10 +439,24 @@ def _build_trend_point_cache(  # pylint: disable=too-many-arguments
 
     cache = {}
     for tag, points in by_tag.items():
-        cache[tag] = _downsample_points(
-            sorted(points, key=lambda item: item["x"]),
-            max_points=max_points,
-        )
+        points = sorted(points, key=lambda item: item["x"])
+        if sample_interval_seconds and start_ms is not None and end_ms is not None:
+            step_ms = sample_interval_seconds * 1000
+            first_tick = ((start_ms + step_ms - 1) // step_ms) * step_ms
+            sampled = []
+            index = 0
+            latest = None
+            for tick in range(first_tick, end_ms, step_ms):
+                while index < len(points) and points[index]["x"] < tick:
+                    index += 1
+                if index < len(points) and points[index]["x"] < tick + step_ms:
+                    latest = points[index]["y"]
+                    index += 1
+                if latest is not None:
+                    sampled.append({"x": tick, "y": latest})
+            cache[tag] = sampled
+        else:
+            cache[tag] = _downsample_points(points, max_points=max_points)
     return cache
 
 
@@ -593,6 +609,7 @@ def _build_chart_grid(
             cache, tags_for(["oil_temp_l_pv", "oil_temp_pv"], "OIL_TEMP_L_PV")
         )
         oil_r = _trend_series(cache, tags_for("oil_temp_r_pv", "OIL_TEMP_R_PV"))
+        oil_sp = _trend_series(cache, tags_for("oil_temp_sp", "OIL_TEMP_SP"))
         charts.append(
             _chart_entry(
                 "oil_temp",
@@ -601,6 +618,7 @@ def _build_chart_grid(
                 [
                     _line_series("Left PV", oil_l, CHART_COLORS["oil"]),
                     _line_series("Right PV", oil_r, "#38bdf8"),
+                    _line_series("SP", oil_sp, CHART_COLORS["sp"], "Dash"),
                 ],
             )
         )
@@ -932,6 +950,30 @@ def furnace_trend_dashboard_data(request):
             canonical = f"{machine_id}_{alarm}"
             tag_lookup[canonical] = [canonical, alarm]
 
+        optional_tag_suffixes = [
+            ["OIL_LEVEL_PV", "OIL_LEVEL"],
+            ["GAS_PRESSURE_PV", "GAS_PRESSURE"],
+            ["INTAKE_AIR_TEMP_PV"],
+            ["STACK_TEMP_PV"],
+            ["DIFF_PRESSURE_PV", "DIFFERENTIAL_PRESSURE_PV"],
+            ["POWER_KW", "POWER_CONSUMPTION", "FURNACE_POWER_KW"],
+        ]
+        optional_tag_variants = [
+            _machine_tag_variants(machine_id, suffixes)
+            for suffixes in optional_tag_suffixes
+        ]
+        all_chart_tags = list(
+            dict.fromkeys(
+                tag
+                for variants in [
+                    *metric_variants.values(),
+                    *tag_lookup.values(),
+                    *optional_tag_variants,
+                ]
+                for tag in variants
+            )
+        )
+
         chart_tag_groups = {
             "temp": metric_variants.get("temp_pv", [])
             + metric_variants.get("temp_sp", []),
@@ -939,11 +981,14 @@ def furnace_trend_dashboard_data(request):
             "agit": tag_lookup.get(f"{machine_id}_AGIT_SPEED_PV", [])
             + tag_lookup.get(f"{machine_id}_AGIT_SPEED_SP", []),
             "oil_temp": tag_lookup.get(f"{machine_id}_OIL_TEMP_L_PV", [])
-            + tag_lookup.get(f"{machine_id}_OIL_TEMP_R_PV", []),
+            + tag_lookup.get(f"{machine_id}_OIL_TEMP_R_PV", [])
+            + tag_lookup.get(f"{machine_id}_OIL_TEMP_SP", []),
             "rpm": tag_lookup.get(f"{machine_id}_Furnace_RPM", []),
             "alarms": alarm_tags + [f"{machine_id}_{alarm}" for alarm in alarm_tags],
         }
         scan_tags = chart_tag_groups.get(requested_chart)
+        if not requested_chart:
+            scan_tags = all_chart_tags
 
         # Always run the window scan — the topic+_id indexed query is fast
         # enough that a pre-check gate adds more latency than it saves.
@@ -997,15 +1042,7 @@ def furnace_trend_dashboard_data(request):
         tag_variant_lists = list(tag_lookup.values())
         for metric_key, variants in metric_variants.items():
             tag_variant_lists.append(variants)
-        for suffixes in [
-            ["OIL_LEVEL_PV", "OIL_LEVEL"],
-            ["GAS_PRESSURE_PV", "GAS_PRESSURE"],
-            ["INTAKE_AIR_TEMP_PV"],
-            ["STACK_TEMP_PV"],
-            ["DIFF_PRESSURE_PV", "DIFFERENTIAL_PRESSURE_PV"],
-            ["POWER_KW", "POWER_CONSUMPTION", "FURNACE_POWER_KW"],
-        ]:
-            tag_variant_lists.append(_machine_tag_variants(machine_id, suffixes))
+        tag_variant_lists.extend(optional_tag_variants)
 
         trend_cache = _build_trend_point_cache(
             trend_docs,
@@ -1014,6 +1051,11 @@ def furnace_trend_dashboard_data(request):
             machine_topics,
             range_start,
             range_end,
+            sample_interval_seconds=(
+                _TREND_SAMPLE_INTERVAL_SECONDS
+                if (range_end - range_start).total_seconds() <= 24 * 60 * 60
+                else None
+            ),
         )
 
         charts = _build_chart_grid(

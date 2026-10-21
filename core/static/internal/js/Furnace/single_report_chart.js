@@ -64,6 +64,14 @@
       dash: "Dash",
     },
     {
+      chartKey: "oil_temp",
+      seriesName: "Oil Temp SP",
+      matchName: "SP",
+      yAxis: 2,
+      color: "#e2e8f0",
+      dash: "Dash",
+    },
+    {
       chartKey: "agit",
       seriesName: "Agit PV",
       matchName: "PV",
@@ -88,8 +96,6 @@
       dash: "Solid",
     },
   ];
-
-  var ALARM_COLORS = ["#f87171", "#fb923c", "#60a5fa", "#4ade80"];
 
   function getChartTheme(modalEl) {
     var isDark = !(
@@ -298,23 +304,6 @@
         });
       });
 
-      // Alarms on the 5th axis (step, discrete).
-      var alarmChart = chartMap["alarms"];
-      var alarmSeries = (alarmChart && alarmChart.series) || [];
-      alarmSeries.forEach(function (s, i) {
-        if (!s.data || !s.data.length) return;
-        seriesData.push({
-          name: s.name,
-          data: s.data.map(_mapPoint),
-          color: ALARM_COLORS[i] || ALARM_COLORS[0],
-          yAxis: 4,
-          step: "left",
-          lineWidth: 2,
-          marker: { enabled: false },
-          dashStyle: "Solid",
-        });
-      });
-
       state.seriesData = seriesData;
 
       if (!seriesData.length) {
@@ -380,19 +369,6 @@
           labels: { style: { color: "#a78bfa", fontSize: "10px" } },
           gridLineWidth: 0,
           opposite: true,
-        },
-        {
-          title: {
-            text: "Alarm",
-            style: { color: "#f87171", fontSize: "10px" },
-          },
-          labels: { style: { color: "#f87171", fontSize: "10px" } },
-          gridLineWidth: 0,
-          opposite: true,
-          min: 0,
-          max: 1,
-          tickInterval: 1,
-          visible: false,
         },
       ];
 
@@ -513,7 +489,10 @@
 
       seriesData.forEach(function (s, index) {
         var isSetpoint = /\sSP$/i.test(s.name);
-        var groupName = s.name.replace(/\s+(?:PV|SP)$/i, "");
+        var groupName =
+          s.name === "Oil Temp SP"
+            ? "Oil L"
+            : s.name.replace(/\s+(?:PV|SP)$/i, "");
         if (columnByName[groupName] == null) {
           columnByName[groupName] = columns.length;
           columns.push(groupName);
@@ -722,18 +701,17 @@
       return out;
     }
 
-    /* Extract ALL raw tag series from state.data.charts for Excel export.
-       Chart only renders named series (Temp PV, CP PV, etc.), but the API
-       payload contains every tag (SP5-SP19, SQF3_AGIT_SPEED_PV, etc.).
-       This pulls all of them so no column is empty. */
+    /* Extract raw non-alarm tags for Excel; chart renders only named series. */
     function _allRawSeriesForExcel() {
       var data = state.data;
       if (!data || !data.charts) return [];
       var seen = {};
       var all = [];
       (data.charts || []).forEach(function (chart) {
+        if (chart.key === "alarms") return;
         (chart.series || []).forEach(function (s) {
           var key = (s.name || chart.key || "").toString().trim();
+          if (/(?:^|_)Alarm[1-4]$/i.test(key)) return;
           if (!key || seen[key]) return;
           seen[key] = true;
           var pts = (s.data || [])
@@ -763,7 +741,7 @@
 
       var meta = state.meta || {};
 
-      /* Prefer raw payload series (has every tag); fallback to chart series. */
+      /* Prefer raw payload series; fallback to chart series. */
       var rawSeries = _allRawSeriesForExcel();
       var seriesData = rawSeries.length ? rawSeries : state.seriesData;
 

@@ -1,7 +1,7 @@
 {% load static %}
 
 <link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/PackingAssemblyreport/prepacking.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'internal/css/PackingAssemblyreport/prepacking.css' %}?v=4">
 <link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
 
 <div class="container-fluid prepacking-page">
@@ -147,8 +147,39 @@
             </div>
         </div>
 
-        <div class="prepacking-table-wrap">
-            <div id="prepackingTable"></div>
+        <div class="table-responsive report-scroll">
+            <table class="table table-bordered" id="prepackingTable">
+                <thead class="table-primary text-center">
+                    <tr>
+                        <th>SL NO</th>
+                        <th>DATE & TIME</th>
+                        <th>OPERATOR</th>
+                        <th>MACHINE</th>
+                        <th>PART NAME</th>
+                        <th>PART QR</th>
+                        <th>WORKORDER</th>
+                        <th>DESCRIPTION</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody">
+                    {% for doc in prepacking_data %}
+                    {% for desc, wo in doc.subprocess_data.items %}
+                    <tr>
+                        {% if forloop.first %}
+                        <td rowspan="{{ doc.subprocess_data|length }}">{{ forloop.parentloop.counter }}</td>
+                        <td rowspan="{{ doc.subprocess_data|length }}">{{ doc.submitted_at }}</td>
+                        <td rowspan="{{ doc.subprocess_data|length }}">{{ doc.operator_id }}</td>
+                        <td rowspan="{{ doc.subprocess_data|length }}">{{ doc.machine_id }}</td>
+                        <td rowspan="{{ doc.subprocess_data|length }}">{{ doc.process_name }}</td>
+                        <td rowspan="{{ doc.subprocess_data|length }}">{{ doc.qr_code }}</td>
+                        {% endif %}
+                        <td>{{ wo }}</td>
+                        <td>{{ desc }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
     </div>
 </div>

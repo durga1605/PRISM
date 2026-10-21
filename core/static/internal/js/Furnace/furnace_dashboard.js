@@ -2,6 +2,8 @@ document.addEventListener("DOMContentLoaded", function () {
   const REFRESH_INTERVAL = 15000;
   const meta = document.getElementById("furnace-dashboard-meta");
   const API_URL = meta ? meta.dataset.apiUrl : "/furnace-dashboard/api/data/";
+  const EXCEL_EXPORT_URL =
+    meta?.dataset.excelExportUrl || "/furnace/single-report/excel/";
   const PLANT_CODE = meta ? meta.dataset.plantCode : "";
 
   const DEFAULT_MACHINE = meta ? meta.dataset.defaultMachine : "SQF1";
@@ -56,6 +58,43 @@ document.addEventListener("DOMContentLoaded", function () {
 
   const CHART_H = { gauge: 220, trend: 205 };
   const IST_OFFSET_MIN = -330; // UTC+5:30
+
+  async function downloadExcelWorkbook(filename, infoRows, header, dataRows) {
+    const csrfToken = meta?.dataset.csrfToken;
+    if (!csrfToken) throw new Error("Missing CSRF token. Reload the page.");
+
+    const response = await fetch(EXCEL_EXPORT_URL, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken,
+      },
+      body: JSON.stringify({
+        filename,
+        info_rows: infoRows,
+        header,
+        data_rows: dataRows,
+      }),
+    });
+    if (!response.ok) {
+      let message = `Excel export failed (${response.status}).`;
+      try {
+        const result = await response.json();
+        if (result.error) message = result.error;
+      } catch (_) {}
+      throw new Error(message);
+    }
+
+    const objectUrl = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
 
   const CHART_THEME = {
     bg: "transparent",
@@ -284,7 +323,12 @@ document.addEventListener("DOMContentLoaded", function () {
     updateLineChart("oil_line_chart", "Oil Temperature (°C)", [
       { name: "Left Oil PV", data: [], color: CHART_THEME.oilL },
       { name: "Right Oil PV", data: [], color: CHART_THEME.oilR },
-      { name: "Setpoint", data: [], color: CHART_THEME.sp, dashStyle: "Dash" },
+      {
+        name: "Oil Temp SP",
+        data: [],
+        color: CHART_THEME.sp,
+        dashStyle: "Dash",
+      },
     ]);
     updateTrendChart("temp_trend_chart", "Furnace Temp (°C)", [], []);
     updateTrendChart("cp_trend_chart", "Carbon Potential (%)", [], []);
@@ -398,6 +442,12 @@ document.addEventListener("DOMContentLoaded", function () {
         return;
       }
 
+      if (data.no_data) {
+        showNoDataMessage(data.message);
+        endFetchUi(uiSeq);
+        return;
+      }
+
       const responseMachine = normalizeMachineId(
         data.machine_id || requestedMachine,
       );
@@ -406,6 +456,9 @@ document.addEventListener("DOMContentLoaded", function () {
       }
 
       clearFetchError();
+      document
+        .getElementById("dashboard_content")
+        ?.classList.remove("has-no-data");
       syncMachineSelect(data.available_machines || []);
       if (normalizeMachineId(currentMachine) !== requestedMachine) {
         return;
@@ -468,7 +521,7 @@ document.addEventListener("DOMContentLoaded", function () {
           color: CHART_THEME.oilR,
         },
         {
-          name: "Setpoint",
+          name: "Oil Temp SP",
           data: trends.oil?.[2]?.data || [],
           color: CHART_THEME.sp,
           dashStyle: "Dash",
@@ -515,14 +568,32 @@ document.addEventListener("DOMContentLoaded", function () {
     const el = document.getElementById("dashboard_error");
     if (el) {
       el.textContent = message;
+      el.classList.remove("dashboard-no-data");
       el.classList.remove("d-none");
     }
+  }
+
+  function showNoDataMessage(message) {
+    const el = document.getElementById("dashboard_error");
+    if (el) {
+      el.textContent =
+        message || "No data is available in DB for this date/time.";
+      el.classList.add("dashboard-no-data");
+      el.classList.remove("d-none");
+    }
+    document.getElementById("dashboard_content")?.classList.add("has-no-data");
+
+    const lastUpdate = document.getElementById("last_update");
+    const server = document.getElementById("server_name");
+    if (lastUpdate) lastUpdate.textContent = "-";
+    if (server) server.textContent = "-";
   }
 
   function clearFetchError() {
     const el = document.getElementById("dashboard_error");
     if (el) {
       el.textContent = "";
+      el.classList.remove("dashboard-no-data");
       el.classList.add("d-none");
     }
   }
@@ -1062,7 +1133,7 @@ document.addEventListener("DOMContentLoaded", function () {
         },
         {
           type: "line",
-          name: "Setpoint",
+          name: "Oil Temp SP",
           data: trends.oil?.[2]?.data || [],
           color: CHART_THEME.sp,
           dashStyle: "Dash",
@@ -1370,6 +1441,7 @@ document.addEventListener("DOMContentLoaded", function () {
     addSeries("CP SP", trends.cp_sp, "#e2e8f0", "Dash", 1);
     addSeries("Oil L PV", trends.oil?.[0]?.data, "#22d3ee", "Solid", 2);
     addSeries("Oil R PV", trends.oil?.[1]?.data, "#38bdf8", "Dash", 2);
+    addSeries("Oil Temp SP", trends.oil?.[2]?.data, "#e2e8f0", "Dash", 2);
     addSeries("RPM", trends.rpm, "#f472b6", "Solid", 3);
 
     if (!seriesData.length) {
@@ -1421,16 +1493,6 @@ document.addEventListener("DOMContentLoaded", function () {
         labels: { style: { color: "#a78bfa", fontSize: "10px" } },
         gridLineWidth: 0,
         opposite: true,
-      },
-      {
-        title: { text: "Alarm", style: { color: "#f87171", fontSize: "10px" } },
-        labels: { style: { color: "#f87171", fontSize: "10px" } },
-        gridLineWidth: 0,
-        opposite: true,
-        min: 0,
-        max: 1,
-        tickInterval: 1,
-        visible: false,
       },
     ];
 
@@ -1543,7 +1605,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
     seriesData.forEach((s, index) => {
       const isSetpoint = /\sSP$/i.test(s.name);
-      const groupName = s.name.replace(/\s+(?:PV|SP)$/i, "");
+      const groupName =
+        s.name === "Oil Temp SP"
+          ? "Oil L"
+          : s.name.replace(/\s+(?:PV|SP)$/i, "");
       if (columnByName[groupName] == null) {
         columnByName[groupName] = columns.length;
         columns.push(groupName);
@@ -1760,24 +1825,56 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
-  function downloadSingleReportExcel() {
-    if (!lastSingleReportSeriesData.length) return;
-    if (typeof XLSX === "undefined") {
-      alert("Excel library not loaded. Check your internet connection.");
-      return;
+  function buildThirtySecondGrid(seriesData, startMs, endMs) {
+    const stepMs = 30 * 1000;
+    const pointTimes = seriesData
+      .flatMap((series) => series.data.map(([ts]) => ts))
+      .filter(Number.isFinite);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+      if (!pointTimes.length) return { timestamps: [], values: [] };
+      startMs = Math.min(...pointTimes);
+      endMs = Math.max(...pointTimes);
     }
+
+    const firstTick = Math.ceil(startMs / stepMs) * stepMs;
+    const lastTick = Math.floor(endMs / stepMs) * stepMs;
+    if (lastTick < firstTick) return { timestamps: [], values: [] };
+
+    const timestamps = [];
+    const values = seriesData.map((series) => {
+      const points = series.data
+        .filter(([ts]) => Number.isFinite(ts))
+        .slice()
+        .sort((a, b) => a[0] - b[0]);
+      let index = 0;
+      let latest = null;
+      const sampled = [];
+      for (let ts = firstTick; ts <= lastTick; ts += stepMs) {
+        while (index < points.length && points[index][0] <= ts) {
+          latest = points[index][1];
+          index++;
+        }
+        sampled.push(latest);
+      }
+      return sampled;
+    });
+    for (let ts = firstTick; ts <= lastTick; ts += stepMs) {
+      timestamps.push(ts);
+    }
+    return { timestamps, values };
+  }
+
+  async function downloadSingleReportExcel() {
+    if (!lastSingleReportSeriesData.length) return;
 
     const meta = lastSingleReportMeta;
     const seriesData = lastSingleReportSeriesData;
-
-    const allTsSet = new Set();
-    seriesData.forEach((s) => s.data.forEach(([ts]) => allTsSet.add(ts)));
-    const allTs = Array.from(allTsSet).sort((a, b) => a - b);
-
-    const seriesMap = {};
-    seriesData.forEach((s) => {
-      seriesMap[s.name] = new Map(s.data.map(([ts, val]) => [ts, val]));
-    });
+    const windowBounds = getTodayShiftBoundsMs();
+    const grid = buildThirtySecondGrid(
+      seriesData,
+      Number(meta.window?.start_ms ?? windowBounds.startMs),
+      Math.min(Number(meta.window?.end_ms ?? windowBounds.endMs), Date.now()),
+    );
 
     const seriesNames = seriesData.map((s) => s.name);
 
@@ -1785,8 +1882,9 @@ document.addEventListener("DOMContentLoaded", function () {
       ["Furnace Single Report"],
       [],
       ["Machine", meta.machine || "—"],
-      ["Window Start", meta.window.start || "—"],
-      ["Window End", meta.window.end || "—"],
+      ["Sampling Interval", "30 seconds"],
+      ["Window Start", meta.window?.start || "—"],
+      ["Window End", meta.window?.end || "—"],
       [],
       [
         "Generated",
@@ -1794,11 +1892,8 @@ document.addEventListener("DOMContentLoaded", function () {
           " IST",
       ],
     ];
-    const wsInfo = XLSX.utils.aoa_to_sheet(infoRows);
-    wsInfo["!cols"] = [{ wch: 18 }, { wch: 30 }];
-
     const header = ["Timestamp (IST)", "Date", "Time", ...seriesNames];
-    const dataRows = allTs.map((ts) => {
+    const dataRows = grid.timestamps.map((ts, rowIndex) => {
       const dt = new Date(ts);
       const istStr = dt.toLocaleString("en-IN", {
         timeZone: "Asia/Kolkata",
@@ -1820,38 +1915,17 @@ document.addEventListener("DOMContentLoaded", function () {
         second: "2-digit",
         hour12: false,
       });
-      const vals = seriesNames.map((name) => {
-        const v = seriesMap[name]?.get(ts);
+      const vals = seriesNames.map((name, seriesIndex) => {
+        const v = grid.values[seriesIndex]?.[rowIndex];
         return v != null ? Math.round(v * 1000) / 1000 : "";
       });
       return [istStr, datePart, timePart, ...vals];
     });
 
-    const wsData = XLSX.utils.aoa_to_sheet([header, ...dataRows]);
-
-    const headerRange = XLSX.utils.decode_range(wsData["!ref"] || "A1");
-    for (let c = headerRange.s.c; c <= headerRange.e.c; c++) {
-      const addr = XLSX.utils.encode_cell({ r: 0, c });
-      if (!wsData[addr]) continue;
-      wsData[addr].s = {
-        font: { bold: true },
-        fill: { fgColor: { rgb: "1A2230" } },
-      };
-    }
-
-    const colWidths = [{ wch: 22 }, { wch: 12 }, { wch: 10 }];
-    seriesNames.forEach(() => colWidths.push({ wch: 14 }));
-    wsData["!cols"] = colWidths;
-    wsData["!freeze"] = { xSplit: 0, ySplit: 1 };
-
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, wsInfo, "Report Info");
-    XLSX.utils.book_append_sheet(wb, wsData, "Time Series Data");
-
     const date = meta.startDate || "report";
-    XLSX.writeFile(
-      wb,
-      `${meta.machine || "furnace"}_single_report_${date}.xlsx`,
+    const filename = `${meta.machine || "furnace"}_single_report_${date}.xlsx`;
+    downloadExcelWorkbook(filename, infoRows, header, dataRows).catch((error) =>
+      alert(error.message),
     );
   }
 

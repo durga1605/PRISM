@@ -1,0 +1,718 @@
+/* ============================================================
+   Production Monitoring Dashboard
+   Scoped under .production-monitor-dashboard to avoid
+   affecting any existing pages.
+   ============================================================ */
+
+.production-monitor-dashboard {
+    background: #0a192f;
+    color: #e8f1f8;
+    min-height: 100vh;
+    padding: 1rem 1.5rem 2rem;
+    font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.production-monitor-dashboard * {
+    box-sizing: border-box;
+}
+
+/* ---------- Top Bar ---------- */
+.pm-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.6rem 1rem;
+    background: linear-gradient(90deg, #112240, #0a192f);
+    border-bottom: 2px solid #4cc9f0;
+    margin-bottom: 0.75rem;
+    border-radius: 6px;
+}
+
+.pm-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.pm-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #06d6a0;
+    box-shadow: 0 0 8px #06d6a0;
+    animation: pmPulse 2s infinite;
+}
+
+.pm-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: #ffffff;
+}
+
+.pm-live {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #06d6a0;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+.pm-line {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #4cc9f0;
+    margin-left: 0.5rem;
+}
+
+.pm-header-right {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    font-size: 0.85rem;
+    color: #a9c4db;
+    font-variant-numeric: tabular-nums;
+}
+
+@keyframes pmPulse {
+
+    0%,
+    100% {
+        opacity: 1;
+    }
+
+    50% {
+        opacity: 0.4;
+    }
+}
+
+/* ---------- Filter Bar ---------- */
+.pm-filter-bar {
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.75rem;
+}
+
+.pm-filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.pm-filter-label {
+    font-size: 0.72rem;
+    color: #7ea0c8;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.pm-filter-select {
+    background: #112240;
+    border: 1px solid #2a4a73;
+    color: #e8f1f8;
+    padding: 0.35rem 0.6rem;
+    font-size: 0.8rem;
+    border-radius: 4px;
+    min-width: 120px;
+    cursor: pointer;
+    appearance: none;
+}
+
+.pm-filter-select:focus {
+    outline: none;
+    border-color: #4cc9f0;
+}
+
+/* ---------- KPI Row ---------- */
+.pm-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.pm-kpi-card {
+    background: #112240;
+    border: 1px solid #2a4a73;
+    border-radius: 8px;
+    padding: 0.6rem 0.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    min-height: 95px;
+}
+
+.pm-kpi-card.pm-kpi-running {
+    border-color: #06d6a0;
+}
+
+.pm-kpi-card.pm-kpi-idle {
+    border-color: #ffb703;
+}
+
+.pm-kpi-card.pm-kpi-stopped {
+    border-color: #fb5607;
+}
+
+.pm-kpi-card.pm-kpi-production {
+    border-color: #4cc9f0;
+}
+
+.pm-kpi-card.pm-kpi-achievement {
+    border-color: #7209b7;
+}
+
+.pm-kpi-label {
+    font-size: 0.7rem;
+    color: #7ea0c8;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    margin-bottom: 0.15rem;
+}
+
+.pm-kpi-value {
+    font-size: 1.35rem;
+    font-weight: 800;
+    color: #ffffff;
+    font-variant-numeric: tabular-nums;
+}
+
+.pm-kpi-sub {
+    font-size: 0.68rem;
+    color: #a9c4db;
+    margin-top: 0.1rem;
+}
+
+.pm-kpi-icon {
+    font-size: 1.1rem;
+    margin-bottom: 0.2rem;
+    color: #4cc9f0;
+}
+
+.pm-kpi-card.pm-kpi-running .pm-kpi-icon {
+    color: #06d6a0;
+}
+
+.pm-kpi-card.pm-kpi-idle .pm-kpi-icon {
+    color: #ffb703;
+}
+
+.pm-kpi-card.pm-kpi-stopped .pm-kpi-icon {
+    color: #fb5607;
+}
+
+/* Achievement ring */
+.pm-kpi-achievement {
+    align-items: flex-start;
+    text-align: center;
+}
+
+.pm-achievement-ring {
+    width: 46px;
+    height: 46px;
+    position: relative;
+    margin: 0.25rem 0 0.1rem;
+}
+
+.pm-ring-svg {
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+}
+
+.pm-ring-bg {
+    fill: none;
+    stroke: #1a3a5c;
+    stroke-width: 6;
+}
+
+.pm-ring-progress {
+    fill: none;
+    stroke: #4cc9f0;
+    stroke-width: 6;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.8s ease;
+}
+
+/* ---------- Section Header ---------- */
+.pm-section {
+    margin-bottom: 0.75rem;
+}
+
+.pm-section-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.pm-section-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: #ffffff;
+    margin: 0;
+}
+
+/* ---------- Machine Production Flow ---------- */
+.pm-flow-container {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    overflow-x: auto;
+    padding-bottom: 0.75rem;
+    scrollbar-width: thin;
+}
+
+.pm-flow-container::-webkit-scrollbar {
+    height: 6px;
+}
+
+.pm-flow-container::-webkit-scrollbar-thumb {
+    background: #2a4a73;
+    border-radius: 3px;
+}
+
+.pm-machine-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 190px;
+    background: #112240;
+    border: 1px solid #2a4a73;
+    border-radius: 10px;
+    padding: 0.7rem 0.5rem;
+    flex-shrink: 0;
+    position: relative;
+}
+
+.pm-machine-card.pm-running {
+    border-color: #06d6a0;
+}
+
+.pm-machine-card.pm-idle {
+    border-color: #ffb703;
+}
+
+.pm-machine-card.pm-stopped {
+    border-color: #fb5607;
+}
+
+.pm-machine-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    margin-bottom: 0.3rem;
+}
+
+.pm-machine-id {
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: #7ea0c8;
+}
+
+.pm-machine-name {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: #ffffff;
+    max-width: 80px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pm-machine-image {
+    width: 100%;
+    height: 55px;
+    background: #0f1e33;
+    border: 1px solid #2a4a73;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 0.35rem;
+}
+
+.pm-machine-svg {
+    width: 42px;
+    height: 42px;
+}
+
+.pm-machine-status-badge {
+    font-size: 0.62rem;
+    font-weight: 700;
+    padding: 0.15rem 0.45rem;
+    border-radius: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    margin-bottom: 0.35rem;
+    width: 100%;
+    text-align: center;
+}
+
+.pm-machine-card.pm-running .pm-machine-status-badge {
+    background: rgba(6, 214, 160, 0.15);
+    color: #06d6a0;
+    border: 1px solid rgba(6, 214, 160, 0.4);
+}
+
+.pm-machine-card.pm-idle .pm-machine-status-badge {
+    background: rgba(255, 183, 3, 0.15);
+    color: #ffb703;
+    border: 1px solid rgba(255, 183, 3, 0.4);
+}
+
+.pm-machine-card.pm-stopped .pm-machine-status-badge {
+    background: rgba(251, 86, 7, 0.15);
+    color: #fb5607;
+    border: 1px solid rgba(251, 86, 7, 0.4);
+}
+
+.pm-machine-details {
+    width: 100%;
+    margin-bottom: 0.35rem;
+}
+
+.pm-detail-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.62rem;
+    margin-bottom: 0.12rem;
+}
+
+.pm-detail-label {
+    color: #7ea0c8;
+}
+
+.pm-detail-value {
+    color: #e8f1f8;
+    font-weight: 600;
+}
+
+.pm-operator-list {
+    font-size: 0.55rem;
+    color: #4cc9f0;
+    margin-left: 0.25rem;
+}
+
+.pm-machine-metrics {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 0.35rem;
+}
+
+.pm-metric {
+    text-align: center;
+    flex: 1;
+}
+
+.pm-metric-label {
+    font-size: 0.55rem;
+    color: #7ea0c8;
+    text-transform: uppercase;
+    margin-bottom: 0.05rem;
+}
+
+.pm-metric-value {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.pm-progress-bar {
+    width: 100%;
+    height: 5px;
+    background: #1a3a5c;
+    border-radius: 3px;
+    overflow: hidden;
+    margin-bottom: 0.2rem;
+}
+
+.pm-progress-fill {
+    height: 100%;
+    border-radius: 3px;
+}
+
+.pm-machine-card.pm-running .pm-progress-fill {
+    background: #06d6a0;
+}
+
+.pm-machine-card.pm-idle .pm-progress-fill {
+    background: #ffb703;
+}
+
+.pm-machine-card.pm-stopped .pm-progress-fill {
+    background: #fb5607;
+}
+
+.pm-progress-text {
+    font-size: 0.6rem;
+    color: #a9c4db;
+}
+
+.pm-flow-arrow {
+    flex-shrink: 0;
+    color: #4cc9f0;
+    font-weight: 700;
+    font-size: 0.9rem;
+    margin-top: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+}
+
+.pm-empty-state {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+    color: #7ea0c8;
+}
+
+/* ---------- Bottom Grid ---------- */
+.pm-bottom-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 0.75rem;
+}
+
+.pm-grid-hourly {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+.pm-grid-partwise {
+    grid-column: 2;
+    grid-row: 1;
+}
+
+.pm-grid-summary {
+    grid-column: 2;
+    grid-row: 2;
+}
+
+.pm-grid-workorder {
+    grid-column: 1;
+    grid-row: 2;
+}
+
+.pm-grid-operators {
+    grid-column: 1;
+    grid-row: 3;
+}
+
+.pm-grid-machinewise {
+    grid-column: 2;
+    grid-row: 3;
+}
+
+.pm-card {
+    background: #112240;
+    border: 1px solid #2a4a73;
+    border-radius: 8px;
+    padding: 0.6rem;
+    display: flex;
+    flex-direction: column;
+}
+
+.pm-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.5rem;
+}
+
+.pm-card-header h5 {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #ffffff;
+    margin: 0;
+}
+
+.pm-chart-container {
+    position: relative;
+    height: 220px;
+    width: 100%;
+}
+
+.pm-table-wrap {
+    overflow-x: auto;
+    max-height: 210px;
+    overflow-y: auto;
+}
+
+.pm-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.72rem;
+}
+
+.pm-table th,
+.pm-table td {
+    padding: 0.32rem 0.4rem;
+    text-align: left;
+    border-bottom: 1px solid #1a3a5c;
+    color: #e8f1f8;
+}
+
+.pm-table th {
+    background: #0f1e33;
+    color: #7ea0c8;
+    font-size: 0.62rem;
+    text-transform: uppercase;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+}
+
+.pm-table tbody tr:hover {
+    background: rgba(76, 201, 240, 0.08);
+}
+
+.pm-badge {
+    display: inline-block;
+    padding: 0.12rem 0.5rem;
+    border-radius: 10px;
+    font-size: 0.62rem;
+    font-weight: 700;
+}
+
+.pm-badge-success {
+    background: rgba(6, 214, 160, 0.15);
+    color: #06d6a0;
+    border: 1px solid rgba(6, 214, 160, 0.4);
+}
+
+/* Doughnut card */
+.pm-doughnut-wrap {
+    position: relative;
+    width: 140px;
+    height: 140px;
+    margin: 0 auto 0.4rem;
+}
+
+.pm-doughnut-center {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+}
+
+.pm-doughnut-total {
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.pm-doughnut-sub {
+    font-size: 0.6rem;
+    color: #7ea0c8;
+}
+
+.pm-summary-totals {
+    display: flex;
+    justify-content: space-around;
+    margin-top: 0.3rem;
+}
+
+.pm-summary-total,
+.pm-summary-target,
+.pm-summary-ach {
+    text-align: center;
+}
+
+.pm-summary-value {
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.pm-summary-label {
+    font-size: 0.6rem;
+    color: #7ea0c8;
+}
+
+/* ---------- Back to Lines ---------- */
+.pm-back-row {
+    display: flex;
+    justify-content: flex-start;
+}
+
+.pm-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: #112240;
+    border: 1px solid #2a4a73;
+    color: #4cc9f0;
+    padding: 0.4rem 0.8rem;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: all 0.2s;
+}
+
+.pm-back-btn:hover {
+    background: #1a3a5c;
+    border-color: #4cc9f0;
+    color: #ffffff;
+}
+
+/* ---------- Responsiveness ---------- */
+@media (max-width: 768px) {
+    .pm-kpi-row {
+        gap: 0.4rem;
+    }
+
+    .pm-kpi-card {
+        min-height: 85px;
+        padding: 0.45rem 0.4rem;
+    }
+
+    .pm-kpi-value {
+        font-size: 1.1rem;
+    }
+
+    .pm-filter-bar {
+        gap: 0.5rem;
+    }
+
+    .pm-filter-select {
+        min-width: 100px;
+    }
+
+    .pm-bottom-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .pm-grid-hourly,
+    .pm-grid-partwise,
+    .pm-grid-summary,
+    .pm-grid-workorder,
+    .pm-grid-operators,
+    .pm-grid-machinewise {
+        grid-column: 1;
+        grid-row: auto;
+    }
+}
+
+@media (max-width: 480px) {
+    .production-monitor-dashboard {
+        padding: 0.5rem;
+    }
+
+    .pm-kpi-card {
+        min-height: 75px;
+    }
+
+    .pm-kpi-value {
+        font-size: 1rem;
+    }
+}

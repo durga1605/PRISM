@@ -89,7 +89,7 @@ class HourlyReportPlanTests(TestCase):
         self.assertEqual(rows[0]["hour_9"], 0)
         self.assertIn(
             {
-                "title": "16:00–17:00",
+                "title": "16:00 – 17:00",
                 "field": "hour_9",
                 "width": 72,
                 "headerWordWrap": True,
@@ -150,4 +150,5 @@ class HourlyReportPlanTests(TestCase):
         self.assertEqual(shift_two_row["hour_9"], 3)
         self.assertEqual(shift_two_row["actual_qty"], 3)
         hour_nine = next(column for column in columns if column["field"] == "hour_9")
-        self.assertEqual(hour_nine["title"], "16:00–17:00")
+        self.assertEqual(hour_nine["title"], "16:00 – 17:00")
+        self.assertTrue(all(column["headerWordWrap"] for column in columns))

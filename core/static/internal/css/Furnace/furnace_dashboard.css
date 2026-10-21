@@ -44,6 +44,10 @@
     min-height: 320px;
 }
 
+.dashboard-content.has-no-data > :not(.dashboard-loading) {
+    display: none !important;
+}
+
 /* ── Fetch status (header — charts stay visible) ── */
 .dashboard-fetch-status {
     display: inline-flex;
@@ -461,6 +465,12 @@ main.main-content:has(.dashboard-container) {
     color: var(--fd-coral);
     border: 1px solid rgba(255, 92, 92, 0.35);
     font-size: 0.875rem;
+}
+
+.dashboard-error.dashboard-no-data {
+    background: rgba(56, 189, 248, 0.1);
+    color: var(--fd-primary-dark);
+    border-color: rgba(56, 189, 248, 0.35);
 }
 
 /* ── Layout: prevent sidebar cards stretching full page ── */

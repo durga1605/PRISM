@@ -1,0 +1,188 @@
+/* ========================================================================
+   Line Master — line name input + save, Production Lines DataTable
+   ======================================================================== */
+.card-header-custom {
+    padding: 10px 15px;
+    border-radius: 6px 6px 0 0;
+    font-weight: 600;
+    background: #f8f9fa;
+    border-bottom: 1px solid #dee2e6;
+    display: flex;
+    align-items: center;
+}
+
+/* ---- DataTable (mirrors the Machine Report table styling) ---- */
+.dataTables_wrapper {
+    width: 100%;
+}
+
+.dataTables_wrapper .dataTables_filter {
+    float: right;
+}
+
+.dataTables_wrapper .dataTables_paginate {
+    float: right;
+}
+
+.dataTables_wrapper .dataTables_info {
+    margin-top: 10px;
+    font-size: 13px;
+    color: #555;
+}
+
+.dataTables_wrapper .dataTables_length {
+    margin-top: 10px;
+}
+
+.dataTables_wrapper .dataTables_filter input {
+    margin-left: 0.5rem;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid #dee2e6;
+    border-radius: 0.25rem;
+}
+
+#linesTable {
+    width: 100%;
+    margin-bottom: 0;
+}
+
+#linesTable th,
+#linesTable td {
+    padding: 0.5rem;
+    vertical-align: middle;
+}
+
+#linesTable thead th {
+    font-weight: 600;
+}
+
+#linesTable tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+/* ---- Row action icons (Edit / Delete) ---- */
+.line-action-btn {
+    border: 0;
+    background: transparent;
+    padding: 0 0.25rem;
+    font-size: 1.05rem;
+    line-height: 1;
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+.line-action-btn.text-primary {
+    color: #0d6efd;
+}
+
+.line-action-btn.text-danger {
+    color: #dc3545;
+}
+
+.line-action-btn:hover {
+    opacity: 0.75;
+}
+
+/* ---- Save status ---- */
+.save-status {
+    font-size: 0.8rem;
+    min-height: 1.2em;
+    display: block;
+}
+
+.save-status.text-success {
+    color: #198754;
+}
+
+.save-status.text-danger {
+    color: #dc3545;
+}
+
+/* ========================================================================
+   Fit the Line Master page into the viewport (no page-level scrolling)
+   Scoped to .line-master-page only, so modals/offcanvas and other pages
+   are untouched.
+   ======================================================================== */
+/* Line Master - Center cards and prevent page scrolling */
+@media (min-width: 992px) {
+
+    html,
+    body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+    }
+
+    .line-master-page {
+        width: 100%;
+        height: calc(100vh - 170px);
+        max-height: calc(100vh - 170px);
+        min-height: 0;
+        box-sizing: border-box;
+
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        align-items: stretch;
+
+        /* Reference image spacing below the header */
+        padding: 12px 10px 10px;
+        overflow: hidden;
+    }
+
+    .line-master-page>.row {
+        width: 100%;
+        max-width: none;
+        margin: 0;
+        flex: 0 1 auto;
+        min-height: 0;
+        max-height: 100%;
+    }
+
+    .line-master-page>.row>[class*="col-"] {
+        min-width: 0;
+        min-height: 0;
+    }
+
+    .line-master-page .card {
+        width: 100%;
+        height: 100%;
+        max-height: 100%;
+        min-height: 0;
+
+        display: flex;
+        flex-direction: column;
+        margin-bottom: 0;
+    }
+
+    .line-master-page .card-body {
+        flex: 1 1 auto;
+        min-height: 0;
+
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+
+        padding-top: 1rem !important;
+    }
+
+    .line-master-page .table-responsive {
+        flex: 1 1 auto;
+        min-height: 0;
+        max-width: 100%;
+        overflow: auto;
+    }
+}
+
+.lm-swal-popup input.swal2-input:focus {
+    border-color: #86b7fe;
+    outline: 0;
+    box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.25);
+}
+
+.lm-swal-popup .swal2-validation-message {
+    margin: 0.5rem 0 0;
+    color: #dc3545;
+    font-size: 0.875rem;
+}

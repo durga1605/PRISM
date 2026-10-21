@@ -22,9 +22,9 @@
                 <div class="row">
 
                     <div class="col-lg-3">
-                        <label class="form-label fw-bold">Machine ID (Workcenter)</label>
-                        <select name="serial_number[]" id="sapWorkcenterDropdown" class="form-control" required>
-                            <option value="">Select Machine</option>
+                        <label class="form-label fw-bold">Line</label>
+                        <select name="serial_number[]" id="lineDropdown" class="form-control">
+                            <option value="">Select Line</option>
                         </select>
                     </div>
 
@@ -90,7 +90,7 @@
     {% endfor %}
 </select>
 
-<div id="machine-master-meta" class="d-none" data-url-get-sap-workcenters="{% url 'get_sap_workcenters' %}"></div>
+<div id="machine-master-meta" class="d-none" data-url-get-sap-workcenters="{% url 'get_sap_workcenters' %}" data-url-line-list="{% url 'line_master_list' %}"></div>
 <script src="{% static 'internal/js/Machine/machine.js' %}"></script>
 
 {% endblock %}
