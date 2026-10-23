@@ -201,7 +201,7 @@ $(document).ready(function () {
     ensureLogosLoaded()
       .then(function () {
         oeeTable.download("pdf", "OEE_Daily_Report.pdf", {
-          format: [195, 180],
+          format: "a4",
           orientation: "landscape",
           title: "",
           autoTable: function (doc) {
@@ -210,7 +210,7 @@ $(document).ready(function () {
               styles: { fontSize: 8, halign: "center" },
               tableWidth: "wrap",
               headStyles: {
-                fillColor: [31, 78, 121],
+                fillColor: [145, 22, 22],
                 textColor: 255,
                 halign: "center",
               },
@@ -236,7 +236,7 @@ $(document).ready(function () {
                 // Title
                 doc.setFontSize(14);
                 doc.setFont("helvetica", "bold");
-                doc.setTextColor(20, 35, 50);
+                doc.setTextColor(39, 55, 111);
                 doc.text("OEE DAILY REPORT", pageWidth / 2, topY + 10, {
                   align: "center",
                 });
@@ -268,7 +268,7 @@ $(document).ready(function () {
 
                 // Separator line
                 doc.setLineWidth(0.5);
-                doc.setDrawColor(31, 78, 121);
+                doc.setDrawColor(39, 55, 111);
                 doc.line(
                   14,
                   topY + logoH + 18,
@@ -287,9 +287,12 @@ $(document).ready(function () {
                   14,
                   ph - 10,
                 );
-                doc.text(`Page ${data.pageNumber}`, pageWidth - 14, ph - 10, {
-                  align: "right",
-                });
+                doc.text(
+                  `Page ${data.pageNumber} of ${doc.internal.getNumberOfPages()}`,
+                  pageWidth - 14,
+                  ph - 10,
+                  { align: "right" },
+                );
                 if (!currentData.length) {
                   doc.setFontSize(8);
                   doc.setFont("helvetica", "bold");

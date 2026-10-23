@@ -1776,7 +1776,7 @@ function generatePdf(rows, reportType, totalActual) {
         88,
         30,
       );
-    page.setTextColor(20, 35, 50);
+    page.setTextColor(39, 55, 111);
     page.setFontSize(15);
     page.setFont(undefined, "bold");
     page.text(reportName, pageWidth / 2, 24, { align: "center" });
@@ -1797,7 +1797,7 @@ function generatePdf(rows, reportType, totalActual) {
       49,
       { align: "center" },
     );
-    page.setDrawColor(70, 85, 100);
+    page.setDrawColor(39, 55, 111);
     page.line(margin, 57, pageWidth - margin, 57);
     page.setFontSize(8);
     page.setTextColor(90, 100, 110);
@@ -1978,12 +1978,12 @@ function generatePdf(rows, reportType, totalActual) {
       lineWidth: reportType === "partcount" ? 0.5 : 0.1,
     },
     headStyles: {
-      fillColor: [31, 78, 121],
+      fillColor: [145, 22, 22],
       textColor: 255,
       fontStyle: "bold",
       halign: "center",
       fontSize: reportType === "partcount" ? 9 : 7,
-      lineColor: [31, 78, 121],
+      lineColor: [145, 22, 22],
       lineWidth: 0.5,
     },
     alternateRowStyles:

@@ -1,0 +1,46 @@
+.pdf-report-content {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 0.08in;
+    background: #fff;
+    color: #1e293b;
+    font-family: Arial, sans-serif;
+}
+
+.pdf-report-content table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8pt;
+    table-layout: auto;
+}
+
+.pdf-report-content th,
+.pdf-report-content td {
+    border: 1px solid #b4bec8;
+    padding: 4px 5px;
+    vertical-align: middle;
+}
+
+.pdf-report-content thead th {
+    background: #911616 !important;
+    color: #fff !important;
+    font-weight: 700;
+    text-align: center;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
+.pdf-report-content tbody tr:nth-child(even) {
+    background: #f5f7fa;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
+.pdf-report-content tbody tr:nth-child(odd) {
+    background: #fff;
+}
+
+.pdf-report-content ul {
+    margin-bottom: 0;
+    padding-left: 1rem;
+}

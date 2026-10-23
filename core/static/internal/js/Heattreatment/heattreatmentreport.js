@@ -283,18 +283,12 @@ $(document).ready(function () {
       return;
     }
 
-    var opt = {
-      margin: 0.25,
-      filename: getTodayFileName() + ".pdf",
-      image: { type: "jpeg", quality: 0.98 },
-      html2canvas: { scale: 2, backgroundColor: "#ffffff" },
-      jsPDF: {
-        unit: "in",
-        format: "a4",
-        orientation: "landscape",
-      },
-    };
-
-    html2pdf().from(element).set(opt).save();
+    PrismReportPdfTemplate.downloadHtmlReport(
+      element,
+      getTodayFileName() + ".pdf",
+    ).catch(function (error) {
+      console.error("Heat treatment PDF export failed:", error);
+      alert("Unable to create PDF. Please try again.");
+    });
   });
 });

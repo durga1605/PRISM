@@ -187,16 +187,38 @@
           orientation: "landscape",
           title: " ",
           autoTable: {
-            margin: { top: 65 },
+            margin: { top: 65, bottom: 24, left: 14, right: 14 },
             styles: { fontSize: 8 },
-            headStyles: { fillColor: [39, 55, 111], textColor: 255 },
+            headStyles: { fillColor: [145, 22, 22], textColor: 255 },
             didDrawPage: function (data) {
               const doc = data.doc;
               const w = doc.internal.pageSize.getWidth();
               doc.addImage(leftLogoBase64, "PNG", 20, 15, 55, 18);
               doc.addImage(rightLogoBase64, "PNG", w - 75, 15, 55, 18);
               doc.setFontSize(14);
+              doc.setFont("helvetica", "bold");
+              doc.setTextColor(39, 55, 111);
               doc.text("ASSEMBLY REPORT", w / 2, 32, { align: "center" });
+              doc.setDrawColor(39, 55, 111);
+              doc.setLineWidth(0.5);
+              doc.line(14, 43, w - 14, 43);
+
+              const pageHeight = doc.internal.pageSize.getHeight();
+              doc.setFont("helvetica", "normal");
+              doc.setFontSize(7);
+              doc.setTextColor(100);
+              doc.line(14, pageHeight - 22, w - 14, pageHeight - 22);
+              doc.text(
+                `Generated: ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`,
+                14,
+                pageHeight - 10,
+              );
+              doc.text(
+                `Page ${data.pageNumber} of ${doc.internal.getNumberOfPages()}`,
+                w - 14,
+                pageHeight - 10,
+                { align: "right" },
+              );
             },
           },
         });

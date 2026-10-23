@@ -3,6 +3,8 @@
   const QUERY_URL = meta.urlQuery || "";
   const EXPORT_EXCEL_URL = meta.urlExportExcel || "";
   const EXPORT_PDF_URL = meta.urlExportPdf || "";
+  const LOGO_LEFT_URL = meta.logoLeft || "";
+  const LOGO_RIGHT_URL = meta.logoRight || "";
   const DEFAULT_DATE = meta.defaultDate || "";
   const DEFAULT_HOUR = meta.defaultHour || "0";
   const DEFAULT_PLANT = meta.defaultPlant || "";
@@ -361,21 +363,69 @@
     window.location.href = `${EXPORT_EXCEL_URL}?${qs}`;
   }
 
+  function loadLogoAsDataUrl(url) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = function () {
+        const canvas = document.createElement("canvas");
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext("2d");
+        if (!context) {
+          reject(new Error("Could not prepare report logo."));
+          return;
+        }
+        context.drawImage(image, 0, 0);
+        resolve(canvas.toDataURL("image/png"));
+      };
+      image.onerror = function () {
+        reject(new Error("Could not load report logo: " + url));
+      };
+      image.src = url;
+    });
+  }
+
   async function exportPdfClient(rows, heatTreatmentRows) {
     if (typeof window.jspdf === "undefined") {
       alert("PDF library not loaded.");
       return;
     }
+    const [leftLogo, rightLogo] = await Promise.all([
+      loadLogoAsDataUrl(LOGO_LEFT_URL),
+      loadLogoAsDataUrl(LOGO_RIGHT_URL),
+    ]);
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: "landscape" });
-    doc.setFontSize(12);
-    doc.text("Furnace Data Logger Report", 14, 14);
-    let startY = 20;
+    const drawPageHeader = function (data) {
+      const pageWidth = data.doc.internal.pageSize.getWidth();
+      data.doc.addImage(leftLogo, "PNG", 14, 5, 42, 12);
+      data.doc.addImage(rightLogo, "PNG", pageWidth - 56, 5, 42, 12);
+      data.doc.setFont("helvetica", "bold");
+      data.doc.setFontSize(13);
+      data.doc.setTextColor(39, 55, 111);
+      data.doc.text("FURNACE DATA LOGGER REPORT", pageWidth / 2, 12, {
+        align: "center",
+      });
+      data.doc.setFont("helvetica", "normal");
+      data.doc.setFontSize(7);
+      data.doc.setTextColor(100);
+      data.doc.text(
+        `Generated: ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`,
+        pageWidth / 2,
+        20,
+        { align: "center" },
+      );
+      data.doc.setDrawColor(39, 55, 111);
+      data.doc.setLineWidth(0.5);
+      data.doc.line(14, 24, pageWidth - 14, 24);
+      data.doc.setDrawColor(145, 22, 22);
+    };
+    let startY = 29;
 
     if (heatTreatmentRows && heatTreatmentRows.length) {
       doc.setFontSize(10);
       doc.text("Heat Treatment Charges", 14, startY);
-      startY += 4;
+      startY += 5;
       doc.autoTable({
         head: [
           [
@@ -404,12 +454,14 @@
           row.work_orders || "",
         ]),
         startY,
+        margin: { top: 29, bottom: 18, left: 14, right: 14 },
         styles: { fontSize: 6 },
-        headStyles: { fillColor: [47, 128, 201] },
+        headStyles: { fillColor: [145, 22, 22] },
+        didDrawPage: drawPageHeader,
       });
       startY = doc.lastAutoTable.finalY + 10;
       doc.text("Telemetry Variations", 14, startY);
-      startY += 4;
+      startY += 5;
     }
 
     const head = [
@@ -439,9 +491,29 @@
       head,
       body,
       startY,
+      margin: { top: 29, bottom: 18, left: 14, right: 14 },
       styles: { fontSize: 7 },
-      headStyles: { fillColor: [31, 78, 121] },
+      headStyles: { fillColor: [145, 22, 22] },
+      didDrawPage: drawPageHeader,
     });
+    const pageCount = doc.internal.getNumberOfPages();
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+      doc.setPage(pageNumber);
+      doc.setDrawColor(39, 55, 111);
+      doc.setLineWidth(0.3);
+      doc.line(14, pageHeight - 15, pageWidth - 14, pageHeight - 15);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      doc.setTextColor(100);
+      doc.text(
+        `Page ${pageNumber} of ${pageCount}`,
+        pageWidth - 14,
+        pageHeight - 7,
+        { align: "right" },
+      );
+    }
     doc.save("furnace_data_logger.pdf");
   }
 

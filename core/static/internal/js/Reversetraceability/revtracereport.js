@@ -13,21 +13,17 @@ function getTodayFileName() {
 
 document.getElementById("generatePDF")?.addEventListener("click", function () {
   const element = document.getElementById("reportContent");
-  if (!element || typeof html2pdf === "undefined") return;
+  if (!element) {
+    alert("Report data is not available.");
+    return;
+  }
 
-  const opt = {
-    margin: [0.2, 0.2, 0.2, 0.2],
-    filename: getTodayFileName(),
-    image: { type: "jpeg", quality: 0.98 },
-    html2canvas: {
-      scale: 2,
-    },
-    jsPDF: {
-      unit: "in",
-      format: "a4",
-      orientation: "portrait",
-    },
-  };
-
-  html2pdf().from(element).set(opt).save();
+  PrismReportPdfTemplate.downloadHtmlReport(
+    element,
+    getTodayFileName(),
+    { orientation: "landscape" },
+  ).catch(function (error) {
+    console.error("Reverse traceability PDF export failed:", error);
+    alert("Unable to create PDF. Please try again.");
+  });
 });

@@ -169,10 +169,10 @@ $(document).ready(function () {
           orientation: "landscape",
           title: " ",
           autoTable: {
-            margin: { top: 65 },
+            margin: { top: 65, bottom: 24, left: 14, right: 14 },
             styles: { fontSize: 8 },
             headStyles: {
-              fillColor: [39, 55, 111],
+              fillColor: [145, 22, 22],
               textColor: 255,
             },
             didDrawPage: function (data) {
@@ -183,9 +183,33 @@ $(document).ready(function () {
               doc.addImage(rightLogoBase64, "PNG", pageWidth - 75, 15, 55, 18);
 
               doc.setFontSize(14);
+              doc.setFont("helvetica", "bold");
+              doc.setTextColor(39, 55, 111);
               doc.text("WIP DETAIL REPORT", pageWidth / 2, 32, {
                 align: "center",
               });
+
+              doc.setDrawColor(39, 55, 111);
+              doc.setLineWidth(0.5);
+              doc.line(14, 43, pageWidth - 14, 43);
+
+              const pageHeight = doc.internal.pageSize.getHeight();
+              doc.setFont("helvetica", "normal");
+              doc.setFontSize(7);
+              doc.setTextColor(100);
+              doc.setDrawColor(39, 55, 111);
+              doc.line(14, pageHeight - 22, pageWidth - 14, pageHeight - 22);
+              doc.text(
+                `Generated: ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`,
+                14,
+                pageHeight - 10,
+              );
+              doc.text(
+                `Page ${data.pageNumber} of ${doc.internal.getNumberOfPages()}`,
+                pageWidth - 14,
+                pageHeight - 10,
+                { align: "right" },
+              );
             },
           },
         });

@@ -3,6 +3,7 @@
 
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'internal/css/Downtime/unplannedlist.css' %}?v=2" />
+<link rel="stylesheet" href="{% static 'internal/css/Report/pdf_report_template.css' %}" />
 {% endblock %}
 
 {% block body %}
@@ -96,6 +97,7 @@
 <!-- SCRIPTS -->
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
+<script src="{% static 'internal/js/Report/pdf_report_template.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
 <div id="unplanned-list-meta" hidden data-url-filter="{% url 'get_unplanned_downtime_data' %}"></div>
 <script src="{% static 'internal/js/Downtime/unplannedlist.js' %}"></script>

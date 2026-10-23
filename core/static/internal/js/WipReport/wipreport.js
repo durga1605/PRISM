@@ -104,14 +104,12 @@ $(document).ready(function () {
 
   $("#generatePdf").click(function (e) {
     e.preventDefault();
-    var element = document.getElementById("report-section");
-    var opt = {
-      margin: 0.5,
-      filename: getTodayFileName() + ".pdf",
-      image: { type: "jpeg", quality: 0.98 },
-      html2canvas: { scale: 2 },
-      jsPDF: { unit: "in", format: "a4", orientation: "landscape" },
-    };
-    html2pdf().from(element).set(opt).save();
+    PrismReportPdfTemplate.downloadHtmlReport(
+      document.getElementById("report-section"),
+      getTodayFileName() + ".pdf",
+    ).catch(function (error) {
+      console.error("Work order PDF export failed:", error);
+      alert("Unable to create PDF. Please try again.");
+    });
   });
 });

@@ -15,6 +15,7 @@ document.addEventListener("DOMContentLoaded", () => {
     [
       "DRYING",
       [
+        ["CP", "CPPV", "CPSV"],
         ["Dry Temperature", "DRYTEMPPV", "DRYTEMPSV"],
         ["Dry Conveyor", "DRYCONPV", "DRYCONSV"],
       ],
@@ -52,6 +53,30 @@ document.addEventListener("DOMContentLoaded", () => {
       ],
     ],
   ];
+  const chartColors = [
+    "#38bdf8",
+    "#a78bfa",
+    "#f472b6",
+    "#fb923c",
+    "#facc15",
+    "#4ade80",
+    "#2dd4bf",
+    "#818cf8",
+    "#e879f9",
+    "#f87171",
+    "#a3e635",
+    "#22d3ee",
+    "#c084fc",
+    "#fb7185",
+    "#34d399",
+  ];
+  const colorByPv = new Map();
+  let chartIndex = 0;
+  groups.forEach(([, items]) =>
+    items.forEach(([, pv]) =>
+      colorByPv.set(pv, chartColors[chartIndex++ % chartColors.length]),
+    ),
+  );
   document.getElementById("cmbaf-kpis").innerHTML = params
     .map(
       (p) =>
@@ -76,15 +101,53 @@ document.addEventListener("DOMContentLoaded", () => {
   const fromPicker = flatpickr("#cmbaf-from", pickerOptions);
   const toPicker = flatpickr("#cmbaf-to", pickerOptions);
   const themeButton = document.getElementById("cmbaf-theme");
+  const modalThemeButton = document.getElementById("cmbaf-modal-theme");
+  const modal = document.getElementById("cmbaf-chart-modal");
+  const chartTheme = () => {
+    const light = root.classList.contains("light");
+    return {
+      light,
+      text: light ? "#475569" : "#94a3b8",
+      grid: light ? "rgba(15, 23, 42, 0.12)" : "rgba(148, 163, 184, 0.16)",
+    };
+  };
+  function applyModalTheme() {
+    const theme = chartTheme();
+    modal.classList.toggle("light", theme.light);
+    if (!modalChart) return;
+    modalChart.update(
+      {
+        xAxis: {
+          labels: { style: { color: theme.text } },
+          gridLineColor: theme.grid,
+        },
+        yAxis: {
+          labels: { style: { color: theme.text } },
+          gridLineColor: theme.grid,
+        },
+        legend: { itemStyle: { color: theme.text } },
+      },
+      true,
+      true,
+    );
+  }
   if (localStorage.getItem("cmbaf-theme") === "light")
     root.classList.add("light");
-  themeButton.textContent = root.classList.contains("light") ? "Dark" : "Light";
-  themeButton.addEventListener("click", () => {
+  function updateThemeButtons() {
+    const label = root.classList.contains("light") ? "Dark" : "Light";
+    themeButton.textContent = label;
+    modalThemeButton.textContent = label;
+  }
+  function toggleTheme() {
     root.classList.toggle("light");
     const light = root.classList.contains("light");
     localStorage.setItem("cmbaf-theme", light ? "light" : "dark");
-    themeButton.textContent = light ? "Dark" : "Light";
-  });
+    updateThemeButtons();
+    applyModalTheme();
+  }
+  updateThemeButtons();
+  themeButton.addEventListener("click", toggleTheme);
+  modalThemeButton.addEventListener("click", toggleTheme);
   const toMs = (x) => {
     const n = Number(x);
     return Number.isFinite(n) ? n : Date.parse(x);
@@ -92,17 +155,21 @@ document.addEventListener("DOMContentLoaded", () => {
   function draw(pv, sv, data) {
     const el = document.getElementById(`chart-${pv}`);
     if (!el || typeof Highcharts === "undefined") return;
+    const color = colorByPv.get(pv);
     const series = [pv, sv].map((name, i) => ({
       name,
       data: (data[name] || []).map((p) => [toMs(p.x), p.y]),
-      color: i ? "#62a8ff" : "#39d486",
+      color,
+      dashStyle: i ? "ShortDash" : "Solid",
       marker: { enabled: false },
     }));
+    const theme = chartTheme();
     const from = document.getElementById("cmbaf-from").value;
     const to = document.getElementById("cmbaf-to").value;
     const axis = {
       type: "datetime",
-      labels: { style: { color: "#8ba2b8", fontSize: "9px" } },
+      labels: { style: { color: theme.text, fontSize: "9px" } },
+      gridLineColor: theme.grid,
     };
     if (from && to) {
       axis.min = Date.parse(from);
@@ -123,16 +190,17 @@ document.addEventListener("DOMContentLoaded", () => {
       xAxis: axis,
       yAxis: {
         title: { text: null },
-        labels: { style: { color: "#8ba2b8", fontSize: "9px" } },
+        labels: { style: { color: theme.text, fontSize: "9px" } },
+        gridLineColor: theme.grid,
       },
-      legend: { itemStyle: { color: "#8ba2b8", fontSize: "9px" } },
+      legend: { itemStyle: { color: theme.text, fontSize: "9px" } },
       series,
     });
   }
   function openChart(button) {
-    const modal = document.getElementById("cmbaf-chart-modal");
     const pv = button.dataset.pv;
     const sv = button.dataset.sv;
+    const theme = chartTheme();
     const from = Date.parse(document.getElementById("cmbaf-from").value);
     const to = Date.parse(document.getElementById("cmbaf-to").value);
     const format = (value) =>
@@ -147,6 +215,7 @@ document.addEventListener("DOMContentLoaded", () => {
       `${format(from)} IST to ${format(to)} IST`;
     modal.classList.add("open");
     modal.setAttribute("aria-hidden", "false");
+    modal.classList.toggle("light", theme.light);
     if (modalChart) modalChart.destroy();
     const modalContainer = document.getElementById("cmbaf-modal-chart");
     modalContainer.innerHTML = "";
@@ -159,14 +228,20 @@ document.addEventListener("DOMContentLoaded", () => {
         type: "datetime",
         min: from,
         max: to,
-        labels: { style: { color: "#ffffff" } },
+        labels: { style: { color: theme.text } },
+        gridLineColor: theme.grid,
       },
-      yAxis: { title: { text: null }, labels: { style: { color: "#ffffff" } } },
-      legend: { itemStyle: { color: "#ffffff" } },
+      yAxis: {
+        title: { text: null },
+        labels: { style: { color: theme.text } },
+        gridLineColor: theme.grid,
+      },
+      legend: { itemStyle: { color: theme.text } },
       series: [pv, sv].map((name, i) => ({
         name,
         data: (lastData.trends[name] || []).map((p) => [toMs(p.x), p.y]),
-        color: i ? "#62a8ff" : "#39d486",
+        color: colorByPv.get(pv),
+        dashStyle: i ? "ShortDash" : "Solid",
         marker: { enabled: false },
       })),
     });

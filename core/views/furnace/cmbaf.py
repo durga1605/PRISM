@@ -86,6 +86,9 @@ def _value(doc):
 def _stamp_datetime(value):
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, (int, float)):
+        timestamp = value / 1000 if abs(value) >= 100000000000 else value
+        return datetime.fromtimestamp(timestamp, tz=timezone.utc)
     if isinstance(value, str):
         try:
             parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -95,9 +98,36 @@ def _stamp_datetime(value):
     return None
 
 
+def _trend_docs(collection, query, start, end):
+    cursor = collection.find(query, {"_id": 1, "message": 1})
+    if not (start and end):
+        docs = list(cursor.sort("message.timestamp", -1).limit(10000))
+        return list(reversed(docs))
+
+    bucket_count = 1200
+    window_seconds = max((end - start).total_seconds(), 1)
+    buckets = {}
+    for doc in cursor.sort("message.timestamp", 1):
+        _, name, stamp = _value(doc)
+        if name not in PARAMETERS:
+            continue
+        stamp_dt = _stamp_datetime(stamp)
+        if stamp_dt is None or not start <= stamp_dt <= end:
+            continue
+        bucket = min(
+            int((stamp_dt - start).total_seconds() / window_seconds * bucket_count),
+            bucket_count - 1,
+        )
+        buckets[(name, bucket)] = doc
+
+    return sorted(
+        buckets.values(),
+        key=lambda doc: _stamp_datetime(_value(doc)[2]) or start,
+    )
+
+
 @require_GET
 def cmbaf_data(request):
-
     start = _parse_date(request.GET.get("from"))
     end = _parse_date(request.GET.get("to"))
 
@@ -113,23 +143,12 @@ def cmbaf_data(request):
     }
 
     if start and end:
-
-        start_timestamp = start.timestamp()
-        end_timestamp = end.timestamp()
-
         query["message.timestamp"] = {
-            "$gte": start_timestamp,
-            "$lte": end_timestamp,
+            "$gte": start.timestamp(),
+            "$lte": end.timestamp(),
         }
 
-    projection = {
-        "_id": 1,
-        "message": 1,
-    }
-
-    docs = list(
-        collection.find(query, projection).sort("message.timestamp", 1).limit(10000)
-    )
+    docs = _trend_docs(collection, query, start, end)
 
     latest = {}
 

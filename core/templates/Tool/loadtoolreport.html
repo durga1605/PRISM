@@ -1,5 +1,6 @@
 {% extends 'dashboard/layout.html' %} {% load static %} {% block body %}
 <link rel="stylesheet" href="{% static 'internal/css/Tool/loadtoolreport.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Report/pdf_report_template.css' %}">
 
 <div class="d-flex justify-content-end mb-2">
     <a href="#" class="btn-download" id="generatePdf">
@@ -66,6 +67,8 @@
 <!-- ADDED: file download helpers and csrf helper (same as OEE page) -->
 <script src="{% static 'internal/js/csrf.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
+<script src="{% static 'internal/js/Report/pdf_report_template.js' %}"></script>
+<script src="{% static 'internal/js/Report/pdf_report_template.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
 
 <script src="{% static 'internal/js/Tool/loadtoolreport.js' %}"></script>

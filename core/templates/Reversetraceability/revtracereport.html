@@ -3,6 +3,7 @@
 
 {% block body %}
 <link rel="stylesheet" href="{% static 'internal/css/Reversetraceability/revtracereport.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Report/pdf_report_template.css' %}">
 
 <!-- ================= HEADER ================= -->
 <div class="card-header d-flex align-items-center gap-2 report-header">
@@ -32,7 +33,9 @@
 </div>
 
 <!-- ================= CONTENT ================= -->
-<div class="container-fluid mt-3 p-3 reverse-traceability-report" id="reportContent">
+<div class="container-fluid mt-3 p-3 reverse-traceability-report" id="reportContent"
+    data-pdf-logo-left="{% static 'assets/images/LGB_Logo.png' %}"
+    data-pdf-logo-right="{% static 'assets/images/Rolon Logo.png' %}">
     <div class="pdf-wrapper">
 
         <!-- ================= PDF REPORT HEADER ================= -->
@@ -193,6 +196,7 @@
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'internal/js/csrf.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
+<script src="{% static 'internal/js/Report/pdf_report_template.js' %}"></script>
 
 <script src="{% static 'internal/js/Reversetraceability/revtracereport.js' %}"></script>
 

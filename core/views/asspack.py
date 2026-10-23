@@ -636,7 +636,8 @@ def prepacking_report_pdf(request):
     def draw_header(canvas_obj, doc_obj):
         canvas_obj.saveState()
         canvas_obj.setFont("Helvetica-Bold", 14)
-        canvas_obj.drawCentredString(page_w / 2.0, page_h - 26, "PRE PACKING REPORT")
+        canvas_obj.setFillColor(colors.HexColor("#27376f"))
+        canvas_obj.drawCentredString(page_w / 2.0, page_h - 24, "PRE PACKING REPORT")
         y_logo = page_h - 36
         if lgb_img is not None:
             iw, ih = lgb_img.getSize()
@@ -660,6 +661,22 @@ def prepacking_report_pdf(request):
                 height=logo_height,
                 preserveAspectRatio=True,
             )
+        canvas_obj.setFont("Helvetica", 7)
+        canvas_obj.setFillColor(colors.HexColor("#646464"))
+        canvas_obj.drawCentredString(
+            page_w / 2.0,
+            page_h - 40,
+            "Generated: " + timezone.localtime().strftime("%d/%m/%Y, %I:%M:%S %p"),
+        )
+        canvas_obj.setStrokeColor(colors.HexColor("#27376f"))
+        canvas_obj.setLineWidth(0.5)
+        canvas_obj.line(left_margin, page_h - 47, page_w - right_margin, page_h - 47)
+        canvas_obj.setFont("Helvetica", 7)
+        canvas_obj.drawRightString(
+            page_w - right_margin,
+            12,
+            f"Page {canvas_obj.getPageNumber()}",
+        )
         canvas_obj.restoreState()
 
     # --- build table data ---
@@ -676,7 +693,7 @@ def prepacking_report_pdf(request):
 
     table_data = [[Paragraph(h, cell_style_bold) for h in headers]]
     table_style = [
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#27376f")),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#911616")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#F4F8FC")),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 8),
@@ -760,7 +777,7 @@ def prepacking_report_pdf(request):
         title="Prepacking Report",
         leftMargin=left_margin,
         rightMargin=right_margin,
-        topMargin=48,
+        topMargin=58,
         bottomMargin=24,
     )
     story = [table]

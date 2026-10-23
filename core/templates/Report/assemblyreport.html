@@ -2,6 +2,7 @@
 
 <link rel="stylesheet" href="{% static 'internal/css/Report/assemblyreport.css' %}">
 <link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Report/pdf_report_template.css' %}">
 
 <div class="container-fluid">
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
@@ -112,6 +113,7 @@
     <script src="{% static 'assets/js/plugins/jquery-3.6.0.min1.js' %}"></script>
     <script src="{% static 'internal/js/csrf.js' %}"></script>
     <script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
+    <script src="{% static 'internal/js/Report/pdf_report_template.js' %}"></script>
     <script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
 
     <div id="assemblyreport-meta"

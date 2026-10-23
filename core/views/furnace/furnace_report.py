@@ -5,6 +5,7 @@ import json
 import re
 import traceback
 from datetime import datetime, time, timedelta, timezone
+from pathlib import Path
 
 from bson import ObjectId
 from django.http import HttpResponse, JsonResponse
@@ -19,6 +20,7 @@ try:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import landscape, letter
     from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.utils import ImageReader
     from reportlab.platypus import (
         Paragraph,
         SimpleDocTemplate,
@@ -30,6 +32,7 @@ except ImportError:
     colors = None
     landscape = letter = getSampleStyleSheet = None
     Paragraph = SimpleDocTemplate = Spacer = Table = TableStyle = None
+    ImageReader = None
 
 from core.mongo_connection import get_db_connection_machine
 from core.plants import PLANT_NAMES, get_plant_display
@@ -1151,14 +1154,70 @@ def data_logger_report_export_pdf(request):
         )
 
     buffer = io.BytesIO()
+    page_width, page_height = landscape(letter)
+    side_margin = 24
+    image_dir = Path(__file__).resolve().parents[2] / "static" / "assets" / "images"
+    logo_paths = (
+        image_dir / "LGB_Logo.png",
+        image_dir / "Rolon Logo.png",
+    )
+    logos = [
+        ImageReader(str(path))
+        for path in logo_paths
+        if ImageReader is not None and path.exists()
+    ]
+
+    def draw_page_header(canvas_obj, doc_obj):
+        canvas_obj.saveState()
+        canvas_obj.setFont("Helvetica-Bold", 14)
+        canvas_obj.setFillColor(colors.HexColor("#27376f"))
+        canvas_obj.drawCentredString(
+            page_width / 2, page_height - 24, "FURNACE DATA LOGGER REPORT"
+        )
+        for index, logo in enumerate(logos):
+            image_width, image_height = logo.getSize()
+            width = image_width * 20 / image_height
+            x = side_margin if index == 0 else page_width - side_margin - width
+            canvas_obj.drawImage(
+                logo,
+                x,
+                page_height - 37,
+                width=width,
+                height=20,
+                preserveAspectRatio=True,
+            )
+        canvas_obj.setFont("Helvetica", 7)
+        canvas_obj.setFillColor(colors.HexColor("#646464"))
+        canvas_obj.drawCentredString(
+            page_width / 2,
+            page_height - 42,
+            "Generated: " + datetime.now(IST).strftime("%d/%m/%Y, %I:%M:%S %p"),
+        )
+        canvas_obj.setStrokeColor(colors.HexColor("#27376f"))
+        canvas_obj.setLineWidth(0.5)
+        canvas_obj.line(
+            side_margin,
+            page_height - 48,
+            page_width - side_margin,
+            page_height - 48,
+        )
+        canvas_obj.setFont("Helvetica", 7)
+        canvas_obj.drawRightString(
+            page_width - side_margin, 12, f"Page {canvas_obj.getPageNumber()}"
+        )
+        canvas_obj.restoreState()
+
     doc = SimpleDocTemplate(
-        buffer, pagesize=landscape(letter), title="Furnace Data Logger"
+        buffer,
+        pagesize=landscape(letter),
+        title="Furnace Data Logger",
+        leftMargin=side_margin,
+        rightMargin=side_margin,
+        topMargin=60,
+        bottomMargin=24,
     )
     styles = getSampleStyleSheet()
-    story = [
-        Paragraph("Furnace Data Logger Report", styles["Title"]),
-        Spacer(1, 12),
-    ]
+    story = [Spacer(1, 6)]
 
     if heat_treatment_rows:
         story.append(Paragraph("Heat Treatment Charges", styles["Heading2"]))
@@ -1196,11 +1255,17 @@ def data_logger_report_export_pdf(request):
         ht_table.setStyle(
             TableStyle(
                 [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2F80C9")),
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#911616")),
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                     ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                     ("FONTSIZE", (0, 0), (-1, -1), 6),
                     ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+                    (
+                        "ROWBACKGROUNDS",
+                        (0, 1),
+                        (-1, -1),
+                        [colors.white, colors.HexColor("#F4F8FC")],
+                    ),
                 ]
             )
         )
@@ -1239,7 +1304,7 @@ def data_logger_report_export_pdf(request):
     table.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F4E79")),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#911616")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                 ("FONTSIZE", (0, 0), (-1, -1), 7),
@@ -1254,7 +1319,7 @@ def data_logger_report_export_pdf(request):
         )
     )
     story.append(table)
-    doc.build(story)
+    doc.build(story, onFirstPage=draw_page_header, onLaterPages=draw_page_header)
     buffer.seek(0)
 
     filename = f"furnace_data_logger_{filters['plant_code']}.pdf"

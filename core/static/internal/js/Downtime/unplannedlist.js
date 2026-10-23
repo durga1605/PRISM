@@ -66,13 +66,12 @@ $(function () {
 
   $("#generatePdf").click((e) => {
     e.preventDefault();
-    html2pdf()
-      .from(document.getElementById("report-section"))
-      .set({
-        filename: "Downtime_Report.pdf",
-        jsPDF: { format: "a4", orientation: "landscape" },
-        html2canvas: { scale: 2 },
-      })
-      .save();
+    PrismReportPdfTemplate.downloadHtmlReport(
+      document.getElementById("report-section"),
+      "Downtime_Report.pdf",
+    ).catch((error) => {
+      console.error("Downtime PDF export failed:", error);
+      alert("Unable to create PDF. Please try again.");
+    });
   });
 });

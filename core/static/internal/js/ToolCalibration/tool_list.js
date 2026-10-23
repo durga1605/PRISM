@@ -1,5 +1,7 @@
 (function () {
   const meta = document.getElementById("tool-list-meta")?.dataset || {};
+  const logoLeftUrl = meta.logoLeft || "";
+  const logoRightUrl = meta.logoRight || "";
   const userRole = meta.userRole || "";
   const isReadonlyView = meta.readonlyView === "true";
   const urlListAjaxBase = meta.urlToolFixtureListAjax || "";
@@ -260,6 +262,52 @@
     overlay.classList.toggle("d-none", !visible);
   };
 
+  const loadLogo = (url) =>
+    new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = function () {
+        const canvas = document.createElement("canvas");
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext("2d");
+        if (!context) {
+          reject(new Error("Could not prepare report logo."));
+          return;
+        }
+        context.drawImage(image, 0, 0);
+        resolve(canvas.toDataURL("image/png"));
+      };
+      image.onerror = function () {
+        reject(new Error("Could not load report logo: " + url));
+      };
+      image.src = url;
+    });
+  let pdfLogos = null;
+
+  const drawPdfPageHeader = (doc) => {
+    const pageWidth = doc.internal.pageSize.getWidth();
+    doc.addImage(pdfLogos[0], "PNG", 14, 5, 42, 12);
+    doc.addImage(pdfLogos[1], "PNG", pageWidth - 56, 5, 42, 12);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.setTextColor(39, 55, 111);
+    doc.text("TOOL / FIXTURE MASTER REPORT", pageWidth / 2, 12, {
+      align: "center",
+    });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    doc.setTextColor(100);
+    doc.text(
+      `Generated: ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`,
+      pageWidth / 2,
+      20,
+      { align: "center" },
+    );
+    doc.setDrawColor(39, 55, 111);
+    doc.setLineWidth(0.5);
+    doc.line(14, 24, pageWidth - 14, 24);
+  };
+
   $("#generateExcel").click(async function (e) {
     e.preventDefault();
     const $btn = $(this);
@@ -381,9 +429,12 @@
           body: rows,
           theme: "grid",
           styles: { fontSize: 8, cellPadding: 2 },
-          headStyles: { fillColor: [39, 55, 111], textColor: 255 },
+          headStyles: { fillColor: [145, 22, 22], textColor: 255 },
           alternateRowStyles: { fillColor: [245, 247, 250] },
-          margin: { left: 14, right: 14 },
+          margin: { left: 14, right: 14, top: 28, bottom: 18 },
+          didDrawPage: function (data) {
+            drawPdfPageHeader(data.doc);
+          },
         },
         options,
       ),
@@ -439,9 +490,18 @@
       return;
     }
 
+    try {
+      pdfLogos = await Promise.all([
+        loadLogo(logoLeftUrl),
+        loadLogo(logoRightUrl),
+      ]);
+    } catch (error) {
+      console.error("Tool PDF logo load failed:", error);
+      alert("Could not load report logos.");
+      return;
+    }
+
     const doc = new jsPDF({ orientation: "landscape" });
-    doc.setFontSize(14);
-    doc.text("Tool / Fixture Master List", 14, 16);
 
     const masterHeaders = [
       "Type",
@@ -458,7 +518,7 @@
     ];
 
     const masterRows = rows.map(formatToolMasterRow);
-    let nextY = buildPdfTable(doc, 20, masterHeaders, masterRows, {
+    let nextY = buildPdfTable(doc, 28, masterHeaders, masterRows, {
       styles: { fontSize: 7, cellPadding: 2 },
     });
 
@@ -470,9 +530,9 @@
       const calibrationRows = await fetchHistoryRows(toolNumber, "calibration");
 
       const headerTextY = nextY + 12;
-      if (headerTextY > 270) {
+      if (headerTextY > 185) {
         doc.addPage();
-        nextY = 20;
+        nextY = 28;
       } else {
         nextY = headerTextY;
       }
@@ -534,6 +594,24 @@
         }) + 12;
     }
 
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const pageCount = doc.internal.getNumberOfPages();
+    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+      doc.setPage(pageNumber);
+      doc.setDrawColor(39, 55, 111);
+      doc.setLineWidth(0.3);
+      doc.line(14, pageHeight - 15, pageWidth - 14, pageHeight - 15);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      doc.setTextColor(100);
+      doc.text(
+        `Page ${pageNumber} of ${pageCount}`,
+        pageWidth - 14,
+        pageHeight - 7,
+        { align: "right" },
+      );
+    }
     doc.save("Tool_Fixture_Master_With_History.pdf");
   });
 

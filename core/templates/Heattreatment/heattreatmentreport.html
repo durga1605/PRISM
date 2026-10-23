@@ -4,6 +4,7 @@
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=5">
 <link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatmentreport.css' %}?v=4">
+<link rel="stylesheet" href="{% static 'internal/css/Report/pdf_report_template.css' %}">
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 {% endblock %}
 
@@ -61,7 +62,7 @@
             </div>
             <h3 class="font-weight-bolder mb-0 ht-report-title">HEAT TREATMENT REPORT</h3>
             <div class="ht-report-logo ht-report-logo-right">
-                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="LGB logo" class="img-fluid">
+                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Rolon logo" class="img-fluid">
             </div>
         </div>
         <div class="htreport-table-wrap table-responsive">
@@ -133,6 +134,7 @@
 {% block page_scripts %}
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
+<script src="{% static 'internal/js/Report/pdf_report_template.js' %}"></script>
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
 <script src="{% static 'internal/js/Heattreatment/heattreatmentreport.js' %}?v=7"></script>
 {% endblock %}

@@ -244,43 +244,11 @@ $(document).ready(function () {
       return;
     }
     tableHost.replaceWith(createExportTable(getActiveRows()));
-    element.style.cssText =
-      "box-sizing:border-box;width:100%;padding:16px;background:#fff;";
-    document.body.appendChild(element);
-
-    var opt = {
-      margin: 0.5,
-
-      filename: getTodayFileName() + ".pdf",
-
-      image: {
-        type: "jpeg",
-
-        quality: 0.98,
-      },
-
-      html2canvas: {
-        scale: 2,
-      },
-
-      jsPDF: {
-        unit: "in",
-
-        format: "a4",
-
-        orientation: "landscape",
-      },
-    };
-
-    html2pdf()
-      .from(element)
-      .set(opt)
-      .save()
-      .then(function () {
-        element.remove();
-      })
+    PrismReportPdfTemplate.downloadHtmlReport(
+      element,
+      getTodayFileName() + ".pdf",
+    )
       .catch(function (error) {
-        element.remove();
         console.error("First Stage PDF export failed:", error);
         alert("Unable to create PDF. Please try again.");
       });
