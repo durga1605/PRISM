@@ -18,9 +18,8 @@ from django.conf import settings
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from pyrfc import Connection
 
-from core.Callbapi import call_bapi
+from core.Callbapi import PyrfcUnavailableError, call_bapi, get_pyrfc_connection
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
 
@@ -723,6 +722,9 @@ def _invoke_quality_feeder_rfc(payload):
     try:
         _ensure_pyrfc_py3_compat()
 
+        # PyRFC is an optional dependency; load it only for SAP calls.
+        Connection = get_pyrfc_connection()
+
         conn = Connection(**_sap_connection_params())
         result = conn.call(_QUALITY_FEEDER_FM, **payload)
 
@@ -737,6 +739,8 @@ def _invoke_quality_feeder_rfc(payload):
             "status": True,
             "data": json.loads(json.dumps(result, default=decimal_to_str)),
         }
+    except PyrfcUnavailableError as exc:
+        return {"status": False, "data": str(exc)}
     except Exception:
         return {"status": False, "data": traceback.format_exc()}
 
@@ -878,6 +882,9 @@ def discover_quality_feeder_imports():
     try:
         _ensure_pyrfc_py3_compat()
 
+        # PyRFC is an optional dependency; load it only for SAP calls.
+        Connection = get_pyrfc_connection()
+
         conn = Connection(**_sap_connection_params())
         desc = conn.get_function_description(_QUALITY_FEEDER_FM)
         for param in desc.parameters:
@@ -928,6 +935,12 @@ def discover_quality_feeder_imports():
                     _QUALITY_FEEDER_FM,
                     entry.get("field_specs"),
                 )
+    except PyrfcUnavailableError:
+        logger.warning(
+            "Skipping %s import introspection: %s",
+            _QUALITY_FEEDER_FM,
+            "PyRFC is not installed",
+        )
     except Exception:
         logger.exception(
             "Could not introspect %s import parameters", _QUALITY_FEEDER_FM

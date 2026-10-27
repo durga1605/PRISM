@@ -26,7 +26,7 @@
                 {% for machine in machine %}
                 <tr>
                     <td>{{ forloop.counter }}</td>
-                    <td class="machine-id-cell">{{ machine.serial_number }}</td>
+                    <td class="machine-id-cell">{{ machine.line }}</td>
                     <td>{{ machine.machine_name }}</td>
                     <td>{{ machine.machine_type }}</td>
                     <td>{{ machine.status }}</td>
@@ -37,7 +37,7 @@
                         <input type="checkbox" class="enable-toggle" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" {% if machine.enabled %}checked{% endif %}>
                     </td>
                     <td>
-                        <button type="button" class="btn btn-sm btn-primary btn-edit-category" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" data-category="{{ machine.category|default:'' }}" data-line="{{ machine.serial_number }}" data-enabled="{{ machine.enabled|yesno:'true,false' }}" data-bs-toggle="modal" data-bs-target="#categoryModal">
+                        <button type="button" class="btn btn-sm btn-primary btn-edit-category" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" data-category="{{ machine.category|default:'' }}" data-line="{{ machine.line|default:'' }}" data-enabled="{{ machine.enabled|yesno:'true,false' }}" data-bs-toggle="modal" data-bs-target="#categoryModal">
                             Edit
                         </button>
                     </td>

@@ -280,18 +280,16 @@
             });
     }
 
-    // The Line dropdown value is written to the machine's Machine ID
-    // (serial_number), so the Machine ID cell is refreshed in place and the
-    // row's stored identifiers are kept in sync for the next Edit.
-    function updateMachineIdCell(machineId) {
+    // The Line dropdown value is written to the machine's line field, so only
+    // the Line data attribute is refreshed. The Machine ID (serial_number)
+    // stays unchanged.
+    function updateMachineIdCell(line) {
         if (!currentEditBtn) {
             return;
         }
 
-        currentEditBtn.setAttribute("data-serial", machineId);
-        currentEditBtn.setAttribute("data-line", machineId);
-        currentSerial = machineId;
-        currentLine = machineId;
+        currentEditBtn.setAttribute("data-line", line);
+        currentLine = line;
 
         var row = currentEditBtn.closest("tr");
         if (!row) {
@@ -300,7 +298,7 @@
 
         var cell = row.querySelector(".machine-id-cell");
         if (cell) {
-            cell.textContent = machineId;
+            cell.textContent = line;
         }
 
         var dtApi = window.jQuery && jQuery.fn && jQuery.fn.DataTable;
@@ -313,7 +311,7 @@
             jQuery("#machineTable")
                 .DataTable()
                 .cell(cell)
-                .data(machineId)
+                .data(line)
                 .draw(false);
         }
     }

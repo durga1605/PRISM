@@ -19,6 +19,7 @@ from core.oee_report_source import (
     merge_and_cap,
 )
 from core.utility.shift_utils import get_active_shifts, get_shift_dropdown_options
+from core.views.machinedashboard import get_daily_planned_qty_map
 
 
 def get_plant_shift_options(plant_code, db=None):
@@ -77,82 +78,21 @@ def _report_date_key(value):
         return text
 
 
-def _get_daily_planning_targets(db, dates, machines):
-    """Return daily target by date and machine from planning Date_Values."""
-    targets = {
-        (date, _plan_machine_key(machine)): 0 for date in dates for machine in machines
-    }
-    grouped = {}
+def _get_daily_planning_targets(db, dates, machines, plant_code=None):
+    """Return daily targets using same source and fallback as OEE Daily."""
+    targets = {}
     for date in dates:
-        try:
-            parsed = datetime.strptime(date, "%Y-%m-%d")
-        except ValueError:
-            continue
-        grouped.setdefault((parsed.year, parsed.strftime("%B").upper()), []).append(
-            (date, parsed.day, parsed.strftime("%b").title())
-        )
-
-    planning = db["PMS_timing_sprocket_planning"]
-    for (year, month), month_dates in grouped.items():
-        try:
-            plans = list(
-                planning.find(
-                    {
-                        "planning_year": {"$in": [year, str(year)]},
-                        "planning_month": {
-                            "$in": [month, month[:3], month.title(), month[:3].title()]
-                        },
-                    },
-                    {"data": 1, "uploaded_at": 1},
-                ).sort("uploaded_at", -1)
+        planned = get_daily_planned_qty_map(db, machines, date, plant_code=plant_code)
+        for machine in machines:
+            value = planned.get(machine, 0) or 0
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                value = 0
+            targets[(date, _plan_machine_key(machine))] = (
+                int(value) if value.is_integer() else value
             )
-            if not plans:
-                continue
-            for date, day, month_title in month_dates:
-                keys = {str(day), f"{day:02d}-{month_title}".upper()}
-                for plan in plans[:1]:
-                    for row in plan.get("data", []):
-                        machine = (
-                            row.get("Machine_Number")
-                            or row.get("Machine_ID")
-                            or row.get("machine")
-                        )
-                        key = (date, _plan_machine_key(machine))
-                        if key not in targets:
-                            continue
-                        date_values = row.get("Date_Values", {}) or {}
-                        value = 0
-                        for raw_key, raw in date_values.items():
-                            key_text = str(raw_key).strip().upper()
-                            if key_text in keys or key_text.lstrip("0") in keys:
-                                value = raw
-                                break
-                        if not value:
-                            value = (
-                                row.get("Output_Per_Day")
-                                or row.get("planned_qty_per_day")
-                                or row.get("Schedule_Qty")
-                                or row.get("Scheduled_Qty")
-                                or row.get("Total_Qty")
-                                or row.get("total_planned_qty")
-                                or 0
-                            )
-                        if not value:
-                            continue
-                        try:
-                            fval = float(value or 0)
-                        except (TypeError, ValueError):
-                            continue
-                        # Add to targets even if machine wasn't pre-seeded
-                        if key not in targets:
-                            targets[key] = 0
-                        targets[key] += fval
-        except Exception:
-            continue
-    return {
-        key: int(value) if value.is_integer() else value
-        for key, value in targets.items()
-    }
+    return targets
 
 
 def _get_report_dates(start_date, end_date):
@@ -386,7 +326,7 @@ def _build_detailed_part_count_data(
     # If shift filter is selected, only show that shift
     shifts = [selected_shift] if selected_shift else all_shifts
 
-    daily_targets = _get_daily_planning_targets(db, dates, machines)
+    daily_targets = _get_daily_planning_targets(db, dates, machines, plant_code)
 
     unplanned_downtime_map = {}
     try:
@@ -643,6 +583,7 @@ def oeereport(request):
                     db,
                     _get_report_dates(start_date, end_date),
                     target_machines,
+                    plant_code,
                 )
                 if report_type == "shift":
                     results = _build_shift_wise_rows(
@@ -731,6 +672,7 @@ def oeereport(request):
         db,
         _get_report_dates(start_date, end_date),
         target_machines,
+        plant_code,
     )
     if report_type == "shift":
         oee_results = _build_shift_wise_rows(raw_rows, machine_line_map, daily_targets)

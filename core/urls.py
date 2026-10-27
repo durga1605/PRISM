@@ -82,6 +82,7 @@ from core.views.line_master import (
 from core.views.line_monitoring import (
     line_monitoring,
     line_monitoring_dashboard,
+    line_monitoring_dashboard_api,
     line_monitoring_project_select,
 )
 from core.views.module_settings import (
@@ -1067,6 +1068,11 @@ Dashboard_OEEproject = [
         "line-monitoring/production-dashboard/",
         line_monitoring_dashboard,
         name="line_monitoring_dashboard",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/",
+        line_monitoring_dashboard_api,
+        name="line_monitoring_dashboard_api",
     ),
     path("api/line-master/", line_master_list_api, name="line_master_list"),
     path("api/line-master/save/", line_master_save_api, name="line_master_save"),

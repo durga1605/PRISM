@@ -1,5 +1,6 @@
 """OEE report machine-source split: Fanuc mtlink_data vs MBD / Fanuc FOCAS live calc."""
 
+from bisect import bisect_right
 from collections import defaultdict
 from datetime import date, datetime
 from datetime import time as dtime
@@ -457,6 +458,22 @@ def _iter_report_shift_windows(start_date, end_date, plant_code, selected_shift=
                 end_utc,
                 total_minutes,
             )
+
+
+def _bucket_cycle_docs_by_window(docs, windows, timestamp_getter):
+    """Index pre-fetched cycle docs once instead of rescanning full month per shift."""
+    if not windows:
+        return []
+    starts = [window[2] for window in windows]
+    buckets = [[] for _ in windows]
+    for doc in docs:
+        timestamp = timestamp_getter(doc)
+        if timestamp is None:
+            continue
+        index = bisect_right(starts, timestamp) - 1
+        if index >= 0 and timestamp < windows[index][3]:
+            buckets[index].append(doc)
+    return buckets
 
 
 def _mtlink_event_overlaps_window(doc, start_ist, end_ist):
@@ -2302,6 +2319,7 @@ def fetch_live_shift_records(
     windows = list(
         _iter_report_shift_windows(start_date, end_date, plant_code, selected_shift)
     )
+    windows.sort(key=lambda window: window[2])
     if not windows:
         return []
 
@@ -2332,12 +2350,21 @@ def fetch_live_shift_records(
         if focas_machines
         else []
     )
+    mbd_cycle_docs_by_window = _bucket_cycle_docs_by_window(
+        mbd_cycle_docs,
+        windows,
+        lambda doc: _as_ist_wall(doc.get("cycle_start") or doc.get("cycle_stop")),
+    )
+    focas_cycle_docs_by_window = _bucket_cycle_docs_by_window(
+        focas_cycle_docs, windows, _cycle_event_timestamp
+    )
+
     downtime_docs = _fetch_unplanned_downtime_docs(
         db, machines, range_start_utc, range_end_utc
     )
 
     rows = []
-    for (
+    for window_index, (
         date_label,
         shift_name,
         start_ist,
@@ -2345,7 +2372,7 @@ def fetch_live_shift_records(
         start_utc,
         end_utc,
         total_minutes,
-    ) in windows:
+    ) in enumerate(windows):
         try:
             cycle_map = count_each_cycle_map(
                 db,
@@ -2355,10 +2382,10 @@ def fetch_live_shift_records(
                 plant_code=plant_code,
                 mbd_machines=mbd_machines,
                 focas_machines=focas_machines,
-                mbd_docs=mbd_cycle_docs,
+                mbd_docs=mbd_cycle_docs_by_window[window_index],
                 focas_docs=focas_docs,
                 quiet=True,
-                focas_cycle_docs=focas_cycle_docs,
+                focas_cycle_docs=focas_cycle_docs_by_window[window_index],
             )
             unplanned = _unplanned_downtime_map_from_docs(
                 downtime_docs, machines, start_utc, end_utc

@@ -36,15 +36,18 @@ def add_machine(request):
 
     if request.method == "POST":
         serial_numbers = request.POST.getlist("serial_number[]")
+        lines = request.POST.getlist("line[]")
         machine_names = request.POST.getlist("machine_name[]")
         machine_types = request.POST.getlist("machine_type[]")
         statuses = request.POST.getlist("status[]")
         installation_dates = request.POST.getlist("installation_date[]")
         last_maintenance_dates = request.POST.getlist("last_maintenance_date[]")
         cell_names = request.POST.getlist("cell_name[]")  # NEW
-
+        if not serial_numbers:
+            serial_numbers = [""] * len(machine_names)
         for (
             serial_number,
+            line,
             machine_name,
             machine_type,
             status,
@@ -53,6 +56,7 @@ def add_machine(request):
             cell_name,
         ) in zip(
             serial_numbers,
+            lines,
             machine_names,
             machine_types,
             statuses,
@@ -61,13 +65,19 @@ def add_machine(request):
             cell_names,
         ):
 
-            if machine_collection.find_one({"serial_number": serial_number}):
+            serial_number = (serial_number or "").strip()
+            line = (line or "").strip()
+
+            # Validate duplicate Machine ID only when a serial number is provided.
+            if serial_number and machine_collection.find_one(
+                {"serial_number": serial_number}
+            ):
                 messages.error(request, f"Machine ID '{serial_number}' already exists!")
                 continue
-
             try:
                 machine_document = {
-                    "serial_number": serial_number,
+                    "serial_number": serial_number or None,
+                    "line": line or None,
                     "machine_name": machine_name,
                     "machine_type": machine_type,
                     "status": status,
@@ -84,12 +94,10 @@ def add_machine(request):
                     "cell_name": cell_name,  # NEW
                     "enabled": True,
                 }
-
                 machine_collection.insert_one(machine_document)
-
             except Exception as exc:
                 messages.error(
-                    request, f"Error adding machine '{serial_number}': {exc}"
+                    request, f"Error adding machine '{machine_name or line}': {exc}"
                 )
                 continue
 
@@ -157,7 +165,7 @@ def edit_machine_category(request):
     serial_number = request.POST.get("serial_number", "").strip()
     category = request.POST.get("category", "").strip()
 
-    VALID_CATEGORIES = {"fanuc", "mbd", "fanuc_focas", "manual"}
+    VALID_CATEGORIES = {"fanuc", "mbd", "fanuc_focas"}
     if category not in VALID_CATEGORIES:
         return JsonResponse(
             {"status": "error", "message": "Invalid category"}, status=400
@@ -284,22 +292,11 @@ def update_machine_line(request):
             {"status": "error", "message": f"Invalid line '{line}'"}, status=400
         )
 
-    # Machine ID must remain unique — same rule as add_machine.
-    conflict = machine_collection.find_one(
-        {"serial_number": line, "_id": {"$ne": target["_id"]}}, {"_id": 1}
-    )
-    if conflict:
-        return JsonResponse(
-            {
-                "status": "error",
-                "message": f"Machine ID '{line}' is already used by another machine.",
-            },
-            status=409,
-        )
-
+    # Multiple machines may share the same line — no conflict check needed.
+    # Only update the target machine's line field; its serial_number stays unique.
     result = machine_collection.update_one(
         {"_id": target["_id"]},
-        {"$set": {"serial_number": line}, "$unset": {"line": ""}},
+        {"$set": {"line": line}, "$unset": {"serial_number": ""}},
     )
     if result.matched_count == 0:
         return JsonResponse(
@@ -311,7 +308,6 @@ def update_machine_line(request):
             "status": "success",
             "message": "Line saved",
             "line": line,
-            "serial_number": line,
         }
     )
 

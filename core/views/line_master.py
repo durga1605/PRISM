@@ -299,7 +299,8 @@ def line_master_update_api(request, line_id):
         },
     )
     saved = col.find_one({"_id": oid})
-    saved["id"] = str(saved["_id"])
+    saved.pop("_id", None)  # Remove ObjectId — not JSON serializable by JsonResponse
+    saved["id"] = str(oid)
     return JsonResponse({"success": True, "line": saved})
 
 
@@ -326,14 +327,12 @@ def line_master_delete_api(request, line_id):
     if not existing:
         return JsonResponse({"success": False, "error": "Line not found."}, status=404)
 
-    # A line is referenced by machines through the Machine ID (serial_number),
+    # A line is referenced by machines through the Machine line field,
     # so refuse to delete a line that is still assigned to a machine.
     line_name = existing.get("line_name") or ""
     if line_name:
         try:
-            in_use = db[MACHINE_COLLECTION].count_documents(
-                {"serial_number": line_name}
-            )
+            in_use = db[MACHINE_COLLECTION].count_documents({"line": line_name})
         except pymongo_errors.PyMongoError:
             in_use = 0
         if in_use:

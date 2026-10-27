@@ -12,6 +12,11 @@ from core.mongo_connection import get_db_connection_machine
 IST = ZoneInfo("Asia/Kolkata")
 SHIFT_COLLECTION = "PMS_shift_config"
 
+
+class ShiftConfigurationError(ValueError):
+    """Raised when the database does not contain usable shift configuration."""
+
+
 # --- Default shifts seeded on first use ---
 _DEFAULT_SHIFTS = [
     {
@@ -172,6 +177,71 @@ def get_active_shifts(plant_code, db=None):
     docs = _expand_shift_docs(_load_shift_docs(db))
     active = [doc for doc in docs if doc.get("is_active", True)]
     return active or docs
+
+
+def get_configured_shifts(plant_code, db=None):
+    """Read active shift documents without inserting seeded defaults."""
+    if db is None:
+        db = get_db_connection_machine(plant_code)
+
+    raw_docs = list(db[SHIFT_COLLECTION].find({}, {"_id": 0}).sort("display_order", 1))
+    if not raw_docs:
+        raise ShiftConfigurationError(
+            f"{SHIFT_COLLECTION} contains no shift configuration."
+        )
+
+    expanded = []
+    for raw_doc in raw_docs:
+        nested = raw_doc.get("shifts") if isinstance(raw_doc, dict) else None
+        if isinstance(nested, list) and nested:
+            expanded.extend(nested)
+        else:
+            expanded.append(raw_doc)
+
+    configured = []
+    for raw_shift in expanded:
+        if not isinstance(raw_shift, dict) or not _is_shift_active(raw_shift):
+            continue
+        if str(raw_shift.get("shift_type") or "Working Shift").strip().casefold() != (
+            "working shift"
+        ):
+            continue
+
+        try:
+            display_order = int(raw_shift["display_order"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ShiftConfigurationError(
+                f"{SHIFT_COLLECTION} active working shift is missing a valid "
+                "display_order."
+            ) from exc
+        if isinstance(raw_shift["display_order"], bool) or display_order < 1:
+            raise ShiftConfigurationError(
+                f"{SHIFT_COLLECTION} active working shift has an invalid "
+                "display_order."
+            )
+
+        shift = _normalize_shift_doc(raw_shift, display_order=display_order)
+        if shift is None:
+            name = _first_present(
+                raw_shift, ("name", "shift_name", "shiftName", "ShiftName")
+            )
+            shift_label = f" {name!r}" if name else ""
+            raise ShiftConfigurationError(
+                f"{SHIFT_COLLECTION} has an invalid active working shift"
+                f"{shift_label}; check its name, start_time, "
+                "and end_time fields."
+            )
+        if shift["start_time"] == shift["end_time"]:
+            raise ShiftConfigurationError(
+                f"{SHIFT_COLLECTION} shift {shift['name']!r} has identical "
+                "start_time and end_time."
+            )
+        configured.append(shift)
+
+    configured.sort(
+        key=lambda item: (item.get("display_order") or 0, item.get("name") or "")
+    )
+    return configured
 
 
 def _format_shift_clock(t_str):

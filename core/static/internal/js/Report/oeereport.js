@@ -1543,6 +1543,7 @@ function generatePdf(rows, reportType, totalActual) {
           "",
           "",
           "",
+          "",
           g.target,
           g.actual,
           g.variance,
@@ -1551,6 +1552,7 @@ function generatePdf(rows, reportType, totalActual) {
         ]);
       } else if (g.type === "daily_total") {
         addTotal("DAILY TOTAL", [
+          "",
           "",
           "",
           "",
@@ -1625,6 +1627,29 @@ function generatePdf(rows, reportType, totalActual) {
         ]);
       }
     });
+  } else if (reportType === "oeedaily") {
+    headers = [
+      "Date",
+      "Machine",
+      "Overall OEE (%)",
+      "Availability (%)",
+      "Performance (%)",
+      "Quality (%)",
+      "Planned",
+      "Actual Count",
+      "Downtime (min)",
+    ];
+    tableRows = rows.map((r) => [
+      r.date ? String(r.date).substring(0, 10) : "",
+      r.machine || "",
+      r.overall_oee ?? 0,
+      r.availability ?? 0,
+      r.performance ?? 0,
+      r.quality ?? 0,
+      r.planned ?? 0,
+      r.actual ?? 0,
+      r.downtime ?? 0,
+    ]);
   } else {
     // partcount — flat table with Line + Machine as columns
     headers = [
@@ -1757,9 +1782,19 @@ function generatePdf(rows, reportType, totalActual) {
   }
 
   const summaryRow = Array(headers.length).fill("");
-  summaryRow[0] = "TOTAL PRODUCTION ACTUAL";
-  summaryRow[reportType === "shift" ? 10 : reportType === "machine" ? 6 : 5] =
-    String(Number(totalActual) || 0);
+  summaryRow[0] =
+    reportType === "oeedaily"
+      ? "TOTAL ACTUAL COUNT"
+      : "TOTAL PRODUCTION ACTUAL";
+  const totalColumn =
+    reportType === "shift"
+      ? 10
+      : reportType === "machine"
+        ? 6
+        : reportType === "oeedaily"
+          ? 7
+          : 5;
+  summaryRow[totalColumn] = String(Number(totalActual) || 0);
   totalRows.add(tableRows.length);
   tableRows.push(summaryRow);
 
@@ -2008,6 +2043,8 @@ function generatePdf(rows, reportType, totalActual) {
           }
         : { 0: { cellWidth: "auto" } },
     didParseCell: function (data) {
+      if (data.row.section === "head") return;
+
       const raw = data.row.raw;
       const ri = data.row.index;
       const ci = data.column.index;
@@ -2022,8 +2059,6 @@ function generatePdf(rows, reportType, totalActual) {
       }
 
       if (reportType === "partcount") {
-        if (data.row.section === "head") return;
-
         const gi = groupInfo[ri];
         if (!gi) return;
 

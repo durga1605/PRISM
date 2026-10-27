@@ -6,12 +6,41 @@ from decimal import Decimal
 
 import requests
 from django.conf import settings
-from pyrfc import Connection
+
+# PyRFC is an optional dependency: it is only required when a SAP RFC call is
+# actually executed.  Importing it at module level would break Django startup
+# (core/urls.py imports the views that use this module) on every machine where
+# PyRFC / the SAP RFC SDK is not installed, so it is loaded on first use.
+PYRFC_UNAVAILABLE_MESSAGE = (
+    "SAP integration is unavailable: the 'pyrfc' package is not installed. "
+    "Install PyRFC and the SAP RFC SDK to enable SAP BAPI calls."
+)
+
+
+class PyrfcUnavailableError(RuntimeError):
+    """Raised when a SAP RFC call is requested but PyRFC is not installed."""
+
+
+def get_pyrfc_connection():
+    """Return the ``pyrfc.Connection`` class, importing pyrfc on first use.
+
+    Raises :class:`PyrfcUnavailableError` when PyRFC is not installed so the
+    caller can report a controlled error instead of failing at import time.
+    """
+    try:
+        from pyrfc import Connection
+    except ImportError as exc:  # pragma: no cover - depends on environment
+        raise PyrfcUnavailableError(PYRFC_UNAVAILABLE_MESSAGE) from exc
+    return Connection
 
 
 def call_bapi(bapi, params):
     """Call a BAPI function using dynamic SAP connection parameters."""
     try:
+        # Fail fast (and without a pointless token round trip) when the
+        # optional SAP RFC dependency is missing.
+        Connection = get_pyrfc_connection()
+
         # print(f"Calling BAPI: {bapi} with params: {params}")
         bapi_api = settings.BAPI_API
 
@@ -59,6 +88,8 @@ def call_bapi(bapi, params):
 
     except requests.RequestException as req_err:
         return {"data": f"Request failed: {req_err}", "status": False}
+    except PyrfcUnavailableError as exc:
+        return {"data": str(exc), "status": False}
     except Exception:
 
         return {"data": f"Unhandled error: {traceback.format_exc()}", "status": False}
@@ -67,6 +98,10 @@ def call_bapi(bapi, params):
 def call_bapi_api(bapi, params, client):
     """Call a BAPI function using dynamic SAP connection parameters."""
     try:
+        # Fail fast (and without a pointless token round trip) when the
+        # optional SAP RFC dependency is missing.
+        Connection = get_pyrfc_connection()
+
         bapi_api = settings.BAPI_API
 
         # Get token
@@ -112,5 +147,7 @@ def call_bapi_api(bapi, params, client):
 
     except requests.RequestException as req_err:
         return {"data": f"Request failed: {req_err}", "status": False}
+    except PyrfcUnavailableError as exc:
+        return {"data": str(exc), "status": False}
     except Exception:
         return {"data": f"Unhandled error: {traceback.format_exc()}", "status": False}
