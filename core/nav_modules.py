@@ -105,6 +105,7 @@ COLLAPSE_ID_TO_KEY = {
 }
 
 URL_NAME_TO_KEY = {
+    "heat_treatment_traceability": "traceability",
     "devices": "settings",
     "email": "email",
     "createrole": "settings",

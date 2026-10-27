@@ -1,4 +1,144 @@
-/* Heat Treatment Charge Traceability Report */
+.heat-traceability {
+  --traceability-blue: #354be0;
+  --traceability-ink: #1d2939;
+  --traceability-muted: #68758a;
+  --traceability-border: #e3e8f0;
+  padding: clamp(0.75rem, 2vw, 1.5rem);
+  color: var(--traceability-ink);
+}
+
+.traceability-page-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 1.25rem;
+}
+
+.traceability-page-heading h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 2.5vw, 2rem);
+  font-weight: 750;
+  letter-spacing: -0.035em;
+}
+
+.traceability-eyebrow {
+  margin: 0 0 0.25rem;
+  color: var(--traceability-blue);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.traceability-subtitle {
+  margin: 0.35rem 0 0;
+  color: var(--traceability-muted);
+}
+
+.traceability-search-card,
+.traceability-summary-card,
+.traceability-process-card {
+  overflow: hidden;
+  border: 1px solid var(--traceability-border);
+  border-radius: 0.85rem;
+  box-shadow: 0 0.4rem 1.4rem rgb(31 47 86 / 6%);
+}
+
+.traceability-search-card .card-body {
+  padding: clamp(1rem, 2vw, 1.5rem);
+}
+
+.traceability-search-card .form-label {
+  color: #43516a;
+  font-size: 0.82rem;
+}
+
+.traceability-search-card .form-control {
+  min-height: 2.75rem;
+  border-color: #d7deea;
+}
+
+.traceability-search-card .form-control:focus {
+  border-color: var(--traceability-blue);
+  box-shadow: 0 0 0 0.2rem rgb(53 75 224 / 13%);
+}
+
+#searchBtn {
+  min-height: 2.75rem;
+  background: var(--traceability-blue);
+  border-color: var(--traceability-blue);
+  font-weight: 650;
+}
+
+.traceability-card-header {
+  min-height: 3.5rem;
+  padding: 0.7rem 1.25rem;
+  color: #fff;
+  background: linear-gradient(110deg, #354be0, #263ebd);
+  border: 0;
+}
+
+.traceability-actions .btn {
+  min-width: 7rem;
+  font-weight: 600;
+}
+
+.traceability-summary-card .card-body {
+  padding: 1.25rem;
+}
+
+.traceability-summary-item {
+  min-width: 0;
+}
+
+.traceability-label {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--traceability-muted);
+  font-size: 0.77rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.035em;
+}
+
+.traceability-value {
+  overflow-wrap: anywhere;
+  color: var(--traceability-ink);
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+#summaryOverallStatus.text-success {
+  color: #16834b !important;
+}
+
+#summaryOverallStatus.text-danger {
+  color: #d83a42 !important;
+}
+
+#missingProcessWarning {
+  margin-bottom: 0;
+  border-radius: 0.65rem;
+}
+
+.traceability-process-header {
+  padding: 1rem 1.25rem;
+  color: #fff;
+  background: #222b38;
+  border: 0;
+}
+
+.traceability-process-header h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.traceability-process-header p {
+  margin: 0.2rem 0 0;
+  color: #c4ccda;
+  font-size: 0.8rem;
+}
 
 .traceability-table-wrap {
   width: 100%;
@@ -6,51 +146,69 @@
 }
 
 #traceabilityTable {
-  table-layout: fixed;
+  min-width: 960px;
   width: 100%;
-  max-width: 100%;
   margin-bottom: 0;
-  font-size: 0.85rem;
-  border-collapse: collapse;
-}
-
-#traceabilityTable thead tr {
-  background-color: transparent !important;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.84rem;
 }
 
 #traceabilityTable th,
 #traceabilityTable td {
-  padding: 0.6rem 0.75rem;
-  vertical-align: middle;
+  padding: 0.75rem 0.65rem;
   text-align: center;
-  border: 1px solid #dee2e6;
-  white-space: normal;
-  word-wrap: break-word;
+  vertical-align: middle;
+  border-color: var(--traceability-border);
   overflow-wrap: anywhere;
 }
 
 #traceabilityTable thead th {
-  background-color: #20356f !important;
-  color: #ffffff !important;
+  position: sticky;
+  top: 0;
+  color: #fff;
+  background: #243b73;
+  border-color: #fff;
   font-weight: 700;
-  text-align: center;
-  border: 1px solid #ffffff !important;
-  box-shadow: inset 0 0 0 1px #20356f;
+  white-space: nowrap;
 }
 
 #traceabilityTable tbody tr:nth-child(even) {
-  background-color: #f8f9fa;
+  background: #f7f9fc;
 }
 
 #traceabilityTable tbody tr:hover {
-  background-color: #e2e8f0;
-  transition: background-color 0.2s ease-in-out;
+  background: #edf2ff;
 }
 
-#summaryOverallStatus.text-success {
-  color: #198754 !important;
+#traceabilityTable .badge {
+  min-width: 5rem;
+  padding: 0.38rem 0.55rem;
 }
 
-#summaryOverallStatus.text-danger {
-  color: #dc3545 !important;
+#noDataMsg,
+#errorMsg {
+  border-radius: 0.75rem;
+}
+
+@media (max-width: 767.98px) {
+  .heat-traceability {
+    padding: 0.75rem 0.5rem;
+  }
+
+  .traceability-page-heading {
+    margin-bottom: 1rem;
+  }
+
+  .traceability-actions {
+    width: 100%;
+  }
+
+  .traceability-actions .btn {
+    flex: 1;
+  }
+
+  .traceability-summary-card .card-body {
+    padding: 1rem;
+  }
 }

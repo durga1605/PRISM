@@ -43,24 +43,23 @@ function renderSummary(data) {
     downloadLink.removeAttribute("href");
     printLink.removeAttribute("href");
   }
-  document.getElementById("summaryChargeNo").textContent = escAttr(
-    data.charge_no,
-  );
-  document.getElementById("summaryWorkOrder").textContent = escAttr(
-    data.work_order,
-  );
-  document.getElementById("summaryTotalQty").textContent = escAttr(
-    data.total_qty,
-  );
+  document.getElementById("summaryChargeNo").textContent =
+    data.charge_no ?? "";
+  document.getElementById("summaryWorkOrder").textContent =
+    data.work_order ?? "";
+  document.getElementById("summaryTotalQty").textContent =
+    data.total_qty ?? "";
 
   const statusEl = document.getElementById("summaryOverallStatus");
-  statusEl.textContent = escAttr(data.overall_status);
+  statusEl.textContent = data.overall_status ?? "";
   statusEl.className =
     "text-muted fw-bold " +
     (data.overall_status === "Completed" ? "text-success" : "text-danger");
 
   document.getElementById("summaryProgress").textContent =
-    escAttr(data.completed_processes) + " / " + escAttr(data.total_processes);
+    String(data.completed_processes ?? 0) +
+    " / " +
+    String(data.total_processes ?? 0);
 
   const missingWarning = document.getElementById("missingProcessWarning");
   const missingText = document.getElementById("missingProcessText");
@@ -82,7 +81,7 @@ function renderTable(data) {
     const tr = document.createElement("tr");
     const batchNos = Array.isArray(proc.batch_no)
       ? proc.batch_no.join(", ")
-      : escAttr(proc.batch_no);
+      : proc.batch_no;
     tr.innerHTML = `
       <td>${escAttr(proc.sequence)}</td>
       <td>${escAttr(proc.process_name)}</td>
@@ -152,19 +151,22 @@ function initializeTraceabilitySearch() {
         credentials: "same-origin",
       })
         .then(function (res) {
-          setLoading(false);
+          if (res.status === 404) {
+            return null;
+          }
           if (!res.ok) {
-            if (res.status === 404) {
-              hide("traceabilityResult");
-              hide("errorMsg");
-              show("noDataMsg");
-              return;
-            }
             throw new Error("HTTP " + res.status);
           }
           return res.json();
         })
         .then(function (data) {
+          setLoading(false);
+          if (data === null) {
+            hide("traceabilityResult");
+            hide("errorMsg");
+            show("noDataMsg");
+            return;
+          }
           if (!data || !data.success) {
             hide("traceabilityResult");
             show("errorMsg");

@@ -2,56 +2,64 @@
 {% load static %}
 
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatment_traceability.css' %}?v=3">
+<link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatment_traceability.css' %}?v=4">
 {% endblock %}
 
 {% block body %}
-<div class="container-fluid">
-    <div class="card mb-3">
+<div class="container-fluid heat-traceability">
+    <header class="traceability-page-heading">
+        <div>
+            <p class="traceability-eyebrow">Heat treatment</p>
+            <h1>History Card</h1>
+            <p class="traceability-subtitle">Search a charge to view its process trail and print its history card.</p>
+        </div>
+    </header>
+
+    <div class="card traceability-search-card mb-3">
         <div class="card-body">
             <form id="traceabilitySearchForm" class="row g-2 align-items-end">
                 {% csrf_token %}
                 <div class="col-md-4">
                     <label for="charge_no" class="form-label fw-bold">Charge No</label>
-                    <input type="text" id="charge_no" name="charge_no" class="form-control" placeholder="Enter Charge No" autocomplete="off">
+                    <input type="text" id="charge_no" name="charge_no" class="form-control" placeholder="Enter Charge No" autocomplete="off" required>
                 </div>
-                <div class="col-md-2">
+                <div class="col-md-2 col-lg-1">
                     <button type="submit" class="btn btn-primary w-100" id="searchBtn">Search</button>
                 </div>
             </form>
         </div>
     </div>
 
-    <div id="traceabilityResult" class="d-none">
-        <div class="card mb-3">
-            <div class="card-header bg-primary text-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div id="traceabilityResult" class="d-none" aria-live="polite">
+        <div class="card traceability-summary-card mb-3">
+            <div class="card-header traceability-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <span class="fw-bold">Charge Summary</span>
-                <div class="d-flex gap-2">
+                <div class="d-flex flex-wrap gap-2 traceability-actions">
                     <a id="downloadHistoryCard" class="btn btn-sm btn-light" href="#">Download PDF</a>
                     <a id="printHistoryCard" class="btn btn-sm btn-outline-light" href="#" target="_blank" rel="noopener">Print</a>
                 </div>
             </div>
             <div class="card-body">
                 <div class="row g-2">
-                    <div class="col-md-3">
-                        <strong>Charge No:</strong>
-                        <div id="summaryChargeNo" class="text-muted">-</div>
+                    <div class="col-6 col-lg-3 traceability-summary-item">
+                        <span class="traceability-label">Charge No</span>
+                        <div id="summaryChargeNo" class="traceability-value">-</div>
                     </div>
-                    <div class="col-md-3">
-                        <strong>Work Order:</strong>
-                        <div id="summaryWorkOrder" class="text-muted">-</div>
+                    <div class="col-6 col-lg-3 traceability-summary-item">
+                        <span class="traceability-label">Work Order</span>
+                        <div id="summaryWorkOrder" class="traceability-value">-</div>
                     </div>
-                    <div class="col-md-2">
-                        <strong>Total Quantity:</strong>
-                        <div id="summaryTotalQty" class="text-muted">-</div>
+                    <div class="col-6 col-lg-2 traceability-summary-item">
+                        <span class="traceability-label">Total Quantity</span>
+                        <div id="summaryTotalQty" class="traceability-value">-</div>
                     </div>
-                    <div class="col-md-2">
-                        <strong>Overall Status:</strong>
-                        <div id="summaryOverallStatus" class="text-muted">-</div>
+                    <div class="col-6 col-lg-2 traceability-summary-item">
+                        <span class="traceability-label">Overall Status</span>
+                        <div id="summaryOverallStatus" class="traceability-value">-</div>
                     </div>
-                    <div class="col-md-2">
-                        <strong>Progress:</strong>
-                        <div id="summaryProgress" class="text-muted">-</div>
+                    <div class="col-6 col-lg-2 traceability-summary-item">
+                        <span class="traceability-label">Progress</span>
+                        <div id="summaryProgress" class="traceability-value">-</div>
                     </div>
                 </div>
                 <div id="missingProcessWarning" class="alert alert-warning mt-2 d-none" role="alert">
@@ -61,10 +69,15 @@
             </div>
         </div>
 
-        <div class="card">
-            <div class="card-header bg-dark text-white fw-bold">Process Traceability</div>
+        <div class="card traceability-process-card">
+            <div class="card-header traceability-process-header">
+                <div>
+                    <h2>Process Traceability</h2>
+                    <p>Recorded steps for this charge</p>
+                </div>
+            </div>
             <div class="card-body p-0">
-                <div class="table-responsive">
+                <div class="table-responsive traceability-table-wrap">
                     <table class="table table-bordered mb-0" id="traceabilityTable">
                         <thead>
                             <tr>
@@ -85,11 +98,11 @@
         </div>
     </div>
 
-    <div id="noDataMsg" class="alert alert-info text-center d-none" role="alert">
+    <div id="noDataMsg" class="alert alert-info text-center d-none" role="alert" aria-live="polite">
         No data found for the entered Charge No.
     </div>
 
-    <div id="errorMsg" class="alert alert-danger text-center d-none" role="alert">
+    <div id="errorMsg" class="alert alert-danger text-center d-none" role="alert" aria-live="polite">
         Error loading traceability data.
     </div>
 
@@ -104,5 +117,5 @@
 {% endblock body %}
 
 {% block page_scripts %}
-<script src="{% static 'internal/js/Heattreatment/heattreatment_traceability.js' %}?v=4"></script>
+<script src="{% static 'internal/js/Heattreatment/heattreatment_traceability.js' %}?v=5"></script>
 {% endblock %}
