@@ -104,10 +104,6 @@
 {% endblock %}
 {% block page_scripts %}
 <script src="{% static 'assets/js/highcharts.js' %}"></script>
-<div id="power-dashboard-meta" hidden
-    data-url-machine="{% url 'power_ajax_machine' %}"
-    data-url-hourly="{% url 'power_ajax_hourly' %}"
-    data-url-daily="{% url 'power_ajax_daily' %}"
-    data-url-seconds="{% url 'power_ajax_seconds' %}"></div>
+<div id="power-dashboard-meta" hidden data-url-machine="{% url 'power_ajax_machine' %}" data-url-hourly="{% url 'power_ajax_hourly' %}" data-url-daily="{% url 'power_ajax_daily' %}" data-url-seconds="{% url 'power_ajax_seconds' %}"></div>
 <script src="{% static 'internal/js/PowerConsumption/powerdashboard.js' %}"></script>
 {% endblock %}

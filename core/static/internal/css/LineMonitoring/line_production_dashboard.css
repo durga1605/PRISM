@@ -16,8 +16,8 @@
     --pm-bg: #f1f5f9;
     --pm-card-bg: #ffffff;
     --pm-border: #cbd5e1;
-    --pm-text: #13c959;
-    --pm-text-muted: #072b5e;
+    --pm-text: #0f172a;
+    --pm-text-muted: #64748b;
     --pm-accent: #2563eb;
     --pm-success: #08c287;
     --pm-warning: #d97706;
@@ -1696,7 +1696,7 @@ select.pm-filter-select {
 }
 
 .pm-metric-row-secondary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .pm-metric {
@@ -1765,7 +1765,7 @@ select.pm-filter-select {
 }
 
 .pm-bottom-grid {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 0.86fr);
+    grid-template-columns: minmax(0, 63fr) minmax(0, 37fr);
     grid-auto-flow: row;
     gap: 8px;
     margin-top: 8px;
@@ -2677,7 +2677,7 @@ select.pm-filter-select {
     }
 
     .pm-bottom-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: minmax(0, 1fr);
     }
 
 }
@@ -2771,4 +2771,51 @@ select.pm-filter-select {
 
 #pmDashboardRoot[data-pm-theme="light"] .pm-grid-summary .highcharts-root text {
     fill: currentColor !important;
+}
+
+#pmDashboardRoot[data-pm-theme="light"] .pm-topbar {
+    background: linear-gradient(135deg, #ffffff 0%, #eaf2f8 100%);
+    border: 1px solid var(--pm-border);
+}
+
+#pmDashboardRoot[data-pm-theme="light"] .pm-title,
+#pmDashboardRoot[data-pm-theme="light"] .pm-brand-subtitle,
+#pmDashboardRoot[data-pm-theme="light"] .pm-clock,
+#pmDashboardRoot[data-pm-theme="light"] .pm-date,
+#pmDashboardRoot[data-pm-theme="light"] .pm-filter-label {
+    color: #17324b;
+}
+
+#pmDashboardRoot[data-pm-theme="light"] .pm-theme-toggle {
+    border-color: #cbd5e1;
+    background: #e2e8f0;
+    color: #17324b;
+}
+
+#pmDashboardRoot[data-pm-theme="light"] .pm-filter-input,
+#pmDashboardRoot[data-pm-theme="light"] select.pm-filter-select,
+#pmDashboardRoot[data-pm-theme="light"] .pm-filter-group .ss-main {
+    border-color: #cbd5e1;
+    background: #ffffff;
+    color: #17324b;
+}
+
+#pmDashboardRoot[data-pm-theme="light"] .pm-filter-group .ss-main .ss-single,
+#pmDashboardRoot[data-pm-theme="light"] .pm-filter-group .ss-main .ss-arrow path {
+    color: #17324b;
+    fill: #17324b;
+}
+
+#pmDashboardRoot[data-pm-theme="light"] .pm-refresh-status[data-state="loading"] {
+    border-color: #fdba74;
+    background: #fff7ed;
+    color: #854d0e;
+}
+
+#pmDashboardRoot[data-pm-theme="dark"] .pm-filter-input,
+#pmDashboardRoot[data-pm-theme="dark"] select.pm-filter-select,
+#pmDashboardRoot[data-pm-theme="dark"] .pm-filter-group .ss-main {
+    border-color: #234965;
+    background: #071a2a;
+    color: #e6f3ff;
 }

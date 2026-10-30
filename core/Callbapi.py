@@ -56,7 +56,7 @@ def call_bapi(bapi, params):
         login_response = requests.post(
             bapi_api,
             headers=headers,
-            json={"apitype": "login", "client": "RPS"},
+            json={"apitype": "login", "client": "RQS"},
             timeout=10,
         )
         login_response.raise_for_status()
@@ -82,7 +82,7 @@ def call_bapi(bapi, params):
                 return str(obj)
             raise TypeError("Object of type Decimal expected")
 
-        json_data = json.dumps(result, indent=4, default=decimal_to_str)
+        json_data = json.dumps(result, default=decimal_to_str)
         # print(json_data, "json dataa")
         return {"data": json.loads(json_data), "status": True}
 

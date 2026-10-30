@@ -3,7 +3,7 @@
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 <link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/LineMonitoring/line_production_dashboard.css' %}?v=20261027-0947">
+<link rel="stylesheet" href="{% static 'internal/css/LineMonitoring/line_production_dashboard.css' %}?v=20261029-1100">
 
 {% endblock page_css %}
 {% block body %}
@@ -33,7 +33,7 @@
                 <select class="pm-filter-select" id="pmFilterShift">
                     <option value="all" data-start-time="{{ full_shift_start_time }}" data-end-time="{{ full_shift_end_time }}" data-start-day-offset="{{ full_shift_start_day_offset }}" data-end-day-offset="{{ full_shift_end_day_offset }}" {% if shift_filter == "all" %}selected{% endif %}>Full Shift</option>
                     {% for option in shift_options %}
-                    <option value="{{ option.value }}" data-start-time="{{ option.start_time }}" data-end-time="{{ option.end_time }}" data-start-day-offset="{{ option.start_day_offset }}" data-end-day-offset="{{ option.end_day_offset }}" {% if shift_filter == option.value %}selected{% endif %}>{{ option.label }}</option>
+                    <option value="{{ option.value }}" data-start-time="{{ option.start_time }}" data-end-time="{{ option.end_time }}" data-start-day-offset="{{ option.start_day_offset }}" data-end-day-offset="{{ option.end_day_offset }}" {% if shift_filter == option.value %} selected{% endif %}>{{ option.label }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -53,8 +53,9 @@
             <div class="pm-filter-group">
                 <label class="pm-filter-label" for="pmFilterPartNumber">Part Number</label>
                 <select class="pm-filter-select" id="pmFilterPartNumber">
+                    <option value="all" {% if not part_filter %}selected{% endif %}>All Parts</option>
                     {% if not available_parts %}
-                    <option value="" selected disabled>No Parts Available</option>
+                    <option value="" disabled>No Parts Available</option>
                     {% endif %}
                     {% for part in available_parts %}
                     <option value="{{ part }}" {% if part_filter == part %}selected{% endif %}>{{ part }}</option>
@@ -116,9 +117,9 @@
         <div class="pm-kpi-card pm-kpi-production">
             <div class="pm-kpi-icon"><i class="fas fa-cubes" aria-hidden="true"></i></div>
             <div class="pm-kpi-copy">
-                <div class="pm-kpi-value" id="pmKpiProduction">{{ total_production }}</div>
-                <div class="pm-kpi-label">Total Production ({{ period_label }})</div>
-                <div class="pm-kpi-sub" id="pmKpiTarget">Target {{ total_target|default_if_none:"—" }} Units</div>
+                <div class="pm-kpi-value" id="pmKpiProduction">{{ total_production }} / {{ total_target|default_if_none:"—" }}</div>
+                <div class="pm-kpi-label" id="pmKpiProductionLabel">Actual / Planned Qty ({{ period_label }})</div>
+                <div class="pm-kpi-sub">Units</div>
             </div>
         </div>
         <div class="pm-kpi-card pm-kpi-achievement">
@@ -205,55 +206,20 @@
                 <h5>Hourly Production (Trace)</h5>
             </div>
             <div class="pm-chart-container">
-                <div id="pmHourlyChart" role="img" aria-label="Hourly units produced and active operators"></div>
-            </div>
-        </div>
-
-        <!-- Part-wise Production -->
-        <div class="pm-card pm-grid-partwise">
-            <div class="pm-card-header">
-                <h5>Part-wise Production (Trace) ({{ period_label }})</h5>
-            </div>
-            <div class="pm-table-wrap">
-                <table class="pm-table">
-                    <thead>
-                        <tr>
-                            <th>#</th>
-                            <th>Part No</th>
-                            <th>Part Name</th>
-                            <th>Work Orders</th>
-                            <th>Quantity</th>
-                            <th>Target</th>
-                            <th>Achv.</th>
-                        </tr>
-                    </thead>
-                    <tbody id="pmPartWiseBody">
-                        {% for p in part_wise %}
-                        <tr>
-                            <td>{{ p.no }}</td>
-                            <td class="pm-part-no">{{ p.part_no }}</td>
-                            <td>{{ p.name }}</td>
-                            <td>{{ p.wo }}</td>
-                            <td>{{ p.quantity }}</td>
-                            <td>{% if p.target is not None %}{{ p.target }}{% else %}—{% endif %}</td>
-                            <td>{% if p.achievement is not None %}<span class="pm-badge pm-badge-success">{{ p.achievement }}%</span>{% else %}—{% endif %}</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+                <div id="pmHourlyChart" role="img" aria-label="Hourly units produced"></div>
             </div>
         </div>
 
         <!-- Production Summary Doughnut -->
         <div class="pm-card pm-grid-summary">
             <div class="pm-card-header">
-                <h5>Production Summary (Trace) ({{ period_label }})</h5>
+                <h5 id="pmSummaryTitle">Production Summary (Trace) ({{ period_label }})</h5>
             </div>
             <div class="pm-doughnut-wrap">
                 <div class="pm-doughnut-chart">
                     <div id="pmDoughnutChart" role="img" aria-label="Production distribution by part number"></div>
                     <div class="pm-doughnut-center">
-                        <div class="pm-doughnut-total" id="pmDoughnutTotal">{{ trace_total_production }}</div>
+                        <div class="pm-doughnut-total" id="pmDoughnutTotal">{{ summary_actual }}</div>
                         <div class="pm-doughnut-sub">Units</div>
                     </div>
                 </div>
@@ -261,15 +227,15 @@
             </div>
             <div class="pm-summary-totals">
                 <div class="pm-summary-total">
-                    <div class="pm-summary-value" id="pmSummaryTotal">{{ trace_total_production }}</div>
-                    <div class="pm-summary-label">Trace Units</div>
+                    <div class="pm-summary-value" id="pmSummaryTotal">{{ summary_actual }}</div>
+                    <div class="pm-summary-label">Actual</div>
                 </div>
                 <div class="pm-summary-target">
-                    <div class="pm-summary-value" id="pmSummaryTarget">{% if total_target is not None %}{{ total_target }}{% else %}—{% endif %}</div>
-                    <div class="pm-summary-label">Target ({{ period_label }})</div>
+                    <div class="pm-summary-value" id="pmSummaryTarget">{% if summary_planned is not None %}{{ summary_planned }}{% else %}—{% endif %}</div>
+                    <div class="pm-summary-label" id="pmSummaryTargetLabel">Planned Qty</div>
                 </div>
                 <div class="pm-summary-ach">
-                    <div class="pm-summary-value" id="pmSummaryAch">{% if achievement is not None %}{{ achievement }}%{% else %}—{% endif %}</div>
+                    <div class="pm-summary-value" id="pmSummaryAch">{% if summary_achievement is not None %}{{ summary_achievement }}%{% else %}—{% endif %}</div>
                     <div class="pm-summary-label">Achievement</div>
                 </div>
             </div>
@@ -399,13 +365,11 @@
 {{ hourly_labels|json_script:"pmHourlyLabels" }}
 {{ hourly_units|json_script:"pmHourlyUnits" }}
 {{ hourly_data_available|json_script:"pmHourlyDataAvailable" }}
-{{ hourly_operators|json_script:"pmHourlyOperators" }}
-{{ hourly_operator_data_available|json_script:"pmHourlyOperatorDataAvailable" }}
 {{ production_summary|json_script:"pmProductionSummary" }}
 
 <script src="{% static 'assets/js/flatpickr.js' %}"></script>
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
 <script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
-<script src="{% static 'internal/js/LineMonitoring/line_production_dashboard.js' %}?v=20261026-1538"></script>
+<script src="{% static 'internal/js/LineMonitoring/line_production_dashboard.js' %}?v=20261029-1100"></script>
 
 {% endblock body %}

@@ -542,6 +542,33 @@ class _FakeSourceDB:
 
 
 class CategoryMachineMetricTests(SimpleTestCase):
+    def test_fanuc_focus_category_uses_focas_machine_metrics(self):
+        from core.views.line_monitoring import _category_machine_metrics
+
+        machine = {"machine_name": "KM-TU-17", "category": "FANUC Focus"}
+        start = datetime(2026, 8, 20, 8, 0, tzinfo=IST)
+        end = datetime(2026, 8, 20, 16, 30, tzinfo=IST)
+        with (
+            patch(
+                "core.views.line_monitoring._mtlink_machine_metrics",
+                return_value={},
+            ) as mtlink,
+            patch(
+                "core.views.line_monitoring._mbd_machine_metrics",
+                return_value={},
+            ) as mbd,
+            patch(
+                "core.views.line_monitoring._focas_machine_metrics",
+                return_value={"KM-TU-17": {"actual": 2}},
+            ) as focas,
+        ):
+            result = _category_machine_metrics(None, [machine], start, end, "041")
+
+        self.assertEqual(result["KM-TU-17"]["actual"], 2)
+        mtlink.assert_called_once_with(None, [], start, end, "041")
+        mbd.assert_called_once_with(None, [], start, end, "041")
+        focas.assert_called_once_with(None, [machine], start, end, "041")
+
     def test_fanuc_uses_completed_count_and_deduplicates_event_keys(self):
         from core.views.line_monitoring import _mtlink_machine_metrics
 
@@ -598,6 +625,36 @@ class CategoryMachineMetricTests(SimpleTestCase):
         self.assertEqual(metrics["KM-TU-16"]["part_count"], 10)
         self.assertEqual(metrics["KM-TU-16"]["cycle_seconds"], 120)
         self.assertIsNone(metrics["KM-TU-16"]["runtime_seconds"])
+
+    def test_fanuc_counter_snapshot_fallback_handles_resets(self):
+        from core.views.line_monitoring import _mtlink_machine_metrics
+
+        start = datetime(2026, 8, 20, 8, 0, tzinfo=IST)
+        end = datetime(2026, 8, 20, 16, 30, tzinfo=IST)
+        docs = [
+            {
+                "machine_name": "KM-TU-13",
+                "timestamp": "2026-08-20T07:00:00+05:30",
+                "total_part_count": 100,
+            },
+            {
+                "machine_name": "KM-TU-13",
+                "timestamp": "2026-08-20T09:00:00+05:30",
+                "total_part_count": 106,
+            },
+            {
+                "machine_name": "KM-TU-13",
+                "timestamp": "2026-08-20T10:00:00+05:30",
+                "total_part_count": 2,
+            },
+        ]
+        db = _FakeSourceDB({"mtlink_data": docs})
+        metrics = _mtlink_machine_metrics(
+            db, [{"machine_name": "KM-TU-13"}], start, end, "041"
+        )
+
+        self.assertEqual(metrics["KM-TU-13"]["actual"], 8)
+        self.assertEqual(metrics["KM-TU-13"]["part_count"], 2)
 
     def test_mbd_counter_resets_and_millisecond_runtime_are_window_scoped(self):
         from core.views.line_monitoring import _mbd_machine_metrics
@@ -688,6 +745,344 @@ class CategoryMachineMetricTests(SimpleTestCase):
 
 
 class DashboardChartAggregationTests(SimpleTestCase):
+    def test_part_lookup_resolves_trace_part_names_to_part_numbers(self):
+        from core.views.line_monitoring import _part_number_lookup
+
+        class PartCollection:
+            def find(self, _query, _projection):
+                return [
+                    {
+                        "_id": "part-id-1",
+                        "part_number": "PN-100",
+                        "part_name": "Finished Part",
+                    }
+                ]
+
+        class PartDB:
+            def __getitem__(self, _collection_name):
+                return PartCollection()
+
+        display_names = {}
+        numbers_by_name = {}
+        numbers_by_id = _part_number_lookup(PartDB(), display_names, numbers_by_name)
+
+        self.assertEqual(numbers_by_id, {"part-id-1": "PN-100"})
+        self.assertEqual(numbers_by_name, {"finished part": "PN-100"})
+        self.assertEqual(display_names["PN-100"], "Finished Part")
+
+    def test_trace_panels_share_all_records_and_selected_part_filter(self):
+        from core.views.line_monitoring import _build_production_dashboard_payload
+
+        machines = [
+            {
+                "machine_name": "M-1",
+                "category": "other",
+                "enabled": True,
+                "status": "Active",
+            }
+        ]
+        docs = [
+            {
+                "_canonical_machine": "M-1",
+                "timestamp": datetime(2026, 8, 20, 8, 5),
+                "work_order_count": 2,
+                "wo_qty": 8,
+                "work_order": "WO-1",
+                "part_name": "P-1",
+                "operator_id": "OP-1",
+            },
+            {
+                "_canonical_machine": "M-1",
+                "timestamp": datetime(2026, 8, 20, 8, 45),
+                "work_order_count": 3,
+                "wo_qty": 8,
+                "work_order": "WO-2",
+                "part_name": "P-1",
+                "operator_id": "OP-1",
+            },
+            {
+                "_canonical_machine": "M-1",
+                "timestamp": datetime(2026, 8, 20, 9, 10),
+                "work_order_count": 5,
+                "wo_qty": 10,
+                "work_order": "WO-3",
+                "part_name": "P-2",
+                "operator_id": "OP-2",
+            },
+        ]
+
+        def cycle_maps(_db, _machine_names, plant_code=None, part_names=None):
+            part_names.update({"P-1": "Part One", "P-2": "Part Two"})
+            return {
+                "parts": {"P-1": {"M-1": 60}, "P-2": {"M-1": 120}},
+                "machines": {"M-1": 60},
+            }
+
+        with (
+            patch(
+                "core.views.line_monitoring._configured_working_shifts",
+                return_value=CONFIGURED_SHIFTS,
+            ),
+            patch(
+                "core.views.line_monitoring._machines_for_line",
+                return_value=machines,
+            ),
+            patch(
+                "core.views.line_monitoring._build_oee_cycle_maps",
+                side_effect=cycle_maps,
+            ),
+            patch(
+                "core.views.line_monitoring._timestamp_convention",
+                return_value="local",
+            ),
+            patch(
+                "core.views.line_monitoring._trace_collection_name",
+                return_value="trace",
+            ),
+            patch(
+                "core.views.line_monitoring._get_production_data",
+                return_value=docs,
+            ),
+            patch(
+                "core.views.line_monitoring._category_machine_metrics",
+                return_value={},
+            ),
+        ):
+            payload = _build_production_dashboard_payload(
+                None, "041", "Line 1", "2026-08-20", "1"
+            )
+            filtered_payload = _build_production_dashboard_payload(
+                None, "041", "Line 1", "2026-08-20", "1", part_number="P-2"
+            )
+
+        self.assertEqual(payload["trace_total_production"], 0)
+        self.assertFalse(payload["hourly_data_available"])
+        self.assertEqual(sum(payload["hourly_units"]), 0)
+        self.assertEqual(sum(row["quantity"] for row in payload["part_wise"]), 10)
+        self.assertEqual(payload["production_summary"], [])
+        self.assertEqual(payload["summary_actual"], 0)
+        self.assertEqual(
+            {(row["part_no"], row["wo"], row["name"]) for row in payload["part_wise"]},
+            {
+                ("P-1", "WO-1", "Part One"),
+                ("P-1", "WO-2", "Part One"),
+                ("P-2", "WO-3", "Part Two"),
+            },
+        )
+        self.assertEqual(
+            payload["trace_total_target"],
+            sum(row["target"] for row in payload["part_wise"]),
+        )
+        self.assertEqual(
+            payload["trace_achievement"],
+            round(
+                payload["trace_total_production"] / payload["trace_total_target"] * 100,
+                1,
+            ),
+        )
+
+        self.assertEqual(filtered_payload["trace_total_production"], 0)
+        self.assertFalse(filtered_payload["hourly_data_available"])
+        self.assertEqual(sum(filtered_payload["hourly_units"]), 0)
+        self.assertEqual(
+            sum(row["quantity"] for row in filtered_payload["part_wise"]), 5
+        )
+        self.assertEqual(filtered_payload["production_summary"], [])
+        self.assertEqual(filtered_payload["summary_actual"], 0)
+        self.assertEqual(filtered_payload["part_wise"][0]["part_no"], "P-2")
+
+    def test_summary_and_hourly_chart_use_category_hourly_source(self):
+        from core.views.line_monitoring import _build_production_dashboard_payload
+
+        machines = [
+            {
+                "machine_name": "M-1",
+                "category": "fanuc",
+                "enabled": True,
+                "status": "Active",
+            }
+        ]
+        docs = [
+            {
+                "_canonical_machine": "M-1",
+                "timestamp": datetime(2026, 8, 20, 9, 10),
+                "work_order_count": 3,
+                "wo_qty": 100,
+                "work_order": "WO-1",
+                "part_name": "M-1",
+                "operator_id": "OP-1",
+            }
+        ]
+        source_rows = [
+            {"hour": "2026-08-20 08:00", "M-1": 2},
+            {"hour": "2026-08-20 09:00", "M-1": 4},
+        ]
+
+        with (
+            patch(
+                "core.views.line_monitoring._configured_working_shifts",
+                return_value=CONFIGURED_SHIFTS,
+            ),
+            patch(
+                "core.views.line_monitoring._machines_for_line",
+                return_value=machines,
+            ),
+            patch(
+                "core.views.line_monitoring._build_oee_cycle_maps",
+                return_value={
+                    "parts": {"P-1": {"M-1": 60}},
+                    "machines": {"M-1": 60},
+                    "part_numbers_by_name": {"m-1": "P-1"},
+                },
+            ),
+            patch(
+                "core.views.line_monitoring._timestamp_convention",
+                return_value="local",
+            ),
+            patch(
+                "core.views.line_monitoring._trace_collection_name",
+                return_value="trace",
+            ),
+            patch(
+                "core.views.line_monitoring._get_production_data",
+                return_value=docs,
+            ),
+            patch(
+                "core.views.line_monitoring._category_machine_metrics",
+                return_value={
+                    "M-1": {
+                        "actual": 6,
+                        "part_count": 6,
+                        "cycle_seconds": 60,
+                        "runtime_seconds": None,
+                        "source": "mtlink_data",
+                    }
+                },
+            ),
+            patch(
+                "core.views.hourlyreport._get_hourly_data",
+                return_value=(source_rows, [], ["M-1"]),
+            ) as hourly_source,
+            patch(
+                "core.views.hourlyreport._machine_plan_metadata",
+                return_value={"M-1": {"part_number": "P-1"}},
+            ),
+        ):
+            payload = _build_production_dashboard_payload(
+                None, "041", "Line 1", "2026-08-20", "1"
+            )
+
+        hourly_source.assert_called_once()
+        self.assertEqual(payload["hourly_units"][:2], [2, 4])
+        self.assertEqual(payload["trace_total_production"], 6)
+        self.assertEqual(sum(payload["hourly_units"]), 6)
+        self.assertEqual(payload["summary_actual"], 6)
+        self.assertEqual(payload["summary_planned"], 480)
+        self.assertEqual(
+            payload["production_summary"],
+            [
+                {
+                    "label": "P-1",
+                    "count": 6,
+                    "planned": 480,
+                    "share": 100.0,
+                    "color": "#06d6a0",
+                }
+            ],
+        )
+        self.assertEqual(
+            payload["trace_achievement"],
+            round(
+                payload["trace_total_production"] / payload["trace_total_target"] * 100,
+                1,
+            ),
+        )
+
+    def test_machine_card_actual_uses_category_source_with_part_filter(self):
+        from core.views.line_monitoring import _build_production_dashboard_payload
+
+        machines = [
+            {
+                "machine_name": "M-1",
+                "category": "fanuc",
+                "enabled": True,
+                "status": "Active",
+            }
+        ]
+        docs = [
+            {
+                "_canonical_machine": "M-1",
+                "timestamp": datetime(2026, 8, 20, 9, 0),
+                "work_order_count": 24,
+                "work_order": "WO-1",
+                "part_name": "PMD3841",
+            }
+        ]
+
+        with (
+            patch(
+                "core.views.line_monitoring._configured_working_shifts",
+                return_value=CONFIGURED_SHIFTS,
+            ),
+            patch(
+                "core.views.line_monitoring._machines_for_line",
+                return_value=machines,
+            ),
+            patch(
+                "core.views.line_monitoring._build_oee_cycle_maps",
+                return_value={"parts": {}, "machines": {}},
+            ),
+            patch(
+                "core.views.line_monitoring._timestamp_convention",
+                return_value="local",
+            ),
+            patch(
+                "core.views.line_monitoring._trace_collection_name",
+                return_value="trace",
+            ),
+            patch(
+                "core.views.line_monitoring._get_production_data",
+                return_value=docs,
+            ),
+            patch(
+                "core.views.line_monitoring._category_machine_metrics",
+                return_value={
+                    "M-1": {
+                        "actual": 149,
+                        "part_count": 148,
+                        "cycle_seconds": 151,
+                        "runtime_seconds": None,
+                        "source": "mtlink_data",
+                    }
+                },
+            ),
+            patch(
+                "core.views.hourlyreport._machine_plan_metadata",
+                return_value={},
+            ),
+            patch(
+                "core.views.hourlyreport._get_hourly_data",
+                return_value=([], [], []),
+            ),
+        ):
+            payload = _build_production_dashboard_payload(
+                None,
+                "041",
+                "Line 1",
+                "2026-08-20",
+                "all",
+                part_number="PMD3841",
+            )
+
+        self.assertEqual(payload["machine_cards"][0]["today_production"], 149)
+        self.assertEqual(payload["machine_cards"][0]["actual_source"], "mtlink_data")
+        self.assertEqual(payload["total_production"], 149)
+        self.assertEqual(payload["part_wise"][0]["quantity"], 24)
+        self.assertIsNone(payload["part_wise"][0]["target"])
+        self.assertIsNone(payload["part_wise"][0]["achievement"])
+        self.assertIsNone(payload["trace_total_target"])
+        self.assertIsNone(payload["trace_achievement"])
+
     def test_card_cycle_uses_active_part_mapping_and_plan_uses_machine_cycle(self):
         from core.views.line_monitoring import _build_production_dashboard_payload
 
@@ -748,6 +1143,14 @@ class DashboardChartAggregationTests(SimpleTestCase):
                         "source": "fanuc",
                     }
                 },
+            ),
+            patch(
+                "core.views.hourlyreport._get_hourly_data",
+                return_value=([], [], ["M-1"]),
+            ),
+            patch(
+                "core.views.hourlyreport._machine_plan_metadata",
+                return_value={"M-1": {"part_number": "P-1"}},
             ),
         ):
             for shift_filter in ("all", "1", "2", "3"):
@@ -850,6 +1253,12 @@ class DashboardChartAggregationTests(SimpleTestCase):
 
     def test_hourly_trace_units_and_unique_operators_follow_buckets(self):
         from core.views.line_monitoring import _build_production_dashboard_payload
+
+        class FrozenDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                current = cls(2026, 8, 20, 14, 15)
+                return current.replace(tzinfo=tz) if tz else current
 
         machines = [
             {
@@ -961,6 +1370,22 @@ class DashboardChartAggregationTests(SimpleTestCase):
                     }
                 },
             ),
+            patch(
+                "core.views.hourlyreport._get_hourly_data",
+                return_value=(
+                    [
+                        {"hour": f"2026-08-20 {hour:02d}:00", "M-1": count}
+                        for hour, count in zip(range(8, 15), [6, 4, 0, 0, 5, 2, 0])
+                    ],
+                    [],
+                    ["M-1"],
+                ),
+            ),
+            patch(
+                "core.views.hourlyreport._machine_plan_metadata",
+                return_value={"M-1": {"part_number": "P-1"}},
+            ),
+            patch("core.views.line_monitoring.datetime", FrozenDateTime),
         ):
             payload = _build_production_dashboard_payload(
                 None, "041", "Line 1", "2026-08-20", "1"
@@ -968,10 +1393,13 @@ class DashboardChartAggregationTests(SimpleTestCase):
 
         self.assertEqual(payload["hourly_units"][:6], [6, 4, 0, 0, 5, 2])
         self.assertEqual(payload["hourly_operators"][:5], [2, 1, 0, 0, 0])
-        self.assertIsNone(payload["hourly_units"][6])
+        self.assertEqual(payload["hourly_units"][6], 0)
         self.assertEqual(payload["hourly_operators"][6], 1)
         self.assertTrue(payload["hourly_data_available"])
         self.assertTrue(payload["hourly_operator_data_available"])
+        self.assertEqual(payload["hourly_current_index"], 6)
+        self.assertEqual(payload["hourly_labels"][-1], "14-15")
+        self.assertEqual(len(payload["hourly_labels"]), 7)
         self.assertEqual(payload["trace_total_production"], 17)
         self.assertEqual(
             [
@@ -1007,14 +1435,9 @@ class DashboardChartAggregationTests(SimpleTestCase):
         self.assertEqual(payload["machine_cards"][0]["today_production"], 15)
         self.assertEqual(payload["machine_cards"][0]["part_count"], 12)
         self.assertEqual(payload["machine_cards"][0]["achievement"], 7.8)
-        self.assertEqual(len(payload["production_summary"]), 6)
+        self.assertEqual(len(payload["production_summary"]), 1)
+        self.assertEqual(sum(row["count"] for row in payload["production_summary"]), 17)
+        self.assertEqual(payload["production_summary"][0]["label"], "P-1")
         self.assertEqual(
-            {item["label"] for item in payload["production_summary"]},
-            {"P-1", "P-2", "P-3", "P-4", "P-5", "P-6"},
-        )
-        self.assertEqual(
-            sum(item["count"] for item in payload["production_summary"]), 17
-        )
-        self.assertEqual(
-            len({item["color"] for item in payload["production_summary"]}), 6
+            len({item["color"] for item in payload["production_summary"]}), 1
         )

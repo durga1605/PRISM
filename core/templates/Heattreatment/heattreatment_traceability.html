@@ -35,7 +35,7 @@
             <div class="card-header traceability-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <span class="fw-bold">Charge Summary</span>
                 <div class="d-flex flex-wrap gap-2 traceability-actions">
-                    <a id="downloadHistoryCard" class="btn btn-sm btn-light" href="#">Download PDF</a>
+                    <a id="downloadHistoryCard" class="btn btn-sm btn-light" href="#" target="_blank" rel="noopener">Download PDF</a>
                     <a id="printHistoryCard" class="btn btn-sm btn-outline-light" href="#" target="_blank" rel="noopener">Print</a>
                 </div>
             </div>
@@ -117,5 +117,5 @@
 {% endblock body %}
 
 {% block page_scripts %}
-<script src="{% static 'internal/js/Heattreatment/heattreatment_traceability.js' %}?v=5"></script>
+<script src="{% static 'internal/js/Heattreatment/heattreatment_traceability.js' %}?v=6"></script>
 {% endblock %}

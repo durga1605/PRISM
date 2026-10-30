@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 from django.http import QueryDict
 from django.test import SimpleTestCase
 
-from core.views.addmachine import add_machine
+from core.views.addmachine import add_machine, edit_machine
 
 
 class AddMachineTests(SimpleTestCase):
@@ -27,6 +27,8 @@ class AddMachineTests(SimpleTestCase):
         post_data.setlist("installation_date[]", ["2026-10-01"])
         post_data.setlist("last_maintenance_date[]", ["2026-10-15"])
         post_data.setlist("cell_name[]", ["test"])
+        post_data.setlist("ip_address[]", ["192.168.1.10"])
+        post_data.setlist("interlock_seconds[]", ["30"])
         request = SimpleNamespace(
             method="POST",
             POST=post_data,
@@ -46,6 +48,42 @@ class AddMachineTests(SimpleTestCase):
                 "installation_date": datetime(2026, 10, 1),
                 "last_maintenance_date": datetime(2026, 10, 15),
                 "cell_name": "test",
+                "ip_address": "192.168.1.10",
+                "interlock_seconds": 30,
                 "enabled": True,
             }
+        )
+
+    @patch("core.views.addmachine.get_db_connection_machine")
+    def test_edit_machine_saves_ip_address_and_interlock_seconds(self, get_db):
+        machine_collection = Mock()
+        machine_collection.update_one.return_value.matched_count = 1
+        get_db.return_value = {"PMS_machine_info": machine_collection}
+
+        post_data = QueryDict("", mutable=True)
+        post_data["serial_number"] = "MACHINE-01"
+        post_data["ip_address"] = "192.168.1.20"
+        post_data["interlock_seconds"] = "45"
+        request = SimpleNamespace(
+            method="POST",
+            POST=post_data,
+            session={"user_id": "test-user", "plant_code": "plant-1"},
+        )
+
+        response = edit_machine(request)
+
+        self.assertEqual(response.status_code, 200)
+        machine_collection.update_one.assert_called_once_with(
+            {
+                "$or": [
+                    {"serial_number": {"$in": ["MACHINE-01"]}},
+                    {"machine_id": {"$in": ["MACHINE-01"]}},
+                ]
+            },
+            {
+                "$set": {
+                    "ip_address": "192.168.1.20",
+                    "interlock_seconds": 45,
+                }
+            },
         )

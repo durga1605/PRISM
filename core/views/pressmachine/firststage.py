@@ -327,6 +327,7 @@ def _lookup_work_order_master_by_sap(db, sap_plant, work_order, work_center):
                 "LV_WORKCENTER": wc,
             },
         )
+        print("SAP LOOKUP RESPONSE →", response)
     except Exception as exc:
         logger.exception("SAP lookup failed for WO=%s WC=%s", wo, wc)
         return {
@@ -829,6 +830,7 @@ def lookup_work_order_master_details(request):
         or request.POST.get("WORK_CENTER")
     )
     lookup = _lookup_work_order_master_by_sap(db, sap_plant, work_order, work_center)
+    print("LOOKUP RESULT →", lookup)
     if not lookup.get("status"):
         return JsonResponse(
             {"success": False, "error": lookup.get("message")}, status=400

@@ -1,3 +1,97 @@
+.iq-banner:not(.hide)+.content-inner.hourly-report-page {
+    margin-top: 0 !important;
+    padding-top: 2rem !important;
+}
+
+.hourly-report-page #hourly-report-tabs {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #fff;
+    border-radius: 50rem;
+    padding: 0.25rem;
+    width: 100%;
+}
+
+.hourly-report-page #hourly-report-tabs .nav-link {
+    white-space: nowrap;
+}
+
+.hourly-chart-card {
+    border: 0;
+    box-shadow: 0 0.125rem 0.75rem rgb(0 0 0 / 8%);
+}
+
+.hourly-chart-container {
+    width: 100%;
+    min-height: 22rem;
+}
+
+.hourly-report-display,
+.hourly-chart-display {
+    position: relative;
+}
+
+.hourly-loading-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
+    color: #495057;
+    background: rgb(255 255 255 / 68%);
+    backdrop-filter: blur(1px);
+}
+
+.hourly-loading-spinner {
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 0.2rem solid #dbe4f0;
+    border-top-color: #3b5bdb;
+    border-radius: 50%;
+    animation: hourly-loading-spin 0.7s linear infinite;
+}
+
+@keyframes hourly-loading-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.hourly-chart-filters>div {
+    min-width: 0;
+}
+
+.hourly-chart-filters .ss-main {
+    min-height: 38px;
+    padding: 0.375rem 0.75rem;
+    border-color: #ced4da;
+    border-radius: 0.375rem;
+    font-size: 1rem;
+    background-image: none !important;
+    appearance: none;
+}
+
+.hourly-chart-filters select {
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: none !important;
+}
+
+.hourly-chart-filters .ss-main:focus,
+.hourly-chart-filters .ss-main:focus-within {
+    border-color: #86b7fe;
+    box-shadow: 0 0 0 0.25rem rgb(13 110 253 / 25%);
+}
+
+@media (max-width: 575.98px) {
+    .hourly-report-page #hourly-report-tabs {
+        border-radius: 1rem;
+    }
+}
+
 #hourlyTable .tabulator-header .tabulator-col {
     background-color: #971b1e;
     color: #fff;

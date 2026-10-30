@@ -102,8 +102,11 @@
 
     function chartTooltipOptions(palette) {
         return {
-            backgroundColor: "rgba(255, 255, 255, 0.98)",
-            borderColor: palette.border,
+            backgroundColor:
+                theme === THEME_DARK
+                    ? "rgba(7, 26, 42, 0.98)"
+                    : "rgba(255, 255, 255, 0.98)",
+            borderColor: theme === THEME_DARK ? "#31536a" : "#cbd5e1",
             style: { color: palette.text, fontSize: "11px" },
         };
     }
@@ -561,8 +564,7 @@
             "pmFilterPartNumber",
             data.available_parts,
             data.part_filter,
-            "",
-            false,
+            "All Parts",
         );
     }
 
@@ -585,8 +587,14 @@
         setText("pmKpiIdle", data.idle);
         setText("pmKpiStopped", data.stopped);
         setText("pmKpiOperators", data.active_operator_count);
-        setText("pmKpiProduction", data.total_production);
-        setText("pmKpiTarget", "Plan " + orDash(data.total_target) + " Units");
+        setText(
+            "pmKpiProduction",
+            orDash(data.total_production) + " / " + orDash(data.total_target),
+        );
+        setText(
+            "pmKpiProductionLabel",
+            "Actual / Planned Qty (" + data.period_label + ")",
+        );
         setText("pmKpiAchievement", orDashPercent(data.achievement));
         setText("pmOperatorCount", data.active_operator_count);
 
@@ -699,9 +707,9 @@
                     '<div class="pm-metric"><span class="pm-metric-label">Actual</span>' +
                     '<span class="pm-metric-value">' +
                     escapeHtml(orDash(card.today_production)) +
-                    "</span></div>" +
-                    '<div class="pm-metric"><span class="pm-metric-label">This Hour</span>' +
-                    '<span class="pm-metric-value">' +
+                    // "</span></div>" +
+                    // '<div class="pm-metric"><span class="pm-metric-label">This Hour</span>' +
+                    // '<span class="pm-metric-value">' +
                     escapeHtml(orDash(card.current_hour)) +
                     "</span></div>" +
                     '<div class="pm-metric"><span class="pm-metric-label">Plan / Target</span>' +
@@ -716,6 +724,15 @@
                     '<div class="pm-metric"><span class="pm-metric-label">Run Time</span>' +
                     '<span class="pm-metric-value">' +
                     escapeHtml(orDash(card.runtime)) +
+                    "</span></div>" +
+                    '<div class="pm-metric"><span class="pm-metric-label">Unplanned Downtime</span>' +
+                    '<span class="pm-metric-value">' +
+                    escapeHtml(
+                        card.unplanned_downtime_minutes === null ||
+                            card.unplanned_downtime_minutes === undefined
+                            ? "—"
+                            : card.unplanned_downtime_minutes + " min",
+                    ) +
                     "</span></div></div>" +
                     '<div class="pm-progress-bar">' +
                     '<svg class="pm-progress-track" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">' +
@@ -730,41 +747,6 @@
         });
 
         container.innerHTML = html.join("");
-    }
-
-    function renderPartWise(rows) {
-        var body = document.getElementById("pmPartWiseBody");
-        if (!body) {
-            return;
-        }
-        if (!rows || !rows.length) {
-            body.innerHTML = emptyRow(
-                7,
-                "No production records for this period.",
-            );
-            return;
-        }
-        body.innerHTML = rows
-            .map(function (r) {
-                return (
-                    "<tr><td>" +
-                    escapeHtml(r.no) +
-                    '</td><td class="pm-part-no">' +
-                    escapeHtml(r.part_no) +
-                    "</td><td>" +
-                    escapeHtml(r.name) +
-                    "</td><td>" +
-                    escapeHtml(r.wo) +
-                    "</td><td>" +
-                    escapeHtml(r.quantity) +
-                    "</td><td>" +
-                    escapeHtml(orDash(r.target)) +
-                    '</td><td><span class="pm-badge pm-badge-success">' +
-                    escapeHtml(orDashPercent(r.achievement)) +
-                    "</span></td></tr>"
-                );
-            })
-            .join("");
     }
 
     function renderWorkOrders(rows) {
@@ -923,7 +905,7 @@
         if (legend) {
             if (!summary.length) {
                 legend.innerHTML =
-                    '<span class="pm-summary-legend-value">No part production</span>';
+                    '<span class="pm-summary-legend-value">No production data</span>';
             } else {
                 legend.innerHTML = summary
                     .map(function (item) {
@@ -946,20 +928,19 @@
     }
 
     function renderSummary(data) {
-        setText("pmDoughnutTotal", data.trace_total_production);
-        setText("pmSummaryTotal", data.trace_total_production);
-        setText("pmSummaryTarget", orDash(data.total_target));
-        setText("pmSummaryAch", orDashPercent(data.achievement));
+        setText("pmDoughnutTotal", data.summary_actual);
+        setText("pmSummaryTotal", data.summary_actual);
+        setText("pmSummaryTarget", orDash(data.summary_planned));
+        setText("pmSummaryAch", orDashPercent(data.summary_achievement));
+        setText(
+            "pmSummaryTitle",
+            "Production Summary (Trace) (" + data.period_label + ")",
+        );
+        setText("pmSummaryTargetLabel", "Planned Qty");
         renderSummaryLegend(data.production_summary);
     }
 
-    function buildHourlyChart(
-        labels,
-        units,
-        operators,
-        hourlyDataAvailable,
-        operatorDataAvailable,
-    ) {
+    function buildHourlyChart(labels, units, hourlyDataAvailable) {
         if (typeof Highcharts === "undefined") {
             return null;
         }
@@ -998,35 +979,19 @@
                 gridLineColor: palette.grid,
                 lineColor: palette.border,
             },
-            yAxis: [
-                {
-                    title: {
-                        text: "Units",
-                        style: { color: palette.muted, fontSize: "9px" },
-                    },
-                    labels: {
-                        style: { color: palette.muted, fontSize: "9px" },
-                    },
-                    gridLineColor: palette.grid,
-                    min: 0,
-                    allowDecimals: false,
-                    endOnTick: true,
+            yAxis: {
+                title: {
+                    text: "Units",
+                    style: { color: palette.muted, fontSize: "9px" },
                 },
-                {
-                    title: {
-                        text: "Operators",
-                        style: { color: palette.success, fontSize: "9px" },
-                    },
-                    labels: {
-                        style: { color: palette.success, fontSize: "9px" },
-                    },
-                    min: 0,
-                    opposite: true,
-                    allowDecimals: false,
-                    endOnTick: true,
-                    visible: Boolean(operatorDataAvailable),
+                labels: {
+                    style: { color: palette.muted, fontSize: "9px" },
                 },
-            ],
+                gridLineColor: palette.grid,
+                min: 0,
+                allowDecimals: false,
+                endOnTick: true,
+            },
             series: [
                 {
                     name: "Units Produced",
@@ -1052,22 +1017,6 @@
                             textOutline: "none",
                         },
                     },
-                },
-                {
-                    name: "Active Operators",
-                    type: "line",
-                    data: operatorDataAvailable ? operators || [] : [],
-                    color: palette.success,
-                    lineWidth: 2,
-                    visible: Boolean(operatorDataAvailable),
-                    showInLegend: Boolean(operatorDataAvailable),
-                    tooltip: { valueSuffix: " operators" },
-                    marker: {
-                        radius: 3,
-                        fillColor: palette.success,
-                        lineWidth: 0,
-                    },
-                    yAxis: 1,
                 },
             ],
             tooltip: {
@@ -1155,30 +1104,15 @@
                     gridLineColor: palette.grid,
                 });
             }
-            var yAxes = charts.hourly.yAxis;
-            if (yAxes && yAxes[0]) {
-                yAxes[0].update({
+            var yAxis = charts.hourly.yAxis[0];
+            if (yAxis) {
+                yAxis.update({
                     labels: {
                         style: { color: palette.muted, fontSize: "9px" },
                     },
                     gridLineColor: palette.grid,
                     title: {
                         text: "Units",
-                        style: {
-                            color: palette.muted,
-                            fontSize: "9px",
-                        },
-                    },
-                });
-            }
-            if (yAxes && yAxes[1]) {
-                yAxes[1].update({
-                    labels: {
-                        style: { color: palette.muted, fontSize: "9px" },
-                    },
-                    gridLineColor: palette.grid,
-                    title: {
-                        text: "Operators",
                         style: {
                             color: palette.muted,
                             fontSize: "9px",
@@ -1208,7 +1142,6 @@
                     },
                 },
             });
-            charts.hourly.series[1].update({ color: palette.success });
             charts.hourly.update({
                 tooltip: chartTooltipOptions(palette),
             });
@@ -1232,40 +1165,54 @@
             return;
         }
 
-        var operatorDataAvailable = Boolean(
-            data.hourly_operator_data_available,
-        );
         var hourlyDataAvailable = Boolean(data.hourly_data_available);
         if (charts.hourly) {
-            charts.hourly.xAxis[0].setCategories(data.hourly_labels || []);
+            charts.hourly.xAxis[0].setCategories(
+                data.hourly_labels || [],
+                false,
+            );
+            charts.hourly.xAxis[0].update(
+                {
+                    plotBands:
+                        data.hourly_current_index === null ||
+                        data.hourly_current_index === undefined
+                            ? []
+                            : [
+                                  {
+                                      from: data.hourly_current_index - 0.5,
+                                      to: data.hourly_current_index + 0.5,
+                                      color: "rgba(14, 165, 233, 0.10)",
+                                  },
+                              ],
+                },
+                false,
+            );
             charts.hourly.series[0].setData(
                 hourlyDataAvailable ? data.hourly_units || [] : [],
                 false,
             );
-            charts.hourly.series[1].setData(
-                operatorDataAvailable ? data.hourly_operators || [] : [],
-                false,
-            );
-            charts.hourly.series[1].update(
-                { showInLegend: operatorDataAvailable },
-                false,
-            );
-            charts.hourly.series[1].setVisible(operatorDataAvailable, false);
-            if (charts.hourly.yAxis[1]) {
-                charts.hourly.yAxis[1].update(
-                    { visible: operatorDataAvailable },
-                    false,
-                );
-            }
             charts.hourly.redraw();
         } else {
             charts.hourly = buildHourlyChart(
                 data.hourly_labels || [],
                 data.hourly_units || [],
-                data.hourly_operators || [],
                 hourlyDataAvailable,
-                operatorDataAvailable,
             );
+            if (
+                charts.hourly &&
+                data.hourly_current_index !== null &&
+                data.hourly_current_index !== undefined
+            ) {
+                charts.hourly.xAxis[0].update({
+                    plotBands: [
+                        {
+                            from: data.hourly_current_index - 0.5,
+                            to: data.hourly_current_index + 0.5,
+                            color: "rgba(14, 165, 233, 0.10)",
+                        },
+                    ],
+                });
+            }
         }
 
         var summary = data.production_summary || [];
@@ -1291,7 +1238,6 @@
         renderEmptyState(data);
         renderFilters(data);
         renderMachineFlow(data.machine_cards);
-        renderPartWise(data.part_wise);
         renderWorkOrders(data.work_order_summary);
         renderMachineWise(data.machine_wise);
         renderSummary(data);
@@ -1313,7 +1259,9 @@
             );
         }
         if (requestInFlight) {
-            refreshPending = true;
+            if (showLoading) {
+                refreshPending = true;
+            }
             return;
         }
 
@@ -1408,10 +1356,14 @@
                 }
                 currentPart = data.part_filter || "";
                 renderDashboard(data);
-                setRefreshStatus(
-                    "success",
-                    "Updated production for " + refreshSelectionLabel() + ".",
-                );
+                if (showLoading) {
+                    setRefreshStatus(
+                        "success",
+                        "Updated production for " +
+                            refreshSelectionLabel() +
+                            ".",
+                    );
+                }
             })
             .catch(function (err) {
                 console.warn("[Production Monitor] Refresh error:", err);
@@ -1436,7 +1388,9 @@
         if (pollTimer) {
             clearInterval(pollTimer);
         }
-        pollTimer = setInterval(refreshDashboard, POLL_INTERVAL_MS);
+        pollTimer = setInterval(function () {
+            refreshDashboard(false);
+        }, POLL_INTERVAL_MS);
     }
 
     function bootstrapFilters() {
@@ -1460,9 +1414,7 @@
         charts.hourly = buildHourlyChart(
             readJsonScript("pmHourlyLabels", []),
             readJsonScript("pmHourlyUnits", []),
-            readJsonScript("pmHourlyOperators", []),
             readJsonScript("pmHourlyDataAvailable", false),
-            readJsonScript("pmHourlyOperatorDataAvailable", false),
         );
         charts.doughnut = buildDoughnutChart(
             readJsonScript("pmProductionSummary", []),

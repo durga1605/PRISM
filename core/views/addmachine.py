@@ -43,8 +43,14 @@ def add_machine(request):
         installation_dates = request.POST.getlist("installation_date[]")
         last_maintenance_dates = request.POST.getlist("last_maintenance_date[]")
         cell_names = request.POST.getlist("cell_name[]")  # NEW
+        ip_addresses = request.POST.getlist("ip_address[]")
+        interlock_seconds = request.POST.getlist("interlock_seconds[]")
         if not serial_numbers:
             serial_numbers = [""] * len(machine_names)
+        if not ip_addresses:
+            ip_addresses = [""] * len(machine_names)
+        if not interlock_seconds:
+            interlock_seconds = [""] * len(machine_names)
         for (
             serial_number,
             line,
@@ -54,6 +60,8 @@ def add_machine(request):
             installation_date,
             last_maintenance_date,
             cell_name,
+            ip_address,
+            interlock_seconds_value,
         ) in zip(
             serial_numbers,
             lines,
@@ -63,16 +71,33 @@ def add_machine(request):
             installation_dates,
             last_maintenance_dates,
             cell_names,
+            ip_addresses,
+            interlock_seconds,
         ):
 
             serial_number = (serial_number or "").strip()
             line = (line or "").strip()
+            ip_address = (ip_address or "").strip()
+            interlock_seconds_value = (interlock_seconds_value or "").strip()
 
             # Validate duplicate Machine ID only when a serial number is provided.
             if serial_number and machine_collection.find_one(
                 {"serial_number": serial_number}
             ):
                 messages.error(request, f"Machine ID '{serial_number}' already exists!")
+                continue
+            try:
+                interlock_seconds_value = (
+                    int(interlock_seconds_value) if interlock_seconds_value else None
+                )
+                if interlock_seconds_value is not None and interlock_seconds_value < 0:
+                    raise ValueError
+            except ValueError:
+                messages.error(
+                    request,
+                    f"Seconds (Interlock) must be a non-negative whole number for "
+                    f"'{machine_name or line}'.",
+                )
                 continue
             try:
                 machine_document = {
@@ -92,6 +117,8 @@ def add_machine(request):
                         else None
                     ),
                     "cell_name": cell_name,  # NEW
+                    "ip_address": ip_address,
+                    "interlock_seconds": interlock_seconds_value,
                     "enabled": True,
                 }
                 machine_collection.insert_one(machine_document)
@@ -165,7 +192,7 @@ def edit_machine_category(request):
     serial_number = request.POST.get("serial_number", "").strip()
     category = request.POST.get("category", "").strip()
 
-    VALID_CATEGORIES = {"fanuc", "mbd", "fanuc_focas"}
+    VALID_CATEGORIES = {"fanuc", "mbd", "fanuc_focas", "manual"}
     if category not in VALID_CATEGORIES:
         return JsonResponse(
             {"status": "error", "message": "Invalid category"}, status=400
@@ -378,7 +405,7 @@ def toggle_machine_status(request):
 
 @mongo_login_required
 def edit_machine(request):
-    """Save all editable fields for a machine by serial_number."""
+    """Save editable fields for a machine by its Mongo ID or serial number."""
     if request.method != "POST":
         return JsonResponse({"status": "error", "message": "POST only"}, status=405)
 
@@ -388,10 +415,11 @@ def edit_machine(request):
             {"status": "error", "message": "Session expired"}, status=400
         )
 
+    machine_oid = request.POST.get("machine_id", "").strip()
     serial_number = request.POST.get("serial_number", "").strip()
-    if not serial_number:
+    if not machine_oid and not serial_number:
         return JsonResponse(
-            {"status": "error", "message": "Serial number required"}, status=400
+            {"status": "error", "message": "Machine ID is missing"}, status=400
         )
 
     updates = {}
@@ -411,6 +439,28 @@ def edit_machine(request):
                     status=400,
                 )
 
+    if "ip_address" in request.POST:
+        updates["ip_address"] = request.POST.get("ip_address", "").strip()
+
+    if "interlock_seconds" in request.POST:
+        value = request.POST.get("interlock_seconds", "").strip()
+        if value:
+            try:
+                interlock_value = int(value)
+                if interlock_value < 0:
+                    raise ValueError
+            except ValueError:
+                return JsonResponse(
+                    {
+                        "status": "error",
+                        "message": "Seconds (Interlock) must be a non-negative whole number",
+                    },
+                    status=400,
+                )
+            updates["interlock_seconds"] = interlock_value
+        else:
+            updates["interlock_seconds"] = None
+
     if not updates:
         return JsonResponse(
             {"status": "error", "message": "No fields to update"}, status=400
@@ -419,17 +469,39 @@ def edit_machine(request):
     db = get_db_connection_machine(plant_code)
     machine_collection = db["PMS_machine_info"]
 
-    result = machine_collection.update_one(
-        {"serial_number": serial_number},
-        {"$set": updates},
-    )
+    selector = None
+    if machine_oid:
+        try:
+            selector = {"_id": ObjectId(machine_oid)}
+        except InvalidId:
+            selector = None
+    if selector is None and serial_number:
+        selector = {
+            "$or": [
+                {"serial_number": {"$in": _serial_match_values(serial_number)}},
+                {"machine_id": {"$in": _serial_match_values(serial_number)}},
+            ]
+        }
+    if selector is None:
+        return JsonResponse(
+            {"status": "error", "message": "Machine not found"}, status=404
+        )
+
+    result = machine_collection.update_one(selector, {"$set": updates})
 
     if result.matched_count == 0:
         return JsonResponse(
             {"status": "error", "message": "Machine not found"}, status=404
         )
 
-    return JsonResponse({"status": "success", "message": "Machine updated"})
+    return JsonResponse(
+        {
+            "status": "success",
+            "message": "Machine updated",
+            "ip_address": updates.get("ip_address"),
+            "interlock_seconds": updates.get("interlock_seconds"),
+        }
+    )
 
 
 @mongo_login_required

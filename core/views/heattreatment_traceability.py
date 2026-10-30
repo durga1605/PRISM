@@ -1,28 +1,24 @@
 """Heat treatment charge traceability report."""
 
+import base64
 import io
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from django.conf import settings
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
+from pypdf import PdfReader, PdfWriter
+from reportlab.pdfgen import canvas
 
+from core.history_card_template_data import HISTORY_CARD_TEMPLATE_PDF_B64
 from core.mongo_connection import get_db_connection_machine
 
 logger = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
-
-try:
-    from pypdf import PdfReader, PdfWriter
-    from reportlab.pdfgen import canvas
-except ImportError:
-    PdfReader = PdfWriter = canvas = None
 
 
 def _safe_str(value: Any) -> str:
@@ -39,7 +35,7 @@ def _safe_datetime(value: Any) -> Optional[datetime]:
     if isinstance(value, datetime):
         if value.tzinfo is None:
             return value.replace(tzinfo=IST)
-        return value.astimezone(IST)
+        return value
     return None
 
 
@@ -54,15 +50,14 @@ def _format_display(value: Optional[datetime]) -> str:
 
 
 def _history_card_template() -> bytes:
-    """Load the supplied two-page, vector history-card template."""
-    template_path = Path(settings.BASE_DIR) / "Process history card after.pdf"
-    return template_path.read_bytes()
+    """Load bundled bytes for supplied two-page history-card PDF."""
+    return base64.b64decode(HISTORY_CARD_TEMPLATE_PDF_B64)
 
 
 def _draw_fitted_text(
     pdf_canvas, value: str, x: float, y: float, max_width: float
 ) -> None:
-    """Draw one field without letting long values cross its cell."""
+    """Fit one value within its PDF cell."""
     text = value.replace("\r", " ").replace("\n", " ")
     text = text.encode("cp1252", "replace").decode("cp1252")
     font_size = 7
@@ -73,9 +68,10 @@ def _draw_fitted_text(
         font_size -= 0.5
 
     if pdf_canvas.stringWidth(text, "Helvetica", font_size) > max_width:
-        while text and pdf_canvas.stringWidth(
-            text + "...", "Helvetica", font_size
-        ) > max_width:
+        while (
+            text
+            and pdf_canvas.stringWidth(text + "...", "Helvetica", font_size) > max_width
+        ):
             text = text[:-1]
         text = f"{text}..." if text else ""
 
@@ -84,78 +80,69 @@ def _draw_fitted_text(
         pdf_canvas.drawString(x, y, text)
 
 
-def _draw_history_card_page(
-    pdf_page, values: Dict[str, str], page_number: int
-) -> None:
-    """Overlay charge details on the supplied history-card page."""
+def _draw_history_card_page(pdf_page, values: Dict[str, str], page_number: int) -> None:
+    """Overlay charge details on the supplied history-card PDF."""
     width = float(pdf_page.mediabox.width)
     height = float(pdf_page.mediabox.height)
     overlay = io.BytesIO()
     pdf_canvas = canvas.Canvas(overlay, pagesize=(width, height))
+
     if page_number == 1:
         charge_no = values.get("charge_no", "")
         if charge_no:
-            _draw_fitted_text(
-                pdf_canvas, charge_no, 70, height - 61.71, width - 95
-            )
+            _draw_fitted_text(pdf_canvas, charge_no, 70, height - 61.71, width - 95)
     else:
-        _draw_history_card_first_page(pdf_canvas, values, height)
+        top_fields = (
+            ("product_no", 86, 71.8, 280),
+            ("product_name", 86, 86.8, 280),
+            ("total_qty", 86, 101.8, 280),
+            ("material_grade", 86, 116.78, 280),
+            ("heat_code", 86, 131.78, 280),
+            ("date", 500, 71.8, 75),
+            ("charge_no", 500, 101.8, 75),
+            ("base_grid_no", 500, 131.78, 75),
+            ("plc_no", 500, 147.28, 75),
+        )
+        for field, x, top, max_width in top_fields:
+            value = values.get(field, "")
+            if value:
+                _draw_fitted_text(pdf_canvas, value, x, height - top, max_width)
+
+        shift = values.get("shift", "").strip().upper()
+        shift_positions = {
+            "I": 512,
+            "1": 512,
+            "SHIFT 1": 512,
+            "II": 535,
+            "2": 535,
+            "SHIFT 2": 535,
+            "III": 562,
+            "3": 562,
+            "SHIFT 3": 562,
+        }
+        if shift in shift_positions:
+            pdf_canvas.setLineWidth(0.6)
+            pdf_canvas.circle(
+                shift_positions[shift], height - 86.8 + 2.5, 5, stroke=1, fill=0
+            )
+        elif shift:
+            _draw_fitted_text(pdf_canvas, shift, 500, height - 86.8, 75)
+
+        furnace_no = values.get("scanned_machine", "")
+        if furnace_no.upper().startswith("SQF-"):
+            furnace_no = furnace_no[4:].strip()
+        if furnace_no:
+            _draw_fitted_text(pdf_canvas, furnace_no, 537, height - 116.78, 38)
 
     pdf_canvas.save()
     overlay.seek(0)
     pdf_page.merge_page(PdfReader(overlay).pages[0])
 
 
-def _draw_history_card_first_page(
-    pdf_canvas, values: Dict[str, str], height: float
-) -> None:
-    """Fill metadata fields on first page of the history card."""
-    top_fields = (
-        ("product_no", 86, 71.8, 280),
-        ("product_name", 86, 86.8, 280),
-        ("total_qty", 86, 101.8, 280),
-        ("material_grade", 86, 116.78, 280),
-        ("heat_code", 86, 131.78, 280),
-        ("date", 500, 71.8, 75),
-        ("charge_no", 500, 101.8, 75),
-        ("base_grid_no", 500, 131.78, 75),
-        ("plc_no", 500, 147.28, 75),
-    )
-    for field, x, top, max_width in top_fields:
-        value = values.get(field, "")
-        if value:
-            _draw_fitted_text(pdf_canvas, value, x, height - top, max_width)
-
-    shift = values.get("shift", "").strip().upper()
-    shift_positions = {
-        "I": 512,
-        "1": 512,
-        "SHIFT 1": 512,
-        "II": 535,
-        "2": 535,
-        "SHIFT 2": 535,
-        "III": 562,
-        "3": 562,
-        "SHIFT 3": 562,
-    }
-    if shift in shift_positions:
-        pdf_canvas.setLineWidth(0.6)
-        pdf_canvas.circle(
-            shift_positions[shift], height - 86.8 + 2.5, 5, stroke=1, fill=0
-        )
-    elif shift:
-        _draw_fitted_text(pdf_canvas, shift, 500, height - 86.8, 75)
-
-    furnace_no = values.get("scanned_machine", "")
-    if furnace_no.upper().startswith("SQF-"):
-        furnace_no = furnace_no[4:].strip()
-    if furnace_no:
-        _draw_fitted_text(pdf_canvas, furnace_no, 537, height - 116.78, 38)
-
 def _build_history_card_pdf(
     values: Dict[str, str],
 ) -> bytes:
-    """Fill charge details over the supplied two-page history-card form."""
+    """Fill charge details over the supplied history-card PDF."""
     template = PdfReader(io.BytesIO(_history_card_template()))
     if len(template.pages) != 2:
         raise ValueError("History card template must contain two pages.")
@@ -193,9 +180,11 @@ def _history_card_values(
             else ""
         ),
         "shift": _safe_str(record.get("shift")) if record.get("shift") else "",
-        "base_grid_no": _safe_str(record.get("base_grid_no") or record.get("base_grid"))
-        if record.get("base_grid_no") or record.get("base_grid")
-        else "",
+        "base_grid_no": (
+            _safe_str(record.get("base_grid_no") or record.get("base_grid"))
+            if record.get("base_grid_no") or record.get("base_grid")
+            else ""
+        ),
         "plc_no": _safe_str(record.get("plc_no")) if record.get("plc_no") else "",
         "scanned_machine": (
             _safe_str(furnace_record.get("scanned_machine"))
@@ -423,12 +412,6 @@ def heat_treatment_traceability_data(request):
 @require_GET
 def heat_treatment_traceability_history_card(request):
     """Download or print the history card for one charge."""
-    if PdfReader is None or PdfWriter is None or canvas is None:
-        logger.error("PDF dependencies are required to generate heat-treatment history cards")
-        return JsonResponse(
-            {"error": "PDF generation is not available on this server."}, status=503
-        )
-
     plant_code = (request.session.get("plant_code") or "").strip()
     if not plant_code:
         return JsonResponse({"error": "Session expired"}, status=401)
@@ -451,6 +434,7 @@ def heat_treatment_traceability_history_card(request):
         response = HttpResponse(pdf_data, content_type="application/pdf")
         disposition = "inline" if request.GET.get("print") == "1" else "attachment"
         response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+        response["Cache-Control"] = "no-store"
         return response
     except Http404:
         raise

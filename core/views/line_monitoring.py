@@ -74,7 +74,7 @@ def _coerce_bool(value):
 
 
 def _norm_machine_key(name):
-    return (name or "").strip().upper()
+    return str(name or "").strip().upper()
 
 
 def _normalize_machine_code(value):
@@ -167,23 +167,25 @@ def _parse_cycle_seconds(raw, plant_code=None):
     return normalize_machine_cycle_seconds(text, plant_code=plant_code)
 
 
-def _machine_id_variants(machine_names):
+def _machine_id_variants(machine_names, additional_identifiers=None):
     """Every spelling of a machine identifier we may meet in a trace row.
 
     ``PMS_machine_info.machine_name`` (e.g. ``KM-TU-16``) and the trace
-    ``machine_id`` are stored with the same convention, but older rows use
-    the separator-less form (``KMTU16``).  All variants are sent to MongoDB
-    so the row is found regardless of the spelling used at entry time.
+    ``machine_id`` can use a configured internal ID; older rows also use the
+    separator-less form (``KMTU16``). Preserve non-string configured IDs too.
     """
     variants = set()
-    for name in machine_names or []:
+    raw_identifiers = []
+    for name in [*(machine_names or []), *(additional_identifiers or [])]:
+        if name is not None and not isinstance(name, str):
+            raw_identifiers.append(name)
         raw = str(name or "").strip()
         if not raw:
             continue
         variants.add(raw)
         variants.add(raw.upper())
         variants.add(re.sub(r"[^A-Za-z0-9]", "", raw.upper()))
-    return sorted(variants)
+    return sorted(variants) + sorted(raw_identifiers, key=str)
 
 
 def _production_event_key(doc):
@@ -318,20 +320,36 @@ def _machines_for_line(db, line_name):
     return machines
 
 
-def _part_number_lookup(db):
+def _part_number_lookup(db, part_names=None, part_numbers_by_name=None):
     """Map ``PMS_partno`` _id (as string) to its part number."""
     lookup = {}
+    name_candidates = {}
     try:
         for doc in db[PARTNO_COLLECTION].find({}, {"part_number": 1, "part_name": 1}):
             number = (doc.get("part_number") or "").strip()
+            name = (doc.get("part_name") or "").strip()
             if number:
                 lookup[str(doc.get("_id"))] = number
+                if name:
+                    name_candidates.setdefault(name.casefold(), set()).add(number)
+                if name and part_names is not None:
+                    part_names[number] = name
+            if name and part_names is not None:
+                part_names[name] = name
     except Exception:
         pass
+    if part_numbers_by_name is not None:
+        part_numbers_by_name.update(
+            {
+                name: next(iter(numbers))
+                for name, numbers in name_candidates.items()
+                if len(numbers) == 1
+            }
+        )
     return lookup
 
 
-def _build_oee_cycle_maps(db, machine_names, plant_code=None):
+def _build_oee_cycle_maps(db, machine_names, plant_code=None, part_names=None):
     """Cycle-time configuration for the given machines, read from PMS_oee_cell.
 
     ``PMS_oee_cell`` stores the cycle time inside
@@ -346,12 +364,21 @@ def _build_oee_cycle_maps(db, machine_names, plant_code=None):
     The machine-level value is retained for existing planning calculations.
     Machine cards resolve display values from the active part-machine map.
     """
-    result = {"parts": {}, "machines": {}}
+    result = {
+        "parts": {},
+        "part_machines": {},
+        "machines": {},
+        "part_numbers": {},
+        "part_numbers_by_name": {},
+    }
     if not machine_names:
         return result
 
     alias_map = _build_machine_alias_map(db, machine_names)
-    part_numbers = _part_number_lookup(db)
+    part_numbers_by_name = {}
+    part_numbers = _part_number_lookup(db, part_names, part_numbers_by_name)
+    result["part_numbers"] = part_numbers
+    result["part_numbers_by_name"] = part_numbers_by_name
     part_cycle_candidates = {}
 
     try:
@@ -376,18 +403,23 @@ def _build_oee_cycle_maps(db, machine_names, plant_code=None):
                     raw_machine = (entry.get("machineName") or "").strip()
                     if not raw_machine:
                         continue
-                    cycle_raw = str(entry.get("cycleTime") or "").strip()
-                    if not cycle_raw:
-                        continue
-                    seconds = _parse_cycle_seconds(cycle_raw, plant_code=plant_code)
-                    if seconds <= 0:
-                        continue
                     canonical = _resolve_canonical_machine(
                         alias_map, raw_machine, machine_names
                     )
                     if not canonical:
                         continue
                     process_status = str(entry.get("processStatus") or "").strip()
+                    if process_status.casefold() == "active":
+                        for part_key in part_keys:
+                            result["part_machines"].setdefault(part_key, set()).add(
+                                canonical
+                            )
+                    cycle_raw = str(entry.get("cycleTime") or "").strip()
+                    if not cycle_raw:
+                        continue
+                    seconds = _parse_cycle_seconds(cycle_raw, plant_code=plant_code)
+                    if seconds <= 0:
+                        continue
                     if process_status.casefold() == "active":
                         for part_key in part_keys:
                             part_cycle_candidates.setdefault(part_key, {}).setdefault(
@@ -491,6 +523,90 @@ def _shift_window_bounds(shift_filter, date_str, shifts=None):
     raise ShiftConfigurationError(
         f"Shift filter {shift_filter!r} has no matching configured shift."
     )
+
+
+def _unplanned_downtime_minutes(
+    db, machines, production_date, shift_filter, shifts, plant_code
+):
+    """Sum downtime entries for each machine's selected production shift."""
+    machine_names = [
+        str(machine.get("machine_name") or "").strip()
+        for machine in machines
+        if str(machine.get("machine_name") or "").strip()
+    ]
+    totals = {name: None for name in machine_names}
+    if not machine_names or db is None:
+        return totals
+
+    shift_windows = _shift_windows_for_date(production_date, shifts)
+    if shift_filter in ("all", "fullday"):
+        selected_shifts = list(enumerate(shifts))
+    else:
+        selected_id = int(shift_filter)
+        selected_shifts = [
+            (index, shift)
+            for index, shift in enumerate(shifts)
+            if shift.get("display_order", index + 1) == selected_id
+        ]
+
+    expected_dates = {}
+    for index, shift in selected_shifts:
+        expected_dates[str(shift.get("name") or "").strip().casefold()] = shift_windows[
+            index
+        ][0].strftime("%Y-%m-%d")
+    date_values = sorted(set(expected_dates.values()))
+    if not date_values:
+        return totals
+
+    try:
+        docs = list(
+            db["PMS_unplanneddowntime"].find(
+                {
+                    "process_name": {"$in": machine_names},
+                    "date": {"$in": date_values},
+                },
+                {
+                    "process_name": 1,
+                    "date": 1,
+                    "shift": 1,
+                    "unplanned_downtime": 1,
+                },
+            )
+        )
+    except Exception as exc:
+        log_traceability(
+            f"Line Monitoring unplanned downtime query failed: {exc}",
+            plant_code=plant_code,
+        )
+        return totals
+
+    machine_names_by_key = {name.casefold(): name for name in machine_names}
+    for machine_name in machine_names:
+        totals[machine_name] = 0
+
+    for doc in docs:
+        machine_name = machine_names_by_key.get(
+            str(doc.get("process_name") or "").strip().casefold()
+        )
+        document_date = str(doc.get("date") or "").strip()
+        if not machine_name:
+            continue
+
+        for entry in doc.get("unplanned_downtime") or []:
+            if not isinstance(entry, dict):
+                continue
+            shift_name = str(entry.get("shift") or doc.get("shift") or "")
+            expected_date = expected_dates.get(shift_name.strip().casefold())
+            if not expected_date or document_date != expected_date:
+                continue
+            try:
+                minutes = int(entry.get("minutes"))
+            except (TypeError, ValueError):
+                continue
+            if minutes >= 0:
+                totals[machine_name] += minutes
+
+    return totals
 
 
 def _shift_number(label):
@@ -615,20 +731,27 @@ def _trace_collection_name(plant_code):
     return "work_order_entry" if plant_code == "034" else "PCB_Trace"
 
 
-def _get_production_data(db, trace_collection, machine_names, start_bound, end_bound):
+def _get_production_data(
+    db,
+    trace_collection,
+    machine_names,
+    start_bound,
+    end_bound,
+    projection=None,
+    additional_machine_identifiers=None,
+):
     """Fetch production rows from the trace collection for the given window.
 
-    Trace rows are matched on ``machine_id`` / ``machine_name``; every
-    identifier spelling of a line machine is sent to MongoDB so rows entered
-    as ``KM-TU-16``, ``KM TU 16`` or ``KMTU16`` are all found.  Each row is
-    one production entry (one work order / material lot at one machine), so
-    the quantities can be summed without double counting a row.
+    Trace rows are matched on ``machine_id`` / ``machine_name``; configured
+    internal IDs and display-name spellings are sent to MongoDB so stored
+    identifiers resolve to their configured machine. Each row is one
+    production entry (one work order / material lot at one machine).
     """
     if not machine_names:
         return []
 
     alias_map = _build_machine_alias_map(db, machine_names)
-    variants = _machine_id_variants(machine_names)
+    variants = _machine_id_variants(machine_names, additional_machine_identifiers)
     match = {
         "timestamp": {"$gte": start_bound, "$lt": end_bound},
         "flag": {"$in": [0, 1, None, "0", "1"]},
@@ -639,7 +762,7 @@ def _get_production_data(db, trace_collection, machine_names, start_bound, end_b
     }
 
     try:
-        docs = list(db[trace_collection].find(match))
+        docs = list(db[trace_collection].find(match, projection))
     except Exception as exc:
         log_traceability(
             f"Line Monitoring trace query failed for {trace_collection}: {exc}"
@@ -742,7 +865,8 @@ def _mtlink_machine_metrics(db, machines, start_ist, end_ist, plant_code):
         ]
         query = {
             "machine": {"$in": aliases},
-            "$or": [{"start": bounds} for bounds in lower_bounds],
+            "$or": [{"start": bounds} for bounds in lower_bounds]
+            + [{"end": bounds} for bounds in lower_bounds],
         }
         docs = list(
             db["mtlink_data"].find(
@@ -760,6 +884,42 @@ def _mtlink_machine_metrics(db, machines, start_ist, end_ist, plant_code):
                 },
             )
         )
+        counter_start = start_ist - timedelta(days=1)
+        counter_bounds = [
+            {
+                "$gte": counter_start.isoformat(),
+                "$lt": end_ist.isoformat(),
+            },
+            {
+                "$gte": counter_start.astimezone(timezone.utc)
+                .isoformat()
+                .replace("+00:00", "Z"),
+                "$lt": end_utc.isoformat().replace("+00:00", "Z"),
+            },
+            {
+                "$gte": counter_start.replace(tzinfo=None),
+                "$lt": end_ist.replace(tzinfo=None),
+            },
+            {"$gte": counter_start, "$lt": end_ist},
+            {
+                "$gte": counter_start.strftime("%Y-%m-%d %H:%M:%S"),
+                "$lt": end_ist.strftime("%Y-%m-%d %H:%M:%S"),
+            },
+        ]
+        counter_docs = list(
+            db["mtlink_data"].find(
+                {
+                    "machine_name": {"$in": aliases},
+                    "$or": [{"timestamp": bounds} for bounds in counter_bounds],
+                },
+                {
+                    "machine_name": 1,
+                    "timestamp": 1,
+                    "total_part_count": 1,
+                    "updated_at": 1,
+                },
+            )
+        )
     except Exception as exc:
         log_traceability(
             f"Line Monitoring mtlink_data query failed: {exc}",
@@ -768,16 +928,17 @@ def _mtlink_machine_metrics(db, machines, start_ist, end_ist, plant_code):
         return result
 
     rows_by_machine = {name: {} for name in canonical_names}
+    count_rows_by_machine = {name: {} for name in canonical_names}
     for doc in docs:
         if str(doc.get("status") or "").strip().lower() != "completed":
             continue
         raw_machine = str(doc.get("machine") or "").strip()
         canonical = _resolve_canonical_machine(alias_map, raw_machine, canonical_names)
         start = _parse_source_datetime(doc.get("start"))
+        end = _parse_source_datetime(doc.get("end"))
         if (
             not canonical
             or start is None
-            or not (start_ist <= start < end_ist)
             or doc.get("source") not in ("PartCounter", "PartsNum_path1")
         ):
             continue
@@ -785,7 +946,29 @@ def _mtlink_machine_metrics(db, machines, start_ist, end_ist, plant_code):
         key = doc.get("event_key") or doc.get("_id")
         if key is None:
             key = (doc.get("source"), start.isoformat())
-        source_rows = rows_by_machine[canonical].setdefault(doc.get("source"), {})
+        if start_ist <= start < end_ist:
+            metric_source_rows = rows_by_machine[canonical].setdefault(
+                doc.get("source"), {}
+            )
+            metric_previous = metric_source_rows.get(key)
+            metric_snapshot_time = _timestamp_sort_value(
+                doc.get("updated_at") or doc.get("end") or doc.get("start")
+            )
+            if (
+                metric_previous is None
+                or metric_snapshot_time
+                >= _timestamp_sort_value(
+                    metric_previous.get("updated_at")
+                    or metric_previous.get("end")
+                    or metric_previous.get("start")
+                )
+            ):
+                metric_source_rows[key] = doc
+
+        production_time = end if end and end >= start else start
+        if not (start_ist <= production_time < end_ist):
+            continue
+        source_rows = count_rows_by_machine[canonical].setdefault(doc.get("source"), {})
         previous = source_rows.get(key)
         snapshot_time = _timestamp_sort_value(
             doc.get("updated_at") or doc.get("end") or doc.get("start")
@@ -795,46 +978,121 @@ def _mtlink_machine_metrics(db, machines, start_ist, end_ist, plant_code):
         ):
             source_rows[key] = doc
 
+    counter_rows = {name: {} for name in canonical_names}
+    for doc in counter_docs:
+        canonical = _resolve_canonical_machine(
+            alias_map, doc.get("machine_name"), canonical_names
+        )
+        timestamp = _parse_source_datetime(doc.get("timestamp"))
+        try:
+            value = float(doc.get("total_part_count"))
+        except (TypeError, ValueError):
+            continue
+        if (
+            not canonical
+            or timestamp is None
+            or timestamp < start_ist - timedelta(days=1)
+            or timestamp >= end_ist
+            or not math.isfinite(value)
+            or value < 0
+        ):
+            continue
+        previous = counter_rows[canonical].get(timestamp)
+        if previous is None or _timestamp_sort_value(
+            doc.get("updated_at")
+        ) >= _timestamp_sort_value(previous[1]):
+            counter_rows[canonical][timestamp] = (value, doc.get("updated_at"))
+
     for machine_name, source_rows in rows_by_machine.items():
         selected_source = "PartCounter"
-        rows = source_rows.get(selected_source) or source_rows.get("PartsNum_path1")
-        if rows is None:
-            rows = {}
-        records = list(rows.values())
+        count_source_rows = count_rows_by_machine[machine_name]
+        if not source_rows.get(selected_source) and not count_source_rows.get(
+            selected_source
+        ):
+            selected_source = "PartsNum_path1"
+        records = list(source_rows.get(selected_source, {}).values())
+        count_records = list(count_source_rows.get(selected_source, {}).values())
         records.sort(key=lambda doc: _timestamp_sort_value(doc.get("start")))
         actual = 0
         has_count = False
-        part_count = None
-        cycle_values = []
-        for doc in records:
+        for doc in count_records:
             quantity = doc.get("count")
             try:
                 quantity = float(quantity)
             except (TypeError, ValueError):
                 continue
-            if not math.isfinite(quantity) or quantity < 0:
-                continue
-            has_count = True
-            actual += int(quantity)
-            try:
-                part_count = int(float(doc.get("value")))
-            except (TypeError, ValueError):
-                pass
+            if math.isfinite(quantity) and quantity >= 0:
+                actual += int(quantity)
+                has_count = True
 
+        if not records and not count_records:
+            samples = sorted(counter_rows[machine_name].items())
+            before = [row for row in samples if row[0] < start_ist]
+            inside = [row for row in samples if start_ist <= row[0] < end_ist]
+            if not before or not inside:
+                continue
+            counter_values = [row[1][0] for row in inside]
+            actual = _source_counter_delta(before[-1][1][0], counter_values)
+            result[machine_name] = {
+                "actual": int(actual) if actual is not None else None,
+                "part_count": int(counter_values[-1]),
+                "cycle_seconds": 0,
+                "runtime_seconds": 0,
+                "source": "mtlink_data",
+            }
+            continue
+        if not records:
+            result[machine_name] = {
+                "actual": actual if has_count else None,
+                "part_count": None,
+                "cycle_seconds": 0,
+                "runtime_seconds": None,
+                "source": "mtlink_data",
+            }
+            continue
+
+        part_count = None
+        cycle_values = []
+        runtime_intervals = set()
+        for doc in records:
             start = _parse_source_datetime(doc.get("start"))
             end = _parse_source_datetime(doc.get("end"))
             if start and end and start < end:
-                cycle_seconds = (end - start).total_seconds()
-                if 1 <= cycle_seconds <= 3600 and quantity > 0:
-                    cycle_values.append(cycle_seconds)
+                runtime_intervals.add((start, end))
+
+            quantity = doc.get("count")
+            try:
+                quantity = float(quantity)
+            except (TypeError, ValueError):
+                quantity = None
+            if quantity is not None and math.isfinite(quantity) and quantity >= 0:
+                try:
+                    part_count = int(float(doc.get("value")))
+                except (TypeError, ValueError):
+                    pass
+
+                if start and end and start < end:
+                    cycle_seconds = (end - start).total_seconds()
+                    if 1 <= cycle_seconds <= 3600 and quantity > 0:
+                        cycle_values.append(cycle_seconds)
+
+        runtime_seconds = int(
+            round(
+                math.fsum(
+                    (end - start).total_seconds() for start, end in runtime_intervals
+                )
+            )
+        )
 
         result[machine_name] = {
-            "actual": actual if has_count or not records else None,
+            "actual": (
+                actual if has_count or (records and not count_records) else None
+            ),
             "part_count": part_count,
             "cycle_seconds": (
                 int(round(sum(cycle_values) / len(cycle_values))) if cycle_values else 0
             ),
-            "runtime_seconds": None,
+            "runtime_seconds": runtime_seconds,
             "source": "mtlink_data",
         }
         print(
@@ -931,16 +1189,23 @@ def _mbd_machine_metrics(db, machines, start_ist, end_ist, plant_code):
             if tag not in counter_tags:
                 continue
             baseline = None
-            if before:
+            for _, raw_baseline in reversed(before):
                 try:
-                    baseline = float(before[-1][1])
+                    candidate = float(raw_baseline)
+                    if math.isfinite(candidate) and candidate >= 0:
+                        baseline = candidate
+                        break
                 except (TypeError, ValueError):
-                    pass
-            try:
-                series = [float(row[1]) for row in inside]
-            except (TypeError, ValueError):
-                continue
-            if all(math.isfinite(value) and value >= 0 for value in series):
+                    continue
+            series = []
+            for row in inside:
+                try:
+                    value = float(row[1])
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(value) and value >= 0:
+                    series.append(value)
+            if series:
                 deltas[tag] = _source_counter_delta(baseline, series)
 
         actual = deltas.get("TOTAL PART COUNT")
@@ -964,6 +1229,8 @@ def _mbd_machine_metrics(db, machines, start_ist, end_ist, plant_code):
                     )
         finalize_mbd_cycle_time(machine_name, cycle_data)
 
+        # This is the machine-level runtime counter; station cycle and downtime
+        # counters are separate metrics and must not be added to it.
         runtime_ms = deltas.get("OVER ALL RUN TIME")
         runtime_seconds = (
             int(round(runtime_ms / 1000.0)) if runtime_ms is not None else None
@@ -1119,27 +1386,9 @@ def _focas_machine_metrics(db, machines, start_ist, end_ist, plant_code):
             except (TypeError, ValueError):
                 counter_values = []
             actual = _source_counter_delta(baseline, counter_values)
-        runtime_field = (
-            "overall_run_time"
-            if any("overall_run_time" in doc for _, doc in rows)
-            else "overall_run_time_sec"
+        runtime_seconds = (
+            int(round(math.fsum(cycle_durations))) if cycle_durations else None
         )
-        runtime_seconds = None
-        if before:
-            try:
-                runtime_baseline = float(before[-1][1].get(runtime_field))
-                runtime_values = [
-                    float(doc.get(runtime_field))
-                    for _, doc in inside
-                    if doc.get(runtime_field) not in (None, "")
-                ]
-                runtime_seconds = _source_counter_delta(
-                    runtime_baseline, runtime_values
-                )
-            except (TypeError, ValueError):
-                runtime_seconds = None
-        if runtime_seconds is None and cycle_events:
-            runtime_seconds = int(round(sum(cycle_durations)))
         if runtime_seconds is not None and runtime_seconds > max_runtime:
             runtime_seconds = None
 
@@ -1158,11 +1407,16 @@ def _focas_machine_metrics(db, machines, start_ist, end_ist, plant_code):
     return result
 
 
+def _normalize_machine_category(value):
+    category = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return "fanuc_focas" if category == "fanuc_focus" else category
+
+
 def _category_machine_metrics(db, machines, start_ist, end_ist, plant_code):
     """Fetch only the source belonging to each verified machine category."""
     grouped = {"fanuc": [], "mbd": [], "fanuc_focas": []}
     for machine in machines:
-        category = str(machine.get("category") or "").strip().lower()
+        category = _normalize_machine_category(machine.get("category"))
         if category in grouped:
             grouped[category].append(machine)
 
@@ -1181,6 +1435,16 @@ def _category_machine_metrics(db, machines, start_ist, end_ist, plant_code):
     return result
 
 
+def _trace_part_number(doc):
+    """Return a Trace row's configured part number, falling back to part_name."""
+    value = (
+        doc.get("_canonical_part_number")
+        if "_canonical_part_number" in doc
+        else doc.get("part_name")
+    )
+    return str(value or "").strip()
+
+
 def _filter_trace_docs(docs, work_order=None, part_number=None):
     """Apply the optional work-order / part-number filters."""
     work_order = (work_order or "").strip()
@@ -1192,10 +1456,69 @@ def _filter_trace_docs(docs, work_order=None, part_number=None):
     for doc in docs:
         if work_order and str(doc.get("work_order") or "").strip() != work_order:
             continue
-        if part_number and str(doc.get("part_name") or "").strip() != part_number:
+        if part_number and _trace_part_number(doc) != part_number:
             continue
         filtered.append(doc)
     return filtered
+
+
+def _rad_trace_summary_actual(
+    db,
+    trace_collection,
+    start_bound,
+    end_bound,
+    part_numbers_by_id,
+    part_numbers_by_name,
+    work_order=None,
+    part_number=None,
+):
+    """Sum eligible trace counts for configured RAD machines in the selected window."""
+    rad_machines = _machines_for_line(db, "RAD")
+    rad_machine_names = [
+        machine["machine_name"]
+        for machine in rad_machines
+        if machine.get("machine_name")
+    ]
+    rad_machine_identifiers = [
+        machine["machine_id"] for machine in rad_machines if machine.get("machine_id")
+    ]
+    rad_docs = _get_production_data(
+        db,
+        trace_collection,
+        rad_machine_names,
+        start_bound,
+        end_bound,
+        additional_machine_identifiers=rad_machine_identifiers,
+    )
+    rad_machine_name_keys = {
+        str(machine.get("machine_name") or "").strip().casefold()
+        for machine in rad_machines
+    }
+
+    for doc in rad_docs:
+        partno_id = str(doc.get("partno_id") or "")
+        trace_part_name = str(doc.get("part_name") or "").strip()
+        direct_part_number = next(
+            (
+                str(doc.get(field) or "").strip()
+                for field in ("part_number", "part_no", "partno")
+                if str(doc.get(field) or "").strip()
+            ),
+            "",
+        )
+        doc["_canonical_part_number"] = (
+            part_numbers_by_id.get(partno_id)
+            or direct_part_number
+            or part_numbers_by_name.get(trace_part_name.casefold())
+            or (
+                trace_part_name
+                if trace_part_name.casefold() not in rad_machine_name_keys
+                else ""
+            )
+        )
+
+    filtered_rad_docs = _filter_trace_docs(rad_docs, work_order, part_number)
+    return sum(_safe_int(doc.get("work_order_count")) for doc in filtered_rad_docs)
 
 
 def _format_time_hhmm(dt):
@@ -1362,7 +1685,10 @@ def _build_production_dashboard_payload(
     machine_names = [m["machine_name"] for m in machines if m.get("machine_name")]
 
     # --- Cycle-time configuration from PMS_oee_cell ---
-    cycle_maps = _build_oee_cycle_maps(db, machine_names, plant_code=plant_code)
+    part_names = {}
+    cycle_maps = _build_oee_cycle_maps(
+        db, machine_names, plant_code=plant_code, part_names=part_names
+    )
     part_cycles = cycle_maps["parts"]
     machine_cycles = cycle_maps["machines"]
 
@@ -1370,6 +1696,11 @@ def _build_production_dashboard_payload(
 
     # --- Selected window (plant wall clock) ---
     start_ist, end_ist = _shift_window_bounds(shift_filter, production_date, shifts)
+
+    # --- Unplanned downtime for the selected production date and shift ---
+    unplanned_downtime_minutes = _unplanned_downtime_minutes(
+        db, machines, production_date, shift_filter, shifts, plant_code
+    )
 
     # --- Trace production data ---
     trace_collection_name = _trace_collection_name(plant_code)
@@ -1385,32 +1716,64 @@ def _build_production_dashboard_payload(
     window_docs = _get_production_data(
         db, trace_collection_name, machine_names, start_bound, end_bound
     )
+    part_numbers_by_id = cycle_maps.get("part_numbers", {})
+    part_numbers_by_name = cycle_maps.get("part_numbers_by_name", {})
     available_work_orders = set()
     available_parts = set()
+    machine_name_keys = {
+        str(machine.get("machine_name") or "").strip().casefold()
+        for machine in machines
+    }
     for doc in window_docs:
         order = str(doc.get("work_order") or "").strip()
-        part_name = str(doc.get("part_name") or "").strip()
+        partno_id = str(doc.get("partno_id") or "")
+        trace_part_name = str(doc.get("part_name") or "").strip()
+        direct_part_number = next(
+            (
+                str(doc.get(field) or "").strip()
+                for field in ("part_number", "part_no", "partno")
+                if str(doc.get(field) or "").strip()
+            ),
+            "",
+        )
+        doc["_canonical_part_number"] = (
+            part_numbers_by_id.get(partno_id)
+            or direct_part_number
+            or part_numbers_by_name.get(trace_part_name.casefold())
+            or (
+                trace_part_name
+                if trace_part_name.casefold() not in machine_name_keys
+                else ""
+            )
+        )
+        part_name = _trace_part_number(doc)
         if order:
             available_work_orders.add(order)
         if part_name:
             available_parts.add(part_name)
 
     if part_number not in available_parts:
-        part_number = min(available_parts) if available_parts else ""
+        part_number = ""
     docs = _filter_trace_docs(window_docs, work_order, part_number)
 
     # --- Hourly buckets covering the selected window ---
     bucket_start = start_ist.replace(minute=0, second=0, microsecond=0)
+    chart_end = end_ist
+    current_hour_index = None
+    if start_ist <= now < end_ist:
+        current_hour_start = now.replace(minute=0, second=0, microsecond=0)
+        chart_end = min(end_ist, current_hour_start + timedelta(hours=1))
+        current_hour_index = int(
+            (current_hour_start - bucket_start).total_seconds() // 3600
+        )
     bucket_count = max(
-        1, int(math.ceil((end_ist - bucket_start).total_seconds() / 3600.0))
+        1, int(math.ceil((chart_end - bucket_start).total_seconds() / 3600.0))
     )
     hourly_labels = []
     for index in range(bucket_count):
         hour = (bucket_start + timedelta(hours=index)).hour
         hourly_labels.append(f"{hour:02d}-{(hour + 1) % 24:02d}")
     hourly_units = [0] * bucket_count
-    hourly_bucket_doc_counts = [0] * bucket_count
-    hourly_bucket_quantity_available = [False] * bucket_count
     hourly_operators = [0] * bucket_count
     hourly_operator_ids = [set() for _ in range(bucket_count)]
 
@@ -1419,6 +1782,7 @@ def _build_production_dashboard_payload(
     operator_state = {}
     work_order_state = {}
     part_state = {}
+    part_work_order_state = {}
 
     for doc in docs:
         machine_name = doc.get("_canonical_machine")
@@ -1426,18 +1790,9 @@ def _build_production_dashboard_payload(
             continue
         timestamp = _to_wall_clock(doc.get("timestamp"), convention)
         produced = _safe_int(doc.get("work_order_count"))
-        part_name = str(doc.get("part_name") or "").strip()
+        part_name = _trace_part_number(doc)
         order = str(doc.get("work_order") or "").strip()
         operator_id = str(doc.get("operator_id") or "").strip()
-        quantity_value = doc.get("work_order_count")
-        try:
-            quantity_available = (
-                quantity_value is not None
-                and not isinstance(quantity_value, bool)
-                and math.isfinite(float(quantity_value))
-            )
-        except (TypeError, ValueError):
-            quantity_available = False
 
         entry = machine_production.setdefault(
             machine_name,
@@ -1478,10 +1833,6 @@ def _build_production_dashboard_payload(
 
             bucket_index = int((timestamp - bucket_start).total_seconds() // 3600)
             if 0 <= bucket_index < bucket_count:
-                hourly_bucket_doc_counts[bucket_index] += 1
-                if quantity_available:
-                    hourly_bucket_quantity_available[bucket_index] = True
-                    hourly_units[bucket_index] += produced
                 if operator_id:
                     hourly_operator_ids[bucket_index].add(operator_id)
 
@@ -1530,23 +1881,33 @@ def _build_production_dashboard_payload(
             wo["produced"] += produced
             wo["entries"] += 1
 
-        if part_name:
-            part = part_state.setdefault(
-                part_name,
-                {"produced": 0, "machines": set(), "work_orders": set()},
-            )
-            part["produced"] += produced
-            part["machines"].add(machine_name)
-            if order:
-                part["work_orders"].add(order)
+        part = part_state.setdefault(
+            part_name,
+            {"produced": 0, "machines": set(), "work_orders": set()},
+        )
+        part["produced"] += produced
+        part["machines"].add(machine_name)
+        if order:
+            part["work_orders"].add(order)
+
+        part_work_order = part_work_order_state.setdefault(
+            (part_name, order),
+            {
+                "produced": 0,
+                "machines": set(),
+                "wo_qty": 0,
+            },
+        )
+        part_work_order["produced"] += produced
+        part_work_order["machines"].add(machine_name)
+        part_work_order["wo_qty"] = max(
+            part_work_order["wo_qty"], _safe_int(doc.get("wo_qty"))
+        )
 
     # Count unique operators with production records in each selected hour.
     operator_data_available = any(hourly_operator_ids)
     hourly_operators = [len(operator_ids) for operator_ids in hourly_operator_ids]
-    for index, document_count in enumerate(hourly_bucket_doc_counts):
-        if document_count and not hourly_bucket_quantity_available[index]:
-            hourly_units[index] = None
-    hourly_data_available = any(hourly_bucket_quantity_available)
+    hourly_data_available = False
 
     # --- Machine targets from the fixed machine cycle times in PMS_oee_cell ---
     machine_targets = {}
@@ -1607,13 +1968,12 @@ def _build_production_dashboard_payload(
         end_ist.replace(tzinfo=PLANT_TIMEZONE),
         plant_code,
     )
-    has_detail_filter = bool(work_order or part_number)
     machine_card_actuals = {}
     for machine in machines:
         machine_name = machine["machine_name"]
         source_info = source_metrics.get(machine_name, {})
-        category = str(machine.get("category") or "").strip().lower()
-        if has_detail_filter or category not in ("fanuc", "mbd", "fanuc_focas"):
+        category = _normalize_machine_category(machine.get("category"))
+        if category not in ("fanuc", "mbd", "fanuc_focas"):
             machine_card_actuals[machine_name] = machine_production.get(
                 machine_name, {}
             ).get("produced", 0)
@@ -1627,9 +1987,6 @@ def _build_production_dashboard_payload(
             total_target += info["target"]
             target_known = True
 
-    trace_total_production = sum(
-        entry["produced"] for entry in machine_production.values()
-    )
     total_production = sum(
         actual for actual in machine_card_actuals.values() if actual is not None
     )
@@ -1680,13 +2037,20 @@ def _build_production_dashboard_payload(
         cycle_seconds = configured_cycle_for_card(machine_name, production)
         target = info["target"]
         produced = production.get("produced", 0)
-        category = str(machine.get("category") or "").strip().lower()
+        category = _normalize_machine_category(machine.get("category"))
         card_actual = machine_card_actuals[machine_name]
-        if has_detail_filter or category not in ("fanuc", "mbd", "fanuc_focas"):
-            card_part_count = None
-        else:
-            card_part_count = source_info.get("part_count")
+        runtime_seconds = source_info.get("runtime_seconds")
+        category_has_metrics = category in ("fanuc", "mbd", "fanuc_focas")
+        card_part_count = (
+            source_info.get("part_count") if category_has_metrics else None
+        )
         displayed_actual = card_actual
+        if runtime_seconds is None:
+            runtime_display = "—"
+        elif category == "mbd":
+            runtime_display = f"{runtime_seconds / 60:.1f} min"
+        else:
+            runtime_display = f"{runtime_seconds / 3600:.1f} h"
 
         machine_is_disabled = not machine.get("enabled", True) or (
             machine.get("status") or ""
@@ -1727,18 +2091,14 @@ def _build_production_dashboard_payload(
                 "cycle_time": (f"{cycle_seconds / 60:.2f}" if cycle_seconds else "—"),
                 "cycle_time_seconds": cycle_seconds,
                 "target": target,
-                "runtime": (
-                    f"{source_info['runtime_seconds'] / 3600:.1f} h"
-                    if source_info.get("runtime_seconds") is not None
-                    else "—"
+                "runtime": runtime_display,
+                "runtime_seconds": runtime_seconds,
+                "unplanned_downtime_minutes": unplanned_downtime_minutes.get(
+                    machine_name
                 ),
-                "runtime_seconds": source_info.get("runtime_seconds"),
                 "part_count": card_part_count,
                 "actual_source": (
-                    "trace"
-                    if has_detail_filter
-                    or category not in ("fanuc", "mbd", "fanuc_focas")
-                    else source_info.get("source")
+                    source_info.get("source") if category_has_metrics else "trace"
                 ),
                 "achievement": card_achievement,
                 "achievement_scale": card_achievement_scale,
@@ -1748,45 +2108,199 @@ def _build_production_dashboard_payload(
 
     # --- Part-wise production ---
     part_wise = []
-    for index, (part_name, data) in enumerate(
-        sorted(part_state.items(), key=lambda item: -item[1]["produced"]), 1
+    for index, ((part_no, order), data) in enumerate(
+        sorted(
+            part_work_order_state.items(),
+            key=lambda item: -item[1]["produced"],
+        ),
+        1,
     ):
-        part_target = 0
-        for machine_name in data["machines"]:
-            part_target += machine_targets.get(machine_name, {}).get("target") or 0
+        cycle_targets = [
+            int(working_seconds // cycle_seconds)
+            for machine_name in data["machines"]
+            if (cycle_seconds := part_cycles.get(part_no, {}).get(machine_name))
+        ]
+        part_target = min(cycle_targets) if cycle_targets else None
+        if not part_target:
+            part_target = data["wo_qty"] or None
         part_wise.append(
             {
                 "no": index,
-                "part_no": part_name,
-                "name": part_name,
-                "wo": len(data["work_orders"]),
+                "part_no": part_no or "—",
+                "name": part_names.get(part_no) or "—",
+                "wo": order or "—",
                 "quantity": data["produced"],
-                "target": part_target or None,
+                "target": part_target,
                 "achievement": (
                     round((data["produced"] / part_target) * 100, 1)
-                    if part_target
+                    if part_target is not None
                     else None
                 ),
             }
         )
 
+    part_targets = {}
+    for row in part_wise:
+        target = part_targets.setdefault(
+            row["part_no"], {"total": 0, "available": True}
+        )
+        if row["target"] is None:
+            target["available"] = False
+        else:
+            target["total"] += row["target"]
+
+    trace_total_target = None
+    if part_wise and all(row["target"] is not None for row in part_wise):
+        candidate_target = sum(row["target"] for row in part_wise)
+        if candidate_target > 0:
+            trace_total_target = candidate_target
+
+    category_source_machines = [
+        machine["machine_name"]
+        for machine in machines
+        if _normalize_machine_category(machine.get("category"))
+        in ("fanuc", "mbd", "fanuc_focas")
+    ]
+    source_machine_metadata = {}
+    source_rows = []
+    selected_source_machines = set()
+    machine_parts = {}
+    for configured_part, configured_machines in cycle_maps.get(
+        "part_machines", {}
+    ).items():
+        part_label = (
+            part_numbers_by_name.get(str(configured_part).casefold())
+            or str(configured_part).strip()
+        )
+        for machine_name in configured_machines:
+            machine_parts.setdefault(machine_name, set()).add(part_label)
+
+    if category_source_machines:
+        from core.views.hourlyreport import _get_hourly_data, _machine_plan_metadata
+
+        source_machine_metadata = _machine_plan_metadata(db, category_source_machines)
+        selected_source_machines = set(category_source_machines)
+        if work_order:
+            selected_source_machines.intersection_update(
+                doc.get("_canonical_machine") for doc in docs
+            )
+        if part_number:
+            known_part_labels = {
+                label for labels in machine_parts.values() for label in labels
+            }
+            configured_part_machines = {
+                machine_name
+                for machine_name, labels in machine_parts.items()
+                if part_number in labels
+            }
+            if part_number not in known_part_labels:
+                configured_part_machines = {
+                    machine_name
+                    for machine_name, metadata in source_machine_metadata.items()
+                    if str(metadata.get("part_number") or "").strip() == part_number
+                }
+            selected_source_machines.intersection_update(configured_part_machines)
+
+        source_rows, _, _ = _get_hourly_data(
+            sorted(selected_source_machines),
+            start_ist.replace(tzinfo=PLANT_TIMEZONE).astimezone(timezone.utc),
+            end_ist.replace(tzinfo=PLANT_TIMEZONE).astimezone(timezone.utc),
+            db,
+            PLANT_TIMEZONE,
+        )
+        source_by_hour = {
+            row.get("hour"): row for row in source_rows if row.get("hour")
+        }
+        source_units = []
+        for index in range(bucket_count):
+            hour_key = (bucket_start + timedelta(hours=index)).strftime(
+                "%Y-%m-%d %H:00"
+            )
+            row = source_by_hour.get(hour_key, {})
+            source_units.append(
+                sum(_safe_int(row.get(name)) for name in selected_source_machines)
+            )
+        if source_rows:
+            hourly_units = source_units
+            hourly_data_available = True
+        else:
+            hourly_units = [0] * bucket_count
+            hourly_data_available = False
+    else:
+        hourly_units = [0] * bucket_count
+        hourly_data_available = False
+
+    trace_total_production = sum(hourly_units) if hourly_data_available else 0
+
+    source_counts_by_part = {}
+    for machine_name in selected_source_machines:
+        if part_number:
+            part_labels = {part_number}
+        else:
+            part_labels = machine_parts.get(machine_name, set())
+            if not part_labels:
+                metadata = source_machine_metadata.get(machine_name, {})
+                fallback_part = str(metadata.get("part_number") or "").strip()
+                if fallback_part:
+                    part_labels = {fallback_part}
+        if len(part_labels) != 1:
+            continue
+        part_label = next(iter(part_labels))
+        count = sum(_safe_int(row.get(machine_name)) for row in source_rows)
+        source_counts_by_part[part_label] = (
+            source_counts_by_part.get(part_label, 0) + count
+        )
+
     # --- Production summary (doughnut) ---
     production_summary = []
     colors = ["#06d6a0", "#4cc9f0", "#f72585", "#7209b7", "#4361ee"]
-    total_for_share = trace_total_production or 1
-    ranked = sorted(part_state.items(), key=lambda item: -item[1]["produced"])
-    for index, (part_name, data) in enumerate(ranked):
+    summary_chart_total = sum(source_counts_by_part.values())
+    summary_actual = _rad_trace_summary_actual(
+        db,
+        trace_collection_name,
+        start_bound,
+        end_bound,
+        part_numbers_by_id,
+        part_numbers_by_name,
+        work_order=work_order,
+        part_number=part_number,
+    )
+    total_for_share = summary_chart_total or 1
+    ranked_source_parts = sorted(
+        source_counts_by_part.items(), key=lambda item: -item[1]
+    )
+    for index, (part_label, produced) in enumerate(ranked_source_parts):
         hue = int((index * 137.508) % 360)
+        part_target = part_targets.get(part_label)
         production_summary.append(
             {
-                "label": part_name,
-                "count": data["produced"],
-                "share": round((data["produced"] / total_for_share) * 100, 1),
+                "label": part_label,
+                "count": produced,
+                "planned": (
+                    part_target["total"]
+                    if part_target and part_target["available"]
+                    else None
+                ),
+                "share": round((produced / total_for_share) * 100, 1),
                 "color": (
                     colors[index] if index < len(colors) else f"hsl({hue}, 72%, 52%)"
                 ),
             }
         )
+
+    if (
+        trace_total_target is None
+        and not work_order
+        and not part_number
+        and target_known
+        and total_target
+    ):
+        trace_total_target = total_target
+    trace_achievement = (
+        round((trace_total_production / trace_total_target) * 100, 1)
+        if trace_total_target
+        else None
+    )
 
     # --- Work order summary ---
     work_order_summary = []
@@ -1915,15 +2429,26 @@ def _build_production_dashboard_payload(
         "active_operator_count": len(operator_state),
         "total_production": total_production,
         "trace_total_production": trace_total_production,
+        "trace_total_target": trace_total_target,
+        "trace_achievement": trace_achievement,
+        "summary_actual": summary_actual,
+        "summary_planned": trace_total_target,
+        "summary_achievement": (
+            round((summary_actual / trace_total_target) * 100, 1)
+            if trace_total_target
+            else None
+        ),
         "total_target": total_target if target_known else None,
         "achievement": achievement,
         "ring_offset": ring_offset,
         "has_production": bool(docs)
+        or trace_total_production > 0
         or any((metric.get("actual") or 0) > 0 for metric in source_metrics.values()),
         "record_count": len(docs),
         "machine_cards": machine_cards,
         "hourly_labels": hourly_labels,
         "hourly_units": hourly_units,
+        "hourly_current_index": current_hour_index,
         "hourly_data_available": hourly_data_available,
         "hourly_operators": hourly_operators,
         "hourly_operator_data_available": operator_data_available,

@@ -32,7 +32,7 @@ function setLoading(active) {
 }
 
 function renderSummary(data) {
-  const downloadUrl = historyCardUrl(data.charge_no);
+  const downloadUrl = historyCardUrl(data.charge_no, true);
   const printUrl = historyCardUrl(data.charge_no, true);
   const downloadLink = document.getElementById("downloadHistoryCard");
   const printLink = document.getElementById("printHistoryCard");
@@ -43,12 +43,10 @@ function renderSummary(data) {
     downloadLink.removeAttribute("href");
     printLink.removeAttribute("href");
   }
-  document.getElementById("summaryChargeNo").textContent =
-    data.charge_no ?? "";
+  document.getElementById("summaryChargeNo").textContent = data.charge_no ?? "";
   document.getElementById("summaryWorkOrder").textContent =
     data.work_order ?? "";
-  document.getElementById("summaryTotalQty").textContent =
-    data.total_qty ?? "";
+  document.getElementById("summaryTotalQty").textContent = data.total_qty ?? "";
 
   const statusEl = document.getElementById("summaryOverallStatus");
   statusEl.textContent = data.overall_status ?? "";

@@ -1,6 +1,7 @@
 """Hourly machine part count report — category-routed, no external API."""
 
 import logging
+import math
 import re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -10,9 +11,24 @@ from django.contrib import messages
 from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
+from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
-from core.utility.shift_utils import get_shift_windows_for_report_date
+from core.utility.shift_utils import (
+    ShiftConfigurationError,
+    get_shift_windows_for_report_date,
+)
+from core.views.line_monitoring import (
+    PLANT_TIMEZONE,
+    _configured_working_shifts,
+    _get_production_data,
+    _parse_source_datetime,
+    _safe_int,
+    _shift_window_bounds,
+    _timestamp_convention,
+    _timestamp_sort_value,
+    _trace_collection_name,
+)
 from core.views.mainviews import mongo_login_required
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -24,19 +40,63 @@ _CAT_FANUC_FOCAS = "fanuc_focas"
 
 
 def _norm_category(raw):
-    return str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    category = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if category in ("fanuc_focus", "fanuc_focas"):
+        return _CAT_FANUC_FOCAS
+    return category
 
 
-def _hour_key_in_range(hour_key, min_hour, end_ist):
-    if not hour_key or hour_key < min_hour:
-        return False
-    try:
-        hour_start = datetime.strptime(hour_key, "%Y-%m-%d %H:00").replace(
-            tzinfo=end_ist.tzinfo
-        )
-    except ValueError:
-        return False
-    return hour_start < end_ist
+def _hourly_chart_buckets(start_local, end_local, production_date, now_local):
+    """Return Line Monitoring-style hourly labels, capped at the current hour.
+
+    Note: This function replicates the exact hour calculation logic from
+    line_monitoring.py to ensure consistency between production metrics and
+    hourly chart data. The hour labels use the same format as production metrics.
+    """
+    # Use the same timezone-aware hour calculation as line_monitoring.py
+    # Convert all parameters to IST timezone for consistency
+    ist_tz = ZoneInfo("Asia/Kolkata")
+
+    # Convert input parameters to IST for hour-based calculations
+    # (Same as in line_monitoring.py: _shift_window_bounds logic)
+
+    # Calculate bucket start at IST midnight (consistent with production metrics)
+    # Production metrics use: start_ist.replace(minute=0, second=0, microsecond=0)
+    ist_bucket_start = start_local.replace(minute=0, second=0, microsecond=0)
+
+    # For hourly chart labels, use IST hour format (same as production metrics)
+    # This ensures the hour labels match the production metrics exactly
+
+    # Determine the actual end based on current time (same as production metrics)
+    actual_end = end_local
+    label_end = end_local
+
+    # Production metrics check: if production_date == now_local.date() or
+    # start_local <= now_local < end_local, cap at current hour
+    if production_date == now_local.date() or start_local <= now_local < end_local:
+        actual_end = min(end_local, now_local)
+        # Calculate current hour end (same as production metrics)
+        # Production metrics: current_hour_end = now_local.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        current_hour_end = now_local.replace(
+            minute=0, second=0, microsecond=0
+        ) + timedelta(hours=1)
+        label_end = min(end_local, current_hour_end)
+
+    if actual_end < start_local or label_end <= start_local:
+        return [], actual_end
+
+    bucket_start = start_local.replace(minute=0, second=0, microsecond=0)
+    bucket_count = int(math.ceil((label_end - bucket_start).total_seconds() / 3600.0))
+
+    # Use the same hour format as production metrics
+    # Production metrics show hour range like "08–09", "09–10", etc.
+    # This ensures the hourly chart labels match production metric presentation
+    labels = [
+        f"{(bucket_start + timedelta(hours=index)).hour:02d}–"
+        f"{(bucket_start + timedelta(hours=index + 1)).hour:02d}"
+        for index in range(bucket_count)
+    ]
+    return labels, actual_end
 
 
 def _as_ist_wall(value, ist):
@@ -69,64 +129,6 @@ def _normalize_machine_code(value):
     return "".join(ch for ch in text if ch.isalnum())
 
 
-def _parse_part_value(raw):
-    if raw is None:
-        return None
-    try:
-        if isinstance(raw, (int, float)):
-            return int(raw)
-        s = str(raw).strip()
-        if s == "":
-            return None
-        return int(float(s)) if "." in s else int(s)
-    except (ValueError, TypeError):
-        return None
-
-
-def _map_has_counts(hour_map):
-    return bool(hour_map) and any(v for v in hour_map.values())
-
-
-def _merge_hour_maps(*maps):
-    out = {}
-    for mp in maps:
-        for hour, val in (mp or {}).items():
-            try:
-                n = int(val or 0)
-            except (TypeError, ValueError):
-                n = 0
-            if n <= 0:
-                continue
-            out[hour] = n
-    return out
-
-
-def _count_counter_values(values):
-    """
-    Convert counter snapshots to produced count.
-    Handles reset (value drop) by segmenting stream.
-    """
-    if not values:
-        return 0
-    segments = []
-    cur = [values[0]]
-    for idx in range(1, len(values)):
-        if values[idx] < values[idx - 1]:
-            segments.append(cur)
-            cur = [values[idx]]
-        else:
-            cur.append(values[idx])
-    segments.append(cur)
-
-    total = 0
-    for seg in segments:
-        if len(seg) == 1:
-            total += 1
-        else:
-            total += seg[-1] - seg[0] + 1
-    return max(0, total)
-
-
 def _hour_spine(start_utc, end_utc, ist):
     """
     Hour keys from start → end (IST), clipped to now.
@@ -150,37 +152,35 @@ def _hour_spine(start_utc, end_utc, ist):
     return hours
 
 
-def _get_machine_categories(db, machines):
-    """Return {machine_name: normalised_category} from PMS_machine_info."""
-    cats = {}
-    try:
-        for doc in db["PMS_machine_info"].find(
-            {"machine_name": {"$in": list(machines)}},
-            {"machine_name": 1, "category": 1},
-        ):
-            name = str(doc.get("machine_name") or "").strip()
-            if name:
-                cats[name] = _norm_category(doc.get("category"))
-    except Exception:
-        logger.debug("machine category load failed", exc_info=True)
-    return cats
-
-
-def _build_alias_map(db, machines):
+def _build_machine_metadata(db, machines):
+    """Load machine aliases and categories in one projected master-data query."""
     alias = {}
     for m in machines:
         alias[m] = m
         alias[_norm_machine_key(m)] = m
         alias[_normalize_machine_code(m)] = m
+    categories = {}
     try:
         for doc in db["PMS_machine_info"].find(
             {"machine_name": {"$in": list(machines)}},
-            {"machine_name": 1, "machine_id": 1, "cell_id": 1},
+            {
+                "machine_name": 1,
+                "category": 1,
+                "machine_id": 1,
+                "serial_number": 1,
+                "cell_id": 1,
+            },
         ):
             canon = doc.get("machine_name")
             if not canon:
                 continue
-            for field in ("machine_name", "machine_id", "cell_id"):
+            categories[canon] = _norm_category(doc.get("category"))
+            for field in (
+                "machine_name",
+                "machine_id",
+                "serial_number",
+                "cell_id",
+            ):
                 val = doc.get(field)
                 if not val:
                     continue
@@ -188,8 +188,88 @@ def _build_alias_map(db, machines):
                 alias[_norm_machine_key(val)] = canon
                 alias[_normalize_machine_code(val)] = canon
     except Exception:
-        logger.debug("alias map build failed", exc_info=True)
-    return alias
+        logger.exception("Machine metadata query failed")
+        raise
+    return alias, categories
+
+
+def _trace_part_and_machine_options(
+    db,
+    plant_code,
+    machines,
+    requested_part,
+    start_local,
+    end_local,
+    shifts,
+):
+    """Load part and machine choices from trace rows in one production day."""
+    if start_local >= end_local:
+        return [], "", sorted(machines)
+
+    collection_name = _trace_collection_name(plant_code)
+    convention = _timestamp_convention(db, collection_name, plant_code, shifts)
+    if convention == "local":
+        start_bound = start_local
+        end_bound = end_local
+    else:
+        start_bound = start_local.replace(tzinfo=PLANT_TIMEZONE).astimezone(
+            timezone.utc
+        )
+        end_bound = end_local.replace(tzinfo=PLANT_TIMEZONE).astimezone(timezone.utc)
+
+    trace_collection = db[collection_name]
+    try:
+        part_numbers = sorted(
+            {
+                str(part_number).strip()
+                for part_number in trace_collection.distinct(
+                    "part_name",
+                    {
+                        "timestamp": {
+                            "$gte": start_bound,
+                            "$lt": end_bound,
+                        },
+                        "flag": {"$in": [0, 1, None, "0", "1"]},
+                    },
+                )
+                if str(part_number or "").strip()
+            },
+            key=str.casefold,
+        )
+        selected_part = requested_part if requested_part in part_numbers else ""
+        if not selected_part and part_numbers:
+            selected_part = part_numbers[0]
+
+        machine_options = set(machines)
+        if selected_part:
+            machine_alias, _ = _build_machine_metadata(db, machines)
+            part_machine_rows = trace_collection.find(
+                {
+                    "timestamp": {
+                        "$gte": start_bound,
+                        "$lt": end_bound,
+                    },
+                    "flag": {"$in": [0, 1, None, "0", "1"]},
+                    "part_name": selected_part,
+                },
+                {"_id": 0, "machine_id": 1, "machine_name": 1},
+            )
+            part_machines = set()
+            for doc in part_machine_rows:
+                for field in ("machine_name", "machine_id"):
+                    raw_machine = str(doc.get(field) or "").strip()
+                    canonical = _canon_machine(machine_alias, raw_machine)
+                    if canonical in machine_options:
+                        part_machines.add(canonical)
+            machine_options.intersection_update(part_machines)
+    except Exception:
+        logger.exception(
+            "Failed to load hourly chart filter options from %s",
+            collection_name,
+        )
+        raise
+
+    return part_numbers, selected_part, sorted(machine_options)
 
 
 def _source_names_for_query(alias, machines):
@@ -210,7 +290,7 @@ def _canon_machine(alias, raw):
 
 def _cycle_time_query(start_ist, end_ist):
     """
-    Match docs whose cycle_start OR cycle_stop falls within the window.
+    Match docs whose timestamp, cycle_start, or cycle_stop falls within the window.
     Handles IST-aware datetime, IST-naive datetime, and IST string in both
     space-separated ("YYYY-MM-DD HH:MM:SS") and T-separated ("YYYY-MM-DDTHH:MM:SS") formats.
     """
@@ -225,7 +305,7 @@ def _cycle_time_query(start_ist, end_ist):
     )  # ISO format: "2026-08-21T09:49:31"
     end_str_iso = end_naive.strftime("%Y-%m-%dT%H:%M:%S")
     bounds = []
-    for field in ("cycle_start", "cycle_stop"):
+    for field in ("timestamp", "cycle_start", "cycle_stop"):
         bounds.extend(
             [
                 {field: {"$gte": start_ist, "$lt": end_ist}},  # IST-aware datetime
@@ -242,22 +322,27 @@ def _cycle_time_query(start_ist, end_ist):
 
 
 def _get_hourly_from_mbd(machines, start_utc, end_utc, ist, db, alias):
-    """
-    mbd category: Mbd collection uses {source, tag, value, timestamp}.
-    Filter tag == 'TOTAL PART COUNT', bucket by timestamp IST hour.
-    Use counter-diff per hour to derive produced qty.
-    """
+    """Bucket MBD total-part-counter deltas using the Line Monitoring rules."""
     start_ist = start_utc.astimezone(ist)
     end_ist = end_utc.astimezone(ist)
-    min_hour = start_ist.strftime("%Y-%m-%d %H:00")
     result = {m: {} for m in machines}
-    hourly_values = {m: {} for m in machines}
+    values_by_machine = {m: [] for m in machines}
     names = _source_names_for_query(alias, machines)
-
-    start_naive = start_ist.replace(tzinfo=None)
-    end_naive = end_ist.replace(tzinfo=None)
-    start_str = start_naive.strftime("%Y-%m-%d %H:%M:%S")
-    end_str = end_naive.strftime("%Y-%m-%d %H:%M:%S")
+    query_start = start_ist - timedelta(days=1)
+    utc_query_start = query_start.astimezone(timezone.utc)
+    utc_query_end = end_ist.astimezone(timezone.utc)
+    timestamp_bounds = [
+        {"$gte": utc_query_start, "$lt": utc_query_end},
+        {
+            "$gte": query_start.replace(tzinfo=None),
+            "$lt": end_ist.replace(tzinfo=None),
+        },
+        {"$gte": query_start.isoformat(), "$lt": end_ist.isoformat()},
+        {
+            "$gte": query_start.strftime("%Y-%m-%d %H:%M:%S"),
+            "$lt": end_ist.strftime("%Y-%m-%d %H:%M:%S"),
+        },
+    ]
 
     try:
         for doc in (
@@ -266,11 +351,7 @@ def _get_hourly_from_mbd(machines, start_utc, end_utc, ist, db, alias):
                 {
                     "source": {"$in": names},
                     "tag": "TOTAL PART COUNT",
-                    "$or": [
-                        {"timestamp": {"$gte": start_ist, "$lt": end_ist}},
-                        {"timestamp": {"$gte": start_naive, "$lt": end_naive}},
-                        {"timestamp": {"$gte": start_str, "$lt": end_str}},
-                    ],
+                    "$or": [{"timestamp": bounds} for bounds in timestamp_bounds],
                 },
                 {"source": 1, "value": 1, "timestamp": 1},
             )
@@ -279,48 +360,46 @@ def _get_hourly_from_mbd(machines, start_utc, end_utc, ist, db, alias):
             .max_time_ms(15000)
         ):
             m = _canon_machine(alias, doc.get("source"))
-            if not m or m not in hourly_values:
+            if not m or m not in values_by_machine:
                 continue
-            dt = _as_ist_wall(doc.get("timestamp"), ist)
-            if dt is None or dt < start_ist or dt >= end_ist:
+            dt = _parse_source_datetime(doc.get("timestamp"))
+            if dt is None or dt < query_start or dt >= end_ist:
                 continue
-            v = _parse_part_value(doc.get("value"))
-            if v is None or v < 0:
+            try:
+                value = float(doc.get("value"))
+            except (TypeError, ValueError):
                 continue
-            hk = dt.strftime("%Y-%m-%d %H:00")
-            if not _hour_key_in_range(hk, min_hour, end_ist):
+            if not math.isfinite(value) or value < 0:
                 continue
-            hourly_values[m].setdefault(hk, []).append((dt, v))
+            values_by_machine[m].append((dt, value))
     except Exception:
-        logger.debug("Mbd hourly query failed", exc_info=True)
-        return result
+        logger.exception("MBD hourly query failed")
+        raise
 
     for m in machines:
-        hour_map = {}
-        for hk, entries in hourly_values[m].items():
-            if not entries:
-                continue
-            entries.sort(key=lambda item: item[0])
-            part_count = _count_counter_values([val for _, val in entries])
-            if part_count > 0:
-                hour_map[hk] = part_count
-        result[m] = hour_map
+        entries = sorted(values_by_machine[m], key=lambda item: item[0])
+        before = [row for row in entries if row[0] < start_ist]
+        inside = [row for row in entries if start_ist <= row[0] < end_ist]
+        if not before or not inside:
+            continue
+        previous = before[-1][1]
+        for timestamp, value in inside:
+            delta = value - previous if value >= previous else value
+            hour_key = timestamp.strftime("%Y-%m-%d %H:00")
+            result[m][hour_key] = result[m].get(hour_key, 0) + max(0, int(delta))
+            previous = value
     return result
 
 
 def _get_hourly_from_machine_data(machines, start_utc, end_utc, ist, db, alias):
-    """
-    fanuc_focas category: count each machine_data cycle doc as 1 part.
-    Bucket by cycle_start (prefer) or cycle_stop IST hour.
-    Handles datetime and ISO-string stored IST timestamps.
-    """
+    """Bucket distinct FOCAS cycles; use counter deltas if cycles are absent."""
     start_ist = start_utc.astimezone(ist)
     end_ist = end_utc.astimezone(ist)
-    min_hour = start_ist.strftime("%Y-%m-%d %H:00")
     result = {m: {} for m in machines}
-    counts = {m: {} for m in machines}
+    rows_by_machine = {m: [] for m in machines}
     names = _source_names_for_query(alias, machines)
-    cycle_q = _cycle_time_query(start_ist, end_ist)
+    query_start = start_ist - timedelta(days=1)
+    cycle_q = _cycle_time_query(query_start, end_ist)
 
     try:
         for doc in (
@@ -330,109 +409,269 @@ def _get_hourly_from_machine_data(machines, start_utc, end_utc, ist, db, alias):
                     "$and": [
                         cycle_q,
                         {"machine_name": {"$in": names}},
-                        {
-                            "$or": [
-                                {"cycle_start": {"$exists": True, "$nin": [None, ""]}},
-                                {"cycle_stop": {"$exists": True, "$nin": [None, ""]}},
-                            ]
-                        },
                     ]
                 },
-                {"machine_name": 1, "cycle_start": 1, "cycle_stop": 1},
+                {
+                    "machine_name": 1,
+                    "timestamp": 1,
+                    "cycle_start": 1,
+                    "cycle_stop": 1,
+                    "total_part_count": 1,
+                },
             )
             .limit(200000)
             .max_time_ms(15000)
         ):
             m = _canon_machine(alias, doc.get("machine_name"))
-            if not m or m not in counts:
+            if not m or m not in rows_by_machine:
                 continue
-            ts_raw = doc.get("cycle_start") or doc.get("cycle_stop")
-            dt = _as_ist_wall(ts_raw, ist)
-            if dt is None or dt < start_ist or dt >= end_ist:
+            dt = _parse_source_datetime(doc.get("cycle_start") or doc.get("timestamp"))
+            if dt is None or dt < query_start or dt >= end_ist:
                 continue
-            hk = dt.strftime("%Y-%m-%d %H:00")
-            if not _hour_key_in_range(hk, min_hour, end_ist):
-                continue
-            counts[m][hk] = counts[m].get(hk, 0) + 1
+            rows_by_machine[m].append((dt, doc))
     except Exception:
-        logger.debug("machine_data hourly cycle query failed", exc_info=True)
+        logger.exception("machine_data hourly cycle query failed")
+        raise
 
     for m in machines:
-        result[m] = {hk: v for hk, v in counts[m].items() if v}
+        rows = sorted(rows_by_machine[m], key=lambda row: row[0])
+        before = [row for row in rows if row[0] < start_ist]
+        inside = [row for row in rows if start_ist <= row[0] < end_ist]
+        cycles = set()
+        for _, doc in inside:
+            cycle_start = _parse_source_datetime(doc.get("cycle_start"))
+            cycle_stop = _parse_source_datetime(doc.get("cycle_stop"))
+            if (
+                not cycle_start
+                or not cycle_stop
+                or not start_ist <= cycle_start < end_ist
+                or cycle_stop <= cycle_start
+            ):
+                continue
+            duration = (cycle_stop - cycle_start).total_seconds()
+            if 1 <= duration <= 3600:
+                cycles.add((cycle_start, cycle_stop))
+        if cycles:
+            for cycle_start, _cycle_stop in cycles:
+                hour_key = cycle_start.strftime("%Y-%m-%d %H:00")
+                result[m][hour_key] = result[m].get(hour_key, 0) + 1
+            continue
+
+        baseline = None
+        if before:
+            try:
+                baseline = float(before[-1][1].get("total_part_count"))
+            except (TypeError, ValueError):
+                pass
+        if baseline is None:
+            continue
+        previous = baseline
+        for timestamp, doc in inside:
+            try:
+                value = float(doc.get("total_part_count"))
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(value) or value < 0:
+                continue
+            delta = value - previous if value >= previous else value
+            hour_key = timestamp.strftime("%Y-%m-%d %H:00")
+            result[m][hour_key] = result[m].get(hour_key, 0) + max(0, int(delta))
+            previous = value
     return result
 
 
-def _get_hourly_from_mtlink_data(machines, start_utc, end_utc, ist, db):
-    """
-    fanuc category: mtlink_data by start datetime IST hour.
-    Use `value` as counter snapshots; derive produced qty per hour.
-    """
+def _get_hourly_from_mtlink_data(machines, start_utc, end_utc, ist, db, alias):
+    """Bucket deduplicated completed FANUC events using Line Monitoring rules."""
     result = {m: {} for m in machines}
-    machine_set = set(machines)
-    hourly_values = {m: {} for m in machines}
     start_ist = start_utc.astimezone(ist)
     end_ist = end_utc.astimezone(ist)
-    min_hour = start_ist.strftime("%Y-%m-%d %H:00")
-    start_ist_iso = start_ist.isoformat()
-    end_ist_iso = end_ist.isoformat()
-    start_utc_iso = (
-        start_utc.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-    )
-    end_utc_iso = end_utc.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    names = _source_names_for_query(alias, machines)
+    utc_start = start_utc.astimezone(timezone.utc)
+    utc_end = end_utc.astimezone(timezone.utc)
+    start_bounds = [
+        {"$gte": start_ist.isoformat(), "$lt": end_ist.isoformat()},
+        {
+            "$gte": utc_start.isoformat().replace("+00:00", "Z"),
+            "$lt": utc_end.isoformat().replace("+00:00", "Z"),
+        },
+        {
+            "$gte": start_ist.replace(tzinfo=None),
+            "$lt": end_ist.replace(tzinfo=None),
+        },
+        {"$gte": start_ist, "$lt": end_ist},
+        {"$gte": utc_start, "$lt": utc_end},
+    ]
+    deduped = {machine: {} for machine in machines}
+    counter_rows = {machine: [] for machine in machines}
+    counter_start = start_ist - timedelta(days=1)
+    counter_start_utc = counter_start.astimezone(timezone.utc)
+    counter_bounds = [
+        {
+            "$gte": counter_start_utc.isoformat().replace("+00:00", "Z"),
+            "$lt": utc_end.isoformat().replace("+00:00", "Z"),
+        },
+        {
+            "$gte": counter_start.isoformat(),
+            "$lt": end_ist.isoformat(),
+        },
+        {
+            "$gte": counter_start.replace(tzinfo=None),
+            "$lt": end_ist.replace(tzinfo=None),
+        },
+        {
+            "$gte": counter_start.strftime("%Y-%m-%d %H:%M:%S"),
+            "$lt": end_ist.strftime("%Y-%m-%d %H:%M:%S"),
+        },
+    ]
 
     try:
         cursor = (
             db["mtlink_data"]
             .find(
                 {
-                    "machine": {"$in": list(machine_set)},
-                    "$or": [
-                        {"start": {"$gte": start_ist_iso, "$lt": end_ist_iso}},
-                        {"start": {"$gte": start_utc_iso, "$lt": end_utc_iso}},
-                    ],
+                    "machine": {"$in": names},
+                    "$or": [{"start": bounds} for bounds in start_bounds],
                 },
-                {"machine": 1, "start": 1, "value": 1, "source": 1},
+                {
+                    "machine": 1,
+                    "source": 1,
+                    "count": 1,
+                    "status": 1,
+                    "event_key": 1,
+                    "start": 1,
+                    "end": 1,
+                    "updated_at": 1,
+                },
             )
             .sort("start", 1)
             .limit(200000)
             .max_time_ms(15000)
         )
         for doc in cursor:
-            m = doc.get("machine")
-            if m not in machine_set:
+            if str(doc.get("status") or "").strip().lower() != "completed":
                 continue
-            dt = _as_ist_wall(doc.get("start"), ist)
-            if dt is None or dt < start_ist or dt >= end_ist:
+            machine = _canon_machine(alias, doc.get("machine"))
+            timestamp = _parse_source_datetime(doc.get("start"))
+            if (
+                not machine
+                or machine not in deduped
+                or timestamp is None
+                or timestamp < start_ist
+                or timestamp >= end_ist
+            ):
                 continue
-            v = _parse_part_value(doc.get("value"))
-            if v is None or v <= 0:
+            source = doc.get("source")
+            if source not in ("PartCounter", "PartsNum_path1"):
                 continue
-            hk = dt.strftime("%Y-%m-%d %H:00")
-            if not _hour_key_in_range(hk, min_hour, end_ist):
-                continue
-            hourly_values[m].setdefault(hk, []).append((dt, v))
-    except Exception:
-        logger.debug("mtlink_data hourly query failed", exc_info=True)
-        return result
+            event_key = (
+                doc.get("event_key")
+                or doc.get("_id")
+                or (
+                    source,
+                    timestamp.isoformat(),
+                )
+            )
+            previous = deduped[machine].get(source, {}).get(event_key)
+            current_sort_key = str(
+                doc.get("updated_at") or doc.get("end") or doc.get("start")
+            )
+            previous_sort_key = (
+                str(
+                    previous.get("updated_at")
+                    or previous.get("end")
+                    or previous.get("start")
+                )
+                if previous
+                else ""
+            )
+            if previous is None or current_sort_key >= previous_sort_key:
+                deduped[machine].setdefault(source, {})[event_key] = doc
 
-    for m in machines:
-        hour_map = {}
-        for hk, entries in hourly_values[m].items():
-            if not entries:
+        for doc in db["mtlink_data"].find(
+            {
+                "machine_name": {"$in": names},
+                "$or": [{"timestamp": bounds} for bounds in counter_bounds],
+            },
+            {
+                "machine_name": 1,
+                "timestamp": 1,
+                "total_part_count": 1,
+                "updated_at": 1,
+            },
+        ):
+            machine = _canon_machine(alias, doc.get("machine_name"))
+            timestamp = _parse_source_datetime(doc.get("timestamp"))
+            if (
+                not machine
+                or machine not in counter_rows
+                or timestamp is None
+                or timestamp < counter_start
+                or timestamp >= end_ist
+            ):
                 continue
-            entries.sort(key=lambda item: item[0])
-            part_count = _count_counter_values([val for _, val in entries])
-            if part_count > 0:
-                hour_map[hk] = part_count
-        result[m] = hour_map
+            try:
+                value = float(doc.get("total_part_count"))
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(value) and value >= 0:
+                counter_rows[machine].append((timestamp, value, doc.get("updated_at")))
+    except Exception:
+        logger.exception("mtlink_data hourly query failed")
+        raise
+
+    for machine, source_rows in deduped.items():
+        records = (
+            source_rows.get("PartCounter") or source_rows.get("PartsNum_path1") or {}
+        )
+        if not records:
+            samples_by_time = {}
+            for timestamp, value, updated_at in counter_rows[machine]:
+                latest = samples_by_time.get(timestamp)
+                if latest is None or _timestamp_sort_value(
+                    updated_at
+                ) >= _timestamp_sort_value(latest[1]):
+                    samples_by_time[timestamp] = (value, updated_at)
+            samples = sorted(samples_by_time.items())
+            before = [row for row in samples if row[0] < start_ist]
+            inside = [row for row in samples if start_ist <= row[0] < end_ist]
+            if not before or not inside:
+                continue
+            previous = before[-1][1][0]
+            for timestamp, (value, _updated_at) in inside:
+                delta = value - previous if value >= previous else value
+                hour_key = timestamp.strftime("%Y-%m-%d %H:00")
+                result[machine][hour_key] = result[machine].get(hour_key, 0) + max(
+                    0, int(delta)
+                )
+                previous = value
+            continue
+        for doc in sorted(
+            records.values(),
+            key=lambda row: _parse_source_datetime(row.get("start")) or start_ist,
+        ):
+            timestamp = _parse_source_datetime(doc.get("start"))
+            try:
+                count = float(doc.get("count"))
+            except (TypeError, ValueError):
+                continue
+            if (
+                timestamp is None
+                or not math.isfinite(count)
+                or count < 0
+                or timestamp < start_ist
+                or timestamp >= end_ist
+            ):
+                continue
+            hour_key = timestamp.strftime("%Y-%m-%d %H:00")
+            result[machine][hour_key] = result[machine].get(hour_key, 0) + int(count)
     return result
 
 
-def _get_hourly_data(machines, start_utc, end_utc, db, ist):
+def _get_hourly_data(machines, start_utc, end_utc, db, ist, machine_metadata=None):
     """
     Route each machine to its collection based on PMS_machine_info.category:
       fanuc       → mtlink_data  (start datetime)
-      mbd         → Mbd          (cycle_start / cycle_stop)
+      mbd         → mbd          (timestamp counter snapshots)
       fanuc_focas → machine_data (cycle_start / cycle_stop)
     No external API calls.
     """
@@ -444,7 +683,7 @@ def _get_hourly_data(machines, start_utc, end_utc, db, ist):
 
     pms_machines = list(machines)
     cache_key = (
-        f"hourly:v12:{','.join(sorted(pms_machines))}:"
+        f"hourly:v13:{','.join(sorted(pms_machines))}:"
         f"{start_utc.isoformat()}:{end_utc.isoformat()}"
     )
     try:
@@ -454,18 +693,21 @@ def _get_hourly_data(machines, start_utc, end_utc, db, ist):
     except Exception:
         pass
 
-    alias = _build_alias_map(db, pms_machines)
-    cats = _get_machine_categories(db, pms_machines)
+    alias, cats = machine_metadata or _build_machine_metadata(db, pms_machines)
 
     fanuc_machines = [m for m in pms_machines if cats.get(m) == _CAT_FANUC]
     mbd_machines = [m for m in pms_machines if cats.get(m) == _CAT_MBD]
     focas_machines = [m for m in pms_machines if cats.get(m) == _CAT_FANUC_FOCAS]
-    # Unrecognised category → default to mbd collection
     known = set(fanuc_machines) | set(mbd_machines) | set(focas_machines)
-    mbd_machines += [m for m in pms_machines if m not in known]
+    for machine in pms_machines:
+        if machine not in known:
+            logger.warning(
+                "Hourly report has no production collection mapping for %s",
+                machine,
+            )
 
     fanuc_result = (
-        _get_hourly_from_mtlink_data(fanuc_machines, start_utc, end_utc, ist, db)
+        _get_hourly_from_mtlink_data(fanuc_machines, start_utc, end_utc, ist, db, alias)
         if fanuc_machines
         else {}
     )
@@ -945,6 +1187,8 @@ def hourly_report_page(request):
             "default_machine": default_machine,
             "default_start": default_start,
             "default_end": default_end,
+            "chart_machine": machines[0] if machines else "",
+            "chart_date": datetime.now(PLANT_TIMEZONE).date().isoformat(),
         },
     )
 
@@ -1026,3 +1270,253 @@ def hourly_report_api(request):
     except Exception as exc:
         logger.exception("Hourly report API failed")
         return JsonResponse({"error": f"Server error: {str(exc)}"}, status=500)
+
+
+@mongo_login_required
+@require_GET
+def hourly_chart_data_api(request):
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"error": "Session expired"}, status=401)
+
+    requested_machines = [
+        str(machine).strip()
+        for machine in request.GET.getlist("machine")
+        if str(machine).strip()
+    ]
+    if not requested_machines:
+        single_machine = (request.GET.get("machine") or "").strip()
+        if single_machine:
+            requested_machines = [single_machine]
+    requested_part = (request.GET.get("part_number") or "").strip()
+    report_date = (request.GET.get("date") or "").strip()
+    shift_value = (request.GET.get("shift") or "fullday").strip()
+    changed_filter = (request.GET.get("changed_filter") or "").strip()
+    if not report_date:
+        return JsonResponse({"error": "Date is required."}, status=400)
+
+    try:
+        selected_date = datetime.strptime(report_date, "%Y-%m-%d").date()
+    except ValueError:
+        return JsonResponse({"error": "Invalid date. Use YYYY-MM-DD."}, status=400)
+    now_local = datetime.now(PLANT_TIMEZONE).replace(tzinfo=None)
+    if selected_date > now_local.date():
+        return JsonResponse(
+            {"error": "Future production dates are not available."}, status=400
+        )
+
+    try:
+        db = get_db_connection_machine(plant_code)
+        scoped_machines = _scoped_machines(db, request)
+        shifts = _configured_working_shifts(db, plant_code)
+        load_filter_options = changed_filter in ("", "date", "part", "filter")
+        if load_filter_options:
+            production_start, production_end = _shift_window_bounds(
+                "fullday", report_date, shifts
+            )
+            if selected_date == now_local.date():
+                production_end = min(production_end, now_local)
+            part_numbers, selected_part, machine_options = (
+                _trace_part_and_machine_options(
+                    db,
+                    plant_code,
+                    scoped_machines,
+                    requested_part,
+                    production_start,
+                    production_end,
+                    shifts,
+                )
+            )
+        else:
+            part_numbers = None
+            selected_part = requested_part
+            machine_options = scoped_machines
+        machine_lookup = {
+            str(name).strip().casefold(): str(name).strip()
+            for name in machine_options
+            if str(name).strip()
+        }
+        invalid_machines = [
+            machine
+            for machine in requested_machines
+            if machine.casefold() not in machine_lookup
+        ]
+        if invalid_machines and changed_filter == "filter":
+            return JsonResponse(
+                {
+                    "error": (
+                        "Selected machine(s) are not available for the current "
+                        f"part and production date: {', '.join(invalid_machines)}."
+                    )
+                },
+                status=400,
+            )
+        selected_machines = list(
+            dict.fromkeys(
+                machine_lookup[machine.casefold()]
+                for machine in requested_machines
+                if machine.casefold() in machine_lookup
+            )
+        )
+        if not selected_machines and machine_options:
+            selected_machines = [machine_options[0]]
+
+        shift_options = [
+            {
+                "value": str(shift.get("display_order", index)),
+                "text": (
+                    f"{shift['name']} " f"({shift['start_time']}-{shift['end_time']})"
+                ),
+            }
+            for index, shift in enumerate(shifts, start=1)
+        ]
+        shift_options.insert(0, {"value": "fullday", "text": "Full Day"})
+        response_filters = {
+            "date": report_date,
+            "shift_options": shift_options,
+            "part_number": selected_part,
+        }
+        if load_filter_options:
+            response_filters.update(
+                {
+                    "part_numbers": part_numbers,
+                    "part_filter_message": (
+                        "Part Number filters the machine list. Hourly quantities "
+                        "are read from the selected machine's category production "
+                        "collection."
+                    ),
+                    "machine_options": machine_options,
+                }
+            )
+        if not selected_machines:
+            return JsonResponse(
+                {
+                    **response_filters,
+                    "machines": [],
+                    "machine_categories": {},
+                    "source_collections": {},
+                    "categories": [],
+                    "values": [],
+                    "time_intervals": [],
+                    "machine_values": {},
+                    "operators": [],
+                    "operator_data_available": False,
+                    "total_count": 0,
+                }
+            )
+
+        machine_metadata = _build_machine_metadata(db, selected_machines)
+        _, machine_categories = machine_metadata
+
+        collection_by_category = {
+            _CAT_FANUC: "mtlink_data",
+            _CAT_FANUC_FOCAS: "machine_data",
+            _CAT_MBD: "Mbd",
+        }
+        source_collections = {
+            machine: collection_by_category.get(machine_categories.get(machine))
+            for machine in selected_machines
+        }
+        unsupported_machines = [
+            machine
+            for machine, collection in source_collections.items()
+            if not collection
+        ]
+        if unsupported_machines:
+            return JsonResponse(
+                {
+                    "error": (
+                        "Selected machine(s) have no supported production "
+                        f"category mapping: {', '.join(unsupported_machines)}."
+                    )
+                },
+                status=400,
+            )
+
+        start_local, configured_end = _shift_window_bounds(
+            shift_value.casefold(), report_date, shifts
+        )
+        interval_categories, actual_end = _hourly_chart_buckets(
+            start_local, configured_end, selected_date, now_local
+        )
+        hourly_values = {}
+        machine_hourly_values = {machine: {} for machine in selected_machines}
+        if actual_end > start_local:
+            rows, _, _ = _get_hourly_data(
+                selected_machines,
+                start_local.replace(tzinfo=PLANT_TIMEZONE).astimezone(timezone.utc),
+                actual_end.replace(tzinfo=PLANT_TIMEZONE).astimezone(timezone.utc),
+                db,
+                PLANT_TIMEZONE,
+                machine_metadata,
+            )
+            for row in rows:
+                hour = row.get("hour")
+                if not hour:
+                    continue
+                hourly_values[hour] = sum(
+                    _safe_int(row.get(machine)) for machine in selected_machines
+                )
+                for machine in selected_machines:
+                    machine_hourly_values[machine][hour] = _safe_int(row.get(machine))
+
+        bucket_start = start_local.replace(minute=0, second=0, microsecond=0)
+        values = [
+            hourly_values.get(
+                (bucket_start + timedelta(hours=index)).strftime("%Y-%m-%d %H:00"),
+                0,
+            )
+            for index in range(len(interval_categories))
+        ]
+        machine_values = {
+            machine: [
+                machine_hourly_values[machine].get(
+                    (bucket_start + timedelta(hours=index)).strftime("%Y-%m-%d %H:00"),
+                    0,
+                )
+                for index in range(len(interval_categories))
+            ]
+            for machine in selected_machines
+        }
+        categories = interval_categories
+        if not any(values):
+            categories = []
+            values = []
+
+        total_count = sum(values)
+        selected_categories = {
+            machine: machine_categories[machine] for machine in selected_machines
+        }
+        single_machine = len(selected_machines) == 1
+        return JsonResponse(
+            {
+                "machines": selected_machines,
+                "machine_categories": selected_categories,
+                "source_collections": source_collections,
+                "machine": selected_machines[0] if single_machine else "",
+                "machine_category": (
+                    selected_categories[selected_machines[0]]
+                    if single_machine
+                    else "multiple"
+                ),
+                "source_collection": (
+                    source_collections[selected_machines[0]]
+                    if single_machine
+                    else "multiple"
+                ),
+                **response_filters,
+                "categories": categories,
+                "time_intervals": interval_categories,
+                "machine_values": machine_values,
+                "values": values,
+                "operators": [],
+                "operator_data_available": False,
+                "total_count": total_count,
+            }
+        )
+    except ShiftConfigurationError as exc:
+        logger.error("Hourly chart shift configuration error: %s", exc)
+        return JsonResponse({"error": str(exc)}, status=400)
+    except Exception:
+        logger.exception("Hourly chart data API failed")
+        return JsonResponse({"error": "Unable to load hourly chart data."}, status=500)

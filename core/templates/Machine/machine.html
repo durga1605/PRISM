@@ -66,6 +66,16 @@
                         </select>
                     </div>
 
+                    <div class="col-lg-3 mt-2">
+                        <label class="form-label fw-bold">IP Address</label>
+                        <input type="text" name="ip_address[]" class="form-control">
+                    </div>
+
+                    <div class="col-lg-3 mt-2">
+                        <label class="form-label fw-bold">Seconds (Interlock)</label>
+                        <input type="number" name="interlock_seconds[]" class="form-control" min="0" step="1">
+                    </div>
+
                     <div class="col-lg-3 mt-4 d-flex align-items-end">
                         <button type="button" class="btn btn-danger btn-sm remove-machine-btn">
                             <i class="fa fa-trash"></i> Remove

@@ -67,9 +67,9 @@ from core.views.furnace import (
     furnace_part_spec,
     furnace_report,
     furnace_scada_params,
-    single_report_excel,
     furnace_trend_dashboard,
     loading_time_analysis,
+    single_report_excel,
     utilization_analysis,
 )
 from core.views.line_master import (
@@ -205,6 +205,11 @@ Dashboard_OEEproject = [
         "machine_dashboard/api/hourly-report/",
         hourlyreport.hourly_report_api,
         name="hourly_report_api",
+    ),
+    path(
+        "machine_dashboard/api/hourly-chart/",
+        hourlyreport.hourly_chart_data_api,
+        name="hourly_chart_data_api",
     ),
     path(
         "furnace/trend-dashboard/",
