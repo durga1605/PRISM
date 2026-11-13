@@ -1,0 +1,21 @@
+.ht-part-master {
+  --ht-master-border: #d7e3f0;
+}
+
+.ht-part-master .card {
+  border: 1px solid var(--ht-master-border);
+  border-radius: 0.65rem;
+}
+
+.ht-part-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: #fff;
+  background: #1f4e79;
+  white-space: nowrap;
+}
+
+.ht-part-table td {
+  vertical-align: middle;
+}

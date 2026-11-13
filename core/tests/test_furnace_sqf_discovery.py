@@ -73,16 +73,51 @@ class SqfDiscoveryTests(SimpleTestCase):
             )
         )
 
-    def test_endpoint_returns_no_data_without_running_trend_scans(self):
+    def test_today_shift_endpoint_skips_date_window_probe(self):
         request = RequestFactory().get(
             "/furnace/data/",
-            {"plant_code": "143", "machine": "SQF3", "today_shift": "1"},
+            {
+                "plant_code": "143",
+                "machine": "SQF3",
+                "today_shift": "1",
+            },
         )
         request.session = {}
-        database = type("Database", (), {"__getitem__": lambda self, _key: None})()
+        heat_treatment = type(
+            "HeatTreatment",
+            (),
+            {"find_one": lambda self, *_args, **_kwargs: None},
+        )()
+        database = type(
+            "Database",
+            (),
+            {"__getitem__": lambda self, _key: heat_treatment},
+        )()
         start = dashboard.datetime(2026, 10, 16, 8, tzinfo=dashboard.IST)
         end = dashboard.datetime(2026, 10, 16, 10, tzinfo=dashboard.IST)
-
+        telemetry = {
+            "_id": dashboard.ObjectId(),
+            "topic": "factory/opcua/SQF3",
+            "message": {
+                "name": "SQF3_FURNACE_TEMP_PV",
+                "value": 910,
+                "timestamp_ist": dashboard.datetime(
+                    2026, 10, 16, 9, 50, tzinfo=dashboard.IST
+                ),
+                "server": "MODBUS.TCP",
+            },
+        }
+        morning_telemetry = {
+            "_id": dashboard.ObjectId(),
+            "topic": "factory/opcua/SQF3",
+            "message": {
+                "name": "SQF3_FURNACE_TEMP_PV",
+                "value": 820,
+                "timestamp_ist": dashboard.datetime(
+                    2026, 10, 16, 8, 5, tzinfo=dashboard.IST
+                ),
+            },
+        }
         with (
             patch.object(
                 dashboard, "_shift_range_from_request", return_value=(start, end)
@@ -90,13 +125,51 @@ class SqfDiscoveryTests(SimpleTestCase):
             patch.object(dashboard.cache, "get", return_value=None),
             patch.object(dashboard, "get_db_connection_machine", return_value=database),
             patch.object(dashboard, "_get_sqf_collection", return_value=object()),
-            patch.object(dashboard, "_has_machine_data_in_range", return_value=False),
-            patch.object(dashboard, "_scan_machine_docs") as scan_mock,
+            patch.object(
+                dashboard, "_has_machine_data_in_range", return_value=None
+            ) as range_probe,
+            patch.object(
+                dashboard, "_scan_machine_docs", return_value=[telemetry]
+            ) as recent_scan,
+            patch.object(
+                dashboard,
+                "_scan_machine_docs_in_range",
+                side_effect=[
+                    [morning_telemetry],
+                    [],
+                    [],
+                    [],
+                    [telemetry],
+                ],
+            ) as range_scan,
+            patch.object(
+                dashboard,
+                "_build_trends_single_pass",
+                wraps=dashboard._build_trends_single_pass,
+            ) as trend_builder,
         ):
             response = dashboard.furnace_dashboard_data(request)
 
         self.assertIsInstance(response, JsonResponse)
         payload = json.loads(response.content)
-        self.assertTrue(payload["no_data"])
-        self.assertIn("SQF-3", payload["message"])
-        scan_mock.assert_not_called()
+        self.assertEqual(payload["machine_id"], "SQF3")
+        self.assertEqual(payload["kpis"]["SQF3_FURNACE_TEMP_PV"], 910)
+        self.assertEqual(
+            [point["y"] for point in payload["trends"]["temp"]], [820, 910]
+        )
+        self.assertTrue(payload["fallback"])
+        self.assertEqual(recent_scan.call_args.kwargs["limit"], 2000)
+        self.assertFalse(recent_scan.call_args.kwargs["fallback_to_recent"])
+        scanned_trends = trend_builder.call_args.args[0]
+        self.assertEqual(scanned_trends, [morning_telemetry, telemetry])
+        self.assertEqual(range_scan.call_count, 5)
+        self.assertTrue(
+            all(call.kwargs["limit"] == 400 for call in range_scan.call_args_list)
+        )
+        self.assertTrue(
+            all(
+                call.kwargs["fallback_to_recent"] is False
+                for call in range_scan.call_args_list
+            )
+        )
+        range_probe.assert_not_called()

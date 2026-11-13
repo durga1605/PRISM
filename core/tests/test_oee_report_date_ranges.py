@@ -8,6 +8,8 @@ from django.test import RequestFactory, SimpleTestCase
 from core.oee_report_source import oee_report_source
 from core.views.oeedailyreport import _date_range_query as daily_date_range_query
 from core.views.oeereport import _date_range_query as shift_date_range_query
+from core.views.oeereport import _get_daily_planning_targets
+from core.views.oeedailyreport import _get_oee_source_groups
 
 IST = ZoneInfo("Asia/Kolkata")
 START_DATE = "2026-01-01"
@@ -32,7 +34,10 @@ class OeeReportDateRangeTests(SimpleTestCase):
         )
 
     @patch("core.oee_report_source.fetch_live_daily_records")
-    @patch("core.oee_report_source.machines_by_oee_source", return_value=([], ["M1"]))
+    @patch(
+        "core.oee_report_source.machines_by_oee_source_details",
+        return_value=([], ["M1"], []),
+    )
     @patch("core.oee_report_source.get_db_connection_machine")
     def test_shared_source_accepts_long_range_and_returns_actual_total(
         self, get_db, _machines, fetch_rows
@@ -55,3 +60,41 @@ class OeeReportDateRangeTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(json.loads(response.content)["total_actual"], 11)
         fetch_rows.assert_called_once()
+
+    @patch(
+        "core.views.oeereport.get_daily_planned_qty_map",
+        side_effect=[{"M1": 10}, {"M1": 12}],
+    )
+    @patch(
+        "core.views.oeereport.build_machine_alias_map",
+        return_value={"M1": "M1"},
+    )
+    def test_planning_targets_reuse_machine_and_month_plan_lookups(
+        self, build_aliases, planned_map
+    ):
+        targets = _get_daily_planning_targets(
+            object(), ["2026-01-01", "2026-01-02"], {"M1"}, "TEST"
+        )
+
+        self.assertEqual(targets[("2026-01-01", "M1")], 10)
+        self.assertEqual(targets[("2026-01-02", "M1")], 12)
+        build_aliases.assert_called_once()
+        first_cache = planned_map.call_args_list[0].kwargs["plan_doc_cache"]
+        second_cache = planned_map.call_args_list[1].kwargs["plan_doc_cache"]
+        self.assertIs(first_cache, second_cache)
+
+    def test_source_groups_fall_back_when_detail_helper_is_unavailable(self):
+        with (
+            patch(
+                "core.views.oeedailyreport.oee_report_source.machines_by_oee_source_details",
+                None,
+            ),
+            patch(
+                "core.views.oeedailyreport.machines_by_oee_source",
+                return_value=(["F1"], ["L1"]),
+            ),
+        ):
+            self.assertEqual(
+                _get_oee_source_groups(object(), ["F1", "L1"]),
+                (["F1"], ["L1"], [], False),
+            )

@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 from django.test import RequestFactory, SimpleTestCase
 from pypdf import PdfReader
 
-from core.views import heattreatment_traceability
+from core.views import heattreatment_part_master, heattreatment_traceability
 
 
 class HistoryCardTemplateTests(SimpleTestCase):
@@ -36,8 +36,12 @@ class HistoryCardTemplateTests(SimpleTestCase):
                 "total_qty": "4282",
                 "material_grade": "20MnCr5",
                 "heat_code": "HT-42",
+                "part_weight": "2.5",
+                "jigging_rod_size": "18",
+                "total_load_weight": "10705",
                 "shift": "II",
                 "scanned_machine": "SQF-03",
+                "work_orders": ["WO-100", "WO-101", "WO-102", "WO-103"],
             }
         )
         generated = PdfReader(io.BytesIO(pdf_data))
@@ -47,8 +51,115 @@ class HistoryCardTemplateTests(SimpleTestCase):
         second_page_text = generated.pages[1].extract_text()
         self.assertIn("CH-123", first_page_text)
         self.assertIn("CH-123", second_page_text)
-        self.assertIn("PART-900", first_page_text)
+        self.assertIn("900", first_page_text)
+        self.assertNotIn("PART-900", first_page_text)
+        self.assertIn("2.5", first_page_text)
+        self.assertIn("18", first_page_text)
+        self.assertIn("10705", first_page_text)
+        self.assertNotIn("WO No", first_page_text)
+        self.assertNotIn("Work Orders", first_page_text)
+        self.assertIn("WO-100", first_page_text)
+        self.assertIn("WO-101", first_page_text)
+        self.assertIn("WO-102", first_page_text)
+        self.assertIn("WO-103", first_page_text)
         self.assertIn("03", first_page_text)
+
+    def test_work_orders_fill_three_columns_without_stacking(self):
+        work_orders = [f"01W644{index:04}" for index in range(1, 18)]
+        pdf_data = heattreatment_traceability._build_history_card_pdf(
+            {"charge_no": "CH-123", "work_orders": work_orders}
+        )
+        page = PdfReader(io.BytesIO(pdf_data)).pages[0]
+        work_order_x_positions = set()
+        first_pair = []
+
+        def capture_position(text, _cm, tm, _font, _font_size):
+            if any(work_order in text for work_order in work_orders):
+                work_order_x_positions.add(round(tm[4]))
+                if any(work_order in text for work_order in work_orders[:2]):
+                    first_pair.append((text, round(tm[4]), tm[5]))
+
+        page.extract_text(visitor_text=capture_position)
+
+        self.assertEqual(work_order_x_positions, {155, 258, 347})
+        self.assertEqual(len(first_pair), 1)
+        self.assertEqual(first_pair[0][1], 155)
+        self.assertIn("01W6440001", first_pair[0][0])
+        self.assertIn("01W6440002", first_pair[0][0])
+        self.assertAlmostEqual(
+            first_pair[0][2], float(page.mediabox.height) - 71.8, places=1
+        )
+        text = page.extract_text()
+        self.assertIn("01W6440001 / 01W6440002", text)
+        self.assertNotIn("WO No", text)
+        for work_order in work_orders:
+            self.assertIn(work_order, text)
+
+    def test_partial_final_row_fills_third_column(self):
+        work_orders = [f"01W644{index:04}" for index in range(1, 15)]
+        pdf_data = heattreatment_traceability._build_history_card_pdf(
+            {"charge_no": "CH-123", "work_orders": work_orders}
+        )
+        page = PdfReader(io.BytesIO(pdf_data)).pages[0]
+        last_work_order_position = []
+
+        def capture_position(text, _cm, tm, _font, _font_size):
+            if work_orders[-1] in text:
+                last_work_order_position.append((round(tm[4]), tm[5]))
+
+        page.extract_text(visitor_text=capture_position)
+
+        self.assertEqual(len(last_work_order_position), 1)
+        self.assertEqual(last_work_order_position[0][0], 347)
+        expected_y = float(page.mediabox.height) - 71.8 - 4 * 15
+        self.assertAlmostEqual(last_work_order_position[0][1], expected_y, places=1)
+
+    def test_component_product_and_qty_use_top_row(self):
+        pdf_data = heattreatment_traceability._build_history_card_pdf(
+            {
+                "charge_no": "CH-123",
+                "product_no": "1014",
+                "total_qty": "5120",
+                "part_weight": "0.062",
+                "total_load_weight": "317.44",
+            }
+        )
+        page = PdfReader(io.BytesIO(pdf_data)).pages[0]
+        positions = {}
+
+        def capture_position(text, _cm, tm, _font, _font_size):
+            value = text.strip()
+            if value in {"1014", "5120", "0.062", "317.44"}:
+                positions.setdefault(value, []).append((round(tm[4]), tm[5]))
+
+        page.extract_text(visitor_text=capture_position)
+
+        product_y = next(y for x, y in positions["1014"] if x == 414)
+        qty_y = next(y for x, y in positions["5120"] if x == 500)
+        weight_y = next(y for x, y in positions["0.062"] if x == 414)
+        load_y = next(y for x, y in positions["317.44"] if x == 500)
+        self.assertGreater(product_y, weight_y)
+        self.assertGreater(qty_y, load_y)
+
+    def test_history_card_values_uses_work_order_part_no_as_product_no(self):
+        values = heattreatment_traceability._history_card_values(
+            "CH-123",
+            [
+                {
+                    "work_orders": [
+                        {"workorder_no": "WO-100"},
+                        {"work_order": "WO-101"},
+                    ],
+                    "sap_details": {
+                        "WO-100": [{"OP_OLDMATERIAL": "PART-900"}],
+                        "WO-101": [{"op_oldmaterial": "PART-901"}],
+                    },
+                },
+            ],
+        )
+
+        self.assertEqual(values["product_no"], "PART-900")
+        self.assertEqual(values["work_orders"], ["WO-100", "WO-101"])
 
     def test_history_card_values_uses_heat_treatment_furnace(self):
         values = heattreatment_traceability._history_card_values(
@@ -79,7 +190,12 @@ class HistoryCardTemplateTests(SimpleTestCase):
         }
         collection = MagicMock()
         collection.find.return_value.sort.return_value = [record]
-        get_database.return_value = {"heat_treatment": collection}
+        part_master = MagicMock()
+        part_master.find_one.return_value = None
+        get_database.return_value = {
+            "heat_treatment": collection,
+            "heat_treatment_part_master": part_master,
+        }
 
         request = RequestFactory().get(
             "/heat_treatment/traceability/history-card/",
@@ -101,3 +217,120 @@ class HistoryCardTemplateTests(SimpleTestCase):
         self.assertEqual(len(generated.pages[0].images), 1)
         self.assertEqual(generated.pages[0].images[0].image.size, (181, 89))
         self.assertEqual(response["Cache-Control"], "no-store")
+
+    @patch.object(heattreatment_traceability, "get_db_connection_machine")
+    def test_pdf_download_includes_work_orders_and_part_number(self, get_database):
+        record = {
+            "chargeno": "CH-123",
+            "total_qty": "5120",
+            "work_orders": [
+                {"workorder_no": "WO-100"},
+                {"workorder_no": "WO-101"},
+            ],
+            "sap_details": {
+                "WO-100": [{"OP_OLDMATERIAL": "PART-900"}],
+                "WO-101": [{"OP_OLDMATERIAL": "PART-901"}],
+            },
+        }
+        collection = MagicMock()
+        collection.find.return_value.sort.return_value = [record]
+        part_master = MagicMock()
+        part_master.find_one.return_value = {
+            "part_no": "PART-900",
+            "part_name": "Widget",
+            "part_weight": 0.062,
+            "jigging_rod_size": 5,
+        }
+        get_database.return_value = {
+            "heat_treatment": collection,
+            "heat_treatment_part_master": part_master,
+        }
+
+        request = RequestFactory().get(
+            "/heat_treatment/traceability/history-card/",
+            {"charge_no": "CH-123"},
+        )
+        request.session = {"plant_code": "P1"}
+        response = heattreatment_traceability.heat_treatment_traceability_history_card(
+            request
+        )
+        generated = PdfReader(io.BytesIO(response.content))
+        first_page_text = generated.pages[0].extract_text()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response["Content-Disposition"].startswith("attachment;"))
+        self.assertIn("900", first_page_text)
+        self.assertNotIn("PART-900", first_page_text)
+        self.assertIn("Widget", first_page_text)
+        self.assertIn("0.062", first_page_text)
+        self.assertIn("5", first_page_text)
+        self.assertIn("317.44", first_page_text)
+        self.assertIn("WO-100", first_page_text)
+        self.assertIn("WO-101", first_page_text)
+        part_master.find_one.assert_called_once_with(
+            {
+                "plant_code": "P1",
+                "part_no": {"$regex": "^PART\\-900$", "$options": "i"},
+            },
+            {
+                "_id": 0,
+                "part_name": 1,
+                "part_weight": 1,
+                "jigging_rod_size": 1,
+            },
+        )
+
+
+class HeatTreatmentPartMasterTests(SimpleTestCase):
+    """Part master persistence and validation."""
+
+    @patch.object(heattreatment_part_master, "render")
+    @patch.object(heattreatment_part_master, "get_token", return_value="csrf-value")
+    def test_part_master_page_generates_csrf_token(self, _get_token, render):
+        request = RequestFactory().get("/heat_treatment/part-master/")
+        request.session = {"user_id": "U1", "plant_code": "002"}
+
+        heattreatment_part_master.heattreatment_part_master_page(request)
+
+        self.assertEqual(
+            render.call_args.args[2]["csrf_token"],
+            "csrf-value",
+        )
+
+    @patch.object(heattreatment_part_master, "_collection")
+    def test_save_creates_part_master_record(self, get_collection):
+        collection = MagicMock()
+        collection.find_one.return_value = None
+        get_collection.return_value = collection
+        request = RequestFactory().post(
+            "/heat_treatment/part-master/save/",
+            data=(
+                '{"plant_code":"P1","part_no":"PART-900",'
+                '"part_name":"Widget","part_weight":"2.5",'
+                '"jigging_rod_size":"18"}'
+            ),
+            content_type="application/json",
+        )
+        request.session = {"user_id": "U1", "username": "tester"}
+
+        response = heattreatment_part_master.heattreatment_part_master_save(request)
+
+        self.assertEqual(response.status_code, 200)
+        saved = collection.insert_one.call_args.args[0]
+        self.assertEqual(saved["part_no"], "PART-900")
+        self.assertEqual(saved["part_name"], "Widget")
+        self.assertEqual(saved["part_weight"], 2.5)
+        self.assertEqual(saved["jigging_rod_size"], 18)
+        self.assertEqual(saved["plant_code"], "P1")
+
+    def test_save_rejects_non_numeric_part_weight(self):
+        request = RequestFactory().post(
+            "/heat_treatment/part-master/save/",
+            data='{"plant_code":"P1","part_no":"PART-900","part_weight":"heavy"}',
+            content_type="application/json",
+        )
+        request.session = {"user_id": "U1"}
+
+        response = heattreatment_part_master.heattreatment_part_master_save(request)
+
+        self.assertEqual(response.status_code, 400)

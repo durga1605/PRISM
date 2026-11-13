@@ -856,7 +856,9 @@ def _scoped_machines(db, request=None):
 
     cells = _cells_for_project(db, scope)
     if cells:
-        return _machines_by_cell_ids(db, cells)
+        by_cell = _machines_by_cell_ids(db, cells)
+        if by_cell:
+            return by_cell
 
     # Fallback: customer name may be stored directly as cell_name on the machine.
     by_name = _machines_by_cell_name_match(db, scope)
@@ -996,6 +998,7 @@ def _shift_report_rows(db, plant_code, machines, start_ist, end_ist):
         hour_cursor += timedelta(hours=1)
 
     metadata = _machine_plan_metadata(db, machines)
+    hourly_machine_metadata = _build_machine_metadata(db, machines)
     day_groups = []
     report_date = start_ist.date() - timedelta(days=1)
     while report_date <= end_ist.date():
@@ -1024,6 +1027,7 @@ def _shift_report_rows(db, plant_code, machines, start_ist, end_ist):
                 query_end.astimezone(timezone.utc),
                 db,
                 IST,
+                hourly_machine_metadata,
             )
             counts_by_machine = {machine: {} for machine in machines}
             for hourly_row in shift_hourly_rows:
@@ -1166,6 +1170,7 @@ def hourly_report_page(request):
 
     db = get_db_connection_machine(plant_code)
     machines = _scoped_machines(db, request)
+    all_machines = _get_machines(db)
     # Default: All machines
     default_machine = ""
 
@@ -1184,6 +1189,7 @@ def hourly_report_page(request):
         "Machinedashboard/hourlyreport.html",
         {
             "machines": machines,
+            "all_machines": all_machines,
             "default_machine": default_machine,
             "default_start": default_start,
             "default_end": default_end,

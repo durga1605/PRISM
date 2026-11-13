@@ -254,14 +254,17 @@ def _format_shift_clock(t_str):
     return f"{parsed.strftime('%H:%M')} {suffix}"
 
 
-def get_shift_dropdown_options(plant_code, db=None):
+def get_shift_dropdown_options(plant_code, db=None, shifts=None):
     """
     Plant-specific shift dropdown: [(name, 'Name (start – end)'), ...].
 
     Names and times come from PMS_shift_config for this plant.
     """
     options = []
-    for shift in get_active_shifts(plant_code, db=db):
+    active_shifts = (
+        shifts if shifts is not None else get_active_shifts(plant_code, db=db)
+    )
+    for shift in active_shifts:
         name = str(shift.get("name") or "").strip()
         if not name:
             continue
@@ -278,12 +281,11 @@ def get_all_shifts(plant_code, db=None):
     return _expand_shift_docs(_load_shift_docs(db))
 
 
-def _shift1_start_time(plant_code):
+def _shift1_start_time(plant_code, db=None, shifts=None):
     """IST time when Shift 1 (first active shift) begins."""
-    shifts = []
-    if plant_code:
+    if shifts is None:
         try:
-            shifts = get_active_shifts(plant_code)
+            shifts = get_active_shifts(plant_code, db=db) if plant_code else []
         except Exception:
             shifts = []
     if shifts:
@@ -291,14 +293,14 @@ def _shift1_start_time(plant_code):
     return dtime(8, 0)  # fallback only when DB empty
 
 
-def get_daily_window(business_day, plant_code):
+def get_daily_window(business_day, plant_code, db=None, shifts=None):
     """
     Return (start_ist, end_ist, duration_minutes) for production/business day D.
 
     Daily Start = Shift 1 start on D-1
     Daily End   = Shift 1 start on D  (exclusive upper bound for queries)
     """
-    shift1_start = _shift1_start_time(plant_code)
+    shift1_start = _shift1_start_time(plant_code, db=db, shifts=shifts)
     start = datetime.combine(business_day - timedelta(days=1), shift1_start, tzinfo=IST)
     end = datetime.combine(business_day, shift1_start, tzinfo=IST)
     duration = int((end - start).total_seconds() // 60)
@@ -370,16 +372,17 @@ def _shift_window_on_report_date(shift, report_d, shift1_start):
     return start_dt, end_dt
 
 
-def _build_report_shift_windows(report_d, plant_code, db=None):
+def _build_report_shift_windows(report_d, plant_code, db=None, shifts=None):
     """Shift windows for report calendar date using PMS_shift_config clock times."""
-    shifts = []
-    if plant_code:
+    if shifts is None:
         try:
-            shifts = get_active_shifts(plant_code, db=db)
+            shifts = get_active_shifts(plant_code, db=db) if plant_code else []
         except Exception:
             shifts = []
     if not shifts:
-        start, end, _ = get_daily_window(report_d + timedelta(days=1), plant_code)
+        start, end, _ = get_daily_window(
+            report_d + timedelta(days=1), plant_code, db=db
+        )
         return [("Shift 1", start, end)]
 
     shift1_start = _parse_time(shifts[0]["start_time"])
@@ -471,7 +474,7 @@ def _coerce_report_date(report_date):
     return report_date
 
 
-def get_report_day_window(report_date, plant_code):
+def get_report_day_window(report_date, plant_code, db=None, shifts=None):
     """
     Report UI calendar date D → [D shift1 start, D+1 shift1 start) in IST.
 
@@ -479,10 +482,12 @@ def get_report_day_window(report_date, plant_code):
     Shift timings come from PMS_shift_config via get_daily_window().
     """
     report_d = _coerce_report_date(report_date)
-    return get_daily_window(report_d + timedelta(days=1), plant_code)
+    return get_daily_window(
+        report_d + timedelta(days=1), plant_code, db=db, shifts=shifts
+    )
 
 
-def get_shift_windows_for_report_date(report_date, plant_code, db=None):
+def get_shift_windows_for_report_date(report_date, plant_code, db=None, shifts=None):
     """Shift windows for report calendar date D (same clocks as get_shift_dropdown_options)."""
     report_d = _coerce_report_date(report_date)
-    return _build_report_shift_windows(report_d, plant_code, db=db)
+    return _build_report_shift_windows(report_d, plant_code, db=db, shifts=shifts)

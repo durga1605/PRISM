@@ -13,6 +13,7 @@
             <h1>History Card</h1>
             <p class="traceability-subtitle">Search a charge to view its process trail and print its history card.</p>
         </div>
+        <a class="btn btn-outline-primary" href="{% url 'heattreatment_part_master' %}">Part Master</a>
     </header>
 
     <div class="card traceability-search-card mb-3">
@@ -117,5 +118,5 @@
 {% endblock body %}
 
 {% block page_scripts %}
-<script src="{% static 'internal/js/Heattreatment/heattreatment_traceability.js' %}?v=6"></script>
+<script src="{% static 'internal/js/Heattreatment/heattreatment_traceability.js' %}?v=8"></script>
 {% endblock %}

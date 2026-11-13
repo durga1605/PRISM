@@ -100,6 +100,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   const fromPicker = flatpickr("#cmbaf-from", pickerOptions);
   const toPicker = flatpickr("#cmbaf-to", pickerOptions);
+  const machineSelect = document.getElementById("cmbaf-machine");
   const themeButton = document.getElementById("cmbaf-theme");
   const modalThemeButton = document.getElementById("cmbaf-modal-theme");
   const modal = document.getElementById("cmbaf-chart-modal");
@@ -270,8 +271,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const qs = new URLSearchParams();
     const from = document.getElementById("cmbaf-from").value;
     const to = document.getElementById("cmbaf-to").value;
+    const machine = machineSelect?.value;
     if (from) qs.set("from", new Date(from).toISOString());
     if (to) qs.set("to", new Date(to).toISOString());
+    if (machine) qs.set("machine", machine);
     try {
       const res = await fetch(`${api}?${qs}`, { credentials: "same-origin" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

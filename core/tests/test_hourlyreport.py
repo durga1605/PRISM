@@ -12,9 +12,11 @@ from core.views.hourlyreport import (
     _cycle_time_seconds,
     _get_hourly_data,
     _hourly_chart_buckets,
+    _scoped_machines,
     _shift_report_rows,
     _trace_part_and_machine_options,
     hourly_chart_data_api,
+    hourly_report_page,
 )
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -52,12 +54,60 @@ class HourlyReportCycleTimeTests(TestCase):
         )
 
 
+class HourlyReportMachineOptionsTests(TestCase):
+    @patch("core.views.hourlyreport._get_machines", return_value=["Machine A"])
+    @patch(
+        "core.views.hourlyreport._machines_by_cell_name_match",
+        return_value=[],
+    )
+    @patch("core.views.hourlyreport._machines_by_cell_ids", return_value=[])
+    @patch("core.views.hourlyreport._cells_for_project", return_value=["CELL-1"])
+    def test_empty_project_cell_match_falls_back_to_all_machines(
+        self, _cells, _by_cell, _by_name, _all_machines
+    ):
+        request = type("Request", (), {"session": {"selected_project": "Project A"}})()
+
+        self.assertEqual(_scoped_machines(db=None, request=request), ["Machine A"])
+
+    @patch("core.views.hourlyreport.render")
+    @patch("core.views.hourlyreport._get_machines")
+    @patch("core.views.hourlyreport._scoped_machines", return_value=["KM-BN-01"])
+    @patch("core.views.hourlyreport.get_db_connection_machine")
+    def test_page_passes_master_machines_for_dropdown(
+        self, get_db, _scoped_machines, get_machines, render
+    ):
+        machine_names = [
+            "KM-BN-01",
+            "KM-BP-03",
+            "KM-GR-05",
+            "KM-RT-03",
+            "KM-TU-13",
+            "KM-TU-16",
+            "KM-TU-17",
+            "KM-TU-20",
+            "KM-TU-22",
+        ]
+        get_machines.return_value = machine_names
+        request = RequestFactory().get("/hourly-report/")
+        request.session = {"user_id": "test-user", "plant_code": "123"}
+
+        hourly_report_page(request)
+
+        context = render.call_args.args[2]
+        self.assertEqual(context["all_machines"], machine_names)
+        self.assertEqual(context["machines"], ["KM-BN-01"])
+
+
 class HourlyReportPlanTests(TestCase):
+    @patch(
+        "core.views.hourlyreport._build_machine_metadata",
+        return_value=({}, {}),
+    )
     @patch("core.views.hourlyreport._machine_plan_metadata")
     @patch("core.views.hourlyreport.get_shift_windows_for_report_date")
     @patch("core.views.hourlyreport._get_hourly_data")
     def test_daily_plan_uses_22_5_hours_and_reports_shift_rows(
-        self, mock_hourly_data, mock_windows, mock_metadata
+        self, mock_hourly_data, mock_windows, mock_metadata, mock_machine_metadata
     ):
         start = datetime(2026, 10, 13, 8, 0, tzinfo=IST)
         next_day_start = datetime(2026, 10, 14, 8, 0, tzinfo=IST)
@@ -111,6 +161,7 @@ class HourlyReportPlanTests(TestCase):
         self.assertEqual(rows[0]["hourly_target"], 40)
         self.assertEqual(rows[0]["part_name"], "Part A")
         self.assertEqual(rows[0]["op_no"], "4")
+        mock_machine_metadata.assert_called_once_with(None, ["MACHINE-1"])
         shift_two_row = next(row for row in rows if row["shift"] == "Shift 2")
         self.assertEqual(shift_two_row["hour_9"], 7)
         self.assertEqual(rows[0]["hour_9"], 0)
@@ -125,11 +176,15 @@ class HourlyReportPlanTests(TestCase):
             columns,
         )
 
+    @patch(
+        "core.views.hourlyreport._build_machine_metadata",
+        return_value=({}, {}),
+    )
     @patch("core.views.hourlyreport._machine_plan_metadata")
     @patch("core.views.hourlyreport.get_shift_windows_for_report_date")
     @patch("core.views.hourlyreport._get_hourly_data")
     def test_partial_first_hour_of_shift_two_is_not_skipped(
-        self, mock_hourly_data, mock_windows, mock_metadata
+        self, mock_hourly_data, mock_windows, mock_metadata, _mock_machine_metadata
     ):
         start = datetime(2026, 10, 14, 8, 0, tzinfo=IST)
         end = datetime(2026, 10, 14, 16, 36, tzinfo=IST)

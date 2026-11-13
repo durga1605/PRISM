@@ -22,6 +22,7 @@ from core.views import (
     errors,
     finalassembly,
     heattreatment,
+    heattreatment_part_master,
     heattreatment_traceability,
     home,
     hourlyreport,
@@ -83,6 +84,16 @@ from core.views.line_monitoring import (
     line_monitoring,
     line_monitoring_dashboard,
     line_monitoring_dashboard_api,
+    line_monitoring_dashboard_full_api,
+    line_monitoring_dashboard_hourly_api,
+    line_monitoring_dashboard_kpis_api,
+    line_monitoring_dashboard_machine_actuals_api,
+    line_monitoring_dashboard_machine_downtime_api,
+    line_monitoring_dashboard_machine_plan_api,
+    line_monitoring_dashboard_machine_runtime_api,
+    line_monitoring_dashboard_machine_wise_api,
+    line_monitoring_dashboard_production_summary_api,
+    line_monitoring_dashboard_work_order_summary_api,
     line_monitoring_project_select,
 )
 from core.views.module_settings import (
@@ -534,6 +545,26 @@ Dashboard_OEEproject = [
     ),
     path("heat_treatment/", heattreatment.heattreatment, name="heat_treatment"),
     path(
+        "heat_treatment/part-master/",
+        heattreatment_part_master.heattreatment_part_master_page,
+        name="heattreatment_part_master",
+    ),
+    path(
+        "heat_treatment/part-master/list/",
+        heattreatment_part_master.heattreatment_part_master_list,
+        name="heattreatment_part_master_list",
+    ),
+    path(
+        "heat_treatment/part-master/save/",
+        heattreatment_part_master.heattreatment_part_master_save,
+        name="heattreatment_part_master_save",
+    ),
+    path(
+        "heat_treatment/part-master/delete/",
+        heattreatment_part_master.heattreatment_part_master_delete,
+        name="heattreatment_part_master_delete",
+    ),
+    path(
         "heat_treatment/traceability/",
         heattreatment_traceability.heat_treatment_traceability_page,
         name="heat_treatment_traceability",
@@ -573,7 +604,7 @@ Dashboard_OEEproject = [
         name="getProcessMachineDataURL",
     ),
     path("oeereport/", oeereport.oeereport, name="oeereport"),
-    path("oeedailyreport/", oeedailyreport.oeedailyreport, name="oeedailyreport"),
+    path("/", oeedailyreport.oeedailyreport, name="oeedailyreport"),
     path(
         "oee_report_source/",
         oee_report_source_view,
@@ -1078,6 +1109,61 @@ Dashboard_OEEproject = [
         "line-monitoring/production-dashboard/api/",
         line_monitoring_dashboard_api,
         name="line_monitoring_dashboard_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/kpis/",
+        line_monitoring_dashboard_kpis_api,
+        name="line_monitoring_dashboard_kpis_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/machine-plan/",
+        line_monitoring_dashboard_machine_plan_api,
+        name="line_monitoring_dashboard_machine_plan_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/machine-actuals/",
+        line_monitoring_dashboard_machine_actuals_api,
+        name="line_monitoring_dashboard_machine_actuals_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/machine-downtime/",
+        line_monitoring_dashboard_machine_downtime_api,
+        name="line_monitoring_dashboard_machine_downtime_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/machine-runtime/",
+        line_monitoring_dashboard_machine_runtime_api,
+        name="line_monitoring_dashboard_machine_runtime_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/hourly/",
+        line_monitoring_dashboard_hourly_api,
+        name="line_monitoring_dashboard_hourly_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/production-summary/",
+        line_monitoring_dashboard_production_summary_api,
+        name="line_monitoring_dashboard_production_summary_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/work-order-summary/",
+        line_monitoring_dashboard_work_order_summary_api,
+        name="line_monitoring_dashboard_work_order_summary_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/machine-wise/",
+        line_monitoring_dashboard_machine_wise_api,
+        name="line_monitoring_dashboard_machine_wise_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/all/",
+        line_monitoring_dashboard_full_api,
+        name="line_monitoring_dashboard_full_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/<str:section>/",
+        line_monitoring_dashboard_api,
+        name="line_monitoring_dashboard_section_api",
     ),
     path("api/line-master/", line_master_list_api, name="line_master_list"),
     path("api/line-master/save/", line_master_save_api, name="line_master_save"),

@@ -3,97 +3,270 @@
 
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
+
 <link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=11">
+
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/Report/oeereport.css' %}?v=6">
+
+<link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
+
+<link rel="stylesheet" href="{% static 'internal/css/Report/oeereport.css' %}?v=9">
 {% endblock %}
 
+
 {% block body %}
-<div class="container-fluid content-inner oeedaily-page">
+
+<div class="container-fluid content-inner oeedaily-page oee-production-report-page">
+
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
-    <h3 class="oeedaily-page-title">OEE / Production Report</h3>
+
+    <div class="oee-report-tabs" role="tablist" aria-label="OEE report type">
+        <button type="button" class="btn btn-outline-primary report-tab" data-report-type="shift" role="tab" aria-controls="report-section">
+            Shift-wise OEE
+        </button>
+        <button type="button" class="btn btn-outline-primary report-tab" data-report-type="partcount" role="tab" aria-controls="report-section">
+            Detailed Part Qty
+        </button>
+        <button type="button" class="btn btn-outline-primary report-tab" data-report-type="oeedaily" role="tab" aria-controls="report-section">
+            OEE Daily
+        </button>
+    </div>
+
+
+    <!-- FILTER TOOLBAR -->
     <div class="oeedaily-toolbar">
+
         <form id="filterForm" class="row g-2 oeedaily-filter-form">
+
             {% csrf_token %}
-            <div class="col-12">
-                <label class="form-label fw-semibold mb-1">Report Type</label>
-                <input type="hidden" name="report_type" id="report-type" value="{{ report_type }}">
-                <div class="btn-group w-75 oeedaily-report-tabs" role="tablist" aria-label="Report type">
-                    <button type="button" class="btn btn-outline-primary report-tab" data-report-type="shift" role="tab">Shift-wise OEE</button>
-                    <!-- <button type="button" class="btn btn-outline-primary report-tab" data-report-type="machine" role="tab">Machine-wise OEE</button> -->
-                    <button type="button" class="btn btn-outline-primary report-tab" data-report-type="partcount" role="tab">Detailed Part Qty </button>
-                    <button type="button" class="btn btn-outline-primary report-tab" data-report-type="oeedaily" role="tab">OEE Daily</button>
+
+
+            <input type="hidden" name="report_type" id="report-type" value="{{ report_type }}">
+
+
+            <!-- FROM DATE -->
+            <div class="col-md-2">
+
+                <label class="form-label fw-semibold mb-1">
+                    From Date
+                </label>
+
+                <div class="oee-date-picker">
+                    <input type="text" name="start_date" id="start-date" class="form-control" value="{{ start_date }}">
                 </div>
+
             </div>
+
+
+            <!-- TO DATE -->
             <div class="col-md-2">
-                <label class="form-label fw-semibold mb-1">From Date</label>
-                <input type="date" name="start_date" id="start-date" class="form-control" value="{{ start_date }}">
+
+                <label class="form-label fw-semibold mb-1">
+                    To Date
+                </label>
+
+                <div class="oee-date-picker">
+                    <input type="text" name="end_date" id="end-date" class="form-control" value="{{ end_date }}">
+                </div>
+
             </div>
+
+
+            <!-- MACHINE -->
             <div class="col-md-2">
-                <label class="form-label fw-semibold mb-1">To Date</label>
-                <input type="date" name="end_date" id="end-date" class="form-control" value="{{ end_date }}">
-            </div>
-            <div class="col-md-2">
-                <label class="form-label fw-semibold mb-1">Machine</label>
+
+                <label class="form-label fw-semibold mb-1">
+                    Machine
+                </label>
+
                 <div class="machine-filter-container" id="machine-filter-container">
+
                     <select name="machine" id="machine-select" class="form-control" multiple>
+
                         {% for machine in all_machines %}
-                        <option value="{{ machine }}" {% if machine in selected_machines %}selected{% endif %}>{{ machine }}</option>
+
+                        <option value="{{ machine }}" {% if machine in selected_machines %} selected {% endif %}>
+
+                            {{ machine }}
+
+                        </option>
+
                         {% endfor %}
+
                     </select>
+
                 </div>
+
             </div>
+
+
+            <!-- SHIFT -->
             <div class="col-md-2">
                 <label class="form-label fw-semibold mb-1">Shift</label>
+
                 <select name="shift" id="shift-select" class="form-control">
+
                     <option value="">All Shifts</option>
+
                     {% for shift_id, shift_label in all_shifts %}
-                    <option value="{{ shift_id }}" '{% if shift_id == selected_shift %}' selected{% endif %}>{{ shift_label }}</option>
+                    <option value="{{ shift_id }}" ' {% if shift_id == selected_shift %}' selected{% endif %}>
+                        {{ shift_label }}
+                    </option>
                     {% endfor %}
+
                 </select>
             </div>
+
+
+            <!-- PART NAME -->
+            <div class="col-md-2">
+
+                <label class="form-label fw-semibold mb-1">
+                    Part Name
+                </label>
+
+                <select name="part_name" id="part-name-select" class="form-control">
+
+                    <option value="All Parts" ' {% if selected_part_name == "All Parts" %}' selected{% endif %}>
+
+                        All Parts
+
+                    </option>
+
+                    {% for part_name in all_part_names %}
+
+                    <option value="{{ part_name }}" ' {% if part_name == selected_part_name %}' selected{% endif %}>
+
+                        {{ part_name }}
+
+                    </option>
+
+                    {% endfor %}
+
+                </select>
+
+            </div>
+
         </form>
+
+
+        <!-- EXPORT BUTTONS -->
         <div class="oeedaily-export-btns">
+
             <button class="btn btn-sm btn-outline-primary" id="filterBtn" type="button">
-                <i class="bi bi-funnel"></i> Filter
+
+                <i class="bi bi-funnel"></i>
+                Filter
+
             </button>
+
+
             <button class="btn btn-sm btn-outline-danger" id="clearBtn" type="button">
-                <i class="bi bi-arrow-counterclockwise"></i> Clear
+
+                <i class="bi bi-arrow-counterclockwise"></i>
+                Clear
+
             </button>
+
+
             <button class="btn btn-sm btn-danger" id="generatePdf" type="button">
-                <i class="bi bi-file-earmark-pdf"></i> PDF
+
+                <i class="bi bi-file-earmark-pdf"></i>
+                PDF
+
             </button>
+
+
             <button class="btn btn-sm btn-success" id="generateExcel" type="button">
-                <i class="bi bi-file-earmark-excel"></i> Excel
+
+                <i class="bi bi-file-earmark-excel"></i>
+                Excel
+
             </button>
+
         </div>
+
     </div>
 
+
+    <!-- TRUNCATED REPORT WARNING -->
     {% if report_truncated %}
+
     <div class="alert alert-warning py-2 mb-2">
-        Showing first {{ max_rows }} rows. Narrow the date range to see more.
+
+        Showing first {{ max_rows }} rows.
+        Narrow the date range to see more.
+
     </div>
+
     {% endif %}
 
-    <div id="loading" class="text-center fw-bold mb-3 d-none">Loading report...</div>
 
-    <div id="report-section">
-        <div class="text-center mb-2">
-            <h4 class="fw-bold mb-0" id="report-title">SHIFT-WISE OEE REPORT</h4>
+    <!-- LOADING -->
+    <div id="loading" class="oee-loading-overlay d-none" role="status" aria-live="polite">
+        <div class="oee-loading-modal">
+            <span class="oee-loading-spinner" aria-hidden="true"></span>
+            <span>Loading OEE report...</span>
         </div>
-        <div id="OeeShiftTable"></div>
     </div>
+
+
+    <!-- REPORT -->
+    <div id="report-section">
+
+        <div class="text-center mb-2">
+
+            <h4 class="fw-bold mb-0" id="report-title">
+
+                SHIFT-WISE OEE REPORT
+
+            </h4>
+
+        </div>
+
+        <div id="OeeShiftTable"></div>
+
+    </div>
+
 </div>
 
-<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
-<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
-<script src="{% static 'internal/js/csrf.js' %}"></script>
-<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}"></script>
-<script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
-<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-tabulator.js' %}"></script>
-<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}"></script>
-<script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
 
-<div id="oeeshift-meta" data-url-oeereport="{% url 'oeereport' %}" data-url-oeedaily="{% url 'oeedailyreport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" data-selected-project="{{ selected_project }}" hidden></div>
-<script src="{% static 'internal/js/Report/oeereport.js' %}?v=30"></script>
+<!-- JAVASCRIPT -->
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}">
+</script>
+
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}">
+</script>
+
+<script src="{% static 'assets/js/flatpickr.js' %}"></script>
+
+<script src="{% static 'internal/js/csrf.js' %}">
+</script>
+
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}">
+</script>
+
+<script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}">
+</script>
+
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-tabulator.js' %}">
+</script>
+
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}">
+</script>
+
+<script src="{% static 'assets/plugin/tabulator/xlsx.js' %}">
+</script>
+
+
+<!-- REPORT METADATA -->
+<div id="oeeshift-meta" data-url-oeereport="{% url 'oeereport' %}" data-url-oeedaily="{% url 'oeedailyreport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" data-selected-project="{{ selected_project }}" hidden>
+
+</div>
+
+
+<!-- REPORT JS -->
+<script src="{% static 'internal/js/Report/oeereport.js' %}?v=33">
+</script>
+
 {% endblock %}

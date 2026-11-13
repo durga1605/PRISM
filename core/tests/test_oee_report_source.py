@@ -1,8 +1,15 @@
 """Tests for FANUC vs non-FANUC OEE report source split."""
 
+import re
+from datetime import datetime, timezone
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
 from django.test import SimpleTestCase
 
 from core.oee_report_source import (
+    _bucket_focas_delta_docs_by_window,
+    _bucket_mtlink_docs_by_window,
     _fanuc_mtlink_counts_for_window,
     _fanuc_mtlink_stats_for_window,
     _fetch_mbd_cycle_docs_for_range,
@@ -10,11 +17,14 @@ from core.oee_report_source import (
     _machine_query_clause,
     _mbd_cycle_doc_counts,
     _mbd_duration_stats,
+    _mtlink_event_overlaps_window,
     _norm_category,
     _oee_rows_from_counts,
     apply_fanuc_machine_filter,
     dedupe_daily_rows,
+    fetch_fanuc_daily_records,
     fetch_live_daily_records,
+    machines_by_oee_source_details,
     machines_by_oee_source,
 )
 
@@ -22,8 +32,10 @@ from core.oee_report_source import (
 class _FakeCollection:
     def __init__(self, docs):
         self._docs = docs
+        self.find_queries = []
 
     def find(self, query=None, projection=None):
+        self.find_queries.append((query, projection))
         return list(self._docs)
 
 
@@ -58,13 +70,13 @@ class _FakeCycleDB:
 
 class _FakeMtlinkDB:
     def __init__(self, machine_docs, mtlink_docs):
-        self._machine_docs = machine_docs
+        self.machine_collection = _FakeCollection(machine_docs)
         self._mtlink_docs = mtlink_docs
 
     def __getitem__(self, name):
         if name == "mtlink_data":
             return _FakeCollection(self._mtlink_docs)
-        return _FakeCollection(self._machine_docs)
+        return self.machine_collection
 
     def list_collection_names(self):
         return ["PMS_machine_info", "mtlink_data"]
@@ -236,6 +248,19 @@ class OeeReportSourceTests(SimpleTestCase):
         self.assertEqual(fanuc, ["KM-BN-01"])
         self.assertEqual(live, ["KM-FC-01", "KM-WL-01", "KM-XX-01"])
 
+    def test_source_details_respect_selected_machine_filter(self):
+        db = _FakeMtlinkDB(MACHINES, [])
+
+        fanuc, mbd, focas = machines_by_oee_source_details(
+            db, ["KM-BN-01", "KM-FC-01"]
+        )
+
+        self.assertEqual(fanuc, ["KM-BN-01"])
+        self.assertEqual(mbd, [])
+        self.assertEqual(focas, ["KM-FC-01"])
+        query, _projection = db.machine_collection.find_queries[-1]
+        self.assertIn("$or", query)
+
     def test_selected_fanuc_does_not_query_live(self):
         db = _FakeMtlinkDB(MACHINES, [])
         fanuc, live = machines_by_oee_source(db, "KM-BN-01")
@@ -251,6 +276,11 @@ class OeeReportSourceTests(SimpleTestCase):
 
         self.assertEqual(fanuc, ["KM-BN-01"])
         self.assertEqual(live, ["KM-WL-01"])
+        query = db.machine_collection.find_queries[-1][0]
+        self.assertEqual(len(query["$or"]), 3)
+        name_patterns = query["$or"][0]["machine_name"]["$in"]
+        self.assertTrue(all(isinstance(pattern, re.Pattern) for pattern in name_patterns))
+        self.assertTrue(any(pattern.fullmatch("km-bn-01") for pattern in name_patterns))
 
     def test_selected_non_fanuc_does_not_query_daily_oee(self):
         db = _FakeMtlinkDB(MACHINES, [])
@@ -272,6 +302,167 @@ class OeeReportSourceTests(SimpleTestCase):
         fanuc, live = machines_by_oee_source(db, "NO-SUCH-MACHINE")
         self.assertEqual(fanuc, [])
         self.assertEqual(live, [])
+
+    def test_mtlink_events_are_bucketed_with_existing_window_overlap_rules(self):
+        ist = ZoneInfo("Asia/Kolkata")
+        first_start = datetime(2026, 8, 18, 8, 0, tzinfo=ist)
+        boundary = datetime(2026, 8, 18, 16, 0, tzinfo=ist)
+        final_end = datetime(2026, 8, 19, 0, 0, tzinfo=ist)
+        windows = [(first_start, boundary), (boundary, final_end)]
+        events = [
+            {
+                "start": datetime(2026, 8, 18, 15, 50, tzinfo=ist),
+                "end": datetime(2026, 8, 18, 16, 0, tzinfo=ist),
+            },
+            {
+                "start": datetime(2026, 8, 18, 16, 0, tzinfo=ist),
+                "end": datetime(2026, 8, 18, 16, 10, tzinfo=ist),
+            },
+            {"start": datetime(2026, 8, 18, 17, 0, tzinfo=ist)},
+        ]
+
+        buckets = _bucket_mtlink_docs_by_window(events, windows)
+
+        for index, (start, end) in enumerate(windows):
+            expected = [
+                event
+                for event in events
+                if _mtlink_event_overlaps_window(event, start, end)
+            ]
+            self.assertEqual(buckets[index], expected)
+
+    def test_focas_delta_docs_keep_each_window_baseline(self):
+        ist = ZoneInfo("Asia/Kolkata")
+        first_start = datetime(2026, 8, 18, 8, 0, tzinfo=ist)
+        middle = datetime(2026, 8, 19, 8, 0, tzinfo=ist)
+        final_end = datetime(2026, 8, 20, 8, 0, tzinfo=ist)
+        windows = [(first_start, middle), (middle, final_end)]
+        docs = [
+            {"cycle_start": datetime(2026, 8, 18, 5, 59, tzinfo=ist)},
+            {"cycle_start": datetime(2026, 8, 18, 6, 0, tzinfo=ist)},
+            {"cycle_start": datetime(2026, 8, 19, 7, 0, tzinfo=ist)},
+            {"cycle_start": datetime(2026, 8, 19, 8, 0, tzinfo=ist)},
+            {"cycle_start": datetime(2026, 8, 20, 8, 0, tzinfo=ist)},
+        ]
+
+        buckets = _bucket_focas_delta_docs_by_window(docs, windows)
+
+        self.assertEqual(buckets[0], docs[1:3])
+        self.assertEqual(buckets[1], docs[2:4])
+
+    def test_fanuc_daily_fetches_one_machine_range_for_all_dates(self):
+        ist = ZoneInfo("Asia/Kolkata")
+        first_start = datetime(2026, 8, 18, 8, 0, tzinfo=ist)
+        middle = datetime(2026, 8, 19, 8, 0, tzinfo=ist)
+        final_end = datetime(2026, 8, 20, 8, 0, tzinfo=ist)
+        day_windows = [
+            (
+                first_start.astimezone(timezone.utc),
+                middle.astimezone(timezone.utc),
+                first_start,
+                middle,
+                1440,
+            ),
+            (
+                middle.astimezone(timezone.utc),
+                final_end.astimezone(timezone.utc),
+                middle,
+                final_end,
+                1440,
+            ),
+        ]
+        db = object()
+
+        with (
+            patch(
+                "core.oee_report_source.report_day_window_utc",
+                side_effect=day_windows,
+            ),
+            patch(
+                "core.oee_report_source._fetch_mtlink_docs_for_range",
+                return_value=[],
+            ) as fetch_docs,
+            patch(
+                "core.oee_report_source._fanuc_cycle_map_from_mtlink",
+                return_value={},
+            ) as build_cycle_map,
+            patch(
+                "core.oee_report_source.get_daily_planned_qty_map",
+                return_value={},
+            ),
+            patch("core.oee_report_source._oee_rows_from_counts", return_value=[]),
+            patch("core.oee_report_source.log_traceability"),
+        ):
+            result = fetch_fanuc_daily_records(
+                db, ["M1"], "2026-08-18", "2026-08-19", "001"
+            )
+
+        self.assertEqual(result, [])
+        fetch_docs.assert_called_once_with(db, ["M1"], first_start, final_end)
+        self.assertEqual(build_cycle_map.call_count, 2)
+
+    def test_live_daily_fetches_focas_ranges_once_for_all_dates(self):
+        ist = ZoneInfo("Asia/Kolkata")
+        first_start = datetime(2026, 8, 18, 8, 0, tzinfo=ist)
+        middle = datetime(2026, 8, 19, 8, 0, tzinfo=ist)
+        final_end = datetime(2026, 8, 20, 8, 0, tzinfo=ist)
+        day_windows = [
+            (
+                first_start.astimezone(timezone.utc),
+                middle.astimezone(timezone.utc),
+                first_start,
+                middle,
+                1440,
+            ),
+            (
+                middle.astimezone(timezone.utc),
+                final_end.astimezone(timezone.utc),
+                middle,
+                final_end,
+                1440,
+            ),
+        ]
+        db = object()
+
+        with (
+            patch(
+                "core.oee_report_source._categorise_live_machines",
+                return_value=(set(), {"M1"}),
+            ),
+            patch(
+                "core.oee_report_source.report_day_window_utc",
+                side_effect=day_windows,
+            ),
+            patch(
+                "core.oee_report_source._fetch_focas_cycle_docs_for_range",
+                return_value=[],
+            ) as fetch_cycle_docs,
+            patch(
+                "core.oee_report_source._fetch_focas_docs_for_range",
+                return_value=[],
+            ) as fetch_focas_docs,
+            patch(
+                "core.oee_report_source.count_each_cycle_map",
+                return_value={},
+            ),
+            patch(
+                "core.oee_report_source.get_daily_planned_qty_map",
+                return_value={},
+            ),
+            patch(
+                "core.oee_report_source.get_unplanned_downtime_map",
+                return_value={},
+            ),
+            patch("core.oee_report_source._oee_rows_from_counts", return_value=[]),
+            patch("core.oee_report_source.log_traceability"),
+        ):
+            result = fetch_live_daily_records(
+                db, ["M1"], "2026-08-18", "2026-08-19", "001"
+            )
+
+        self.assertEqual(result, [])
+        fetch_cycle_docs.assert_called_once_with(db, {"M1"}, first_start, final_end)
+        fetch_focas_docs.assert_called_once_with(db, {"M1"}, first_start, final_end)
 
     def test_fanuc_filter_uses_canonical_name(self):
         query = {}

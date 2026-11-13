@@ -7,10 +7,6 @@ from decimal import Decimal
 import requests
 from django.conf import settings
 
-# PyRFC is an optional dependency: it is only required when a SAP RFC call is
-# actually executed.  Importing it at module level would break Django startup
-# (core/urls.py imports the views that use this module) on every machine where
-# PyRFC / the SAP RFC SDK is not installed, so it is loaded on first use.
 PYRFC_UNAVAILABLE_MESSAGE = (
     "SAP integration is unavailable: the 'pyrfc' package is not installed. "
     "Install PyRFC and the SAP RFC SDK to enable SAP BAPI calls."
@@ -56,7 +52,7 @@ def call_bapi(bapi, params):
         login_response = requests.post(
             bapi_api,
             headers=headers,
-            json={"apitype": "login", "client": "RQS"},
+            json={"apitype": "login", "client": "RPS"},
             timeout=10,
         )
         login_response.raise_for_status()

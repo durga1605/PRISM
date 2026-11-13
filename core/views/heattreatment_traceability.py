@@ -5,6 +5,7 @@ import io
 import logging
 import re
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from django.http import Http404, HttpResponse, JsonResponse
@@ -26,6 +27,20 @@ def _safe_str(value: Any) -> str:
     if value is None or value == "":
         return "N/A"
     return str(value).strip()
+
+
+def _format_history_card_number(value: Any) -> str:
+    """Format numeric master values without trailing decimal zeroes."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value).strip()
+    return str(int(number)) if number.is_integer() else f"{number:g}"
+
+
+def _format_history_card_part_number(value: Any) -> str:
+    """Remove display-only PART prefix from SAP part numbers."""
+    return re.sub(r"^PART\s*-\s*", "", str(value).strip(), flags=re.IGNORECASE)
 
 
 def _safe_datetime(value: Any) -> Optional[datetime]:
@@ -55,14 +70,20 @@ def _history_card_template() -> bytes:
 
 
 def _draw_fitted_text(
-    pdf_canvas, value: str, x: float, y: float, max_width: float
+    pdf_canvas,
+    value: str,
+    x: float,
+    y: float,
+    max_width: float,
+    initial_font_size: float = 7,
+    minimum_font_size: float = 4,
 ) -> None:
     """Fit one value within its PDF cell."""
     text = value.replace("\r", " ").replace("\n", " ")
     text = text.encode("cp1252", "replace").decode("cp1252")
-    font_size = 7
+    font_size = initial_font_size
     while (
-        font_size > 4
+        font_size > minimum_font_size
         and pdf_canvas.stringWidth(text, "Helvetica", font_size) > max_width
     ):
         font_size -= 0.5
@@ -80,7 +101,69 @@ def _draw_fitted_text(
         pdf_canvas.drawString(x, y, text)
 
 
-def _draw_history_card_page(pdf_page, values: Dict[str, str], page_number: int) -> None:
+def _draw_work_order_section(pdf_canvas, height: float, work_orders: List[str]) -> None:
+    """Replace template's narrow header subdivisions with three WO columns."""
+    x_positions = (151.68, 255.36, 343.92, 436.56)
+    column_widths = tuple(
+        x_positions[index + 1] - x_positions[index] for index in range(3)
+    )
+    left = x_positions[0]
+    right = x_positions[-1]
+    top = 61.92
+    bottom = 136.92
+    row_height = 15
+
+    pdf_canvas.saveState()
+    pdf_canvas.setFillColorRGB(1, 1, 1)
+    pdf_canvas.rect(
+        left,
+        height - bottom,
+        right - left,
+        bottom - top,
+        stroke=0,
+        fill=1,
+    )
+    pdf_canvas.setStrokeColorRGB(0, 0, 0)
+    pdf_canvas.setLineWidth(0.5)
+    for row in range(6):
+        y = height - (top + row * row_height)
+        pdf_canvas.line(left, y, right, y)
+    for x in x_positions:
+        pdf_canvas.line(x, height - top, x, height - bottom)
+
+    pdf_canvas.setFillColorRGB(0, 0, 0)
+    if work_orders and len(work_orders) <= 15:
+        full_rows, remainder = divmod(len(work_orders), 3)
+        data_cells = [(row, column) for row in range(full_rows) for column in range(3)]
+        if remainder:
+            data_cells.extend((full_rows, column) for column in range(3 - remainder, 3))
+    else:
+        data_cells = [(row, column) for row in range(5) for column in range(3)]
+    cell_count = len(data_cells)
+    orders_per_cell, remainder = divmod(len(work_orders), cell_count)
+    order_index = 0
+    for index, (row, column) in enumerate(data_cells):
+        cell_order_count = orders_per_cell + (1 if index < remainder else 0)
+        cell_work_orders = work_orders[order_index : order_index + cell_order_count]
+        order_index += cell_order_count
+        if not cell_work_orders:
+            continue
+
+        cell_x = x_positions[column] + 3
+        cell_y = height - 71.8 - row * row_height
+        _draw_fitted_text(
+            pdf_canvas,
+            " / ".join(cell_work_orders),
+            cell_x,
+            cell_y,
+            column_widths[column] - 6,
+            initial_font_size=6,
+            minimum_font_size=4.5,
+        )
+    pdf_canvas.restoreState()
+
+
+def _draw_history_card_page(pdf_page, values: Dict[str, Any], page_number: int) -> None:
     """Overlay charge details on the supplied history-card PDF."""
     width = float(pdf_page.mediabox.width)
     height = float(pdf_page.mediabox.height)
@@ -106,7 +189,38 @@ def _draw_history_card_page(pdf_page, values: Dict[str, str], page_number: int) 
         for field, x, top, max_width in top_fields:
             value = values.get(field, "")
             if value:
+                if field == "product_no":
+                    value = _format_history_card_part_number(value)
                 _draw_fitted_text(pdf_canvas, value, x, height - top, max_width)
+
+        jigging_part_no = values.get("product_no")
+        if jigging_part_no:
+            _draw_fitted_text(
+                pdf_canvas,
+                _format_history_card_part_number(jigging_part_no),
+                154,
+                height - 161.91,
+                33,
+            )
+        jigging_rod_size = values.get("jigging_rod_size")
+        if jigging_rod_size not in (None, ""):
+            _draw_fitted_text(
+                pdf_canvas, str(jigging_rod_size), 154, height - 176.92, 33
+            )
+        component_fields = (
+            ("product_no", 414, 158.91, 23),
+            ("total_qty", 500, 158.91, 75),
+            ("part_weight", 414, 173.91, 23),
+            ("total_load_weight", 500, 173.91, 75),
+        )
+        for field, x, top, max_width in component_fields:
+            value = values.get(field)
+            if value not in (None, ""):
+                if field == "product_no":
+                    value = _format_history_card_part_number(value)
+                _draw_fitted_text(pdf_canvas, str(value), x, height - top, max_width)
+
+        _draw_work_order_section(pdf_canvas, height, values.get("work_orders", []))
 
         shift = values.get("shift", "").strip().upper()
         shift_positions = {
@@ -140,7 +254,7 @@ def _draw_history_card_page(pdf_page, values: Dict[str, str], page_number: int) 
 
 
 def _build_history_card_pdf(
-    values: Dict[str, str],
+    values: Dict[str, Any],
 ) -> bytes:
     """Fill charge details over the supplied history-card PDF."""
     template = PdfReader(io.BytesIO(_history_card_template()))
@@ -158,7 +272,7 @@ def _build_history_card_pdf(
 
 def _history_card_values(
     charge_no: str, records: List[Dict[str, Any]]
-) -> Dict[str, str]:
+) -> Dict[str, Any]:
     """Get charge fields present in heat-treatment records."""
     record = records[0]
     furnace_record = next(
@@ -171,14 +285,84 @@ def _history_card_values(
         record,
     )
     start_time = _safe_datetime(record.get("start_time"))
+    work_order_details = {}
+
+    def sap_part_no(sap_details: Any, work_order_no: str) -> str:
+        if not isinstance(sap_details, dict):
+            return ""
+        sap_record = next(
+            (
+                value
+                for key, value in sap_details.items()
+                if str(key).strip().casefold() == work_order_no.casefold()
+            ),
+            None,
+        )
+        if isinstance(sap_record, list):
+            sap_record = next(
+                (value for value in sap_record if isinstance(value, dict)), {}
+            )
+        if not isinstance(sap_record, dict):
+            sap_record = sap_details
+        fields = {str(key).lower(): value for key, value in sap_record.items()}
+        part_no = (
+            fields.get("op_oldmaterial")
+            or fields.get("part_no")
+            or fields.get("material")
+            or fields.get("op_material")
+            or ""
+        )
+        return str(part_no).strip() if part_no else ""
+
+    for item in records:
+        work_orders = item.get("work_orders", [])
+        if not isinstance(work_orders, list):
+            continue
+        for work_order in work_orders:
+            if not isinstance(work_order, dict):
+                continue
+            work_order_no = work_order.get("workorder_no") or work_order.get(
+                "work_order"
+            )
+            if not work_order_no:
+                continue
+            work_order_no = str(work_order_no).strip()
+            if not work_order_no:
+                continue
+            part_no = work_order.get("part_no")
+            if not part_no:
+                part_no = work_order.get("op_oldmaterial")
+            if not part_no:
+                for charge_record in records:
+                    part_no = sap_part_no(
+                        charge_record.get("sap_details"), work_order_no
+                    )
+                    if part_no:
+                        break
+            part_no = str(part_no).strip() if part_no else ""
+            if work_order_no not in work_order_details or (
+                not work_order_details[work_order_no] and part_no
+            ):
+                work_order_details[work_order_no] = part_no
+    product_no = next(
+        (item.get("part_no") for item in records if item.get("part_no")),
+        None,
+    )
+    if not product_no:
+        product_no = next(
+            (part_no for part_no in work_order_details.values() if part_no), None
+        )
+    if not product_no:
+        product_no = next(
+            (item.get("product_no") for item in records if item.get("product_no")),
+            None,
+        )
+    product_no = str(product_no).strip() if product_no else ""
+    total_qty = record.get("total_qty")
     values = {
         "charge_no": charge_no,
         "date": start_time.strftime("%d-%m-%Y") if start_time else "",
-        "total_qty": (
-            _safe_str(record.get("total_qty"))
-            if record.get("total_qty") is not None
-            else ""
-        ),
+        "total_qty": _safe_str(total_qty) if total_qty is not None else "",
         "shift": _safe_str(record.get("shift")) if record.get("shift") else "",
         "base_grid_no": (
             _safe_str(record.get("base_grid_no") or record.get("base_grid"))
@@ -191,15 +375,10 @@ def _history_card_values(
             if furnace_record.get("scanned_machine")
             else ""
         ),
-        "work_orders": ", ".join(
-            dict.fromkeys(
-                work_order
-                for item in records
-                for work_order in _extract_work_orders(item)
-            )
-        ),
+        "work_orders": list(work_order_details),
+        "product_no": product_no,
     }
-    for field in ("product_no", "product_name", "material_grade", "heat_code"):
+    for field in ("product_name", "material_grade", "heat_code"):
         value = next((item.get(field) for item in records if item.get(field)), None)
         if value:
             values[field] = _safe_str(value)
@@ -421,7 +600,8 @@ def heat_treatment_traceability_history_card(request):
         return JsonResponse({"error": "Charge No is required."}, status=400)
 
     try:
-        collection = get_db_connection_machine(plant_code)["heat_treatment"]
+        db = get_db_connection_machine(plant_code)
+        collection = db["heat_treatment"]
         records = list(
             collection.find({"chargeno": charge_filter}).sort("start_time", 1)
         )
@@ -429,6 +609,48 @@ def heat_treatment_traceability_history_card(request):
             return JsonResponse({"error": "Charge not found."}, status=404)
 
         values = _history_card_values(charge_filter, records)
+        product_no = values.get("product_no")
+        if product_no:
+            part_master = db["heat_treatment_part_master"].find_one(
+                {
+                    "plant_code": plant_code,
+                    "part_no": {
+                        "$regex": f"^{re.escape(product_no)}$",
+                        "$options": "i",
+                    },
+                },
+                {
+                    "_id": 0,
+                    "part_name": 1,
+                    "part_weight": 1,
+                    "jigging_rod_size": 1,
+                },
+            )
+            if part_master:
+                for master_field in ("part_name", "part_weight", "jigging_rod_size"):
+                    value = part_master.get(master_field)
+                    if value not in (None, ""):
+                        values[master_field] = (
+                            _safe_str(value)
+                            if master_field == "part_name"
+                            else _format_history_card_number(value)
+                        )
+                if part_master.get("part_name"):
+                    values["product_name"] = _safe_str(part_master["part_name"])
+                if values.get("part_weight") and values.get("total_qty"):
+                    try:
+                        quantity = Decimal(
+                            str(values["total_qty"]).replace(",", "").strip()
+                        )
+                        weight = Decimal(str(values["part_weight"]).strip())
+                        values["total_load_weight"] = _format_history_card_number(
+                            quantity * weight
+                        )
+                    except (InvalidOperation, ValueError):
+                        logger.warning(
+                            "Invalid quantity or part weight for charge %s",
+                            charge_filter,
+                        )
         pdf_data = _build_history_card_pdf(values)
         filename = f"history_card_{re.sub(r'[^A-Za-z0-9_-]+', '_', charge_filter)}.pdf"
         response = HttpResponse(pdf_data, content_type="application/pdf")

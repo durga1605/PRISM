@@ -3,6 +3,109 @@
     padding-top: 2rem !important;
 }
 
+/* Match the report header to the dashboard's white-navbar image-banner layout. */
+.iq-banner .iq-navbar {
+    min-height: 4.375rem;
+    background: #fff !important;
+}
+
+.iq-banner .iq-navbar .navbar-inner {
+    min-height: 4.375rem;
+}
+
+.sidebar.sidebar-base .sidebar-header {
+    min-height: 4.375rem;
+}
+
+.main-content .iq-banner .iq-navbar-header {
+    position: relative;
+    height: 7rem;
+    min-height: 7rem;
+}
+
+.main-content .iq-banner .iq-navbar-header .iq-container {
+    display: flex;
+    height: 7rem;
+    min-height: 7rem;
+    box-sizing: border-box;
+    align-items: center;
+    padding: 0.5rem 3rem;
+    position: relative;
+    z-index: 1;
+}
+
+.main-content .iq-banner .iq-navbar-header .iq-container>.row {
+    width: 100%;
+}
+
+.main-content .iq-banner .iq-navbar-header .iq-container h1 {
+    margin: 0;
+    font-size: clamp(1.5rem, 2.4vw, 2.5rem);
+    font-weight: 400;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.main-content .iq-banner .iq-navbar-header .iq-header-img {
+    top: 0;
+    z-index: 0;
+    height: 7rem;
+    background: transparent;
+}
+
+.main-content .iq-banner .iq-navbar-header .iq-header-img img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.iq-banner.navs-bg-color .iq-navbar-header .iq-header-img img.theme-color-default-img {
+    display: block !important;
+}
+
+.hourly-report-page {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.hourly-report-page #machine_sel,
+.hourly-report-page #part_number_sel {
+    width: 100%;
+    min-width: 0;
+    min-height: 2rem;
+    color: #8490a8;
+    border-color: #9aa8ff;
+    border-radius: 0.25rem;
+}
+
+.hourly-report-page #machine_sel+.ss-main,
+.hourly-report-page #part_number_sel+.ss-main {
+    width: 100%;
+    min-width: 0;
+    min-height: 2rem;
+    color: #8490a8;
+    border-color: #9aa8ff;
+    border-radius: 0.25rem;
+    font-size: 0.875rem;
+    background-image: none;
+    appearance: none;
+    -webkit-appearance: none;
+}
+
+.hourly-report-page #machine_sel:focus,
+.hourly-report-page #part_number_sel:focus {
+    border-color: #697cff;
+    box-shadow: 0 0 0 0.15rem rgb(105 124 255 / 20%);
+}
+
+.hourly-report-page #machine_sel+.ss-main:focus,
+.hourly-report-page #machine_sel+.ss-main:focus-within,
+.hourly-report-page #part_number_sel+.ss-main:focus,
+.hourly-report-page #part_number_sel+.ss-main:focus-within {
+    border-color: #697cff;
+    box-shadow: 0 0 0 0.15rem rgb(105 124 255 / 20%);
+}
+
 .hourly-report-page #hourly-report-tabs {
     display: flex;
     align-items: center;
@@ -30,6 +133,23 @@
 .hourly-report-display,
 .hourly-chart-display {
     position: relative;
+}
+
+.hourly-report-table-card {
+    box-sizing: border-box;
+    padding: 0.75rem;
+    border: 1px solid #e1e7f0;
+    border-radius: 0.75rem;
+    background: #f8f9fc;
+    box-shadow: 0 0.25rem 0.75rem rgb(39 55 111 / 8%);
+}
+
+.hourly-report-display,
+.hourly-report-table-wrap,
+#hourlyTable {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
 }
 
 .hourly-loading-overlay {
@@ -64,6 +184,15 @@
     min-width: 0;
 }
 
+.hourly-report-filters>div {
+    min-width: 0;
+}
+
+.hourly-report-filters .ss-main {
+    min-height: 2rem;
+    font-size: 0.875rem;
+}
+
 .hourly-chart-filters .ss-main {
     min-height: 38px;
     padding: 0.375rem 0.75rem;
@@ -87,6 +216,10 @@
 }
 
 @media (max-width: 575.98px) {
+    .main-content .iq-banner .iq-navbar-header .iq-container {
+        padding: 0.5rem 1rem;
+    }
+
     .hourly-report-page #hourly-report-tabs {
         border-radius: 1rem;
     }
@@ -103,22 +236,64 @@
     font-weight: 700;
 }
 
-#hourlyTable .tabulator-header .tabulator-col-title.tabulator-col-title-wrap {
-    white-space: normal;
-    overflow-wrap: anywhere;
+.hourly-report-page #hourlyTable .tabulator-header .tabulator-col-title-wrap {
+    white-space: nowrap;
+    overflow-wrap: normal;
     word-break: normal;
-    text-overflow: initial;
-    line-height: 1.2;
-    text-align: center;
+    text-overflow: ellipsis;
 }
 
-#hourlyTable .tabulator-header .tabulator-col-content {
-    white-space: normal;
+#hourlyTable,
+#hourlyTable .tabulator-header,
+#hourlyTable .tabulator-header .tabulator-headers,
+#hourlyTable .tabulator-tableholder {
+    width: 100%;
 }
 
-#hourlyTable .tabulator-header .hourly-time-column {
-    min-width: 72px;
-    width: 72px;
+#hourlyTable .tabulator-tableholder {
+    overflow-x: auto;
+}
+
+#hourlyTable .tabulator-header .tabulator-col,
+#hourlyTable .tabulator-row .tabulator-cell {
+    min-width: 6rem !important;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
+}
+
+#hourlyTable .tabulator-header .tabulator-col[tabulator-field="machine"],
+#hourlyTable .tabulator-row .tabulator-cell[tabulator-field="machine"] {
+    min-width: 9rem !important;
+}
+
+#hourlyTable .tabulator-header .tabulator-col[tabulator-field="shift"],
+#hourlyTable .tabulator-row .tabulator-cell[tabulator-field="shift"] {
+    min-width: 7rem !important;
+}
+
+#hourlyTable .tabulator-header .tabulator-col[tabulator-field="part_number"],
+#hourlyTable .tabulator-row .tabulator-cell[tabulator-field="part_number"] {
+    min-width: 9rem !important;
+}
+
+#hourlyTable .tabulator-header .tabulator-col[tabulator-field="hourly_target"],
+#hourlyTable .tabulator-row .tabulator-cell[tabulator-field="hourly_target"],
+#hourlyTable .tabulator-header .tabulator-col[tabulator-field="planned_qty"],
+#hourlyTable .tabulator-row .tabulator-cell[tabulator-field="planned_qty"],
+#hourlyTable .tabulator-header .tabulator-col[tabulator-field="actual_qty"],
+#hourlyTable .tabulator-row .tabulator-cell[tabulator-field="actual_qty"] {
+    min-width: 7.5rem !important;
+}
+
+#hourlyTable .tabulator-header .tabulator-col[tabulator-field^="hour_"],
+#hourlyTable .tabulator-row .tabulator-cell[tabulator-field^="hour_"] {
+    min-width: 7.5rem !important;
+}
+
+#hourlyTable .tabulator-header .tabulator-col[tabulator-field="gap_pct"],
+#hourlyTable .tabulator-row .tabulator-cell[tabulator-field="gap_pct"] {
+    min-width: 6.5rem !important;
 }
 
 #hourlyTable .tabulator-row:nth-child(even) .tabulator-cell {
@@ -131,4 +306,16 @@
 
 #hourlyTable .tabulator-cell[tabulator-field="gap_pct"] {
     background-color: #dce4f7;
+}
+
+#hourlyTable .tabulator-header .tabulator-col {
+    border-right: 1px solid #fff;
+}
+
+#hourlyTable .tabulator-row {
+    border-bottom: 1px solid #dee2e6;
+}
+
+#hourlyTable .tabulator-row .tabulator-cell {
+    border-right: 1px solid #dee2e6;
 }

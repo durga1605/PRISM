@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator_bootstrap5.css' %}">
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 <link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/Dashboard/hourlyreport.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Dashboard/hourlyreport.css' %}?v=20261106-4">
 {% endblock %}
 
 {% block body %}
@@ -31,29 +31,35 @@
     <div class="tab-content" id="hourly-report-tab-content">
         <section class="tab-pane fade show active" id="hourly-machine-view" role="tabpanel" aria-labelledby="hourly-machine-tab" tabindex="0">
 
-            <div id="filterForm" class="row g-2 align-items-end mb-3">
-                <div class="col-md-3">
+            <div id="filterForm" class="row g-2 align-items-end mb-3 hourly-report-filters">
+                <div class="col-12 col-md-6 col-xl-2">
                     <label for="from_dt" class="form-label mb-0">From (IST)</label>
                     <input type="datetime-local" name="from" id="from_dt" class="form-control form-control-sm" value="{{ default_start }}">
                 </div>
-                <div class="col-md-3">
+                <div class="col-12 col-md-6 col-xl-2">
                     <label for="to_dt" class="form-label mb-0">To (IST)</label>
                     <input type="datetime-local" name="to" id="to_dt" class="form-control form-control-sm" value="{{ default_end }}">
                 </div>
-                <div class="col-md-3">
+                <div class="col-12 col-md-6 col-xl-2">
                     <label for="machine_sel" class="form-label mb-0">Machine</label>
                     <select id="machine_sel" class="form-select form-select-sm" name="machine">
                         <option value="" selected>All machines</option>
-                        {% for m in machines %}
+                        {% for m in all_machines %}
                         <option value="{{ m }}">{{ m }}</option>
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-md-auto d-flex gap-2">
+                <div class="col-12 col-md-6 col-xl-2">
+                    <label for="part_number_sel" class="form-label mb-0">Part Number</label>
+                    <select id="part_number_sel" class="form-select form-select-sm" name="part_number">
+                        <option value="" selected>All Part Numbers</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-auto d-flex gap-2">
                     <button type="button" id="loadBtn" class="btn btn-primary btn-sm">Load Report</button>
                     <button type="button" id="clearBtn" class="btn btn-outline-secondary btn-sm">Clear</button>
                 </div>
-                <div class="col-md-auto ms-auto">
+                <div class="col-12 col-md-auto ms-md-auto d-flex gap-2 justify-content-md-end">
                     <button type="button" id="generateExcel" class="btn btn-sm btn-success">
                         <i class="fa fa-file-excel-o" aria-hidden="true"></i> Excel
                     </button>
@@ -66,13 +72,13 @@
             <div id="loading" class="d-none text-center fw-bold mb-2">Loading...</div>
             <div id="hourly_error" class="alert alert-danger d-none mb-2" role="alert"></div>
 
-            <div class="hourly-report-display">
+            <div class="hourly-report-display hourly-report-table-card">
                 <div id="hourlyTableLoadingOverlay" class="hourly-loading-overlay d-none" role="status" aria-live="polite">
                     <span class="hourly-loading-spinner" aria-hidden="true"></span>
                     <span>Refreshing report...</span>
                 </div>
-                <div class="table-responsive">
-                    <div id="hourlyTable" class="table-responsive"></div>
+                <div class="hourly-report-table-wrap">
+                    <div id="hourlyTable"></div>
                 </div>
             </div>
         </section>
@@ -88,7 +94,7 @@
                             <i class="fa fa-file-excel-o" aria-hidden="true"></i> Excel
                         </button>
                     </div>
-                    <div class="row g-3 align-items-end hourly-chart-filters">
+                    <div class="row g-2 align-items-end hourly-chart-filters">
                         <div class="col-12 col-md-3">
                             <label for="hourlyChartPart" class="form-label">Part Number</label>
                             <select id="hourlyChartPart">
@@ -158,5 +164,5 @@
 <script src="{% static 'assets/js/flatpickr.js' %}"></script>
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
 <script src="{% static 'internal/js/Dashboard/hourlyreport_chart.js' %}"></script>
-<script src="{% static 'internal/js/Dashboard/hourlyreport.js' %}"></script>
+<script src="{% static 'internal/js/Dashboard/hourlyreport.js' %}?v=20261106-4"></script>
 {% endblock %}

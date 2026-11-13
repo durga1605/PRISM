@@ -1136,7 +1136,12 @@ def _scan_recent_docs(collection, limit=2000, max_time_ms=25000):
 
 
 def _scan_machine_docs(
-    collection, machine_id, limit=500, max_time_ms=8000, plant_code=None
+    collection,
+    machine_id,
+    limit=500,
+    max_time_ms=8000,
+    plant_code=None,
+    fallback_to_recent=True,
 ):
     """Fetch recent docs for one SQF — topic-filtered when possible (faster)."""
     machine_id = _normalize_machine_id(machine_id)
@@ -1198,7 +1203,9 @@ def _scan_machine_docs(
         docs.sort(key=lambda d: d.get("_id"), reverse=True)
         return docs[:limit]
 
-    return _scan_recent_docs(collection, limit=limit, max_time_ms=max_time_ms)
+    if fallback_to_recent:
+        return _scan_recent_docs(collection, limit=limit, max_time_ms=max_time_ms)
+    return []
 
 
 def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
@@ -1210,6 +1217,7 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
     max_time_ms=90000,
     plant_code=None,
     tag_names=None,
+    fallback_to_recent=True,
 ):
     """Fetch SQF docs whose timestamps fall in [range_start, range_end)."""
     machine_id = _normalize_machine_id(machine_id)
@@ -1361,7 +1369,7 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
     # 4. Last-resort: large recent scan filtered in Python (no usable
     #    time index). Larger cap (25k) so the chart still covers the
     #    full 24h shift, not just the last few minutes.
-    if not docs and collection is not None:
+    if fallback_to_recent and not docs and collection is not None:
         try:
             for doc in _scan_recent_docs(
                 collection,
@@ -1386,6 +1394,52 @@ def _scan_machine_docs_in_range(  # pylint: disable=too-many-arguments
 
     docs.sort(key=lambda d: _doc_chart_ms(d) or 0)
     return docs[:limit]
+
+
+def _scan_live_trend_docs(
+    collection, machine_id, range_start, range_end, tag_names, latest_docs, plant_code
+):
+    """Sample live shift across time, then merge newest records for current values."""
+    bucket_count = 5
+    bucket_limit = 400
+    duration = range_end - range_start
+    docs_by_id = {}
+    docs_without_id = []
+    seen_without_id = set()
+
+    def add_docs(batch):
+        for doc in batch or []:
+            if not _doc_in_time_range(doc, range_start, range_end):
+                continue
+            doc_id = doc.get("_id")
+            if doc_id is None:
+                doc_identity = id(doc)
+                if doc_identity not in seen_without_id:
+                    seen_without_id.add(doc_identity)
+                    docs_without_id.append(doc)
+            else:
+                docs_by_id[doc_id] = doc
+
+    for bucket in range(bucket_count):
+        bucket_start = range_start + duration * (bucket / bucket_count)
+        bucket_end = range_start + duration * ((bucket + 1) / bucket_count)
+        bucket_docs = _scan_machine_docs_in_range(
+            collection,
+            machine_id,
+            bucket_start,
+            bucket_end,
+            limit=bucket_limit,
+            max_time_ms=1000,
+            plant_code=plant_code,
+            tag_names=tag_names,
+            fallback_to_recent=False,
+        )
+        add_docs(bucket_docs)
+
+    add_docs(latest_docs)
+    docs = [*docs_by_id.values(), *docs_without_id]
+    docs.sort(key=lambda doc: _doc_chart_ms(doc) or 0)
+    return docs
 
 
 def _extract_latest_from_scan(docs, tag_names, machine_id=None, topics=None):
@@ -1771,11 +1825,12 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
 
     machine_id = _normalize_machine_id(request.GET.get("machine", "SQF1"))
     lite = request.GET.get("lite") == "1" or request.GET.get("today_shift") == "1"
+    live_snapshot = request.GET.get("today_shift") == "1"
     shift_start, shift_end = _shift_range_from_request(request)
 
     _cache_key = (
-        f"furnace_dashboard_data_v3:"
-        f"{plant_code}:{machine_id}:{lite}:{request.GET.get('today_shift','')}"
+        f"furnace_dashboard_data_v5:"
+        f"{plant_code}:{machine_id}:{lite}:{live_snapshot}:{request.GET.get('today_shift','')}"
         f":{request.GET.get('start_date','')}:{request.GET.get('end_date','')}"
     )
     try:
@@ -1788,45 +1843,46 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
     try:
         db = get_db_connection_machine(plant_code)
         sqf_data = _get_sqf_collection(db)
-        has_window_data = _has_machine_data_in_range(
-            sqf_data,
-            machine_id,
-            shift_start,
-            shift_end,
-            plant_code=plant_code,
-        )
-        if has_window_data is None:
-            return JsonResponse(
-                {
-                    "error": (
-                        "Unable to check SQF data for the selected date/time. "
-                        "Please try again."
-                    )
-                },
-                status=503,
+        if not live_snapshot:
+            has_window_data = _has_machine_data_in_range(
+                sqf_data,
+                machine_id,
+                shift_start,
+                shift_end,
+                plant_code=plant_code,
             )
-        if has_window_data is False:
-            date_filter = None
-            if shift_start and shift_end:
-                date_filter = {
-                    "start_date": request.GET.get("start_date", ""),
-                    "end_date": request.GET.get("end_date", ""),
-                    "window_start": _format_dt(shift_start),
-                    "window_end": _format_dt(shift_end),
-                    "window_start_ms": int(shift_start.timestamp() * 1000),
-                    "window_end_ms": int(shift_end.timestamp() * 1000),
-                }
-            return JsonResponse(
-                {
-                    "no_data": True,
-                    "message": (
-                        f"No data is available in DB for "
-                        f"{_machine_display_label(machine_id)} for this date/time."
-                    ),
-                    "machine_id": machine_id,
-                    "date_filter": date_filter,
-                }
-            )
+            if has_window_data is None:
+                return JsonResponse(
+                    {
+                        "error": (
+                            "Unable to check SQF data for the selected date/time. "
+                            "Please try again."
+                        )
+                    },
+                    status=503,
+                )
+            if has_window_data is False:
+                date_filter = None
+                if shift_start and shift_end:
+                    date_filter = {
+                        "start_date": request.GET.get("start_date", ""),
+                        "end_date": request.GET.get("end_date", ""),
+                        "window_start": _format_dt(shift_start),
+                        "window_end": _format_dt(shift_end),
+                        "window_start_ms": int(shift_start.timestamp() * 1000),
+                        "window_end_ms": int(shift_end.timestamp() * 1000),
+                    }
+                return JsonResponse(
+                    {
+                        "no_data": True,
+                        "message": (
+                            f"No data is available in DB for "
+                            f"{_machine_display_label(machine_id)} for this date/time."
+                        ),
+                        "machine_id": machine_id,
+                        "date_filter": date_filter,
+                    }
+                )
 
         heat_treatment = db["heat_treatment"]
         machine_id = _normalize_machine_id(machine_id)
@@ -1865,20 +1921,30 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
             canonical_tags.extend([canonical, a_tag])
 
         is_today_window = _is_today_window(shift_start, shift_end)
-        # Range scan is required for the full 8AM→8AM trend window. Do not
-        # skip it based on the today-data probe — that probe can return False
-        # when _id vs timestamp ranges are off by an hour, leaving only the
-        # ~200 latest docs and cutting the chart to the last few minutes.
-        skip_range_scan = False
-        # KPI scan: only need ~200 recent docs to get latest tag values.
-        # Trend scan: needs the full shift window but is separate.
+        # Live dashboard uses bounded recent data; date reports scan full range.
+        skip_range_scan = live_snapshot
         recent_docs = _scan_machine_docs(
-            sqf_data, machine_id, limit=200, max_time_ms=3000
+            sqf_data,
+            machine_id,
+            limit=2000 if live_snapshot else 200,
+            max_time_ms=5000 if live_snapshot else 3000,
+            fallback_to_recent=not live_snapshot,
         )
         trend_docs = recent_docs
         kpi_docs = recent_docs
         range_docs = []
         had_range_docs = False
+        if live_snapshot and shift_start and shift_end:
+            range_docs = _scan_live_trend_docs(
+                sqf_data,
+                machine_id,
+                shift_start,
+                shift_end,
+                canonical_tags,
+                recent_docs,
+                plant_code,
+            )
+            had_range_docs = bool(range_docs)
         if shift_start and shift_end and not skip_range_scan:
             scan_limit = _scan_limit_for_range(shift_start, shift_end)
             range_docs = _scan_machine_docs_in_range(
@@ -1891,7 +1957,7 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
                 tag_names=canonical_tags,
             )
         had_range_docs = bool(range_docs)
-        if is_today_window and shift_start and shift_end:
+        if is_today_window and shift_start and shift_end and not live_snapshot:
             # The trend builder re-applies the shift window itself via _doc_chart_ms,
             # so we can safely feed it an unfiltered recent batch. But only do that
             # extra scan when the indexed range scan under-covers the window — that
@@ -1947,11 +2013,9 @@ def furnace_dashboard_data(request):  # pylint: disable=too-many-statements
             topics=machine_topics,
         )
 
-        use_recent_fallback = False
-        if is_today_window and shift_start and shift_end and not had_range_docs:
-            use_recent_fallback = True
-            # Keep the original 08:00→08:00 window so the x-axis shows the
-            # full shift; only the trend series will be sparse.
+        use_recent_fallback = bool(
+            live_snapshot and shift_start and shift_end and trend_docs
+        ) or bool(is_today_window and shift_start and shift_end and not had_range_docs)
 
         metrics, matched_metrics = resolve_furnace_tags(records, machine_id)
         latest_values = _metrics_to_canonical_kpis(metrics, machine_id)

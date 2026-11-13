@@ -1,5 +1,6 @@
 """OEE report machine-source split: Fanuc mtlink_data vs MBD / Fanuc FOCAS live calc."""
 
+import re
 from bisect import bisect_right
 from collections import defaultdict
 from datetime import date, datetime
@@ -11,24 +12,17 @@ from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect
 
-from core.mbd_cycle_utils import (
-    normalize_machine_cycle_seconds,
-    parse_hhmmss_to_seconds,
-    shift_scoped_machine_runtime_seconds,
-    structured_doc_cycle_seconds,
-)
+from core.mbd_cycle_utils import (normalize_machine_cycle_seconds,
+                                  parse_hhmmss_to_seconds,
+                                  shift_scoped_machine_runtime_seconds,
+                                  structured_doc_cycle_seconds)
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
-from core.utility.shift_utils import (
-    get_report_day_window,
-    get_shift_windows_for_report_date,
-)
-from core.views.machinedashboard import (
-    _clamp_oee_pct,
-    _count_counter_values,
-    get_daily_planned_qty_map,
-    get_unplanned_downtime_map,
-)
+from core.utility.shift_utils import (get_active_shifts, get_report_day_window,
+                                      get_shift_windows_for_report_date)
+from core.views.machinedashboard import (_clamp_oee_pct, _count_counter_values,
+                                         get_daily_planned_qty_map,
+                                         get_unplanned_downtime_map)
 
 IST = ZoneInfo("Asia/Kolkata")
 FANUC_CATEGORIES = {"fanuc"}
@@ -58,7 +52,7 @@ def iter_report_dates(start_date, end_date):
         current += timedelta(days=1)
 
 
-def report_day_window_utc(report_date, plant_code):
+def report_day_window_utc(report_date, plant_code, db=None, shifts=None):
     """Report calendar date D → UTC bounds + IST bounds + duration (from shift_utils)."""
     start_ist, end_ist, duration_minutes = get_report_day_window(
         report_date, plant_code
@@ -95,7 +89,7 @@ def _matches_selected(doc, selected):
     return any(val.upper() in wanted for val in _identity_values(doc))
 
 
-def machines_by_oee_source(db, selected_machine=None):
+def machines_by_oee_source_details(db, selected_machine=None):
     """
     Split PMS_machine_info by category:
     FANUC → mtlink_data
@@ -110,9 +104,22 @@ def machines_by_oee_source(db, selected_machine=None):
     else:
         selected = str(selected_machine or "").strip().upper()
     by_name = {}
+    query = {}
+    if selected:
+        selected_values = selected if isinstance(selected, set) else {selected}
+        patterns = [
+            re.compile(f"^{re.escape(value)}$", re.IGNORECASE)
+            for value in selected_values
+        ]
+        query = {
+            "$or": [
+                {field: {"$in": patterns}}
+                for field in ("machine_name", "machine_id", "serial_number")
+            ]
+        }
 
     for doc in db["PMS_machine_info"].find(
-        {},
+        query,
         {
             "machine_name": 1,
             "machine_id": 1,
@@ -129,13 +136,24 @@ def machines_by_oee_source(db, selected_machine=None):
         category = _norm_category(doc.get("category"))
         if category in FANUC_CATEGORIES:
             by_name[name] = "fanuc"
+        elif category == "fanuc_focas":
+            by_name[name] = "focas"
         else:
-            by_name[name] = "live"
+            by_name[name] = "mbd"
 
-    fanuc_machines = sorted(name for name, src in by_name.items() if src == "fanuc")
-    live_machines = sorted(name for name, src in by_name.items() if src == "live")
+    return (
+        sorted(name for name, category in by_name.items() if category == "fanuc"),
+        sorted(name for name, category in by_name.items() if category == "mbd"),
+        sorted(name for name, category in by_name.items() if category == "focas"),
+    )
 
-    return fanuc_machines, live_machines
+
+def machines_by_oee_source(db, selected_machine=None):
+    """Return machine lists grouped by FANUC vs. non-FANUC source."""
+    fanuc_machines, mbd_machines, focas_machines = machines_by_oee_source_details(
+        db, selected_machine
+    )
+    return fanuc_machines, sorted(mbd_machines + focas_machines)
 
 
 def apply_fanuc_machine_filter(query, fanuc_machines, selected_machine=None):
@@ -418,7 +436,9 @@ def _mbd_duration_stats(tag_values, machine):
     )
 
 
-def _iter_report_shift_windows(start_date, end_date, plant_code, selected_shift=None):
+def _iter_report_shift_windows(
+    start_date, end_date, plant_code, selected_shift=None, db=None, shifts=None
+):
     """
     Yield (date_label, shift, start_ist, end_ist, start_utc, end_utc, total_minutes).
 
@@ -435,17 +455,21 @@ def _iter_report_shift_windows(start_date, end_date, plant_code, selected_shift=
         range_end = end_date
 
     report_start = range_start - timedelta(days=1)
+    if shifts is None:
+        try:
+            shifts = get_active_shifts(plant_code, db=db) if plant_code else []
+        except Exception:
+            shifts = []
     for report_day in iter_report_dates(report_start, range_end):
         for shift_name, start_ist, end_ist in get_shift_windows_for_report_date(
-            report_day, plant_code
+            report_day, plant_code, db=db
         ):
             if selected_shift and shift_name != selected_shift:
                 continue
-            # Use the production/report day as the date label — Shift 3 (01:00–08:00
-            # calendar-next-day) still belongs to the report_day it was configured for.
-            if report_day < range_start or report_day > range_end:
+            window_date = start_ist.date()
+            if window_date < range_start or window_date > range_end:
                 continue
-            date_label = report_day.strftime("%Y-%m-%d")
+            date_label = window_date.strftime("%Y-%m-%d")
             start_utc = start_ist.astimezone(timezone.utc)
             end_utc = end_ist.astimezone(timezone.utc)
             total_minutes = int((end_ist - start_ist).total_seconds() // 60)
@@ -473,6 +497,49 @@ def _bucket_cycle_docs_by_window(docs, windows, timestamp_getter):
         index = bisect_right(starts, timestamp) - 1
         if index >= 0 and timestamp < windows[index][3]:
             buckets[index].append(doc)
+    return buckets
+
+
+def _bucket_focas_delta_docs_by_window(docs, windows):
+    """Keep each FOCAS window's two-hour counter baseline with its production rows."""
+    buckets = [[] for _ in windows]
+    for doc in docs:
+        timestamp = _focas_ts(doc)
+        if timestamp is None:
+            continue
+        for index, (start_ist, end_ist) in enumerate(windows):
+            if start_ist - timedelta(hours=2) <= timestamp < end_ist:
+                buckets[index].append(doc)
+    return buckets
+
+
+def _bucket_mtlink_docs_by_window(docs, windows):
+    """Bucket mtlink events by shift windows without rescanning every event per shift."""
+    starts = [window[0] for window in windows]
+    ends = [window[1] for window in windows]
+    buckets = [[] for _ in windows]
+    if not windows:
+        return buckets
+
+    for doc in docs:
+        start_dt = _parse_mtlink_datetime(doc.get("start"))
+        if start_dt is None:
+            continue
+        start_local = start_dt.astimezone(IST)
+        end_dt = _parse_mtlink_datetime(doc.get("end"))
+        if end_dt is None:
+            index = bisect_right(starts, start_local) - 1
+            if index >= 0 and starts[index] <= start_local < ends[index]:
+                buckets[index].append(doc)
+            continue
+
+        end_local = end_dt.astimezone(IST)
+        first = bisect_right(ends, start_local)
+        last = bisect_right(starts, end_local)
+        for index in range(first, last):
+            if start_local < ends[index] and end_local >= starts[index]:
+                buckets[index].append(doc)
+
     return buckets
 
 
@@ -504,7 +571,10 @@ def _fetch_mtlink_docs_for_range(db, machines, range_start_ist, range_end_ist):
                 {"machine": 1, "start": 1, "end": 1, "value": 1, "source": 1, "_id": 0},
             )
         )
-    except Exception:
+    except Exception as exc:
+        log_traceability(
+            f"FANUC mtlink_data range query failed: {exc}",
+        )
         return []
 
 
@@ -664,7 +734,10 @@ def _fetch_unplanned_downtime_docs(db, machines, range_start_utc, range_end_utc)
                 },
             )
         )
-    except Exception:
+    except Exception as exc:
+        log_traceability(
+            f"Unplanned downtime range query failed: {exc}",
+        )
         return []
 
 
@@ -710,7 +783,8 @@ def _fetch_mbd_docs_for_range(db, machines, range_start_ist, range_end_ist, tags
                 {"source": 1, "tag": 1, "value": 1, "timestamp": 1, "_id": 0},
             )
         )
-    except Exception:
+    except Exception as exc:
+        log_traceability(f"MBD range query failed: {exc}")
         return []
 
 
@@ -768,7 +842,8 @@ def _fetch_focas_docs_for_range(db, machines, range_start_ist, range_end_ist):
                 },
             )
         )
-    except Exception:
+    except Exception as exc:
+        log_traceability(f"FOCAS range query failed: {exc}")
         return []
 
 
@@ -877,12 +952,10 @@ _latest_focas_snapshot_from_docs = _focas_delta_snapshot_from_docs
 
 
 def _mbd_cycle_time_from_tag_values(tag_values, plant_code=None):
-    from core.mbd_cycle_utils import (
-        finalize_mbd_cycle_time,
-        mbd_aggregate_cycle_time_seconds,
-        mbd_station_index_from_tag,
-        mbd_value_to_seconds,
-    )
+    from core.mbd_cycle_utils import (finalize_mbd_cycle_time,
+                                      mbd_aggregate_cycle_time_seconds,
+                                      mbd_station_index_from_tag,
+                                      mbd_value_to_seconds)
 
     ct_map = {}
     for source, vals in tag_values.items():
@@ -936,12 +1009,30 @@ def _fanuc_cell_cycle_time_map(db, start_utc, end_utc, plant_code=None):
     try:
         cell_docs = list(
             db["PMS_oee_cell"].find(
-                {"processes.process.createdAt": {"$gte": start_utc, "$lt": end_utc}}
+                {"processes.process.createdAt": {"$gte": start_utc, "$lt": end_utc}},
+                {
+                    "_id": 0,
+                    "processes.process.processName": 1,
+                    "processes.process.cycleTime": 1,
+                },
             )
         )
         if not cell_docs:
-            cell_docs = list(db["PMS_oee_cell"].find({}))
-    except Exception:
+            cell_docs = list(
+                db["PMS_oee_cell"].find(
+                    {},
+                    {
+                        "_id": 0,
+                        "processes.process.processName": 1,
+                        "processes.process.cycleTime": 1,
+                    },
+                )
+            )
+    except Exception as exc:
+        log_traceability(
+            f"FANUC cell cycle-time query failed: {exc}",
+            plant_code=plant_code,
+        )
         return out
 
     for doc in cell_docs:
@@ -999,29 +1090,82 @@ def _fanuc_cycle_map_from_mtlink(
     return cycle_map
 
 
-def fetch_fanuc_daily_records(db, machines, start_date, end_date, plant_code):
+def fetch_fanuc_daily_records(
+    db,
+    machines,
+    start_date,
+    end_date,
+    plant_code,
+    active_shifts=None,
+):
     """
     Daywise FANUC OEE rows from mtlink_data.
 
-    Window for report date D = [D shift1 start, D+1 shift1 start) from PMS_shift_config.
+    Window for report date D:
+    [D shift1 start, D+1 shift1 start)
     """
     if not machines:
         return []
 
-    rows = []
-    for business_day in iter_report_dates(start_date, end_date):
-        start_utc, end_utc, start_ist, end_ist, total_minutes = report_day_window_utc(
-            business_day, plant_code
-        )
-        date_label = business_day.strftime("%Y-%m-%d")
-        plan_date = date_label
+    if active_shifts is None:
         try:
+            active_shifts = get_active_shifts(plant_code, db=db) if plant_code else []
+        except Exception:
+            active_shifts = []
+
+    day_windows = []
+    for business_day in iter_report_dates(start_date, end_date):
+        try:
+            window = report_day_window_utc(business_day, plant_code, db=db)
+        except Exception as exc:
+            log_traceability(
+                f"FANUC daily OEE window failed for {business_day}: {exc}",
+                plant_code=plant_code,
+            )
+            continue
+        day_windows.append((business_day, *window))
+
+    if not day_windows:
+        return []
+
+    range_start_ist = min(window[3] for window in day_windows)
+    range_end_ist = max(window[4] for window in day_windows)
+    mtlink_docs = _fetch_mtlink_docs_for_range(
+        db, machines, range_start_ist, range_end_ist
+    )
+    mtlink_docs_by_window = _bucket_mtlink_docs_by_window(
+        mtlink_docs, [(window[3], window[4]) for window in day_windows]
+    )
+    rows = []
+
+    for window_index, (
+        business_day,
+        start_utc,
+        end_utc,
+        start_ist,
+        end_ist,
+        total_minutes,
+    ) in enumerate(day_windows):
+        try:
+            date_label = business_day.strftime("%Y-%m-%d")
+            plan_date = date_label
+
             planned_map = get_daily_planned_qty_map(
-                db, machines, plan_date, plant_code=plant_code
+                db,
+                machines,
+                plan_date,
+                plant_code=plant_code,
             )
+
             cycle_map = _fanuc_cycle_map_from_mtlink(
-                db, machines, start_ist, end_ist, plant_code=plant_code
+                db,
+                machines,
+                start_ist,
+                end_ist,
+                plant_code=plant_code,
+                mtlink_docs=mtlink_docs_by_window[window_index],
             )
+
             day_rows = _oee_rows_from_counts(
                 db,
                 cycle_map,
@@ -1032,30 +1176,53 @@ def fetch_fanuc_daily_records(db, machines, start_date, end_date, plant_code):
                 planned_map=planned_map,
                 total_time_minutes=total_minutes,
             )
+
             rows.extend(day_rows)
+
             log_traceability(
-                f"FANUC OEE Daily source=mtlink_data machines={machines} "
-                f"date={date_label} window={start_ist}→{end_ist} records={len(day_rows)}",
+                (
+                    f"FANUC OEE Daily source=mtlink_data "
+                    f"machines={len(machines)} "
+                    f"date={date_label} "
+                    f"window={start_ist}→{end_ist} "
+                    f"records={len(day_rows)}"
+                ),
                 plant_code=plant_code,
             )
+
         except Exception as exc:
             log_traceability(
-                f"FANUC daily mtlink OEE failed for {date_label}: {exc}",
+                (f"FANUC daily mtlink OEE failed " f"for {business_day}: {exc}"),
                 plant_code=plant_code,
             )
+
             continue
+
     return rows
 
 
 def fetch_fanuc_shift_records(
-    db, machines, start_date, end_date, plant_code, selected_shift=None
+    db,
+    machines,
+    start_date,
+    end_date,
+    plant_code,
+    selected_shift=None,
+    active_shifts=None,
 ):
     """Shiftwise FANUC OEE rows from mtlink_data (batched queries per date range)."""
     if not machines:
         return []
 
     windows = list(
-        _iter_report_shift_windows(start_date, end_date, plant_code, selected_shift)
+        _iter_report_shift_windows(
+            start_date,
+            end_date,
+            plant_code,
+            selected_shift,
+            db=db,
+            shifts=active_shifts,
+        )
     )
     if not windows:
         return []
@@ -1075,7 +1242,10 @@ def fetch_fanuc_shift_records(
     )
 
     rows = []
-    for (
+    mtlink_docs_by_window = _bucket_mtlink_docs_by_window(
+        mtlink_docs, [(window[2], window[3]) for window in windows]
+    )
+    for window_index, (
         date_label,
         shift_name,
         start_ist,
@@ -1083,7 +1253,7 @@ def fetch_fanuc_shift_records(
         start_utc,
         end_utc,
         total_minutes,
-    ) in windows:
+    ) in enumerate(windows):
         try:
             cycle_map = _fanuc_cycle_map_from_mtlink(
                 db,
@@ -1092,7 +1262,7 @@ def fetch_fanuc_shift_records(
                 end_ist,
                 plant_code=plant_code,
                 cell_cycle_times=cell_cycle_times,
-                mtlink_docs=mtlink_docs,
+                mtlink_docs=mtlink_docs_by_window[window_index],
             )
             unplanned = _unplanned_downtime_map_from_docs(
                 downtime_docs, machines, start_utc, end_utc
@@ -1176,8 +1346,11 @@ def _latest_mbd_tag_values(db, machines, start_ist, end_ist, tags, plant_code=No
             tag = str(doc["_id"].get("tag") or "").strip().upper()
             if source and tag:
                 pre_baseline[source][tag] = doc.get("value")
-    except Exception:
-        pass  # no baseline → treat as 0
+    except Exception as exc:
+        log_traceability(
+            f"MBD pre-window baseline query failed: {exc}",
+            plant_code=plant_code,
+        )
 
     # --- In-window max value per machine+tag ---
     ts_match = _timestamp_match(start_ist, end_ist)
@@ -1298,7 +1471,13 @@ def _fetch_mbd_cycle_docs_for_range(db, machines, start_ist, end_ist):
     return list(
         coll.find(
             query,
-            {"source": 1, "machine_name": 1, "cycle_start": 1, "cycle_stop": 1},
+            {
+                "source": 1,
+                "machine_name": 1,
+                "cycle_start": 1,
+                "cycle_stop": 1,
+                "part_no": 1,
+            },
         )
         .limit(500000)
         .max_time_ms(30000)
@@ -1347,6 +1526,7 @@ def _mbd_cycle_doc_counts(
     cycle_secs_sum = {m: 0.0 for m in machines}
     cycle_secs_cnt = {m: 0 for m in machines}
     runtime_secs_sum = {m: 0 for m in machines}
+    part_no_map = {}
 
     try:
         docs = cycle_docs
@@ -1359,6 +1539,7 @@ def _mbd_cycle_doc_counts(
                         "machine_name": 1,
                         "cycle_start": 1,
                         "cycle_stop": 1,
+                        "part_no": 1,
                     },
                 )
                 .limit(500000)
@@ -1378,6 +1559,12 @@ def _mbd_cycle_doc_counts(
                 continue
 
             counts[m] += 1
+
+            # Capture part_no from the cycle doc
+            if counts[m] == 1:
+                doc_part_no = doc.get("part_no") or ""
+                if doc_part_no:
+                    part_no_map[m] = str(doc_part_no).strip()
 
             # Cycle time from timestamps
             cs = _as_ist_wall(doc.get("cycle_start"))
@@ -1414,6 +1601,7 @@ def _mbd_cycle_doc_counts(
             "cycle_time": avg_ct,
             "run_time_seconds": runtime_secs_sum[m],
             "runtime_from_cycles": True,
+            "part_no": part_no_map.get(m, ""),
         }
     return out
 
@@ -1447,6 +1635,7 @@ def _fetch_focas_cycle_docs_for_range(db, machines, start_ist, end_ist):
                 "cycle_stop_utc": 1,
                 "machine_cycle_time": 1,
                 "machine_down_time": 1,
+                "part_no": 1,
             },
         )
         .limit(500000)
@@ -1487,6 +1676,7 @@ def _focas_cycle_doc_counts(
     cycle_secs_cnt = {m: 0 for m in machines}
     runtime_secs_sum = {m: 0 for m in machines}
     downtime_secs_sum = {m: 0 for m in machines}
+    part_no_map = {}
 
     try:
         docs = cycle_docs
@@ -1502,6 +1692,7 @@ def _focas_cycle_doc_counts(
                         "cycle_stop_utc": 1,
                         "machine_cycle_time": 1,
                         "machine_down_time": 1,
+                        "part_no": 1,
                     },
                 )
                 .limit(500000)
@@ -1517,6 +1708,12 @@ def _focas_cycle_doc_counts(
                 continue
 
             counts[m] += 1
+
+            # Capture part_no from the cycle doc
+            if counts[m] == 1:
+                doc_part_no = doc.get("part_no") or ""
+                if doc_part_no:
+                    part_no_map[m] = str(doc_part_no).strip()
 
             duration = _machine_data_cycle_seconds(doc)
             runtime_secs_sum[m] += duration
@@ -1571,6 +1768,7 @@ def _focas_cycle_doc_counts(
             "run_time_seconds": runtime_secs_sum[m],
             "downtime_seconds": downtime_secs_sum[m],
             "runtime_from_cycles": True,
+            "part_no": part_no_map.get(m, ""),
         }
     return out
 
@@ -1693,12 +1891,10 @@ def _mbd_cycle_time_for_window(db, machines, start_ist, end_ist, plant_code=None
     Average MACHINE CYCLE TIME per machine from Mbd for the window.
     Handles station-sum machines (e.g. KM-BN-01).
     """
-    from core.mbd_cycle_utils import (
-        finalize_mbd_cycle_time,
-        mbd_aggregate_cycle_time_seconds,
-        mbd_station_index_from_tag,
-        mbd_value_to_seconds,
-    )
+    from core.mbd_cycle_utils import (finalize_mbd_cycle_time,
+                                      mbd_aggregate_cycle_time_seconds,
+                                      mbd_station_index_from_tag,
+                                      mbd_value_to_seconds)
 
     if not machines:
         return {}
@@ -2024,10 +2220,6 @@ def count_each_cycle_map(
                         "source": "machine_data",
                     }
 
-    for machine in sorted(set(mbd_machines or []) | set(focas_machines or [])):
-        item = result.get(machine, {})
-        source = "Mbd" if machine in (mbd_machines or []) else "machine_data"
-
     return result
 
 
@@ -2052,7 +2244,11 @@ def _oee_rows_from_counts(
     if unplanned is None and machines:
         try:
             unplanned = get_unplanned_downtime_map(db, machines, start_utc, end_utc)
-        except Exception:
+        except Exception as exc:
+            log_traceability(
+                f"Unplanned downtime lookup failed: {exc}",
+                plant_code=plant_code,
+            )
             unplanned = {name: 0 for name in machines}
     unplanned = unplanned or {}
 
@@ -2148,6 +2344,7 @@ def _oee_rows_from_counts(
 
         row = {
             "machine": machine,
+            "part_no": data.get("part_no", ""),
             "availability": availability,
             "performance": performance,
             "quality": quality,
@@ -2171,12 +2368,6 @@ def _oee_rows_from_counts(
         }
         rows.append(row)
 
-    if rows:
-        for row in rows:
-            print(
-                f"  {row.get('machine')}: source={row.get('source_collection')} "
-                f"count={row.get('actual')} oee={row.get('overall_oee')}"
-            )
     return rows
 
 
@@ -2214,7 +2405,16 @@ def _daily_rows_from_bulk_oee(oee_results, business_day_start_ist, planned_map=N
     return rows
 
 
-def fetch_live_daily_records(db, machines, start_date, end_date, plant_code):
+def fetch_live_daily_records(
+    db,
+    machines,
+    start_date,
+    end_date,
+    plant_code,
+    mbd_machines=None,
+    focas_machines=None,
+    active_shifts=None,
+):
     """
     One daywise row per non-FANUC machine.
 
@@ -2232,14 +2432,79 @@ def fetch_live_daily_records(db, machines, start_date, end_date, plant_code):
         )
         return []
 
-    rows = []
-    mbd_machines, focas_machines = _categorise_live_machines(db, machines)
+    day_windows = []
+    if mbd_machines is None or focas_machines is None:
+        mbd_machines, focas_machines = _categorise_live_machines(db, machines)
+    if active_shifts is None:
+        try:
+            active_shifts = get_active_shifts(plant_code, db=db) if plant_code else []
+        except Exception:
+            active_shifts = []
 
     for business_day in iter_report_dates(start_date, end_date):
         start_utc, end_utc, start_ist, end_ist, total_minutes = report_day_window_utc(
-            business_day, plant_code
+            business_day, plant_code, db=db
         )
-        date_label = business_day.strftime("%Y-%m-%d")
+        day_windows.append(
+            (
+                business_day.strftime("%Y-%m-%d"),
+                None,
+                start_ist,
+                end_ist,
+                start_utc,
+                end_utc,
+                total_minutes,
+                business_day,
+            )
+        )
+
+    if not day_windows:
+        return []
+
+    range_start_ist = min(window[2] for window in day_windows)
+    range_end_ist = max(window[3] for window in day_windows)
+    mbd_cycle_docs = (
+        _fetch_mbd_cycle_docs_for_range(
+            db, mbd_machines, range_start_ist, range_end_ist
+        )
+        if mbd_machines
+        else []
+    )
+    focas_cycle_docs = (
+        _fetch_focas_cycle_docs_for_range(
+            db, focas_machines, range_start_ist, range_end_ist
+        )
+        if focas_machines
+        else []
+    )
+    focas_docs = (
+        _fetch_focas_docs_for_range(db, focas_machines, range_start_ist, range_end_ist)
+        if focas_machines
+        else []
+    )
+    mbd_cycle_docs_by_window = _bucket_cycle_docs_by_window(
+        mbd_cycle_docs,
+        day_windows,
+        lambda doc: _as_ist_wall(doc.get("cycle_start") or doc.get("cycle_stop")),
+    )
+    focas_cycle_docs_by_window = _bucket_cycle_docs_by_window(
+        focas_cycle_docs, day_windows, _cycle_event_timestamp
+    )
+    focas_docs_by_window = _bucket_focas_delta_docs_by_window(
+        focas_docs, [(window[2], window[3]) for window in day_windows]
+    )
+
+    rows = []
+    for window_index, (
+        date_label,
+        _,
+        start_ist,
+        end_ist,
+        start_utc,
+        end_utc,
+        total_minutes,
+        business_day,
+    ) in enumerate(day_windows):
         window_label = (
             f"{date_label} {start_ist.strftime('%H:%M')} IST → "
             f"{end_ist.strftime('%Y-%m-%d %H:%M')} IST"
@@ -2247,12 +2512,6 @@ def fetch_live_daily_records(db, machines, start_date, end_date, plant_code):
         try:
             planned_map = get_daily_planned_qty_map(
                 db, machines or [], date_label, plant_code=plant_code
-            )
-            # FOCAS: pre-fetch with 2h lead-in for delta baseline
-            focas_docs = (
-                _fetch_focas_docs_for_range(db, focas_machines, start_ist, end_ist)
-                if focas_machines
-                else []
             )
             cycle_map = count_each_cycle_map(
                 db,
@@ -2262,7 +2521,9 @@ def fetch_live_daily_records(db, machines, start_date, end_date, plant_code):
                 plant_code=plant_code,
                 mbd_machines=mbd_machines,
                 focas_machines=focas_machines,
-                focas_docs=focas_docs,
+                mbd_docs=mbd_cycle_docs_by_window[window_index],
+                focas_docs=focas_docs_by_window[window_index],
+                focas_cycle_docs=focas_cycle_docs_by_window[window_index],
                 quiet=True,
                 focas_inclusive_end=True,
             )
@@ -2280,8 +2541,8 @@ def fetch_live_daily_records(db, machines, start_date, end_date, plant_code):
             )
             rows.extend(day_rows)
             log_traceability(
-                f"Non-FANUC OEE Daily window={window_label}, machines={machines}, "
-                f"mbd={sorted(mbd_machines)} focas={sorted(focas_machines)} "
+                f"Non-FANUC OEE Daily window={window_label}, machines={len(machines)}, "
+                f"mbd={len(mbd_machines)} focas={len(focas_machines)} "
                 f"records={len(day_rows)}",
                 plant_code=plant_code,
             )
@@ -2293,7 +2554,7 @@ def fetch_live_daily_records(db, machines, start_date, end_date, plant_code):
             continue
 
     log_traceability(
-        f"Non-FANUC OEE Daily: source=Mbd/machine_data, machines={machines}, "
+        f"Non-FANUC OEE Daily: source=Mbd/machine_data, machines={len(machines)}, "
         f"date_range={start_date} to {end_date}, records={len(rows)}",
         plant_code=plant_code,
     )
@@ -2301,7 +2562,15 @@ def fetch_live_daily_records(db, machines, start_date, end_date, plant_code):
 
 
 def fetch_live_shift_records(
-    db, machines, start_date, end_date, plant_code, selected_shift=None
+    db,
+    machines,
+    start_date,
+    end_date,
+    plant_code,
+    selected_shift=None,
+    mbd_machines=None,
+    focas_machines=None,
+    active_shifts=None,
 ):
     """Shiftwise OEE from Mbd + machine_data for non-FANUC machines.
 
@@ -2317,7 +2586,14 @@ def fetch_live_shift_records(
         return []
 
     windows = list(
-        _iter_report_shift_windows(start_date, end_date, plant_code, selected_shift)
+        _iter_report_shift_windows(
+            start_date,
+            end_date,
+            plant_code,
+            selected_shift,
+            db=db,
+            shifts=active_shifts,
+        )
     )
     windows.sort(key=lambda window: window[2])
     if not windows:
@@ -2328,7 +2604,8 @@ def fetch_live_shift_records(
     range_start_utc = range_start_ist.astimezone(timezone.utc)
     range_end_utc = range_end_ist.astimezone(timezone.utc)
 
-    mbd_machines, focas_machines = _categorise_live_machines(db, machines)
+    if mbd_machines is None or focas_machines is None:
+        mbd_machines, focas_machines = _categorise_live_machines(db, machines)
 
     mbd_cycle_docs = (
         _fetch_mbd_cycle_docs_for_range(
@@ -2358,6 +2635,9 @@ def fetch_live_shift_records(
     focas_cycle_docs_by_window = _bucket_cycle_docs_by_window(
         focas_cycle_docs, windows, _cycle_event_timestamp
     )
+    focas_docs_by_window = _bucket_focas_delta_docs_by_window(
+        focas_docs, [(window[2], window[3]) for window in windows]
+    )
 
     downtime_docs = _fetch_unplanned_downtime_docs(
         db, machines, range_start_utc, range_end_utc
@@ -2383,7 +2663,7 @@ def fetch_live_shift_records(
                 mbd_machines=mbd_machines,
                 focas_machines=focas_machines,
                 mbd_docs=mbd_cycle_docs_by_window[window_index],
-                focas_docs=focas_docs,
+                focas_docs=focas_docs_by_window[window_index],
                 quiet=True,
                 focas_cycle_docs=focas_cycle_docs_by_window[window_index],
             )
@@ -2505,9 +2785,10 @@ def oee_report_source(request):
         return JsonResponse({"error": str(exc)}, status=400)
 
     db = get_db_connection_machine(plant_code)
-    _fanuc_machines, live_machines = machines_by_oee_source(
+    fanuc_machines, mbd_machines, focas_machines = machines_by_oee_source_details(
         db, selected_machines or None
     )
+    live_machines = sorted(mbd_machines + focas_machines)
 
     if report_type == "shift":
         rows = fetch_live_shift_records(
@@ -2517,19 +2798,27 @@ def oee_report_source(request):
             end_date,
             plant_code,
             selected_shift=selected_shift,
+            mbd_machines=mbd_machines,
+            focas_machines=focas_machines,
         )
         total_actual = _sum_actual_counts(rows)
         rows, truncated = merge_and_cap(rows, MAX_ROWS, include_shift=True)
     else:
         rows = fetch_live_daily_records(
-            db, live_machines, start_date, end_date, plant_code
+            db,
+            live_machines,
+            start_date,
+            end_date,
+            plant_code,
+            mbd_machines=mbd_machines,
+            focas_machines=focas_machines,
         )
         total_actual = _sum_actual_counts(rows)
         rows, truncated = merge_and_cap(rows, MAX_ROWS)
 
     payload = {
         "oee_results": rows,
-        "fanuc_machines": _fanuc_machines,
+        "fanuc_machines": fanuc_machines,
         "live_machines": live_machines,
         "start_date": start_date,
         "end_date": end_date,

@@ -13,6 +13,7 @@ Uses the project's existing MongoDB connection helper and reuses the existing
 project/customer selection session logic.
 """
 
+import hashlib
 import logging
 import math
 import re
@@ -23,9 +24,9 @@ from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.contrib import messages
-from django.http import HttpResponse, JsonResponse
+from django.core.cache import cache
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from django.utils.html import escape
 
 from core.mbd_cycle_utils import (
     normalize_machine_cycle_seconds,
@@ -1646,12 +1647,12 @@ def _build_production_dashboard_payload(
     shift_filter,
     work_order=None,
     part_number=None,
+    cycle_data=None,
 ):
     """Build the Production Monitor payload from MongoDB.
 
-    Shared by the HTML dashboard view and the JSON dashboard API so the
-    rendered page and every live / historical refresh use exactly the same
-    figures, boundaries and business rules.
+    Used by the JSON dashboard API so every live and historical refresh uses
+    the same figures, boundaries, and business rules.
     """
     now = datetime.now(PLANT_TIMEZONE).replace(tzinfo=None)
     shifts = _configured_working_shifts(db, plant_code)
@@ -1685,10 +1686,13 @@ def _build_production_dashboard_payload(
     machine_names = [m["machine_name"] for m in machines if m.get("machine_name")]
 
     # --- Cycle-time configuration from PMS_oee_cell ---
-    part_names = {}
-    cycle_maps = _build_oee_cycle_maps(
-        db, machine_names, plant_code=plant_code, part_names=part_names
-    )
+    if cycle_data is None:
+        part_names = {}
+        cycle_maps = _build_oee_cycle_maps(
+            db, machine_names, plant_code=plant_code, part_names=part_names
+        )
+    else:
+        cycle_maps, part_names = cycle_data
     part_cycles = cycle_maps["parts"]
     machine_cycles = cycle_maps["machines"]
 
@@ -2493,27 +2497,99 @@ def line_monitoring_dashboard(request):
     selected_customer = (request.session.get("selected_customer_name") or "").strip()
 
     production_date = _validated_production_date(request.GET.get("date"))
-    shift_filter = _validated_shift(request.GET.get("shift"))
-    work_order = (request.GET.get("work_order") or "").strip()
+    requested_shift = _validated_shift(request.GET.get("shift"))
     part_number = (request.GET.get("part") or "").strip()
+    now = datetime.now(PLANT_TIMEZONE)
+    shifts = []
+    shift_options = []
+    full_shift_start_time = ""
+    full_shift_end_time = ""
+    full_shift_start_day_offset = 0
+    full_shift_end_day_offset = 0
+    shift_filter = requested_shift
 
     try:
-        payload = _build_production_dashboard_payload(
-            db,
-            plant_code,
-            line_name,
-            production_date,
-            shift_filter,
-            work_order=work_order,
-            part_number=part_number,
-        )
+        shifts = _configured_working_shifts(db, plant_code)
     except ShiftConfigurationError as exc:
         logger.error("Line Monitoring shift configuration error: %s", exc)
-        return HttpResponse(
-            f"Shift configuration error: {escape(str(exc))}",
-            status=503,
-            content_type="text/plain; charset=utf-8",
-        )
+        shift_filter = "all"
+    else:
+        production_day = datetime.strptime(production_date, "%Y-%m-%d").date()
+        configured_windows = _shift_windows_for_date(production_date, shifts)
+        shift_options = [
+            {
+                "value": str(shift.get("display_order", index)),
+                "name": shift["name"],
+                "start_time": shift["start_time"],
+                "end_time": shift["end_time"],
+                "start_day_offset": (
+                    configured_windows[index - 1][0].date() - production_day
+                ).days,
+                "end_day_offset": (
+                    configured_windows[index - 1][1].date() - production_day
+                ).days,
+                "label": (
+                    f"{shift['name']} " f"({shift['start_time']} - {shift['end_time']})"
+                ),
+            }
+            for index, shift in enumerate(shifts, start=1)
+        ]
+        if requested_shift != "all" and requested_shift not in {
+            option["value"] for option in shift_options
+        }:
+            shift_filter = "all"
+        full_shift_start_time = shifts[0]["start_time"]
+        full_shift_end_time = shifts[-1]["end_time"]
+        full_shift_start_day_offset = (
+            configured_windows[0][0].date() - production_day
+        ).days
+        full_shift_end_day_offset = (
+            configured_windows[-1][1].date() - production_day
+        ).days
+
+    period_label = (
+        "Today"
+        if production_date == now.strftime("%Y-%m-%d")
+        else datetime.strptime(production_date, "%Y-%m-%d").strftime("%d %b %Y")
+    )
+    payload = {
+        "line_name": line_name,
+        "line_machine_count": "Loading machines…",
+        "production_date": production_date,
+        "period_label": period_label,
+        "current_time": now.strftime("%I:%M:%S %p"),
+        "shift_filter": shift_filter,
+        "shift_options": shift_options,
+        "full_shift_start_time": full_shift_start_time,
+        "full_shift_end_time": full_shift_end_time,
+        "full_shift_start_day_offset": full_shift_start_day_offset,
+        "full_shift_end_day_offset": full_shift_end_day_offset,
+        "part_filter": part_number,
+        "total_machines": "—",
+        "running": "—",
+        "idle": "—",
+        "stopped": "—",
+        "active_operator_count": "—",
+        "total_production": "—",
+        "total_target": None,
+        "ring_offset": None,
+        "achievement": None,
+        "machine_cards": [],
+        "machine_wise": [],
+        "work_order_summary": [],
+        "active_operators": [],
+        "part_wise": [],
+        "production_summary": [],
+        "hourly_labels": [],
+        "hourly_units": [],
+        "hourly_data_available": False,
+        "summary_actual": "—",
+        "summary_planned": None,
+        "summary_achievement": None,
+        "has_production": False,
+        "available_work_orders": [],
+        "available_parts": [],
+    }
     payload["selected_customer_name"] = selected_customer
 
     return render(
@@ -2523,13 +2599,382 @@ def line_monitoring_dashboard(request):
     )
 
 
-@mongo_login_required
-def line_monitoring_dashboard_api(request):
-    """JSON endpoint used for live polling and historical date refreshes.
+def _production_dashboard_cache_key(
+    plant_code,
+    line_name,
+    production_date,
+    shift_filter,
+    work_order,
+    part_number,
+):
+    """Return a short cache key for one dashboard filter selection."""
+    cache_identity = "\0".join(
+        (
+            str(plant_code),
+            line_name,
+            production_date,
+            shift_filter,
+            work_order,
+            part_number,
+        )
+    )
+    digest = hashlib.sha256(cache_identity.encode("utf-8")).hexdigest()
+    return f"line-production-dashboard:{digest}"
 
-    Receives the selected line name, production date and shift as separate
-    values and returns the same payload the HTML dashboard renders, so the
-    page can be refreshed without a full reload.
+
+def _production_dashboard_cycle_cache_key(plant_code, line_name, part_number):
+    """Return a stable Redis key for line cycle-time configuration."""
+    digest = hashlib.sha256(
+        "\0".join((str(plant_code), line_name, part_number)).encode("utf-8")
+    ).hexdigest()
+    return f"line-production-cycle-maps:{digest}"
+
+
+def _build_machine_plan_payload(
+    db,
+    plant_code,
+    line_name,
+    production_date,
+    shift_filter,
+    part_number,
+    cycle_data=None,
+):
+    """Build the lightweight machine-plan section without reading trace data."""
+    machines = _machines_for_line(db, line_name)
+    shifts = _configured_working_shifts(db, plant_code)
+    working_seconds = _shift_working_seconds(shift_filter, shifts)
+    if cycle_data is None:
+        part_names = {}
+        cycle_maps = _build_oee_cycle_maps(
+            db,
+            [machine["machine_name"] for machine in machines],
+            plant_code=plant_code,
+            part_names=part_names,
+        )
+        cycle_data = (cycle_maps, part_names)
+    else:
+        cycle_maps, part_names = cycle_data
+    machine_cards = []
+    for index, machine in enumerate(machines):
+        machine_name = machine["machine_name"]
+        cycle_seconds = (
+            cycle_maps.get("parts", {}).get(part_number, {}).get(machine_name)
+            if part_number
+            else None
+        ) or cycle_maps.get("machines", {}).get(machine_name)
+        machine_is_disabled = not machine.get("enabled", True) or (
+            (machine.get("status") or "").strip().lower() not in ("", "active")
+        )
+        machine_cards.append(
+            {
+                "key": f"machine-{index}",
+                "machine_name": machine_name,
+                "status": "Stopped" if machine_is_disabled else "Idle",
+                "status_class": "stopped" if machine_is_disabled else "idle",
+                "cycle_time_seconds": cycle_seconds,
+                "target": (
+                    int(working_seconds // cycle_seconds) if cycle_seconds else None
+                ),
+            }
+        )
+    return (
+        {
+            "line_name": line_name,
+            "production_date": production_date,
+            "shift_filter": shift_filter,
+            "work_order_filter": "",
+            "part_filter": part_number or "",
+            "machine_cards": machine_cards,
+        },
+        cycle_data,
+    )
+
+
+def _dashboard_section_fields(payload, fields):
+    return {field: payload[field] for field in fields}
+
+
+def _dashboard_kpis_payload(payload):
+    return _dashboard_section_fields(
+        payload,
+        (
+            "line_name",
+            "production_date",
+            "period_label",
+            "shift_filter",
+            "work_order_filter",
+            "part_filter",
+            "total_machines",
+            "running",
+            "idle",
+            "stopped",
+            "active_operator_count",
+            "total_production",
+            "total_target",
+            "achievement",
+            "ring_offset",
+            "has_production",
+            "window_start",
+            "window_end",
+            "available_work_orders",
+            "available_parts",
+        ),
+    )
+
+
+def _dashboard_machine_actuals_payload(payload):
+    fields = (
+        "machine_name",
+        "status",
+        "status_class",
+        "today_production",
+        "current_hour",
+        "achievement",
+    )
+    return {
+        "machine_cards": [
+            _dashboard_section_fields(card, fields) for card in payload["machine_cards"]
+        ]
+    }
+
+
+def _dashboard_machine_runtime_payload(payload):
+    fields = ("machine_name", "runtime")
+    return {
+        "machine_cards": [
+            _dashboard_section_fields(card, fields) for card in payload["machine_cards"]
+        ]
+    }
+
+
+def _dashboard_machine_downtime_payload(payload):
+    fields = ("machine_name", "unplanned_downtime_minutes")
+    return {
+        "machine_cards": [
+            _dashboard_section_fields(card, fields) for card in payload["machine_cards"]
+        ]
+    }
+
+
+def _dashboard_hourly_payload(payload):
+    return _dashboard_section_fields(
+        payload,
+        (
+            "hourly_labels",
+            "hourly_units",
+            "hourly_current_index",
+            "hourly_data_available",
+        ),
+    )
+
+
+def _dashboard_production_summary_payload(payload):
+    return _dashboard_section_fields(
+        payload,
+        (
+            "summary_actual",
+            "summary_planned",
+            "summary_achievement",
+            "period_label",
+            "production_summary",
+            "part_wise",
+            "active_operators",
+        ),
+    )
+
+
+def _dashboard_work_order_summary_payload(payload):
+    return _dashboard_section_fields(payload, ("work_order_summary",))
+
+
+def _dashboard_machine_wise_payload(payload):
+    return _dashboard_section_fields(payload, ("machine_wise",))
+
+
+_PRODUCTION_DASHBOARD_SECTION_BUILDERS = {
+    "kpis": _dashboard_kpis_payload,
+    "machine-actuals": _dashboard_machine_actuals_payload,
+    "machine-downtime": _dashboard_machine_downtime_payload,
+    "machine-runtime": _dashboard_machine_runtime_payload,
+    "hourly": _dashboard_hourly_payload,
+    "production-summary": _dashboard_production_summary_payload,
+    "work-order-summary": _dashboard_work_order_summary_payload,
+    "machine-wise": _dashboard_machine_wise_payload,
+}
+
+
+def _build_dashboard_kpis_payload(
+    db,
+    plant_code,
+    line_name,
+    production_date,
+    shift_filter,
+    work_order,
+    part_number,
+    cycle_data=None,
+):
+    """Build only the top-line KPI values and filter options."""
+    now = datetime.now(PLANT_TIMEZONE).replace(tzinfo=None)
+    shifts = _configured_working_shifts(db, plant_code)
+    machines = _machines_for_line(db, line_name)
+    if cycle_data is None:
+        part_names = {}
+        cycle_maps = _build_oee_cycle_maps(
+            db,
+            [machine["machine_name"] for machine in machines],
+            plant_code=plant_code,
+            part_names=part_names,
+        )
+        cycle_data = (cycle_maps, part_names)
+    else:
+        cycle_maps, part_names = cycle_data
+
+    working_seconds = _shift_working_seconds(shift_filter, shifts)
+    start_ist, end_ist = _shift_window_bounds(shift_filter, production_date, shifts)
+    trace_collection_name = _trace_collection_name(plant_code)
+    convention = _timestamp_convention(db, trace_collection_name, plant_code, shifts)
+    if convention == "local":
+        start_bound, end_bound = start_ist, end_ist
+    else:
+        start_bound = start_ist.replace(tzinfo=PLANT_TIMEZONE).astimezone(timezone.utc)
+        end_bound = end_ist.replace(tzinfo=PLANT_TIMEZONE).astimezone(timezone.utc)
+
+    machine_names = [machine["machine_name"] for machine in machines]
+    window_docs = _get_production_data(
+        db, trace_collection_name, machine_names, start_bound, end_bound
+    )
+    part_numbers_by_id = cycle_maps.get("part_numbers", {})
+    part_numbers_by_name = cycle_maps.get("part_numbers_by_name", {})
+    machine_name_keys = {name.strip().casefold() for name in machine_names}
+    available_work_orders = set()
+    available_parts = set()
+    for doc in window_docs:
+        order = str(doc.get("work_order") or "").strip()
+        partno_id = str(doc.get("partno_id") or "")
+        trace_part_name = str(doc.get("part_name") or "").strip()
+        direct_part_number = next(
+            (
+                str(doc.get(field) or "").strip()
+                for field in ("part_number", "part_no", "partno")
+                if str(doc.get(field) or "").strip()
+            ),
+            "",
+        )
+        doc["_canonical_part_number"] = (
+            part_numbers_by_id.get(partno_id)
+            or direct_part_number
+            or part_numbers_by_name.get(trace_part_name.casefold())
+            or (
+                trace_part_name
+                if trace_part_name.casefold() not in machine_name_keys
+                else ""
+            )
+        )
+        normalized_part = _trace_part_number(doc)
+        if order:
+            available_work_orders.add(order)
+        if normalized_part:
+            available_parts.add(normalized_part)
+
+    if part_number not in available_parts:
+        part_number = ""
+    docs = _filter_trace_docs(window_docs, work_order, part_number)
+    trace_actuals = {}
+    operator_ids = set()
+    for doc in docs:
+        machine_name = doc.get("_canonical_machine")
+        if machine_name:
+            trace_actuals[machine_name] = trace_actuals.get(
+                machine_name, 0
+            ) + _safe_int(doc.get("work_order_count"))
+        operator_id = str(doc.get("operator_id") or "").strip()
+        if operator_id:
+            operator_ids.add(operator_id)
+
+    source_metrics = _category_machine_metrics(
+        db,
+        machines,
+        start_ist.replace(tzinfo=PLANT_TIMEZONE),
+        end_ist.replace(tzinfo=PLANT_TIMEZONE),
+        plant_code,
+    )
+    machine_targets = {}
+    machine_actuals = {}
+    machine_names_with_production = set(trace_actuals)
+    for machine in machines:
+        name = machine["machine_name"]
+        cycle_seconds = cycle_maps.get("machines", {}).get(name) or 0
+        machine_targets[name] = (
+            int(working_seconds // cycle_seconds) if cycle_seconds else None
+        )
+        category = _normalize_machine_category(machine.get("category"))
+        if category in ("fanuc", "mbd", "fanuc_focas"):
+            actual = source_metrics.get(name, {}).get("actual")
+        else:
+            actual = trace_actuals.get(name, 0)
+        machine_actuals[name] = actual
+        if (actual or 0) > 0:
+            machine_names_with_production.add(name)
+
+    known_targets = [target for target in machine_targets.values() if target]
+    total_target = sum(known_targets) if known_targets else None
+    total_production = sum(
+        actual for actual in machine_actuals.values() if actual is not None
+    )
+    stopped = sum(
+        1
+        for machine in machines
+        if not machine.get("enabled", True)
+        or (machine.get("status") or "").strip().lower() not in ("", "active")
+    )
+    running = sum(
+        1
+        for machine in machines
+        if machine.get("enabled", True)
+        and (machine.get("status") or "").strip().lower() in ("", "active")
+        and machine["machine_name"] in machine_names_with_production
+    )
+    idle = max(0, len(machines) - running - stopped)
+    achievement = (
+        round((total_production / total_target) * 100, 1) if total_target else None
+    )
+    period_label = (
+        "Today"
+        if production_date == now.strftime("%Y-%m-%d")
+        else datetime.strptime(production_date, "%Y-%m-%d").strftime("%d %b %Y")
+    )
+
+    return {
+        "line_name": line_name,
+        "production_date": production_date,
+        "period_label": period_label,
+        "shift_filter": shift_filter,
+        "work_order_filter": work_order or "",
+        "part_filter": part_number or "",
+        "total_machines": len(machines),
+        "running": running,
+        "idle": idle,
+        "stopped": stopped,
+        "active_operator_count": len(operator_ids),
+        "total_production": total_production,
+        "total_target": total_target,
+        "achievement": achievement,
+        "ring_offset": round(100 - achievement, 1) if achievement is not None else None,
+        "has_production": bool(docs)
+        or any((metric.get("actual") or 0) > 0 for metric in source_metrics.values()),
+        "window_start": start_ist.strftime("%d %b %Y %H:%M"),
+        "window_end": end_ist.strftime("%d %b %Y %H:%M"),
+        "available_work_orders": sorted(available_work_orders),
+        "available_parts": sorted(available_parts),
+        "_cycle_data": cycle_data,
+    }
+
+
+def _line_monitoring_dashboard_section_response(request, section):
+    """Build one requested dashboard section, reusing a Redis snapshot.
+
+    KPI and machine-plan endpoints are lightweight. The first actuals request
+    creates the shared heavy snapshot for the remaining production sections.
     """
     plant_code = _plant_code_or_signin(request)
     if not plant_code:
@@ -2543,34 +2988,327 @@ def line_monitoring_dashboard_api(request):
             {"success": False, "error": "A production line is required."}, status=400
         )
 
-    db = get_db_connection_machine(plant_code)
-    line_doc = db[LINE_COLLECTION].find_one({"line_name": line_name})
-    if not line_doc:
-        return JsonResponse(
-            {"success": False, "error": f"Line '{line_name}' was not found."},
-            status=404,
-        )
-
     production_date = _validated_production_date(request.GET.get("date"))
     shift_filter = _validated_shift(request.GET.get("shift"))
     work_order = (request.GET.get("work_order") or "").strip()
     part_number = (request.GET.get("part") or "").strip()
 
-    try:
-        payload = _build_production_dashboard_payload(
-            db,
-            plant_code,
-            line_name,
-            production_date,
-            shift_filter,
-            work_order=work_order,
-            part_number=part_number,
+    if section not in {"all", "machine-plan", *_PRODUCTION_DASHBOARD_SECTION_BUILDERS}:
+        return JsonResponse(
+            {"success": False, "error": "Unknown dashboard section."}, status=404
         )
+
+    cache_key = _production_dashboard_cache_key(
+        plant_code,
+        line_name,
+        production_date,
+        shift_filter,
+        work_order,
+        part_number,
+    )
+    cycle_cache_key = _production_dashboard_cycle_cache_key(
+        plant_code, line_name, part_number
+    )
+
+    try:
+        if section == "machine-plan":
+            db = get_db_connection_machine(plant_code)
+            if not db[LINE_COLLECTION].find_one({"line_name": line_name}):
+                return JsonResponse(
+                    {"success": False, "error": f"Line '{line_name}' was not found."},
+                    status=404,
+                )
+            try:
+                cycle_data = cache.get(cycle_cache_key)
+            except Exception:
+                logger.exception(
+                    "Line Monitoring dashboard cycle-map cache read failed "
+                    "(plant=%s line=%s)",
+                    plant_code,
+                    line_name,
+                )
+                return JsonResponse(
+                    {
+                        "success": False,
+                        "error": "Dashboard Redis cache is unavailable.",
+                    },
+                    status=503,
+                )
+            payload, cycle_data = _build_machine_plan_payload(
+                db,
+                plant_code,
+                line_name,
+                production_date,
+                shift_filter,
+                part_number,
+                cycle_data=cycle_data,
+            )
+            if cycle_data is not None:
+                try:
+                    cache.set(cycle_cache_key, cycle_data, timeout=900)
+                except Exception:
+                    logger.exception(
+                        "Line Monitoring dashboard cycle-map cache write failed "
+                        "(plant=%s line=%s)",
+                        plant_code,
+                        line_name,
+                    )
+                    return JsonResponse(
+                        {
+                            "success": False,
+                            "error": "Dashboard Redis cache is unavailable.",
+                        },
+                        status=503,
+                    )
+        elif section == "kpis":
+            db = get_db_connection_machine(plant_code)
+            if not db[LINE_COLLECTION].find_one({"line_name": line_name}):
+                return JsonResponse(
+                    {"success": False, "error": f"Line '{line_name}' was not found."},
+                    status=404,
+                )
+            try:
+                cycle_data = cache.get(cycle_cache_key)
+            except Exception:
+                logger.exception(
+                    "Line Monitoring dashboard cycle-map cache read failed "
+                    "(plant=%s line=%s)",
+                    plant_code,
+                    line_name,
+                )
+                return JsonResponse(
+                    {
+                        "success": False,
+                        "error": "Dashboard Redis cache is unavailable.",
+                    },
+                    status=503,
+                )
+            cached_cycle_data = cycle_data
+            payload = _build_dashboard_kpis_payload(
+                db,
+                plant_code,
+                line_name,
+                production_date,
+                shift_filter,
+                work_order,
+                part_number,
+                cycle_data=cycle_data,
+            )
+            cycle_data = payload.pop("_cycle_data")
+            if cycle_data is not None and cached_cycle_data is None:
+                try:
+                    cache.set(cycle_cache_key, cycle_data, timeout=900)
+                except Exception:
+                    logger.exception(
+                        "Line Monitoring dashboard cycle-map cache write failed "
+                        "(plant=%s line=%s)",
+                        plant_code,
+                        line_name,
+                    )
+                    return JsonResponse(
+                        {
+                            "success": False,
+                            "error": "Dashboard Redis cache is unavailable.",
+                        },
+                        status=503,
+                    )
+        elif section == "all":
+            db = get_db_connection_machine(plant_code)
+            if not db[LINE_COLLECTION].find_one({"line_name": line_name}):
+                return JsonResponse(
+                    {"success": False, "error": f"Line '{line_name}' was not found."},
+                    status=404,
+                )
+            payload = _build_production_dashboard_payload(
+                db,
+                plant_code,
+                line_name,
+                production_date,
+                shift_filter,
+                work_order=work_order,
+                part_number=part_number,
+            )
+        else:
+            try:
+                cached_payload = cache.get(cache_key)
+            except Exception:
+                logger.exception(
+                    "Line Monitoring dashboard cache read failed "
+                    "(plant=%s line=%s section=%s)",
+                    plant_code,
+                    line_name,
+                    section,
+                )
+                return JsonResponse(
+                    {
+                        "success": False,
+                        "error": "Dashboard data cache is unavailable. Please refresh.",
+                    },
+                    status=503,
+                )
+
+            if cached_payload is None and section != "machine-actuals":
+                return JsonResponse(
+                    {
+                        "success": False,
+                        "error": "Dashboard refresh expired. Please refresh the page.",
+                    },
+                    status=409,
+                )
+
+            if cached_payload is None:
+                db = get_db_connection_machine(plant_code)
+                if not db[LINE_COLLECTION].find_one({"line_name": line_name}):
+                    return JsonResponse(
+                        {
+                            "success": False,
+                            "error": f"Line '{line_name}' was not found.",
+                        },
+                        status=404,
+                    )
+                try:
+                    cycle_data = cache.get(cycle_cache_key)
+                except Exception:
+                    logger.exception(
+                        "Line Monitoring dashboard cycle-map cache read failed "
+                        "(plant=%s line=%s)",
+                        plant_code,
+                        line_name,
+                    )
+                    return JsonResponse(
+                        {
+                            "success": False,
+                            "error": "Dashboard Redis cache is unavailable.",
+                        },
+                        status=503,
+                    )
+                cached_payload = _build_production_dashboard_payload(
+                    db,
+                    plant_code,
+                    line_name,
+                    production_date,
+                    shift_filter,
+                    work_order=work_order,
+                    part_number=part_number,
+                    cycle_data=cycle_data,
+                )
+                try:
+                    cache.set(cache_key, cached_payload, timeout=30)
+                except Exception:
+                    logger.exception(
+                        "Line Monitoring dashboard cache write failed "
+                        "(plant=%s line=%s)",
+                        plant_code,
+                        line_name,
+                    )
+                    return JsonResponse(
+                        {
+                            "success": False,
+                            "error": ("Dashboard Redis cache is unavailable."),
+                        },
+                        status=503,
+                    )
+            payload = _PRODUCTION_DASHBOARD_SECTION_BUILDERS[section](cached_payload)
     except ShiftConfigurationError as exc:
         logger.error("Line Monitoring shift configuration error: %s", exc)
         return JsonResponse(
             {"success": False, "error": f"Shift configuration error: {exc}"},
             status=503,
         )
+    except Exception:
+        logger.exception(
+            "Line Monitoring dashboard API failed "
+            "(plant=%s line=%s date=%s shift=%s section=%s)",
+            plant_code,
+            line_name,
+            production_date,
+            shift_filter,
+            section,
+        )
+        return JsonResponse(
+            {
+                "success": False,
+                "error": (
+                    "Production dashboard data could not be loaded. "
+                    "Check the application logs."
+                ),
+            },
+            status=500,
+        )
 
     return JsonResponse({"success": True, "data": payload})
+
+
+@mongo_login_required
+def line_monitoring_dashboard_kpis_api(request):
+    return _line_monitoring_dashboard_section_response(request, "kpis")
+
+
+@mongo_login_required
+def line_monitoring_dashboard_machine_plan_api(request):
+    return _line_monitoring_dashboard_section_response(request, "machine-plan")
+
+
+@mongo_login_required
+def line_monitoring_dashboard_machine_actuals_api(request):
+    return _line_monitoring_dashboard_section_response(request, "machine-actuals")
+
+
+@mongo_login_required
+def line_monitoring_dashboard_machine_downtime_api(request):
+    return _line_monitoring_dashboard_section_response(request, "machine-downtime")
+
+
+@mongo_login_required
+def line_monitoring_dashboard_machine_runtime_api(request):
+    return _line_monitoring_dashboard_section_response(request, "machine-runtime")
+
+
+@mongo_login_required
+def line_monitoring_dashboard_hourly_api(request):
+    return _line_monitoring_dashboard_section_response(request, "hourly")
+
+
+@mongo_login_required
+def line_monitoring_dashboard_production_summary_api(request):
+    return _line_monitoring_dashboard_section_response(request, "production-summary")
+
+
+@mongo_login_required
+def line_monitoring_dashboard_work_order_summary_api(request):
+    return _line_monitoring_dashboard_section_response(request, "work-order-summary")
+
+
+@mongo_login_required
+def line_monitoring_dashboard_machine_wise_api(request):
+    return _line_monitoring_dashboard_section_response(request, "machine-wise")
+
+
+@mongo_login_required
+def line_monitoring_dashboard_full_api(request):
+    return _line_monitoring_dashboard_section_response(request, "all")
+
+
+_PRODUCTION_DASHBOARD_SECTION_VIEWS = {
+    "kpis": line_monitoring_dashboard_kpis_api,
+    "machine-plan": line_monitoring_dashboard_machine_plan_api,
+    "machine-actuals": line_monitoring_dashboard_machine_actuals_api,
+    "machine-downtime": line_monitoring_dashboard_machine_downtime_api,
+    "machine-runtime": line_monitoring_dashboard_machine_runtime_api,
+    "hourly": line_monitoring_dashboard_hourly_api,
+    "production-summary": line_monitoring_dashboard_production_summary_api,
+    "work-order-summary": line_monitoring_dashboard_work_order_summary_api,
+    "machine-wise": line_monitoring_dashboard_machine_wise_api,
+    "all": line_monitoring_dashboard_full_api,
+}
+
+
+def line_monitoring_dashboard_api(request, section="all"):
+    """Dispatch legacy and staged requests to their dedicated section views."""
+    section = (request.GET.get("section") or section or "all").strip()
+    view = _PRODUCTION_DASHBOARD_SECTION_VIEWS.get(section)
+    if view is None:
+        return JsonResponse(
+            {"success": False, "error": "Unknown dashboard section."}, status=404
+        )
+    return view(request)

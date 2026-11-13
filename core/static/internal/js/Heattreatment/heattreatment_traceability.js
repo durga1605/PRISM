@@ -32,7 +32,7 @@ function setLoading(active) {
 }
 
 function renderSummary(data) {
-  const downloadUrl = historyCardUrl(data.charge_no, true);
+  const downloadUrl = historyCardUrl(data.charge_no);
   const printUrl = historyCardUrl(data.charge_no, true);
   const downloadLink = document.getElementById("downloadHistoryCard");
   const printLink = document.getElementById("printHistoryCard");

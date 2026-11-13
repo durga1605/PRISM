@@ -20,8 +20,15 @@ let allMachines = window.__oeereportAllMachines || [];
 let allShifts = window.__oeereportAllShifts || [];
 let currentSelectedMachines = [];
 let machineSlimSelect = null;
+let shiftSlimSelect = null;
+let partNameSlimSelect = null;
+let startDatePicker = null;
+let endDatePicker = null;
 let tableBuilt = false;
 let pendingRows = window.__oeereportInitialData || [];
+let activeReportRequest = null;
+let activeReportRequestKey = null;
+let reportRequestId = 0;
 
 // ── logo utils ────────────────────────────────────────────────────────────────
 function loadImageAsBase64(url) {
@@ -57,7 +64,22 @@ function ensureLogosLoaded() {
 // ── UI helpers ────────────────────────────────────────────────────────────────
 function showLoading(show) {
   const el = document.getElementById("loading");
-  if (el) el.classList.toggle("d-none", !show);
+  if (!el) return;
+  if (show) {
+    const messages = {
+      shift: "Loading Shift-wise OEE...",
+      partcount: "Loading Detailed Part Qty...",
+      oeedaily: "Loading OEE Daily...",
+    };
+    const message = el.querySelector(
+      ".oee-loading-modal span:not([aria-hidden='true'])",
+    );
+    if (message) {
+      message.textContent =
+        messages[currentReportType] || "Loading OEE report...";
+    }
+  }
+  el.classList.toggle("d-none", !show);
 }
 
 function setReportTitle(type) {
@@ -376,6 +398,12 @@ const REPORT_COLUMNS = {
       formatter: pcMachineFormatter,
     },
     {
+      title: "Part No",
+      field: "part_no",
+      minWidth: 90,
+      widthGrow: 0.8,
+    },
+    {
       title: "Shift",
       field: "shift",
       hozAlign: "center",
@@ -590,10 +618,11 @@ function destroyPartCountGroupedTable() {
 
 // ── Dropdown helpers ──────────────────────────────────────────────────────────
 function updateShiftDropdown(shifts, selectedShift) {
-  const select = $("#shift-select");
-  const keep = selectedShift || select.val() || "";
-  select.find("option:not(:first)").remove();
+  const select = document.getElementById("shift-select");
+  if (!select) return;
   if (!shifts || !shifts.length) return;
+  const keep = selectedShift || select.value || "";
+  const options = [{ text: "All Shifts", value: "" }];
   shifts.forEach(function (item) {
     const val =
       typeof item === "object" ? item.id || item.value || "" : String(item);
@@ -601,9 +630,31 @@ function updateShiftDropdown(shifts, selectedShift) {
       typeof item === "object"
         ? item.label || item.id || String(item)
         : String(item);
-    select.append($("<option></option>").attr("value", val).text(label));
+    options.push({ text: label, value: val });
   });
-  if (keep && select.find(`option[value="${keep}"]`).length) select.val(keep);
+
+  if (shiftSlimSelect) {
+    shiftSlimSelect.setData(options);
+    shiftSlimSelect.setSelected(
+      options.some(function (option) {
+        return option.value === keep;
+      })
+        ? keep
+        : "",
+      false,
+    );
+    return;
+  }
+
+  select.replaceChildren();
+  options.forEach(function (option) {
+    select.add(new Option(option.text, option.value));
+  });
+  select.value = options.some(function (option) {
+    return option.value === keep;
+  })
+    ? keep
+    : "";
 }
 
 function updateMachineDropdown(machines, selectedMachines) {
@@ -633,17 +684,33 @@ const OEE_DAILY_URL =
   document.getElementById("oeeshift-meta")?.dataset?.urlOeedaily || "";
 
 function fetchReportData() {
-  showLoading(true);
-
-  if (currentReportType === "oeedaily") {
-    // OEE Daily uses its own endpoint
-    const data = {
+  const isDaily = currentReportType === "oeedaily";
+  let url;
+  let data;
+  if (isDaily) {
+    url = OEE_DAILY_URL;
+    data = {
       start_date: $("#start-date").val(),
       end_date: $("#end-date").val(),
       machine: $("#machine-select").val() || [],
     };
-    $.ajax({
-      url: OEE_DAILY_URL,
+  } else {
+    $("#report-type").val(currentReportType);
+    url = OEE_SHIFT_URL;
+    data = $("#filterForm").serializeArray();
+  }
+
+  const requestKey = `${url}:${JSON.stringify(data)}`;
+  if (activeReportRequest && activeReportRequestKey === requestKey) return;
+
+  const requestId = ++reportRequestId;
+  if (activeReportRequest) activeReportRequest.abort();
+  activeReportRequestKey = requestKey;
+  showLoading(true);
+
+  if (isDaily) {
+    activeReportRequest = $.ajax({
+      url: url,
       type: "POST",
       data: data,
       dataType: "json",
@@ -653,6 +720,7 @@ function fetchReportData() {
         "X-Requested-With": "XMLHttpRequest",
       },
       success: function (resp) {
+        if (requestId !== reportRequestId) return;
         if (resp.error) {
           alert(resp.error);
           return;
@@ -666,9 +734,14 @@ function fetchReportData() {
         renderRowsSafe(currentData);
       },
       complete: function () {
-        showLoading(false);
+        if (requestId === reportRequestId) {
+          activeReportRequest = null;
+          activeReportRequestKey = null;
+          showLoading(false);
+        }
       },
       error: function (xhr) {
+        if (requestId !== reportRequestId || xhr.statusText === "abort") return;
         const msg = xhr.responseJSON?.error || "Error loading OEE Daily report";
         alert(msg);
       },
@@ -676,11 +749,8 @@ function fetchReportData() {
     return;
   }
 
-  $("#report-type").val(currentReportType);
-  const data = $("#filterForm").serializeArray();
-
-  $.ajax({
-    url: OEE_SHIFT_URL,
+  activeReportRequest = $.ajax({
+    url: url,
     type: "POST",
     data: data,
     dataType: "json",
@@ -689,6 +759,7 @@ function fetchReportData() {
       "X-Requested-With": "XMLHttpRequest",
     },
     success: function (resp) {
+      if (requestId !== reportRequestId) return;
       if (resp.error) {
         alert(resp.error);
         return;
@@ -704,9 +775,13 @@ function fetchReportData() {
       if (resp.all_shifts)
         updateShiftDropdown(resp.all_shifts, resp.selected_shift);
       if (resp.selected_shift !== undefined)
-        $("#shift-select").val(resp.selected_shift || "");
-      if (resp.start_date) $("#start-date").val(resp.start_date);
-      if (resp.end_date) $("#end-date").val(resp.end_date);
+        setShiftSelection(resp.selected_shift || "");
+      if (resp.start_date) {
+        setReportDate(startDatePicker, "#start-date", resp.start_date);
+      }
+      if (resp.end_date) {
+        setReportDate(endDatePicker, "#end-date", resp.end_date);
+      }
       setReportTitle(resp.report_type || currentReportType);
       currentReportType = resp.report_type || currentReportType;
       applyColumns();
@@ -714,9 +789,14 @@ function fetchReportData() {
       renderRowsSafe(currentData);
     },
     complete: function () {
-      showLoading(false);
+      if (requestId === reportRequestId) {
+        activeReportRequest = null;
+        activeReportRequestKey = null;
+        showLoading(false);
+      }
     },
     error: function (xhr) {
+      if (requestId !== reportRequestId || xhr.statusText === "abort") return;
       const msg = xhr.responseJSON?.error || "Error loading report";
       alert(msg);
     },
@@ -725,6 +805,7 @@ function fetchReportData() {
 
 function onReportTypeChange() {
   const type = $("#report-type").val() || "shift";
+  setActiveReportTab(type);
   currentReportType = type;
   setReportTitle(type);
   updateMachineSubtitle();
@@ -740,12 +821,34 @@ function onReportTypeChange() {
 function setActiveReportTab(type) {
   $(".report-tab").each(function () {
     const active = $(this).data("report-type") === type;
-    $(this).toggleClass("active", active).attr("aria-selected", active);
+    $(this)
+      .toggleClass("active", active)
+      .attr("aria-selected", active)
+      .attr("tabindex", active ? "0" : "-1");
   });
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 $(document).ready(function () {
+  if (typeof flatpickr === "function") {
+    const datePickerOptions = {
+      allowInput: false,
+      dateFormat: "Y-m-d",
+      altInput: true,
+      altFormat: "d-m-Y",
+      altInputClass: "form-control",
+      disableMobile: true,
+    };
+    startDatePicker = flatpickr(
+      document.getElementById("start-date"),
+      Object.assign({}, datePickerOptions),
+    );
+    endDatePicker = flatpickr(
+      document.getElementById("end-date"),
+      Object.assign({}, datePickerOptions),
+    );
+  }
+
   const machineFilterContainer = document.getElementById(
     "machine-filter-container",
   );
@@ -764,6 +867,28 @@ $(document).ready(function () {
     const machineMenu = machineSlimSelect.render.content.main;
     if (machineMenu.parentElement !== machineFilterContainer) {
       machineFilterContainer.appendChild(machineMenu);
+    }
+  }
+  if (typeof SlimSelect !== "undefined") {
+    const shiftSelect = document.getElementById("shift-select");
+    const partNameSelect = document.getElementById("part-name-select");
+    if (shiftSelect) {
+      shiftSlimSelect = new SlimSelect({
+        select: shiftSelect,
+        settings: {
+          showSearch: true,
+          placeholderText: "All Shifts",
+        },
+      });
+    }
+    if (partNameSelect) {
+      partNameSlimSelect = new SlimSelect({
+        select: partNameSelect,
+        settings: {
+          showSearch: true,
+          placeholderText: "All Parts",
+        },
+      });
     }
   }
   currentSelectedMachines = $("#machine-select").val() || [];
@@ -837,8 +962,24 @@ $(document).ready(function () {
 function setDefaultDates() {
   const start = _meta.defaultStart || "";
   const end = _meta.defaultEnd || "";
-  if (start) $("#start-date").val(start);
-  if (end) $("#end-date").val(end);
+  if (start) setReportDate(startDatePicker, "#start-date", start);
+  if (end) setReportDate(endDatePicker, "#end-date", end);
+}
+
+function setReportDate(datePicker, selector, value) {
+  if (datePicker) {
+    datePicker.setDate(value, false, "Y-m-d");
+  } else {
+    $(selector).val(value);
+  }
+}
+
+function setShiftSelection(value) {
+  if (shiftSlimSelect) {
+    shiftSlimSelect.setSelected(value, false);
+  } else {
+    $("#shift-select").val(value);
+  }
 }
 
 function showTruncationWarning(truncated, maxRows) {
@@ -1277,6 +1418,7 @@ function exportExcel(rows, reportType) {
       "Day",
       "Line",
       "Machine",
+      "Part No",
       "Shift",
       "Shift-wise QTY",
       "Day-wise QTY",
@@ -1342,6 +1484,7 @@ function exportExcel(rows, reportType) {
           g.isFirstShift ? g.day : "",
           g.isFirstShift ? g.line : "",
           g.isFirstShift ? g.machine : "",
+          r.part_no || "",
           r.shift || "",
           r.actual || r.total || 0,
           g.showDayWise ? g.dayWiseQty || "" : "",
@@ -1356,6 +1499,7 @@ function exportExcel(rows, reportType) {
           "",
           "",
           "MACHINE TOTAL",
+          "",
           "",
           g.totalQty,
           g.dayWiseQty,
@@ -1657,6 +1801,7 @@ function generatePdf(rows, reportType, totalActual) {
       "Day",
       "Line",
       "Machine",
+      "Part No",
       "Shift",
       "Shift-wise QTY",
       "Day-wise QTY",
@@ -1720,6 +1865,7 @@ function generatePdf(rows, reportType, totalActual) {
           isFirst ? day : "",
           isFirst ? lineName : "",
           isFirst ? mk : "",
+          r.part_no || "",
           r.shift || "",
           String(r.actual || r.total || 0),
           isMid ? String(dayWiseQty) : "",

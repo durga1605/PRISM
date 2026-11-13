@@ -8,7 +8,7 @@
 {% endblock page_css %}
 {% block body %}
 
-<div class="production-monitor-dashboard" id="pmDashboardRoot" data-pm-theme="dark" data-api-url="{% url 'line_monitoring_dashboard_api' %}" data-line-name="{{ line_name|escape }}" data-production-date="{{ production_date }}" data-shift-filter="{{ shift_filter }}">
+<div class="production-monitor-dashboard" id="pmDashboardRoot" data-pm-theme="dark" data-api-url="{% url 'line_monitoring_dashboard_api' %}" data-line-name="{{ line_name|escape }}" data-production-date="{{ production_date }}" data-shift-filter="{{ shift_filter }}" data-part-filter="{{ part_filter|escape }}">
     <!-- Top Banner -->
     <div class="pm-topbar">
         <div class="pm-brand">
@@ -16,7 +16,7 @@
             <div class="pm-brand-copy">
                 <span class="pm-title">PRODUCTION MONITOR</span>
                 <span class="pm-brand-subtitle">
-                    <span id="pmLineName">{{ line_machine_count }} Machines</span>
+                    <span id="pmLineName">{{ line_machine_count }}</span>
                     <span class="pm-dot live"></span>
                     <span class="pm-live">LIVE</span>
                     <span>Real-time Production Flow</span>
@@ -31,9 +31,9 @@
             <div class="pm-filter-group">
                 <label class="pm-filter-label" for="pmFilterShift">Shift</label>
                 <select class="pm-filter-select" id="pmFilterShift">
-                    <option value="all" data-start-time="{{ full_shift_start_time }}" data-end-time="{{ full_shift_end_time }}" data-start-day-offset="{{ full_shift_start_day_offset }}" data-end-day-offset="{{ full_shift_end_day_offset }}" {% if shift_filter == "all" %}selected{% endif %}>Full Shift</option>
+                    <option value="all" data-start-time="{{ full_shift_start_time }}" data-end-time="{{ full_shift_end_time }}" data-start-day-offset="{{ full_shift_start_day_offset }}" data-end-day-offset="{{ full_shift_end_day_offset }}" '{% if shift_filter == "all" %}' selected{% endif %}>Full Shift</option>
                     {% for option in shift_options %}
-                    <option value="{{ option.value }}" data-start-time="{{ option.start_time }}" data-end-time="{{ option.end_time }}" data-start-day-offset="{{ option.start_day_offset }}" data-end-day-offset="{{ option.end_day_offset }}" {% if shift_filter == option.value %} selected{% endif %}>{{ option.label }}</option>
+                    <option value="{{ option.value }}" data-start-time="{{ option.start_time }}" data-end-time="{{ option.end_time }}" data-start-day-offset="{{ option.start_day_offset }}" data-end-day-offset="{{ option.end_day_offset }}" '{% if shift_filter == option.value %}' selected{% endif %}>{{ option.label }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -46,7 +46,7 @@
                 <select class="pm-filter-select" id="pmFilterWorkOrder">
                     <option value="all" {% if not work_order_filter %}selected{% endif %}>All Work Orders</option>
                     {% for wo in available_work_orders %}
-                    <option value="{{ wo }}" {% if work_order_filter == wo %}selected{% endif %}>{{ wo }}</option>
+                    <option value="{{ wo }}" '{% if work_order_filter == wo %}' selected{% endif %}>{{ wo }}</option>
                     {% endfor %}
                 </select>
             </div> {% endcomment %}
@@ -58,7 +58,7 @@
                     <option value="" disabled>No Parts Available</option>
                     {% endif %}
                     {% for part in available_parts %}
-                    <option value="{{ part }}" {% if part_filter == part %}selected{% endif %}>{{ part }}</option>
+                    <option value="{{ part }}" '{% if part_filter == part %}' selected{% endif %}>{{ part }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -118,7 +118,7 @@
             <div class="pm-kpi-icon"><i class="fas fa-cubes" aria-hidden="true"></i></div>
             <div class="pm-kpi-copy">
                 <div class="pm-kpi-value" id="pmKpiProduction">{{ total_production }} / {{ total_target|default_if_none:"—" }}</div>
-                <div class="pm-kpi-label" id="pmKpiProductionLabel">Actual / Planned Qty ({{ period_label }})</div>
+                <div class="pm-kpi-label" id="pmKpiProductionLabel">Actual / Planned Qty</div>
                 <div class="pm-kpi-sub">Units</div>
             </div>
         </div>
@@ -128,11 +128,11 @@
                     <circle class="pm-ring-bg" cx="25" cy="25" r="20"></circle>
                     <circle class="pm-ring-progress" id="pmKpiRing" cx="25" cy="25" r="20" stroke-dasharray="125.66" stroke-dashoffset="{% if ring_offset is not None %}{{ ring_offset|floatformat:1 }}{% else %}125.66{% endif %}"></circle>
                 </svg>
-                <span class="pm-ring-center" id="pmKpiAchievement">{% if achievement is not None %}{{ achievement }}%{% else %}—{% endif %}</span>
+                <span class="pm-ring-center" id="pmKpiAchievement">—</span>
             </div>
             <div class="pm-kpi-copy">
                 <div class="pm-kpi-label">Target Achievement</div>
-                <div class="pm-kpi-sub">{{ total_production }} / {{ total_target|default_if_none:"—" }}</div>
+                <div class="pm-kpi-sub" id="pmKpiProductionSummary">— / —</div>
             </div>
         </div>
     </div>
@@ -147,8 +147,8 @@
                 <span class="pm-legend-item"><span class="pm-legend-dot stopped"></span>Stopped</span>
             </div>
         </div>
-        <div class="pm-empty-state" id="pmEmptyNotice" {% if has_production %}hidden{% endif %}>
-            <p>No production records found for line <strong>{{ line_name }}</strong> on <strong>{{ production_date }}</strong>.</p>
+        <div class="pm-empty-state" id="pmEmptyNotice" hidden>
+            <p></p>
         </div>
         <div class="pm-flow-container" id="pmFlowContainer">
             {% for card in machine_cards %}
@@ -192,7 +192,7 @@
             </div>
             {% empty %}
             <div class="pm-empty-state">
-                <p>No machines assigned to line <strong>{{ line_name }}</strong>.</p>
+                <p>Loading production flow…</p>
             </div>
             {% endfor %}
         </div>
@@ -213,13 +213,13 @@
         <!-- Production Summary Doughnut -->
         <div class="pm-card pm-grid-summary">
             <div class="pm-card-header">
-                <h5 id="pmSummaryTitle">Production Summary (Trace) ({{ period_label }})</h5>
+                <h5 id="pmSummaryTitle">Production Summary (Trace)</h5>
             </div>
             <div class="pm-doughnut-wrap">
                 <div class="pm-doughnut-chart">
                     <div id="pmDoughnutChart" role="img" aria-label="Production distribution by part number"></div>
                     <div class="pm-doughnut-center">
-                        <div class="pm-doughnut-total" id="pmDoughnutTotal">{{ summary_actual }}</div>
+                        <div class="pm-doughnut-total" id="pmDoughnutTotal">—</div>
                         <div class="pm-doughnut-sub">Units</div>
                     </div>
                 </div>
@@ -227,15 +227,15 @@
             </div>
             <div class="pm-summary-totals">
                 <div class="pm-summary-total">
-                    <div class="pm-summary-value" id="pmSummaryTotal">{{ summary_actual }}</div>
+                    <div class="pm-summary-value" id="pmSummaryTotal">—</div>
                     <div class="pm-summary-label">Actual</div>
                 </div>
                 <div class="pm-summary-target">
-                    <div class="pm-summary-value" id="pmSummaryTarget">{% if summary_planned is not None %}{{ summary_planned }}{% else %}—{% endif %}</div>
+                    <div class="pm-summary-value" id="pmSummaryTarget">—</div>
                     <div class="pm-summary-label" id="pmSummaryTargetLabel">Planned Qty</div>
                 </div>
                 <div class="pm-summary-ach">
-                    <div class="pm-summary-value" id="pmSummaryAch">{% if summary_achievement is not None %}{{ summary_achievement }}%{% else %}—{% endif %}</div>
+                    <div class="pm-summary-value" id="pmSummaryAch">—</div>
                     <div class="pm-summary-label">Achievement</div>
                 </div>
             </div>
@@ -277,6 +277,10 @@
                             <td>{% if w.achievement is not None %}<span class="pm-badge pm-badge-ach {% if w.achievement < 20 %}pm-achievement-low{% else %}pm-achievement-high{% endif %}">{{ w.achievement }}%</span>{% else %}—{% endif %}</td>
                             <td>{% if w.balance is not None %}{{ w.balance }}{% else %}—{% endif %}</td>
                             <td><span class="pm-badge pm-status-{{ w.status|slugify }}">{{ w.status }}</span></td>
+                        </tr>
+                        {% empty %}
+                        <tr class="pm-empty-row">
+                            <td colspan="9" class="pm-empty-cell">Loading work orders…</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -331,6 +335,10 @@
                             <td>{% if m.achievement is not None %}<span class="pm-badge pm-badge-ach {% if m.achievement < 20 %}pm-achievement-low{% else %}pm-achievement-high{% endif %}">{{ m.achievement }}%</span>{% else %}—{% endif %}</td>
                             <td><span class="pm-badge pm-status-{{ m.status|lower }}">{{ m.status }}</span></td>
                         </tr>
+                        {% empty %}
+                        <tr class="pm-empty-row">
+                            <td colspan="8" class="pm-empty-cell">Loading machine data…</td>
+                        </tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -370,6 +378,6 @@
 <script src="{% static 'assets/js/flatpickr.js' %}"></script>
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
 <script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
-<script src="{% static 'internal/js/LineMonitoring/line_production_dashboard.js' %}?v=20261029-1100"></script>
+<script src="{% static 'internal/js/LineMonitoring/line_production_dashboard.js' %}?v=20261031-1713"></script>
 
 {% endblock body %}

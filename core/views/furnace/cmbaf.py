@@ -142,6 +142,14 @@ def cmbaf_data(request):
         }
     }
 
+    machine = request.GET.get("machine")
+    if machine:
+        machine = machine.strip().upper()
+        if machine == "CMBAF-1":
+            query["topic"]["$regex"] = r"^annur/furnace/cmbaf"
+        elif machine == "CMBF-1":
+            query["topic"]["$regex"] = r"^annur/furnace/cmbf"
+
     if start and end:
         query["message.timestamp"] = {
             "$gte": start.timestamp(),

@@ -2069,7 +2069,9 @@ def _plan_date_candidates(plan_date_str):
     return candidates
 
 
-def get_monthly_planned_qty_map(db, machines, plan_date_str):
+def get_monthly_planned_qty_map(
+    db, machines, plan_date_str, alias_map=None, plan_doc_cache=None
+):
     """
     Planned qty per machine from uploaded PMS_timing_sprocket_planning (monthly sheet).
     """
@@ -2085,25 +2087,33 @@ def get_monthly_planned_qty_map(db, machines, plan_date_str):
 
     target_day = plan_date.day
     month_title = plan_date.strftime("%b").title()
-    alias_map = build_machine_alias_map(db, machines)
+    cache_key = (plan_date.year, month_title.upper())
+    if alias_map is None:
+        alias_map = build_machine_alias_map(db, machines)
     aggregated = {}
 
     try:
-        plan = db["PMS_timing_sprocket_planning"].find_one(
-            {
-                "$or": [
-                    {
-                        "planning_month": month_title.upper(),
-                        "planning_year": plan_date.year,
-                    },
-                    {
-                        "planning_month": plan_date.strftime("%B").upper(),
-                        "planning_year": plan_date.year,
-                    },
-                ]
-            },
-            sort=[("uploaded_at", -1)],
-        )
+        if plan_doc_cache is not None and cache_key in plan_doc_cache:
+            plan = plan_doc_cache[cache_key]
+        else:
+            plan = db["PMS_timing_sprocket_planning"].find_one(
+                {
+                    "$or": [
+                        {
+                            "planning_month": month_title.upper(),
+                            "planning_year": plan_date.year,
+                        },
+                        {
+                            "planning_month": plan_date.strftime("%B").upper(),
+                            "planning_year": plan_date.year,
+                        },
+                    ]
+                },
+                {"data": 1, "_id": 0},
+                sort=[("uploaded_at", -1)],
+            )
+            if plan_doc_cache is not None:
+                plan_doc_cache[cache_key] = plan
         if not plan:
             return out
 
@@ -2187,7 +2197,14 @@ def get_trace_planned_qty_map(
     return out
 
 
-def get_daily_planned_qty_map(db, machines, plan_date_str, plant_code=None):
+def get_daily_planned_qty_map(
+    db,
+    machines,
+    plan_date_str,
+    plant_code=None,
+    alias_map=None,
+    plan_doc_cache=None,
+):
     """
     Per-machine planned qty for a business date:
     PMS_daily_planning, then monthly timing sheet fallback.
@@ -2197,50 +2214,45 @@ def get_daily_planned_qty_map(db, machines, plan_date_str, plant_code=None):
     if not machines:
         return out
 
-    alias_map = build_machine_alias_map(db, machines)
+    if alias_map is None:
+        alias_map = build_machine_alias_map(db, machines)
     aggregated = {}
 
     date_clause = {"plan_date": {"$in": _plan_date_candidates(plan_date_str)}}
-    queries = []
-    if plant_code:
-        queries.append(
-            {
-                "$and": [
-                    date_clause,
-                    {"plant_code": plant_code},
-                ]
-            }
-        )
-    queries.append(date_clause)
 
     try:
-        seen_ids = set()
-        for query in queries:
-            for doc in db["PMS_daily_planning"].find(query):
-                doc_id = doc.get("_id")
-                if doc_id in seen_ids:
-                    continue
-                seen_ids.add(doc_id)
-                mn = (
-                    doc.get("machine")
-                    or doc.get("machine_name")
-                    or doc.get("machine_id")
+        projection = {
+            "_id": 0,
+            "machine": 1,
+            "machine_name": 1,
+            "machine_id": 1,
+            "output_per_day": 1,
+            "schedule_qty": 1,
+            "total_qty": 1,
+        }
+        for doc in db["PMS_daily_planning"].find(date_clause, projection):
+            mn = doc.get("machine") or doc.get("machine_name") or doc.get("machine_id")
+            canonical = _resolve_canonical_machine(alias_map, mn, machines)
+            if not canonical:
+                continue
+            row_qty = _safe_int_qty(doc.get("output_per_day"), 0)
+            if not row_qty:
+                row_qty = _safe_int_qty(
+                    doc.get("schedule_qty") or doc.get("total_qty"), 0
                 )
-                canonical = _resolve_canonical_machine(alias_map, mn, machines)
-                if not canonical:
-                    continue
-                row_qty = _safe_int_qty(doc.get("output_per_day"), 0)
-                if not row_qty:
-                    row_qty = _safe_int_qty(
-                        doc.get("schedule_qty") or doc.get("total_qty"), 0
-                    )
-                aggregated[canonical] = aggregated.get(canonical, 0) + row_qty
+            aggregated[canonical] = aggregated.get(canonical, 0) + row_qty
     except Exception:
         log_traceability(
             f"Error getting daily planned qty map: {traceback.format_exc()}"
         )
 
-    monthly = get_monthly_planned_qty_map(db, machines, plan_date_str)
+    monthly = get_monthly_planned_qty_map(
+        db,
+        machines,
+        plan_date_str,
+        alias_map=alias_map,
+        plan_doc_cache=plan_doc_cache,
+    )
     for machine in machines:
         daily_qty = aggregated.get(machine, 0)
         monthly_qty = monthly.get(machine, 0)

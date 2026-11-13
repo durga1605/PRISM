@@ -7,12 +7,13 @@ These tests exercise the existing _shift_window_bounds logic in
 core/views/line_monitoring.py without changing shift definitions.
 """
 
+import json
 from datetime import date, datetime, timedelta
 from datetime import timezone as dt_timezone
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from django.test import SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase
 
 from core.utility.shift_utils import ShiftConfigurationError
 from core.views.line_monitoring import (
@@ -1441,3 +1442,445 @@ class DashboardChartAggregationTests(SimpleTestCase):
         self.assertEqual(
             len({item["color"] for item in payload["production_summary"]}), 1
         )
+
+
+class ProductionDashboardShellTests(SimpleTestCase):
+    def test_dashboard_cache_backend_is_redis(self):
+        from django.conf import settings
+
+        self.assertEqual(
+            settings.CACHES["default"]["BACKEND"],
+            "django.core.cache.backends.redis.RedisCache",
+        )
+
+    def test_machine_plan_uses_selected_part_cycle_time_and_shift_target(self):
+        from core.views.line_monitoring import _build_machine_plan_payload
+
+        machines = [
+            {
+                "machine_name": "M-1",
+                "enabled": True,
+                "status": "Active",
+            }
+        ]
+        cycle_maps = {
+            "parts": {"P-1": {"M-1": 60}},
+            "machines": {"M-1": 30},
+        }
+
+        with (
+            patch(
+                "core.views.line_monitoring._machines_for_line",
+                return_value=machines,
+            ),
+            patch(
+                "core.views.line_monitoring._configured_working_shifts",
+                return_value=CONFIGURED_SHIFTS,
+            ),
+            patch(
+                "core.views.line_monitoring._shift_working_seconds",
+                return_value=3600,
+            ),
+            patch(
+                "core.views.line_monitoring._build_oee_cycle_maps",
+                return_value=cycle_maps,
+            ),
+        ):
+            payload, cycle_data = _build_machine_plan_payload(
+                None, "041", "RAD", "2026-10-30", "1", "P-1"
+            )
+
+        self.assertEqual(payload["machine_cards"][0]["cycle_time_seconds"], 60)
+        self.assertEqual(payload["machine_cards"][0]["target"], 60)
+        self.assertEqual(payload["machine_cards"][0]["status"], "Idle")
+        self.assertEqual(cycle_data[0], cycle_maps)
+
+    def test_kpi_request_does_not_build_full_dashboard(self):
+        from core.views import line_monitoring
+
+        class LineCollection:
+            def find_one(self, _query):
+                return {"line_name": "RAD"}
+
+        class DashboardDb:
+            def __getitem__(self, _name):
+                return LineCollection()
+
+        cycle_data = ({}, {})
+        kpis = {
+            "line_name": "RAD",
+            "production_date": "2026-10-30",
+            "period_label": "30 Oct 2026",
+            "shift_filter": "all",
+            "work_order_filter": "",
+            "part_filter": "",
+            "total_machines": 2,
+            "running": 1,
+            "idle": 1,
+            "stopped": 0,
+            "active_operator_count": 1,
+            "total_production": 10,
+            "total_target": 20,
+            "achievement": 50,
+            "ring_offset": 50,
+            "has_production": True,
+            "window_start": "30 Oct 2026 08:00",
+            "window_end": "31 Oct 2026 08:00",
+            "available_work_orders": [],
+            "available_parts": [],
+        }
+        request = RequestFactory().get(
+            "/line-monitoring/production-dashboard/api/kpis/",
+            {"line": "RAD", "date": "2026-10-30", "shift": "all"},
+        )
+        request.session = {"user_id": "test-user", "plant_code": "041"}
+
+        with (
+            patch(
+                "core.views.line_monitoring.get_db_connection_machine",
+                return_value=DashboardDb(),
+            ),
+            patch(
+                "core.views.line_monitoring.cache.get",
+                return_value=cycle_data,
+            ),
+            patch(
+                "core.views.line_monitoring._build_dashboard_kpis_payload",
+                return_value={**kpis, "_cycle_data": cycle_data},
+            ) as build_kpis,
+            patch(
+                "core.views.line_monitoring._build_production_dashboard_payload"
+            ) as build_full,
+        ):
+            response = line_monitoring.line_monitoring_dashboard_kpis_api(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.content)["data"], kpis)
+        build_kpis.assert_called_once()
+        build_full.assert_not_called()
+
+    def test_kpi_builder_returns_kpis_without_summary_sections(self):
+        from core.views.line_monitoring import _build_dashboard_kpis_payload
+
+        machines = [
+            {
+                "machine_name": "M-1",
+                "category": "other",
+                "enabled": True,
+                "status": "Active",
+            }
+        ]
+        cycle_data = (
+            {
+                "machines": {"M-1": 60},
+                "parts": {},
+                "part_numbers": {},
+                "part_numbers_by_name": {},
+            },
+            {},
+        )
+        trace_docs = [
+            {
+                "_canonical_machine": "M-1",
+                "work_order": "WO-1",
+                "part_name": "P-1",
+                "part_number": "P-1",
+                "work_order_count": 4,
+                "operator_id": "OP-1",
+            }
+        ]
+
+        with (
+            patch(
+                "core.views.line_monitoring._configured_working_shifts",
+                return_value=CONFIGURED_SHIFTS,
+            ),
+            patch(
+                "core.views.line_monitoring._machines_for_line",
+                return_value=machines,
+            ),
+            patch(
+                "core.views.line_monitoring._shift_working_seconds",
+                return_value=3600,
+            ),
+            patch(
+                "core.views.line_monitoring._shift_window_bounds",
+                return_value=(datetime(2026, 10, 30, 8), datetime(2026, 10, 31, 8)),
+            ),
+            patch(
+                "core.views.line_monitoring._timestamp_convention",
+                return_value="local",
+            ),
+            patch(
+                "core.views.line_monitoring._trace_collection_name",
+                return_value="trace",
+            ),
+            patch(
+                "core.views.line_monitoring._get_production_data",
+                return_value=trace_docs,
+            ),
+            patch(
+                "core.views.line_monitoring._category_machine_metrics",
+                return_value={},
+            ),
+        ):
+            payload = _build_dashboard_kpis_payload(
+                None,
+                "041",
+                "RAD",
+                "2026-10-30",
+                "1",
+                "",
+                "",
+                cycle_data=cycle_data,
+            )
+
+        self.assertEqual(payload["total_production"], 4)
+        self.assertEqual(payload["total_target"], 60)
+        self.assertEqual(payload["running"], 1)
+        self.assertEqual(payload["active_operator_count"], 1)
+        self.assertEqual(payload["available_parts"], ["P-1"])
+        self.assertNotIn("hourly_units", payload)
+        self.assertNotIn("production_summary", payload)
+
+    def test_machine_plan_section_skips_full_dashboard_builder(self):
+        from core.views import line_monitoring
+
+        class LineCollection:
+            def find_one(self, _query):
+                return {"line_name": "RAD"}
+
+        class DashboardDb:
+            def __getitem__(self, _name):
+                return LineCollection()
+
+        request = RequestFactory().get(
+            "/line-monitoring/production-dashboard/api/",
+            {
+                "section": "machine-plan",
+                "line": "RAD",
+                "date": "2026-10-30",
+                "shift": "all",
+            },
+        )
+        request.session = {"user_id": "test-user", "plant_code": "041"}
+        plan = {"machine_cards": []}
+
+        with (
+            patch(
+                "core.views.line_monitoring.get_db_connection_machine",
+                return_value=DashboardDb(),
+            ),
+            patch(
+                "core.views.line_monitoring._build_machine_plan_payload",
+                return_value=(plan, ({}, {})),
+            ),
+            patch("core.views.line_monitoring.cache.get", return_value=None),
+            patch("core.views.line_monitoring.cache.set") as cache_set,
+            patch(
+                "core.views.line_monitoring._build_production_dashboard_payload"
+            ) as build_payload,
+        ):
+            response = line_monitoring.line_monitoring_dashboard_api(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            json.loads(response.content),
+            {"success": True, "data": plan},
+        )
+        cache_set.assert_called_once()
+        self.assertEqual(cache_set.call_args.kwargs["timeout"], 900)
+        build_payload.assert_not_called()
+
+    def test_dashboard_section_urls_resolve_to_dedicated_views(self):
+        from django.urls import resolve, reverse
+
+        section_views = {
+            "line_monitoring_dashboard_kpis_api": "kpis",
+            "line_monitoring_dashboard_machine_plan_api": "machine-plan",
+            "line_monitoring_dashboard_machine_actuals_api": "machine-actuals",
+            "line_monitoring_dashboard_machine_downtime_api": "machine-downtime",
+            "line_monitoring_dashboard_machine_runtime_api": "machine-runtime",
+            "line_monitoring_dashboard_hourly_api": "hourly",
+            "line_monitoring_dashboard_production_summary_api": "production-summary",
+            "line_monitoring_dashboard_work_order_summary_api": "work-order-summary",
+            "line_monitoring_dashboard_machine_wise_api": "machine-wise",
+        }
+        for view_name, section in section_views.items():
+            with self.subTest(section=section):
+                match = resolve(reverse(view_name))
+                self.assertEqual(match.view_name, view_name)
+
+    def test_machine_downtime_and_runtime_have_separate_payloads(self):
+        from core.views.line_monitoring import (
+            _dashboard_machine_downtime_payload,
+            _dashboard_machine_runtime_payload,
+        )
+
+        payload = {
+            "machine_cards": [
+                {
+                    "machine_name": "M-1",
+                    "runtime": "1.0 h",
+                    "unplanned_downtime_minutes": 12,
+                }
+            ]
+        }
+
+        self.assertEqual(
+            _dashboard_machine_downtime_payload(payload),
+            {
+                "machine_cards": [
+                    {
+                        "machine_name": "M-1",
+                        "unplanned_downtime_minutes": 12,
+                    }
+                ]
+            },
+        )
+        self.assertEqual(
+            _dashboard_machine_runtime_payload(payload),
+            {"machine_cards": [{"machine_name": "M-1", "runtime": "1.0 h"}]},
+        )
+
+    def test_dashboard_sections_reuse_cached_full_payload(self):
+        from core.views import line_monitoring
+
+        class LineCollection:
+            def find_one(self, _query):
+                return {"line_name": "RAD"}
+
+        class DashboardDb:
+            def __getitem__(self, _name):
+                return LineCollection()
+
+        cached_payload = {
+            "hourly_labels": ["08:00"],
+            "hourly_units": [10],
+            "hourly_current_index": 0,
+            "hourly_data_available": True,
+        }
+
+        def request_for(section):
+            request = RequestFactory().get(
+                f"/line-monitoring/production-dashboard/api/{section}/",
+                {"line": "RAD", "date": "2026-10-30", "shift": "all"},
+            )
+            request.session = {"user_id": "test-user", "plant_code": "041"}
+            return request
+
+        with (
+            patch(
+                "core.views.line_monitoring.get_db_connection_machine",
+                return_value=DashboardDb(),
+            ),
+            patch(
+                "core.views.line_monitoring.cache.get",
+                return_value=cached_payload,
+            ),
+            patch("core.views.line_monitoring.cache.set") as cache_set,
+            patch(
+                "core.views.line_monitoring._build_production_dashboard_payload",
+            ) as build_payload,
+        ):
+            hourly_response = line_monitoring.line_monitoring_dashboard_hourly_api(
+                request_for("hourly")
+            )
+
+        self.assertEqual(hourly_response.status_code, 200)
+        self.assertEqual(
+            json.loads(hourly_response.content)["data"],
+            {
+                "hourly_labels": ["08:00"],
+                "hourly_units": [10],
+                "hourly_current_index": 0,
+                "hourly_data_available": True,
+            },
+        )
+        build_payload.assert_not_called()
+        cache_set.assert_not_called()
+
+    def test_dashboard_api_logs_unexpected_failures_and_returns_json(self):
+        from core.views import line_monitoring
+
+        class LineCollection:
+            def find_one(self, _query):
+                return {"line_name": "RAD"}
+
+        class DashboardDb:
+            def __getitem__(self, _name):
+                return LineCollection()
+
+        request = RequestFactory().get(
+            "/line-monitoring/production-dashboard/api/",
+            {"line": "RAD", "date": "2026-10-30", "shift": "all"},
+        )
+        request.session = {"user_id": "test-user", "plant_code": "041"}
+
+        with (
+            patch(
+                "core.views.line_monitoring.get_db_connection_machine",
+                return_value=DashboardDb(),
+            ),
+            patch(
+                "core.views.line_monitoring._build_production_dashboard_payload",
+                side_effect=RuntimeError("test dashboard failure"),
+            ),
+            self.assertLogs("core.views.line_monitoring", level="ERROR") as captured,
+        ):
+            response = line_monitoring.line_monitoring_dashboard_api(request)
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(
+            json.loads(response.content),
+            {
+                "success": False,
+                "error": (
+                    "Production dashboard data could not be loaded. "
+                    "Check the application logs."
+                ),
+            },
+        )
+        self.assertIn("test dashboard failure", "\n".join(captured.output))
+
+    def test_dashboard_page_renders_before_building_production_payload(self):
+        from core.views import line_monitoring
+
+        class LineCollection:
+            def find_one(self, _query):
+                return {"line_name": "RAD"}
+
+        class DashboardDb:
+            def __getitem__(self, _name):
+                return LineCollection()
+
+        request = RequestFactory().get(
+            "/line-monitoring/production-dashboard/",
+            {"line": "RAD", "date": "2026-10-30", "shift": "all"},
+        )
+        request.session = {"user_id": "test-user", "plant_code": "041"}
+        response = object()
+
+        with (
+            patch(
+                "core.views.line_monitoring.get_db_connection_machine",
+                return_value=DashboardDb(),
+            ),
+            patch(
+                "core.views.line_monitoring._configured_working_shifts",
+                return_value=CONFIGURED_SHIFTS,
+            ),
+            patch(
+                "core.views.line_monitoring._build_production_dashboard_payload",
+                side_effect=AssertionError("dashboard data must load after the page"),
+            ) as build_payload,
+            patch("core.views.line_monitoring.render", return_value=response) as render,
+        ):
+            result = line_monitoring.line_monitoring_dashboard(request)
+
+        self.assertIs(result, response)
+        build_payload.assert_not_called()
+        context = render.call_args.args[2]
+        self.assertEqual(context["machine_cards"], [])
+        self.assertEqual(context["total_machines"], "—")
+        self.assertEqual(context["shift_options"][0]["value"], "1")

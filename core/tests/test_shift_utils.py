@@ -64,12 +64,16 @@ class ShiftWindowReportDateTests(SimpleTestCase):
 
 
 class ShiftReportDateLabelTests(SimpleTestCase):
+    @patch(
+        "core.oee_report_source.get_active_shifts",
+        return_value=[{"name": "Shift 1", "start_time": "08:00"}],
+    )
     @patch("core.oee_report_source.get_shift_windows_for_report_date")
-    def test_shift_three_uses_start_calendar_date(self, mock_windows):
+    def test_shift_three_uses_start_calendar_date(self, mock_windows, _shifts):
         from core.oee_report_source import _iter_report_shift_windows
 
         ist = ZoneInfo("Asia/Kolkata")
-        mock_windows.side_effect = lambda report_d, plant_code: {
+        mock_windows.side_effect = lambda report_d, plant_code, **_kwargs: {
             date(2026, 8, 19): [
                 (
                     "Shift 1",
@@ -109,6 +113,7 @@ class ShiftReportDateLabelTests(SimpleTestCase):
         self.assertIn(("2026-08-20", "Shift 3"), labels)
         self.assertNotIn(("2026-08-19", "Shift 3"), labels)
         self.assertEqual(labels.count(("2026-08-20", "Shift 3")), 1)
+        _shifts.assert_called_once()
 
 
 class OEEPlantShiftDropdownTests(SimpleTestCase):
