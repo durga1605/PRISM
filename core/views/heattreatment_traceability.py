@@ -43,6 +43,28 @@ def _format_history_card_part_number(value: Any) -> str:
     return re.sub(r"^PART\s*-\s*", "", str(value).strip(), flags=re.IGNORECASE)
 
 
+def _unique_history_card_work_orders(work_orders: List[Any]) -> List[str]:
+    """Trim and deduplicate work orders, including concatenated duplicate values."""
+    unique_work_orders = []
+    seen_work_orders = set()
+    for value in work_orders:
+        work_order = str(value).strip()
+        for size in range(6, len(work_order) // 2 + 1):
+            if len(work_order) % size == 0:
+                repeated_value = work_order[:size]
+                if (
+                    repeated_value.casefold() * (len(work_order) // size)
+                    == work_order.casefold()
+                ):
+                    work_order = repeated_value
+                    break
+        work_order_key = work_order.casefold()
+        if work_order and work_order_key not in seen_work_orders:
+            seen_work_orders.add(work_order_key)
+            unique_work_orders.append(work_order)
+    return unique_work_orders
+
+
 def _safe_datetime(value: Any) -> Optional[datetime]:
     """Parse datetime from MongoDB value, treating naive values as IST."""
     if value is None:
@@ -132,13 +154,16 @@ def _draw_work_order_section(pdf_canvas, height: float, work_orders: List[str]) 
         pdf_canvas.line(x, height - top, x, height - bottom)
 
     pdf_canvas.setFillColorRGB(0, 0, 0)
-    if work_orders and len(work_orders) <= 15:
-        full_rows, remainder = divmod(len(work_orders), 3)
-        data_cells = [(row, column) for row in range(full_rows) for column in range(3)]
-        if remainder:
-            data_cells.extend((full_rows, column) for column in range(3 - remainder, 3))
+    if not work_orders:
+        pdf_canvas.restoreState()
+        return
+    all_cells = [(row, column) for row in range(5) for column in range(3)]
+    if len(work_orders) < 13:
+        data_cells = all_cells[: len(work_orders)]
+    elif len(work_orders) < 15:
+        data_cells = all_cells[: len(work_orders) - 1] + [all_cells[-1]]
     else:
-        data_cells = [(row, column) for row in range(5) for column in range(3)]
+        data_cells = all_cells
     cell_count = len(data_cells)
     orders_per_cell, remainder = divmod(len(work_orders), cell_count)
     order_index = 0
@@ -151,14 +176,21 @@ def _draw_work_order_section(pdf_canvas, height: float, work_orders: List[str]) 
 
         cell_x = x_positions[column] + 3
         cell_y = height - 71.8 - row * row_height
+        cell_text = " / ".join(cell_work_orders)
+        font_size = min(
+            6,
+            (column_widths[column] - 6)
+            / pdf_canvas.stringWidth(cell_text, "Helvetica", 1),
+        )
+        pdf_canvas.setFont("Helvetica", font_size)
         _draw_fitted_text(
             pdf_canvas,
-            " / ".join(cell_work_orders),
+            cell_text,
             cell_x,
             cell_y,
             column_widths[column] - 6,
-            initial_font_size=6,
-            minimum_font_size=4.5,
+            initial_font_size=font_size,
+            minimum_font_size=font_size,
         )
     pdf_canvas.restoreState()
 
@@ -211,7 +243,7 @@ def _draw_history_card_page(pdf_page, values: Dict[str, Any], page_number: int) 
             ("product_no", 414, 158.91, 23),
             ("total_qty", 500, 158.91, 75),
             ("part_weight", 414, 173.91, 23),
-            ("total_load_weight", 500, 173.91, 75),
+            ("total_load_weight", 500, 188.91, 75),
         )
         for field, x, top, max_width in component_fields:
             value = values.get(field)
@@ -261,10 +293,15 @@ def _build_history_card_pdf(
     if len(template.pages) != 2:
         raise ValueError("History card template must contain two pages.")
 
+    pdf_values = {
+        **values,
+        "work_orders": _unique_history_card_work_orders(values.get("work_orders", [])),
+    }
+
     writer = PdfWriter()
     output = io.BytesIO()
     for page_number, page in enumerate(template.pages):
-        _draw_history_card_page(page, values, page_number)
+        _draw_history_card_page(page, pdf_values, page_number)
         writer.add_page(page)
     writer.write(output)
     return output.getvalue()
@@ -286,6 +323,7 @@ def _history_card_values(
     )
     start_time = _safe_datetime(record.get("start_time"))
     work_order_details = {}
+    work_order_keys = {}
 
     def sap_part_no(sap_details: Any, work_order_no: str) -> str:
         if not isinstance(sap_details, dict):
@@ -340,10 +378,13 @@ def _history_card_values(
                     if part_no:
                         break
             part_no = str(part_no).strip() if part_no else ""
-            if work_order_no not in work_order_details or (
-                not work_order_details[work_order_no] and part_no
-            ):
+            work_order_key = work_order_no.casefold()
+            existing_work_order = work_order_keys.get(work_order_key)
+            if existing_work_order is None:
+                work_order_keys[work_order_key] = work_order_no
                 work_order_details[work_order_no] = part_no
+            elif not work_order_details[existing_work_order] and part_no:
+                work_order_details[existing_work_order] = part_no
     product_no = next(
         (item.get("part_no") for item in records if item.get("part_no")),
         None,

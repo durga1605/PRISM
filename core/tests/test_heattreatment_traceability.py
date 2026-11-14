@@ -95,6 +95,25 @@ class HistoryCardTemplateTests(SimpleTestCase):
         for work_order in work_orders:
             self.assertIn(work_order, text)
 
+    def test_pdf_removes_duplicate_work_orders_case_insensitively(self):
+        pdf_data = heattreatment_traceability._build_history_card_pdf(
+            {
+                "charge_no": "CH-123",
+                "work_orders": [
+                    " WO-100 ",
+                    "wo-100",
+                    "WO-101",
+                    "01W644609001W6446090",
+                    "01w6446090",
+                ],
+            }
+        )
+        text = PdfReader(io.BytesIO(pdf_data)).pages[0].extract_text()
+
+        self.assertEqual(text.count("WO-100"), 1)
+        self.assertEqual(text.count("WO-101"), 1)
+        self.assertEqual(text.count("01W6446090"), 1)
+
     def test_partial_final_row_fills_third_column(self):
         work_orders = [f"01W644{index:04}" for index in range(1, 15)]
         pdf_data = heattreatment_traceability._build_history_card_pdf(
@@ -140,6 +159,7 @@ class HistoryCardTemplateTests(SimpleTestCase):
         load_y = next(y for x, y in positions["317.44"] if x == 500)
         self.assertGreater(product_y, weight_y)
         self.assertGreater(qty_y, load_y)
+        self.assertAlmostEqual(weight_y - load_y, 15, places=1)
 
     def test_history_card_values_uses_work_order_part_no_as_product_no(self):
         values = heattreatment_traceability._history_card_values(
@@ -160,6 +180,30 @@ class HistoryCardTemplateTests(SimpleTestCase):
 
         self.assertEqual(values["product_no"], "PART-900")
         self.assertEqual(values["work_orders"], ["WO-100", "WO-101"])
+
+    def test_history_card_values_deduplicates_repeated_work_orders(self):
+        values = heattreatment_traceability._history_card_values(
+            "CH-123",
+            [
+                {
+                    "work_orders": [
+                        {"workorder_no": "01W6446090"},
+                        {"workorder_no": "01W6446091"},
+                    ],
+                },
+                {
+                    "work_orders": [
+                        {"work_order": "01w6446090"},
+                        {"work_order": "01W6446092"},
+                    ],
+                },
+            ],
+        )
+
+        self.assertEqual(
+            values["work_orders"],
+            ["01W6446090", "01W6446091", "01W6446092"],
+        )
 
     def test_history_card_values_uses_heat_treatment_furnace(self):
         values = heattreatment_traceability._history_card_values(
