@@ -63,6 +63,7 @@ from core.views.Email import (
 from core.views.furnace import (
     charge_report,
     cmbaf,
+    cmbf,
     cycle_time_analysis,
     dashboard,
     furnace_part_spec,
@@ -478,6 +479,8 @@ Dashboard_OEEproject = [
     ),
     path("cmbaf/", cmbaf.cmbaf_dashboard, name="cmbaf_dashboard"),
     path("cmbaf/api/data/", cmbaf.cmbaf_data, name="cmbaf_data"),
+    path("cmbf/", cmbf.cmbf_dashboard, name="cmbf_dashboard"),
+    path("cmbf/api/data/", cmbf.cmbf_data, name="cmbf_data"),
     path(
         "furnace/data-logger/",
         furnace_report.data_logger_report_page,

@@ -11,6 +11,7 @@
             <thead class="table-primary">
                 <tr>
                     <th>SNo</th>
+                    <th>Cell ID</th>
                     <th>Line</th>
                     <th>Machine Name</th>
                     <th>Machine Type</th>
@@ -28,6 +29,7 @@
                 {% for machine in machine %}
                 <tr>
                     <td>{{ forloop.counter }}</td>
+                    <td>{{ machine.cell_id|default:"-" }}</td>
                     <td class="machine-id-cell">{{ machine.line }}</td>
                     <td>{{ machine.machine_name }}</td>
                     <td>{{ machine.machine_type }}</td>
@@ -41,7 +43,7 @@
                         <input type="checkbox" class="enable-toggle" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" {% if machine.enabled %}checked{% endif %}>
                     </td>
                     <td>
-                        <button type="button" class="btn btn-sm btn-primary btn-edit-category" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" data-category="{{ machine.category|default:'' }}" data-line="{{ machine.line|default:'' }}" data-enabled="{{ machine.enabled|yesno:'true,false' }}" data-ip-address="{{ machine.ip_address|default:'' }}" data-interlock-seconds="{{ machine.interlock_seconds|default_if_none:'' }}" data-bs-toggle="modal" data-bs-target="#categoryModal">
+                        <button type="button" class="btn btn-sm btn-primary btn-edit-category" data-id="{{ machine.id }}" data-serial="{{ machine.serial_number }}" data-category="{{ machine.category|default:'' }}" data-line="{{ machine.line|default:'' }}" data-cell-id="{{ machine.cell_id|default:'' }}" data-enabled="{{ machine.enabled|yesno:'true,false' }}" data-ip-address="{{ machine.ip_address|default:'' }}" data-interlock-seconds="{{ machine.interlock_seconds|default_if_none:'' }}" data-bs-toggle="modal" data-bs-target="#categoryModal">
                             Edit
                         </button>
                     </td>
@@ -77,6 +79,13 @@
                 <select id="lineSelect" class="form-select">
                     <option value="">Select Line</option>
                 </select>
+                <label for="cellIdSelect" class="form-label mt-2">Cell Name</label>
+                <select id="cellIdSelect" class="form-select">
+                    <option value="">Select Cell</option>
+                    {% for cell in cells %}
+                    <option value="{{ cell }}">{{ cell }}</option>
+                    {% endfor %}
+                </select>
                 <label for="ipAddressInput" class="form-label mt-2">IP Address</label>
                 <input type="text" id="ipAddressInput" class="form-control">
                 <label for="interlockSecondsInput" class="form-label mt-2">Seconds (Interlock)</label>
@@ -107,5 +116,5 @@
 </script>
 
 <script src="{% static 'internal/js/Machine/machinelist.js' %}?v=2"></script>
-<script src="{% static 'internal/js/Machine/machinelist_edit.js' %}?v=6"></script>
+<script src="{% static 'internal/js/Machine/machinelist_edit.js' %}?v=8"></script>
 {% endblock page_scripts %}

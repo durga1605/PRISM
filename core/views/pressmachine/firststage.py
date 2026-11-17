@@ -1,7 +1,7 @@
 """First stage work order entry views."""
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from bson import ObjectId
@@ -11,6 +11,10 @@ from django.shortcuts import redirect, render
 
 from core.Callbapi import call_bapi
 from core.mongo_connection import get_db_connection_machine
+from core.utility.shift_utils import (
+    ShiftConfigurationError,
+    get_shift_windows_for_report_date,
+)
 from core.utils import log_event
 from core.views.mainviews import mongo_login_required
 
@@ -55,14 +59,27 @@ NUMERIC_TABLE_SAP_KEYS = frozenset({"INP_STK_QTY", "PROD_QTY", "LOT_QTY", "REJ_Q
 OPTIONAL_TABLE_SAP_KEYS = frozenset({"ALT_BOM", "REJ_QTY"})
 
 
-def _today_str():
-    """Today's date as YYYY-MM-DD in IST."""
-    return datetime.now(ist).strftime("%Y-%m-%d")
+def _now_ist():
+    """Return current time in plant display timezone."""
+    return datetime.now(ist)
 
 
-def _parse_date(value):
-    """Parse YYYY-MM-DD into an IST-aware datetime (midnight)."""
-    return datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=ist)
+def _shift_bounds(report_date, plant_code, db):
+    """Return a report date's Shift 1 start and Shift 3 end from plant config."""
+    windows = get_shift_windows_for_report_date(report_date, plant_code, db=db)
+    shift1_start = next(
+        (start for name, start, _ in windows if name.strip().casefold() == "shift 1"),
+        None,
+    )
+    shift3_end = next(
+        (end for name, _, end in windows if name.strip().casefold() == "shift 3"),
+        None,
+    )
+    if shift1_start is None or shift3_end is None or shift3_end <= shift1_start:
+        raise ShiftConfigurationError(
+            "PMS_shift_config must define valid Shift 1 and Shift 3 windows."
+        )
+    return shift1_start, shift3_end
 
 
 def _parse_entry_datetime(date_value, time_value):
@@ -99,6 +116,24 @@ def _html_date_time(value):
         dt.strftime("%Y-%m-%d"),
         dt.strftime("%H:%M:%S"),
     )
+
+
+def _timestamp_time(value):
+    """Return the stored timestamp's clock time without timezone conversion."""
+    dt = _as_datetime(value)
+    return dt.strftime("%H:%M:%S") if dt is not None else ""
+
+
+def _timestamp_sort_value(value):
+    """Return a sortable UTC timestamp string."""
+    dt = _as_datetime(value)
+    if dt is None:
+        return ""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def _as_datetime(value):
@@ -704,13 +739,26 @@ def first_stage_entry(request):
     db = get_db_connection_machine(plant_code)
     collection = db[WORK_ORDER_ENTRY]
 
-    from_date = (request.GET.get("from_date") or "").strip() or _today_str()
-    to_date = (request.GET.get("to_date") or "").strip() or _today_str()
+    now = _now_ist()
+    today = now.date()
+    today_str = today.strftime("%Y-%m-%d")
+    from_date = (request.GET.get("from_date") or "").strip() or today_str
+    to_date = (request.GET.get("to_date") or "").strip() or today_str
     work_center = (request.GET.get("work_center") or "").strip()
     op_mat = (request.GET.get("op_mat") or "").strip()
 
-    start = _parse_date(from_date)
-    end_exclusive = _parse_date(to_date) + timedelta(days=1)
+    try:
+        from_day = datetime.strptime(from_date, "%Y-%m-%d").date()
+        to_day = datetime.strptime(to_date, "%Y-%m-%d").date()
+        if to_day < from_day:
+            raise ValueError("End date is before start date")
+    except ValueError:
+        messages.error(request, "Choose a valid date range. Showing today's shifts.")
+        from_date = to_date = today_str
+        from_day = to_day = today
+
+    start, _ = _shift_bounds(from_day, plant_code, db)
+    _, end_exclusive = _shift_bounds(to_day, plant_code, db)
     query = {"timestamp": {"$gte": start, "$lt": end_exclusive}}
     if work_center:
         query["$or"] = [
@@ -748,10 +796,9 @@ def first_stage_entry(request):
     )
 
     sap_plant = _sap_plant_code(db, plant_code)
-    _now = datetime.now(ist)
-    master_date = _now.strftime("%Y-%m-%d")
-    master_time = _now.strftime("%H:%M:%S")
-    raw_docs = list(collection.find(query).sort("timestamp", -1))
+    master_date = today_str
+    master_time = now.strftime("%H:%M:%S")
+    raw_docs = list(collection.find(query).sort("timestamp", 1))
     quality_map = _quality_lookup(
         db,
         [d.get("reference_id") for d in raw_docs if d.get("reference_id") is not None],
@@ -775,6 +822,8 @@ def first_stage_entry(request):
 
         doc["entry_date"] = entry_date
         doc["entry_time"] = entry_time
+        doc["timestamp_time"] = _timestamp_time(doc.get("timestamp"))
+        doc["timestamp_sort"] = _timestamp_sort_value(doc.get("timestamp"))
         doc["id"] = str(doc.pop("_id"))
         records.append(doc)
 
@@ -801,6 +850,8 @@ def first_stage_entry(request):
             "master_plant": sap_plant,
             "master_date": master_date,
             "master_time": master_time,
+            "shift_window_start": start.strftime("%Y-%m-%d %H:%M"),
+            "shift_window_end": end_exclusive.strftime("%Y-%m-%d %H:%M"),
             "master_flag": SAP_FLAG,
         },
     )

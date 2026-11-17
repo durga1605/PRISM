@@ -5,10 +5,35 @@ from unittest.mock import Mock, patch
 from django.http import QueryDict
 from django.test import SimpleTestCase
 
-from core.views.addmachine import add_machine, edit_machine
+from core.views.addmachine import Machinelist, add_machine, edit_machine
 
 
 class AddMachineTests(SimpleTestCase):
+    @patch("core.views.addmachine.render")
+    @patch("core.views.addmachine.get_db_connection_machine")
+    def test_machine_list_uses_cell_names_from_cellmaster(self, get_db, render):
+        machine_collection = Mock()
+        machine_collection.find.return_value = []
+        cell_collection = Mock()
+        cell_collection.distinct.return_value = ["BOSCH", "BMW", "BMW", None]
+        get_db.return_value = {
+            "PMS_machine_info": machine_collection,
+            "PMS_cellmaster": cell_collection,
+        }
+        request = SimpleNamespace(
+            headers={},
+            session={"user_id": "test-user", "plant_code": "plant-1"},
+        )
+
+        Machinelist(request)
+
+        render.assert_called_once_with(
+            request,
+            "Machine/machinelist.html",
+            {"machine": [], "cells": ["BMW", "BOSCH"]},
+        )
+        cell_collection.distinct.assert_called_once_with("cell_name")
+
     @patch("core.views.addmachine.get_db_connection_machine")
     def test_saves_machine_when_serial_number_is_not_submitted(self, get_db):
         machine_collection = Mock()
@@ -86,4 +111,32 @@ class AddMachineTests(SimpleTestCase):
                     "interlock_seconds": 45,
                 }
             },
+        )
+
+    @patch("core.views.addmachine.get_db_connection_machine")
+    def test_edit_machine_saves_text_cell_id(self, get_db):
+        machine_collection = Mock()
+        machine_collection.update_one.return_value.matched_count = 1
+        get_db.return_value = {"PMS_machine_info": machine_collection}
+
+        post_data = QueryDict("", mutable=True)
+        post_data["serial_number"] = "MACHINE-01"
+        post_data["cell_id"] = "BMW"
+        request = SimpleNamespace(
+            method="POST",
+            POST=post_data,
+            session={"user_id": "test-user", "plant_code": "plant-1"},
+        )
+
+        response = edit_machine(request)
+
+        self.assertEqual(response.status_code, 200)
+        machine_collection.update_one.assert_called_once_with(
+            {
+                "$or": [
+                    {"serial_number": {"$in": ["MACHINE-01"]}},
+                    {"machine_id": {"$in": ["MACHINE-01"]}},
+                ]
+            },
+            {"$set": {"cell_id": "BMW"}},
         )

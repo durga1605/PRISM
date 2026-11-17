@@ -5,11 +5,17 @@
   const lookupUrl = "/pressmachine/firststage/lookup/";
   const masterSaveUrl = "/pressmachine/firststage/master/save/";
   const approvedSortCol = 0;
-  const dateCol = 4;
+  let dateCol = -1;
 
   document.addEventListener("DOMContentLoaded", function () {
-    if (window.jQuery && jQuery.fn.DataTable) {
-      jQuery("#firststage-table").DataTable({
+    const table = document.getElementById("firststage-table");
+    dateCol = table
+      ? Array.from(table.querySelectorAll("thead th")).findIndex(
+          (header) => header.textContent.trim() === "Date",
+        )
+      : -1;
+    if (table && dateCol >= 0 && window.jQuery && jQuery.fn.DataTable) {
+      jQuery(table).DataTable({
         pageLength: 10,
         pagingType: "full_numbers",
         lengthMenu: [
@@ -18,7 +24,7 @@
         ],
         order: [
           [approvedSortCol, "asc"],
-          [dateCol, "desc"],
+          [dateCol, "asc"],
         ],
         columnDefs: [
           { visible: false, targets: [approvedSortCol] },
@@ -63,7 +69,6 @@
       );
     }
 
-    const table = document.getElementById("firststage-table");
     if (table) {
       table.addEventListener("click", function (e) {
         const btn = e.target.closest(".wo-approve-btn");
@@ -631,7 +636,7 @@
       dt.row(row).invalidate();
       dt.order([
         [approvedSortCol, "asc"],
-        [dateCol, "desc"],
+        [dateCol, "asc"],
       ]).draw(false);
       return;
     }

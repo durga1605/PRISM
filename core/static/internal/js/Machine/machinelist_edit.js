@@ -5,6 +5,7 @@
   var categorySelect = document.getElementById("categorySelect");
   var enableCheckbox = document.getElementById("enableCheckbox");
   var lineSelect = document.getElementById("lineSelect");
+  var cellIdSelect = document.getElementById("cellIdSelect");
   var ipAddressInput = document.getElementById("ipAddressInput");
   var interlockSecondsInput = document.getElementById("interlockSecondsInput");
   var modalMachineId = document.getElementById("modalMachineId");
@@ -25,6 +26,7 @@
   var currentEditBtn = null;
   var currentRowCb = null;
   var currentLine = "";
+  var currentCellId = "";
   var currentIpAddress = "";
   var currentInterlockSeconds = "";
   var lineOptionsLoaded = false;
@@ -44,12 +46,13 @@
     return cookieValue;
   }
 
-  function saveMachineDetails(ipAddress, interlockSeconds) {
+  function saveMachineDetails(ipAddress, interlockSeconds, cellId) {
     var formData = new FormData();
     formData.append("serial_number", currentSerial);
     formData.append("machine_id", currentMachineId);
     formData.append("ip_address", ipAddress);
     formData.append("interlock_seconds", interlockSeconds);
+    formData.append("cell_id", cellId);
     formData.append("csrfmiddlewaretoken", machineEditCsrf);
 
     return fetch(machineEditUrl, {
@@ -69,12 +72,13 @@
       });
   }
 
-  function updateMachineDetails(ipAddress, interlockSeconds) {
+  function updateMachineDetails(ipAddress, interlockSeconds, cellId) {
     if (!currentEditBtn) {
       return;
     }
     currentEditBtn.setAttribute("data-ip-address", ipAddress);
     currentEditBtn.setAttribute("data-interlock-seconds", interlockSeconds);
+    currentEditBtn.setAttribute("data-cell-id", cellId);
 
     var row = currentEditBtn.closest("tr");
     if (!row) {
@@ -147,6 +151,30 @@
       lineSelect.appendChild(opt);
     }
     setSelectValue(lineSelect, currentLine);
+  }
+
+  function applyCurrentCellId() {
+    if (!cellIdSelect) {
+      return;
+    }
+    if (!currentCellId) {
+      cellIdSelect.selectedIndex = 0;
+      return;
+    }
+    var found = false;
+    for (var i = 0; i < cellIdSelect.options.length; i++) {
+      if (cellIdSelect.options[i].value === currentCellId) {
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      var opt = document.createElement("option");
+      opt.value = currentCellId;
+      opt.textContent = currentCellId;
+      cellIdSelect.appendChild(opt);
+    }
+    setSelectValue(cellIdSelect, currentCellId);
   }
 
   // The Edit Machine template ships the Line dropdown right below the Enable
@@ -435,6 +463,7 @@
     setSelectValue(categorySelect, btn.getAttribute("data-category") || "");
 
     currentLine = btn.getAttribute("data-line") || "";
+    currentCellId = btn.getAttribute("data-cell-id") || "";
     currentIpAddress = btn.getAttribute("data-ip-address") || "";
     currentInterlockSeconds = btn.getAttribute("data-interlock-seconds") || "";
     if (ipAddressInput) {
@@ -446,6 +475,7 @@
     if (ensureLineSelect() && lineOptionsLoaded) {
       applyCurrentLine();
     }
+    applyCurrentCellId();
   }
 
   function attachSaveButton() {
@@ -462,6 +492,7 @@
       var category = categorySelect.value;
       var enabled = enableCheckbox ? enableCheckbox.checked : null;
       var line = lineSelect ? lineSelect.value : "";
+      var cellId = cellIdSelect ? cellIdSelect.value : "";
       var ipAddress = ipAddressInput ? ipAddressInput.value.trim() : "";
       var interlockSeconds = interlockSecondsInput
         ? interlockSecondsInput.value.trim()
@@ -471,6 +502,7 @@
         !category &&
         enabled === null &&
         !line &&
+        cellId === currentCellId &&
         ipAddress === currentIpAddress &&
         interlockSeconds === currentInterlockSeconds
       ) {
@@ -491,15 +523,26 @@
       }
 
       if (
+        cellId !== currentCellId ||
         ipAddress !== currentIpAddress ||
         interlockSeconds !== currentInterlockSeconds
       ) {
+        if (cellId !== currentCellId) {
+          console.info(
+            "Saving cell_id '%s' for machine '%s'",
+            cellId,
+            currentSerial || currentMachineId,
+          );
+        }
         tasks.push(
-          saveMachineDetails(ipAddress, interlockSeconds).then(function () {
-            currentIpAddress = ipAddress;
-            currentInterlockSeconds = interlockSeconds;
-            updateMachineDetails(ipAddress, interlockSeconds);
-          }),
+          saveMachineDetails(ipAddress, interlockSeconds, cellId).then(
+            function () {
+              currentIpAddress = ipAddress;
+              currentInterlockSeconds = interlockSeconds;
+              currentCellId = cellId;
+              updateMachineDetails(ipAddress, interlockSeconds, cellId);
+            },
+          ),
         );
       }
 
@@ -584,6 +627,9 @@
       if (lineSelect) {
         lineSelect.selectedIndex = 0;
       }
+      if (cellIdSelect) {
+        cellIdSelect.selectedIndex = 0;
+      }
       if (ipAddressInput) {
         ipAddressInput.value = "";
       }
@@ -591,6 +637,7 @@
         interlockSecondsInput.value = "";
       }
       currentLine = "";
+      currentCellId = "";
     });
   }
 

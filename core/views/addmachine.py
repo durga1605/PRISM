@@ -147,11 +147,22 @@ def Machinelist(request):
     db = get_db_connection_machine(plant_code)
     machine_collection = db["PMS_machine_info"]
     machines = list(machine_collection.find({}))
+    cells = sorted(
+        {
+            str(cell_name).strip()
+            for cell_name in db["PMS_cellmaster"].distinct("cell_name")
+            if cell_name is not None and str(cell_name).strip()
+        }
+    )
     for machine in machines:
         machine["id"] = str(machine.get("_id", ""))
         machine["enabled"] = _coerce_bool(machine.get("enabled", True))
 
-    return render(request, "Machine/machinelist.html", {"machine": machines})
+    return render(
+        request,
+        "Machine/machinelist.html",
+        {"machine": machines, "cells": cells},
+    )
 
 
 def _serial_match_values(serial_number):
@@ -442,6 +453,10 @@ def edit_machine(request):
     if "ip_address" in request.POST:
         updates["ip_address"] = request.POST.get("ip_address", "").strip()
 
+    if "cell_id" in request.POST:
+        value = request.POST.get("cell_id", "").strip()
+        updates["cell_id"] = value or None
+
     if "interlock_seconds" in request.POST:
         value = request.POST.get("interlock_seconds", "").strip()
         if value:
@@ -487,7 +502,25 @@ def edit_machine(request):
             {"status": "error", "message": "Machine not found"}, status=404
         )
 
+    if "cell_id" in updates:
+        print(
+            "Saving cell_id={!r} for machine_id={} serial_number={}".format(
+                updates["cell_id"], machine_oid, serial_number
+            )
+        )
+
     result = machine_collection.update_one(selector, {"$set": updates})
+
+    if "cell_id" in updates:
+        logger.info(
+            "Machine cell save: cell_id=%r machine_id=%s serial_number=%s "
+            "matched=%s modified=%s",
+            updates["cell_id"],
+            machine_oid,
+            serial_number,
+            result.matched_count,
+            result.modified_count,
+        )
 
     if result.matched_count == 0:
         return JsonResponse(
