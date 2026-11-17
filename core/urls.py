@@ -96,6 +96,7 @@ from core.views.line_monitoring import (
     line_monitoring_dashboard_production_summary_api,
     line_monitoring_dashboard_work_order_summary_api,
     line_monitoring_project_select,
+    plc_snapshot_dashboard,
 )
 from core.views.module_settings import (
     module_settings_list,
@@ -1107,6 +1108,11 @@ Dashboard_OEEproject = [
         "line-monitoring/production-dashboard/",
         line_monitoring_dashboard,
         name="line_monitoring_dashboard",
+    ),
+    path(
+        "line-monitoring/plc-snapshot-dashboard/",
+        plc_snapshot_dashboard,
+        name="plc_snapshot_dashboard",
     ),
     path(
         "line-monitoring/production-dashboard/api/",

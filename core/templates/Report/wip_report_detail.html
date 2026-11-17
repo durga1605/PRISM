@@ -2,8 +2,9 @@
 {% load static %}
 
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=6">
+<link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=7">
 {% endblock %}
 
 {% block body %}
@@ -13,33 +14,37 @@
     <h3 class="oeedaily-page-title">WIP Detail Report</h3>
 
     <div class="oeedaily-toolbar">
-        <form id="filterForm" class="row g-2 oeedaily-filter-form">
+        <form id="filterForm" class="oeedaily-filter-form wip-detail-filter-form">
             {% csrf_token %}
-            <div class="col-md-3">
-                <input type="date" name="start_date" id="start-date" class="form-control" value="{{ start_date }}">
-            </div>
-            <div class="col-md-3">
-                <input type="date" name="end_date" id="end-date" class="form-control" value="{{ end_date }}">
-            </div>
-            <div class="col-md-3">
-                <input type="text" name="part" class="form-control" placeholder="Part Number" value="{{ part_filter }}" oninput="this.value = this.value.replace(/\s+/g, '')">
-            </div>
-            <div class="col-md-3 d-flex flex-wrap gap-2">
-                <button type="button" id="filterBtn" class="btn btn-outline-primary">Filter</button>
-                <button type="button" id="clearBtn" class="btn btn-outline-danger">Clear</button>
+            <div class="wip-detail-filter-card">
+                <div class="row g-3 align-items-end">
+                    <div class="col-12 col-sm-6 col-lg-2 wip-detail-filter-field">
+                        <label for="start-date">From Date</label>
+                        <input type="text" name="start_date" id="start-date" class="form-control" value="{{ start_date }}" placeholder="From Date" autocomplete="off">
+                    </div>
+                    <div class="col-12 col-sm-6 col-lg-2 wip-detail-filter-field">
+                        <label for="end-date">To Date</label>
+                        <input type="text" name="end_date" id="end-date" class="form-control" value="{{ end_date }}" placeholder="To Date" autocomplete="off">
+                    </div>
+                    <div class="col-12 col-sm-6 col-lg-4 wip-detail-filter-field">
+                        <label for="part-filter">Part No</label>
+                        <select name="part" id="part-filter" class="form-control">
+                            <option value="">All Parts</option>
+                            {% for part in part_options %}
+                            <option value="{{ part }}">{{ part }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 col-sm-6 col-lg-4 wip-detail-filter-actions">
+                        <button type="button" id="filterBtn" class="btn btn-outline-primary">Filter</button>
+                        <button type="button" id="clearBtn" class="btn btn-outline-danger">Clear</button>
+                    </div>
+                </div>
             </div>
         </form>
-        <div class="oeedaily-export-btns">
-            <button class="btn btn-sm btn-danger" id="generatePdf" type="button">
-                <i class="bi bi-file-earmark-pdf"></i> PDF
-            </button>
-            <button class="btn btn-sm btn-success" id="generateExcel" type="button">
-                <i class="bi bi-file-earmark-excel"></i> Excel
-            </button>
-        </div>
     </div>
 
-    <div id="loading" class="text-center fw-bold mb-3 d-none">Loading WIP detail report...</div>
+    <div id="loading" class="text-center fw-bold mb-3 d-none" role="status">Loading process and production data...</div>
 
     <div id="report-section">
         <div class="oeedaily-report-header">
@@ -51,19 +56,46 @@
                 <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid report-img-max-h-30">
             </div>
         </div>
-        <div id="WipDetailTable"></div>
+        <div id="process-initial" class="text-center text-muted py-3">
+            Select a Part Number and click Filter to load process mapping.
+        </div>
+        <div id="process-status" class="text-center text-muted py-3 d-none" role="status"></div>
+        <div id="process-error" class="alert alert-danger d-none" role="alert"></div>
+        <div id="production-count-card" class="card shadow-sm mb-3 d-none">
+            <div class="card-body py-3">
+                <div class="text-muted">Production Count</div>
+                <div id="total-production-count" class="fs-4 fw-bold text-primary">0</div>
+            </div>
+        </div>
+        <div id="process-table-wrap" class="table-responsive d-none">
+            <table id="process-table" class="table table-bordered table-striped mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">Sl. No.</th>
+                        <th scope="col">Process Name</th>
+                        <th scope="col">Description</th>
+                        <th scope="col">Count</th>
+                        <th scope="col">Work Order</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+                <tfoot class="table-light fw-bold">
+                    <tr>
+                        <td colspan="3" class="text-end">Total Production Count</td>
+                        <td id="table-total-production-count">0</td>
+                        <td></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
     </div>
 </div>
 
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'internal/js/csrf.js' %}"></script>
-<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}"></script>
-<script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
-<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-tabulator.js' %}"></script>
-<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}"></script>
-<script src="{% static 'assets/plugin/tabulator/xlsx.js' %}"></script>
+<script src="{% static 'assets/js/flatpickr.js' %}"></script>
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
 
-<div id="wip-detail-meta" data-url-filter="{% url 'wip_report_detail' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" hidden></div>
-{{ table_data|json_script:"wip-detail-initial-data" }}
-<script src="{% static 'internal/js/Report/wip_report_detail.js' %}?v=2"></script>
+<div id="wip-detail-meta" data-url-process-machine="{% url 'getProcessMachineDataURL' %}" data-url-trace-count="{% url 'wip_report_detail' %}" data-sap-plant-code="{{ sap_plant_code }}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" hidden></div>
+<script src="{% static 'internal/js/Report/wip_report_detail.js' %}?v=5"></script>
 {% endblock %}

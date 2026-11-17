@@ -678,20 +678,6 @@
     );
   }
 
-  function formatCycleTimeMinutes(card) {
-    var seconds = Number(card.cycle_time_seconds);
-    if (
-      card.cycle_time_seconds === null ||
-      card.cycle_time_seconds === undefined ||
-      card.cycle_time_seconds === "" ||
-      !isFinite(seconds) ||
-      seconds <= 0
-    ) {
-      return "\u2014";
-    }
-    return (seconds / 60).toFixed(2);
-  }
-
   function renderMachineCard(card, index) {
     var progressWidth = 0;
     return (
@@ -716,19 +702,18 @@
       '<div class="pm-metric-row pm-metric-row-primary">' +
       '<div class="pm-metric"><span class="pm-metric-label">Actual</span>' +
       '<span class="pm-metric-value pm-machine-actual">—</span></div>' +
-      '<div class="pm-metric"><span class="pm-metric-label">This Hour</span>' +
-      '<span class="pm-metric-value pm-machine-current-hour">—</span></div>' +
       '<div class="pm-metric"><span class="pm-metric-label">Plan / Target</span>' +
       '<span class="pm-metric-value">' +
       escapeHtml(orDash(card.target)) +
       "</span></div></div>" +
       '<div class="pm-metric-row pm-metric-row-secondary">' +
-      '<div class="pm-metric"><span class="pm-metric-label">Cycle Time</span>' +
-      '<span class="pm-metric-value">' +
-      escapeHtml(formatCycleTimeMinutes(card)) +
-      "</span></div>" +
       '<div class="pm-metric"><span class="pm-metric-label">Run Time</span>' +
       '<span class="pm-metric-value pm-machine-runtime">—</span></div>' +
+      '<div class="pm-metric"><span class="pm-metric-label">Idle Time</span>' +
+      '<span class="pm-metric-value pm-machine-idle-time">' +
+      escapeHtml(orDash(card.idle_time_display)) +
+      "</span></div></div>" +
+      '<div class="pm-metric-row pm-metric-row-secondary">' +
       '<div class="pm-metric"><span class="pm-metric-label">Unplanned Downtime</span>' +
       '<span class="pm-metric-value pm-machine-downtime">-</span></div></div>' +
       '<div class="pm-progress-bar">' +
@@ -791,7 +776,7 @@
     }
     return visitMachineCards(
       cards,
-      "Loading plan and cycle time",
+      "Loading machine plans",
       function (card, index, target) {
         target.insertAdjacentHTML("beforeend", renderMachineCard(card, index));
       },
@@ -813,10 +798,22 @@
         machineCard.querySelector(".pm-machine-actual").textContent = orDash(
           card.today_production,
         );
-        machineCard.querySelector(".pm-machine-current-hour").textContent =
-          orDash(card.current_hour);
-        machineCard.querySelector(".pm-machine-status").textContent =
-          card.status;
+        var statusClass = String(
+          card.status_class || card.status || "",
+        ).toLowerCase();
+        if (
+          statusClass !== "running" &&
+          statusClass !== "idle" &&
+          statusClass !== "stopped"
+        ) {
+          statusClass = "idle";
+        }
+        machineCard.classList.remove("running", "idle", "stopped");
+        machineCard.classList.add(statusClass);
+        var statusBadge = machineCard.querySelector(".pm-machine-status");
+        statusBadge.classList.remove("running", "idle", "stopped");
+        statusBadge.classList.add(statusClass);
+        statusBadge.textContent = card.status || "Idle";
         machineCard.querySelector(".pm-progress-text").textContent =
           card.achievement === null || card.achievement === undefined
             ? "-"
@@ -843,11 +840,16 @@
         if (!machineCard) {
           return;
         }
+        var downtimeDisplay = card.unplanned_downtime_display;
+        if (downtimeDisplay === null || downtimeDisplay === undefined) {
+          downtimeDisplay =
+            card.unplanned_downtime_minutes === null ||
+            card.unplanned_downtime_minutes === undefined
+              ? "-"
+              : card.unplanned_downtime_minutes + " min";
+        }
         machineCard.querySelector(".pm-machine-downtime").textContent =
-          card.unplanned_downtime_minutes === null ||
-          card.unplanned_downtime_minutes === undefined
-            ? "-"
-            : card.unplanned_downtime_minutes + " min";
+          downtimeDisplay;
       },
       showLoading,
     );
@@ -866,6 +868,9 @@
         }
         machineCard.querySelector(".pm-machine-runtime").textContent = orDash(
           card.runtime,
+        );
+        machineCard.querySelector(".pm-machine-idle-time").textContent = orDash(
+          card.idle_time_display,
         );
       },
       showLoading,

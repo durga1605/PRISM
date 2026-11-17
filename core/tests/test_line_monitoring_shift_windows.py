@@ -746,6 +746,126 @@ class CategoryMachineMetricTests(SimpleTestCase):
 
 
 class DashboardChartAggregationTests(SimpleTestCase):
+    def test_machine_becomes_idle_after_30_minutes_without_activity(self):
+        from core.views.line_monitoring import (
+            _build_dashboard_kpis_payload,
+            _build_production_dashboard_payload,
+        )
+
+        class FrozenDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                current = cls(2026, 8, 20, 14, 15)
+                return current.replace(tzinfo=tz) if tz else current
+
+        machines = [
+            {
+                "machine_name": "M-OLD",
+                "category": "other",
+                "enabled": True,
+                "status": "Active",
+            },
+            {
+                "machine_name": "M-RECENT",
+                "category": "other",
+                "enabled": True,
+                "status": "Active",
+            },
+            {
+                "machine_name": "M-ZERO-RECENT",
+                "category": "other",
+                "enabled": True,
+                "status": "Active",
+            },
+        ]
+        docs = [
+            {
+                "_canonical_machine": "M-OLD",
+                "timestamp": datetime(2026, 8, 20, 13, 44),
+                "work_order_count": 0,
+            },
+            {
+                "_canonical_machine": "M-RECENT",
+                "timestamp": datetime(2026, 8, 20, 13, 46),
+                "work_order_count": 1,
+            },
+            {
+                "_canonical_machine": "M-ZERO-RECENT",
+                "timestamp": datetime(2026, 8, 20, 13, 46),
+                "work_order_count": 0,
+            },
+        ]
+
+        with (
+            patch(
+                "core.views.line_monitoring._configured_working_shifts",
+                return_value=CONFIGURED_SHIFTS,
+            ),
+            patch(
+                "core.views.line_monitoring._machines_for_line",
+                return_value=machines,
+            ),
+            patch(
+                "core.views.line_monitoring._build_oee_cycle_maps",
+                return_value={"parts": {}, "machines": {}},
+            ),
+            patch(
+                "core.views.line_monitoring._timestamp_convention",
+                return_value="local",
+            ),
+            patch(
+                "core.views.line_monitoring._trace_collection_name",
+                return_value="trace",
+            ),
+            patch(
+                "core.views.line_monitoring._get_production_data",
+                return_value=docs,
+            ),
+            patch(
+                "core.views.line_monitoring._category_machine_metrics",
+                return_value={},
+            ),
+            patch(
+                "core.views.line_monitoring._unplanned_downtime_minutes",
+                return_value={},
+            ),
+            patch(
+                "core.views.line_monitoring._rad_trace_summary_actual",
+                return_value=0,
+            ),
+            patch("core.views.line_monitoring.datetime", FrozenDateTime),
+        ):
+            payload = _build_production_dashboard_payload(
+                None, "041", "Line 1", "2026-08-20", "all"
+            )
+            kpis = _build_dashboard_kpis_payload(
+                None, "041", "Line 1", "2026-08-20", "all", "", ""
+            )
+
+        self.assertEqual(payload["running"], 1)
+        self.assertEqual(payload["idle"], 2)
+        self.assertEqual((kpis["running"], kpis["idle"]), (1, 2))
+        self.assertEqual(
+            [card["today_production"] for card in payload["machine_cards"]],
+            [0, 1, 0],
+        )
+        self.assertEqual(
+            [card["status"] for card in payload["machine_cards"]],
+            ["Idle", "Running", "Idle"],
+        )
+        self.assertEqual(
+            [card["status_class"] for card in payload["machine_cards"]],
+            ["idle", "running", "idle"],
+        )
+        self.assertEqual(
+            [card["idle_time_display"] for card in payload["machine_cards"]],
+            ["00 h 31 m 00 s", "—", "00 h 29 m 00 s"],
+        )
+        self.assertEqual(
+            [card["unplanned_downtime_display"] for card in payload["machine_cards"]],
+            ["—", "—", "—"],
+        )
+
     def test_part_lookup_resolves_trace_part_names_to_part_numbers(self):
         from core.views.line_monitoring import _part_number_lookup
 
@@ -1210,6 +1330,7 @@ class DashboardChartAggregationTests(SimpleTestCase):
                                         "machineName": "KM-TU-16",
                                         "processStatus": "Active",
                                         "cycleTime": "12:00",
+                                        "setupTime": "12:00",
                                     },
                                     {
                                         "machineName": "KM-TU-30",
@@ -1249,8 +1370,10 @@ class DashboardChartAggregationTests(SimpleTestCase):
         self.assertEqual(cycle_maps["parts"]["PMD3841"]["KM-TU-16"], 90)
         self.assertEqual(cycle_maps["parts"]["PMD3841"]["KM-TU-30"], 90)
         self.assertEqual(cycle_maps["parts"]["PART-12"]["KM-TU-16"], 720)
+        self.assertEqual(cycle_maps["part_plan_seconds"]["PART-12"]["KM-TU-16"], 1440)
         self.assertNotIn("KM-TU-30", cycle_maps["parts"]["PART-12"])
         self.assertEqual(cycle_maps["machines"]["KM-TU-16"], 90)
+        self.assertEqual(cycle_maps["machine_plan_seconds"]["KM-TU-16"], 90)
 
     def test_hourly_trace_units_and_unique_operators_follow_buckets(self):
         from core.views.line_monitoring import _build_production_dashboard_payload
@@ -1465,7 +1588,9 @@ class ProductionDashboardShellTests(SimpleTestCase):
         ]
         cycle_maps = {
             "parts": {"P-1": {"M-1": 60}},
+            "part_plan_seconds": {"P-1": {"M-1": 90}},
             "machines": {"M-1": 30},
+            "machine_plan_seconds": {"M-1": 45},
         }
 
         with (
@@ -1491,7 +1616,7 @@ class ProductionDashboardShellTests(SimpleTestCase):
             )
 
         self.assertEqual(payload["machine_cards"][0]["cycle_time_seconds"], 60)
-        self.assertEqual(payload["machine_cards"][0]["target"], 60)
+        self.assertEqual(payload["machine_cards"][0]["target"], 40)
         self.assertEqual(payload["machine_cards"][0]["status"], "Idle")
         self.assertEqual(cycle_data[0], cycle_maps)
 
@@ -1722,8 +1847,13 @@ class ProductionDashboardShellTests(SimpleTestCase):
                 {
                     "machine_name": "M-1",
                     "runtime": "1.0 h",
+                    "idle_time_display": "00 h 31 m 00 s",
                     "unplanned_downtime_minutes": 12,
-                }
+                },
+                {
+                    "machine_name": "M-2",
+                    "unplanned_downtime_minutes": None,
+                },
             ]
         }
 
@@ -1734,13 +1864,32 @@ class ProductionDashboardShellTests(SimpleTestCase):
                     {
                         "machine_name": "M-1",
                         "unplanned_downtime_minutes": 12,
-                    }
+                        "unplanned_downtime_display": "00 h 12 m 00 s",
+                    },
+                    {
+                        "machine_name": "M-2",
+                        "unplanned_downtime_minutes": None,
+                        "unplanned_downtime_display": "—",
+                    },
                 ]
             },
         )
         self.assertEqual(
             _dashboard_machine_runtime_payload(payload),
-            {"machine_cards": [{"machine_name": "M-1", "runtime": "1.0 h"}]},
+            {
+                "machine_cards": [
+                    {
+                        "machine_name": "M-1",
+                        "runtime": "1.0 h",
+                        "idle_time_display": "00 h 31 m 00 s",
+                    },
+                    {
+                        "machine_name": "M-2",
+                        "runtime": None,
+                        "idle_time_display": "—",
+                    },
+                ]
+            },
         )
 
     def test_dashboard_sections_reuse_cached_full_payload(self):
@@ -1759,6 +1908,7 @@ class ProductionDashboardShellTests(SimpleTestCase):
             "hourly_units": [10],
             "hourly_current_index": 0,
             "hourly_data_available": True,
+            "machine_cards": [{"machine_name": "M-1", "status": "Idle"}],
         }
 
         def request_for(section):
@@ -1786,6 +1936,9 @@ class ProductionDashboardShellTests(SimpleTestCase):
             hourly_response = line_monitoring.line_monitoring_dashboard_hourly_api(
                 request_for("hourly")
             )
+            machine_list_response = line_monitoring.line_monitoring_dashboard_api(
+                request_for("machine-list"), section="machine-list"
+            )
 
         self.assertEqual(hourly_response.status_code, 200)
         self.assertEqual(
@@ -1797,8 +1950,71 @@ class ProductionDashboardShellTests(SimpleTestCase):
                 "hourly_data_available": True,
             },
         )
+        self.assertEqual(machine_list_response.status_code, 200)
+        self.assertEqual(
+            json.loads(machine_list_response.content)["data"],
+            {"machine_cards": [{"machine_name": "M-1", "status": "Idle"}]},
+        )
         build_payload.assert_not_called()
         cache_set.assert_not_called()
+
+    def test_machine_list_builds_snapshot_when_cache_is_empty(self):
+        from core.views import line_monitoring
+
+        class LineCollection:
+            def find_one(self, _query):
+                return {"line_name": "RAD"}
+
+        class DashboardDb:
+            def __getitem__(self, _name):
+                return LineCollection()
+
+        request = RequestFactory().get(
+            "/line-monitoring/production-dashboard/api/machine-list/",
+            {"line": "RAD", "date": "2026-10-30", "shift": "all"},
+        )
+        request.session = {"user_id": "test-user", "plant_code": "041"}
+        dashboard_payload = {
+            "machine_cards": [{"machine_name": "M-1", "status": "Idle"}]
+        }
+
+        with (
+            patch(
+                "core.views.line_monitoring.get_db_connection_machine",
+                return_value=DashboardDb(),
+            ),
+            patch(
+                "core.views.line_monitoring.cache.get",
+                side_effect=[None, None],
+            ),
+            patch("core.views.line_monitoring.cache.set") as cache_set,
+            patch(
+                "core.views.line_monitoring._build_production_dashboard_payload",
+                return_value=dashboard_payload,
+            ) as build_payload,
+        ):
+            response = line_monitoring.line_monitoring_dashboard_api(
+                request, section="machine-list"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            json.loads(response.content)["data"],
+            {
+                "machine_cards": [
+                    {
+                        "machine_name": "M-1",
+                        "status": "Idle",
+                        "idle_time_display": "—",
+                        "unplanned_downtime_display": "—",
+                    }
+                ]
+            },
+        )
+        build_payload.assert_called_once()
+        cache_set.assert_called_once()
+        self.assertEqual(cache_set.call_args.args[1], dashboard_payload)
+        self.assertEqual(cache_set.call_args.kwargs["timeout"], 30)
 
     def test_dashboard_api_logs_unexpected_failures_and_returns_json(self):
         from core.views import line_monitoring

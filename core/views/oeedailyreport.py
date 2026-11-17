@@ -1,7 +1,6 @@
 """Package/module `core.views.oeedailyreport`."""
 
 import logging
-import re as _re
 from datetime import datetime
 from datetime import time as dtime
 from datetime import timedelta
@@ -23,6 +22,7 @@ from core.oee_report_source import (
     machines_by_oee_source,
     merge_and_cap,
 )
+from core.utility.machine_plan import get_cycle_setup_plan_qty_map
 from core.utility.shift_utils import get_active_shifts
 
 ist = ZoneInfo("Asia/Kolkata")
@@ -75,34 +75,37 @@ def _build_machine_line_map(db, machines=None):
 
 
 def _get_project_scoped_machines(db, request):
-    """Return machines scoped to the session-stored project. Falls back to all."""
-    selected_project = (request.session.get("selected_project") or "").strip()
-    if not selected_project:
-        try:
-            return sorted(db["PMS_machine_info"].distinct("machine_name"))
-        except Exception:
-            return []
+    """Return machines whose cell_id starts with the session-selected customer."""
+    selected_customer = (
+        request.session.get("selected_customer_name")
+        or request.session.get("selected_project")
+        or ""
+    ).strip()
+    if not selected_customer:
+        return []
 
-    all_cells = sorted(db["PMS_machine_info"].distinct("cell_id"))
-
-    def _proj(cell_id):
-        cell = str(cell_id or "").strip().upper()
-        head = cell.split("-", 1)[0]
-        head = _re.sub(r"CELL.*$", "", head)
-        head = _re.sub(r"\d+$", "", head)
-        return head or cell
-
-    cells = [c for c in all_cells if _proj(c) == selected_project.upper()]
-    if not cells:
-        try:
-            return sorted(db["PMS_machine_info"].distinct("machine_name"))
-        except Exception:
-            return []
     try:
+        machine_info = db["PMS_machine_info"]
+        prefix = selected_customer.upper()
+        cell_ids = [
+            cell_id
+            for cell_id in machine_info.distinct("cell_id")
+            if str(cell_id or "").strip().upper().startswith(prefix)
+        ]
+        if not cell_ids:
+            return []
+
         return sorted(
-            db["PMS_machine_info"].distinct("machine_name", {"cell_id": {"$in": cells}})
+            {
+                str(machine).strip()
+                for machine in machine_info.distinct(
+                    "machine_name", {"cell_id": {"$in": cell_ids}}
+                )
+                if machine and str(machine).strip()
+            }
         )
     except Exception:
+        logger.exception("Failed to load customer-scoped OEE machines")
         return []
 
 
@@ -339,6 +342,14 @@ def _combined_daily_results(
     rows = dedupe_daily_rows(rows)
     if allowed_machines:
         rows = [row for row in rows if row.get("machine") in allowed_machines]
+    planned_qty_by_machine = get_cycle_setup_plan_qty_map(
+        db,
+        selected_machines or allowed_machines,
+        plant_code,
+        shifts=active_shifts,
+    )
+    for row in rows:
+        row["planned"] = planned_qty_by_machine.get(row.get("machine"), 0)
     total_actual = _sum_actual_counts(rows)
     logger.info(
         "OEE Daily merge finished: elapsed_ms=%.1f rows=%d",

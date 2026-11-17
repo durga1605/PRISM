@@ -10,8 +10,10 @@
 <!-- Library Bundle Script -->
 <script src="{% static 'assets/js/core/libs.min.js' %}"></script>
 
+{% if not skip_inline_style_vendors %}
 <!-- External Library Bundle Script -->
 <script src="{% static 'assets/js/core/external.min.js' %}"></script>
+{% endif %}
 
 <!-- Widgetchart Script -->
 <script src="{% static 'assets/js/charts/widgetcharts.js' %}"></script>
@@ -20,8 +22,10 @@
 <script src="{% static 'assets/js/charts/vectore-chart.js' %}"></script>
 <script src="{% static 'assets/js/charts/dashboard.js' %}"></script>
 
+{% if not skip_inline_style_vendors %}
 <!-- fslightbox Script -->
 <script src="{% static 'assets/js/plugins/fslightbox.js' %}"></script>
+{% endif %}
 
 <!-- Settings Script -->
 <script src="{% static 'assets/js/plugins/setting.js' %}"></script>

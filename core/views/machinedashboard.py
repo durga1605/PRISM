@@ -29,6 +29,7 @@ from core.mbd_cycle_utils import (
 )
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
+from core.utility.machine_plan import get_cycle_setup_plan_qty_map
 from core.utility.shift_utils import get_shift_windows_for_business_day
 from core.views.mainviews import mongo_login_required
 
@@ -1383,6 +1384,7 @@ def _resolve_dashboard_filters(request):
     machine_filter = request.GET.get("machine", "")
     cell_filter = request.GET.get("cell", "")
     project_filter = request.GET.get("project", "").strip()
+    customer_filter = (request.session.get("selected_customer_name") or "").strip()
 
     start_date_obj, end_date_obj = get_shift_window_for_date(start_date, plant_code)
     return {
@@ -1396,6 +1398,7 @@ def _resolve_dashboard_filters(request):
         "machine_filter": machine_filter,
         "cell_filter": cell_filter,
         "project_filter": project_filter,
+        "customer_filter": customer_filter,
     }
 
 
@@ -1406,6 +1409,7 @@ def _build_filter_context(db, filters):
     plant_code = filters["plant_code"]
     project_filter = filters["project_filter"]
     cell_filter = filters["cell_filter"]
+    customer_filter = filters.get("customer_filter", "")
 
     master_key = f"machine_dashboard_master:{plant_code}"
     master_data = cache.get_or_set(
@@ -1425,31 +1429,94 @@ def _build_filter_context(db, filters):
 
     machine_query = {}
     cells_for_project = []
-    if project_filter and project_filter in project_map:
-        cells_for_project = project_map[project_filter]
+    customer_scope = bool(customer_filter) and (
+        not project_filter or project_filter.casefold() == customer_filter.casefold()
+    )
+    if customer_scope:
+        cells_for_project = [
+            cell
+            for cell in all_cells
+            if str(cell or "").strip().upper().startswith(customer_filter.upper())
+        ]
+        customer_prefix = re.compile(f"^{re.escape(customer_filter)}", re.IGNORECASE)
+        machine_query = {
+            "$or": [
+                {"cell_name": customer_prefix},
+                {"cell_id": customer_prefix},
+                {"cell_id": {"$in": cells_for_project}},
+            ]
+        }
+        all_cells = sorted(cells_for_project)
+    elif project_filter:
+        cells_for_project = project_map.get(project_filter, [])
+        if customer_filter:
+            cells_for_project = [
+                cell
+                for cell in cells_for_project
+                if str(cell or "").strip().upper().startswith(customer_filter.upper())
+            ]
         machine_query["cell_id"] = {"$in": cells_for_project}
         all_cells = sorted(cells_for_project)
 
     if cell_filter:
-        machine_query["cell_id"] = cell_filter
+        if customer_scope:
+            if cell_filter not in cells_for_project:
+                machine_query = {"cell_id": {"$in": []}}
+            else:
+                machine_query = {"$and": [machine_query, {"cell_id": cell_filter}]}
+        else:
+            machine_query["cell_id"] = cell_filter
 
-    all_machines = sorted(
-        db["PMS_machine_info"].distinct("machine_name", machine_query)
+    machine_rows = list(
+        db["PMS_machine_info"].find(
+            machine_query,
+            {"_id": 0, "machine_name": 1, "cell_id": 1, "category": 1},
+        )
     )
+    visible_rows = [
+        row
+        for row in machine_rows
+        if str(row.get("category") or "").strip().lower() != "manual"
+        and row.get("machine_name")
+    ]
+    all_machines = sorted({row["machine_name"] for row in visible_rows})
 
     if filters["machine_filter"]:
-        filtered_machines = [filters["machine_filter"]]
+        filtered_machines = (
+            [filters["machine_filter"]]
+            if filters["machine_filter"] in all_machines
+            else []
+        )
     else:
         filtered_machines = all_machines
 
     machine_cell_query = {}
-    if project_filter and cells_for_project:
+    if customer_scope:
+        customer_prefix = re.compile(f"^{re.escape(customer_filter)}", re.IGNORECASE)
+        machine_cell_query = {
+            "$or": [
+                {"cell_name": customer_prefix},
+                {"cell_id": customer_prefix},
+                {"cell_id": {"$in": cells_for_project}},
+            ]
+        }
+    elif project_filter:
         machine_cell_query["cell_id"] = {"$in": cells_for_project}
     machine_cell_map = list(
         db["PMS_machine_info"].find(
-            machine_cell_query, {"_id": 0, "machine_name": 1, "cell_id": 1}
+            machine_cell_query,
+            {"_id": 0, "machine_name": 1, "cell_id": 1, "category": 1},
         )
     )
+    machine_cell_map = [
+        row
+        for row in machine_cell_map
+        if str(row.get("category") or "").strip().lower() != "manual"
+    ]
+    machine_cell_map = [
+        {"machine_name": row.get("machine_name"), "cell_id": row.get("cell_id")}
+        for row in machine_cell_map
+    ]
 
     return {
         "all_cells": all_cells,
@@ -1462,14 +1529,13 @@ def _build_filter_context(db, filters):
         "selected_project": project_filter,
         "selected_cell": cell_filter,
         "selected_machine": filters["machine_filter"],
+        "selected_customer_name": customer_filter,
     }
 
 
 @mongo_login_required
 def machine_dashboard_project_select(request):
-    """
-    Project/cell picker page: choose project (derived from cell_id), then open machine dashboard.
-    """
+    """Skip project picker; selected customer scopes machine dashboard."""
     plant_code = request.session.get("plant_code", "")
     if not plant_code:
         messages.error(request, "Your session has expired. Please log in again.")
@@ -1480,31 +1546,7 @@ def machine_dashboard_project_select(request):
         messages.info(request, "Please select a customer first.")
         return redirect("customer_select")
 
-    db = get_db_connection_machine(plant_code)
-    all_cells = sorted(db["PMS_machine_info"].distinct("cell_id"))
-    project_map = {}
-    for cell in all_cells:
-        project_name = _extract_project_name(cell)
-        if project_name.upper() != selected_customer.upper():
-            continue
-        project_map.setdefault(project_name, []).append(cell)
-
-    project_cards = sorted(project_map.keys())
-    if not project_map:
-        messages.warning(
-            request,
-            f"No projects found for customer '{selected_customer}'.",
-        )
-
-    return render(
-        request,
-        "Machinedashboard/project_select.html",
-        {
-            "project_cards": project_cards,
-            "project_map": project_map,
-            "selected_customer_name": selected_customer,
-        },
-    )
+    return redirect("machine_dashboard")
 
 
 @mongo_login_required
@@ -1522,7 +1564,8 @@ def machine_dashboard(request):
     project_filter = (request.GET.get("project") or "").strip()
     cell_filter = (request.GET.get("cell") or "").strip()
     if not project_filter and not cell_filter:
-        return redirect("project_select")
+        if not (request.session.get("selected_customer_name") or "").strip():
+            return redirect("customer_select")
 
     if project_filter:
         request.session["selected_project"] = project_filter
@@ -1548,7 +1591,11 @@ def _get_dashboard_data(request):
 
     filters = _resolve_dashboard_filters(request)
 
-    if not filters["project_filter"] and not filters["cell_filter"]:
+    if (
+        not filters["project_filter"]
+        and not filters["cell_filter"]
+        and not filters["customer_filter"]
+    ):
         return None
 
     db = get_db_connection_machine(plant_code)
@@ -1560,7 +1607,8 @@ def _get_dashboard_data(request):
 
     cache_seed = (
         f"{plant_code}|{trace_collection}|{filters['project_filter']}|"
-        f"{filters['cell_filter']}|{filters['machine_filter']}|"
+        f"{filters['cell_filter']}|{filters['customer_filter']}|"
+        f"{filters['machine_filter']}|"
         f"{filters['start_date']}|{filters['end_date']}|mtlink_db_v13"
     )
     cache_hash = hashlib.md5(
@@ -1812,6 +1860,11 @@ def _build_planned_actual_data(db, oee_results, data):
     total_count_by_machine = {
         m["machine"]: m.get("total_count", 0) for m in oee_results
     }
+    planned_qty_by_machine = get_cycle_setup_plan_qty_map(
+        db,
+        data["filtered_machines"],
+        data["plant_code"],
+    )
     return get_planned_actual_qty_map(
         db,
         data["filtered_machines"],
@@ -1821,6 +1874,7 @@ def _build_planned_actual_data(db, oee_results, data):
         data["trace_collection"],
         total_count_by_machine=total_count_by_machine,
         plant_code=data["plant_code"],
+        planned_qty_by_machine=planned_qty_by_machine,
     )
 
 
@@ -2271,13 +2325,13 @@ def get_planned_actual_qty_map(
     total_count_by_machine=None,
     plant_code=None,
     daily_planned_map=None,
+    planned_qty_by_machine=None,
 ):
     """
     Per-machine planned vs actual qty — same logic as machine dashboard
     "Planned vs Actual (QTY)" chart.
 
-    - Planned: PMS_daily_planning.output_per_day when present for plan_date_str,
-      else first planned_qty (else work_order_qty) from trace in the window.
+    - Planned: explicit capacity map when supplied; otherwise legacy plan data.
     - Actual: OEE total_count (MBD/trace/API) when provided; else WIP-style trace
       sum (one work_order_count per work order, then summed per machine).
     """
@@ -2287,14 +2341,15 @@ def get_planned_actual_qty_map(
     if not machines:
         return out
 
-    if daily_planned_map is None:
-        daily_planned_map = get_daily_planned_qty_map(
-            db, machines, plan_date_str, plant_code=plant_code
+    trace_planned_map = {}
+    if planned_qty_by_machine is None:
+        if daily_planned_map is None:
+            daily_planned_map = get_daily_planned_qty_map(
+                db, machines, plan_date_str, plant_code=plant_code
+            )
+        trace_planned_map = get_trace_planned_qty_map(
+            db, machines, shift_start_utc, shift_end_utc, trace_collection
         )
-
-    trace_planned_map = get_trace_planned_qty_map(
-        db, machines, shift_start_utc, shift_end_utc, trace_collection
-    )
 
     alias_map = build_machine_alias_map(db, machines)
     actual_map = {}
@@ -2333,14 +2388,17 @@ def get_planned_actual_qty_map(
         log_traceability(f"Error getting actual qty map: {traceback.format_exc()}")
 
     for machine in machines:
-        planned_qty = _safe_int_qty(daily_planned_map.get(machine, 0), 0)
-        if planned_qty <= 0:
-            planned_qty = _safe_int_qty(trace_planned_map.get(machine, 0), 0)
+        if planned_qty_by_machine is None:
+            planned_qty = _safe_int_qty(daily_planned_map.get(machine, 0), 0)
+            if planned_qty <= 0:
+                planned_qty = _safe_int_qty(trace_planned_map.get(machine, 0), 0)
+        else:
+            planned_qty = _safe_int_qty(planned_qty_by_machine.get(machine, 0), 0)
         # Prefer OEE part count (machine dashboard); trace is fallback only
         actual_qty = _safe_int_qty(total_count_by_machine.get(machine, 0), 0)
         if actual_qty <= 0:
             actual_qty = _safe_int_qty(actual_map.get(machine, 0), 0)
-        if planned_qty <= 0 and actual_qty > 0:
+        if planned_qty <= 0 and actual_qty > 0 and planned_qty_by_machine is None:
             planned_qty = actual_qty
         out[machine] = {"planned": planned_qty, "actual": actual_qty}
     return [

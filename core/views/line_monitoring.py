@@ -351,24 +351,29 @@ def _part_number_lookup(db, part_names=None, part_numbers_by_name=None):
 
 
 def _build_oee_cycle_maps(db, machine_names, plant_code=None, part_names=None):
-    """Cycle-time configuration for the given machines, read from PMS_oee_cell.
+    """Cycle and plan-time configuration from PMS_oee_cell.
 
     ``PMS_oee_cell`` stores the cycle time inside
-    ``processes[].process[].machines[]`` (``machineName`` / ``cycleTime``),
+    ``processes[].process[].machines[]`` (``machineName`` / ``cycleTime`` /
+    ``setupTime``),
     grouped per part (``part_name`` / ``partno_id``).
 
-    A machine can have part-specific cycle times, so two maps are returned:
+    A machine can have part-specific times, so maps are returned for:
 
-      parts    : {part key -> {machine name -> cycle seconds}}
-      machines : {machine name -> fastest configured cycle seconds}
+      parts              : {part key -> {machine name -> cycle seconds}}
+      part_plan_seconds   : {part key -> {machine name -> cycle + setup seconds}}
+      machines           : {machine name -> fastest configured cycle seconds}
+      machine_plan_seconds: {machine name -> fastest cycle + setup seconds}
 
-    The machine-level value is retained for existing planning calculations.
-    Machine cards resolve display values from the active part-machine map.
+    Cycle maps remain separate for compatibility. Target calculations use
+    plan-time maps.
     """
     result = {
         "parts": {},
+        "part_plan_seconds": {},
         "part_machines": {},
         "machines": {},
+        "machine_plan_seconds": {},
         "part_numbers": {},
         "part_numbers_by_name": {},
     }
@@ -381,6 +386,7 @@ def _build_oee_cycle_maps(db, machine_names, plant_code=None, part_names=None):
     result["part_numbers"] = part_numbers
     result["part_numbers_by_name"] = part_numbers_by_name
     part_cycle_candidates = {}
+    part_plan_candidates = {}
 
     try:
         docs = list(db[OEE_CELL_COLLECTION].find({}, {"_id": 0}))
@@ -421,14 +427,27 @@ def _build_oee_cycle_maps(db, machine_names, plant_code=None, part_names=None):
                     seconds = _parse_cycle_seconds(cycle_raw, plant_code=plant_code)
                     if seconds <= 0:
                         continue
+                    setup_raw = str(entry.get("setupTime") or "").strip()
+                    setup_seconds = (
+                        _parse_cycle_seconds(setup_raw, plant_code=plant_code)
+                        if setup_raw
+                        else 0
+                    )
+                    plan_seconds = seconds + setup_seconds
                     if process_status.casefold() == "active":
                         for part_key in part_keys:
                             part_cycle_candidates.setdefault(part_key, {}).setdefault(
                                 canonical, set()
                             ).add(seconds)
+                            part_plan_candidates.setdefault(part_key, {}).setdefault(
+                                canonical, set()
+                            ).add(plan_seconds)
                     current = result["machines"].get(canonical)
                     if current is None or seconds < current:
                         result["machines"][canonical] = seconds
+                    current_plan = result["machine_plan_seconds"].get(canonical)
+                    if current_plan is None or plan_seconds < current_plan:
+                        result["machine_plan_seconds"][canonical] = plan_seconds
 
     for part_key, machine_candidates in part_cycle_candidates.items():
         for machine_name, cycle_candidates in machine_candidates.items():
@@ -443,6 +462,20 @@ def _build_oee_cycle_maps(db, machine_names, plant_code=None, part_names=None):
                     part_key,
                     machine_name,
                     sorted(cycle_candidates),
+                )
+    for part_key, machine_candidates in part_plan_candidates.items():
+        for machine_name, plan_candidates in machine_candidates.items():
+            if len(plan_candidates) == 1:
+                result["part_plan_seconds"].setdefault(part_key, {})[machine_name] = (
+                    next(iter(plan_candidates))
+                )
+            else:
+                logger.warning(
+                    "Ambiguous active PMS_oee_cell plan times for part %s and "
+                    "machine %s: %s seconds",
+                    part_key,
+                    machine_name,
+                    sorted(plan_candidates),
                 )
     return result
 
@@ -725,6 +758,31 @@ def _to_wall_clock(timestamp, convention):
     if timestamp.tzinfo is None:
         timestamp = timestamp.replace(tzinfo=timezone.utc)
     return timestamp.astimezone(PLANT_TIMEZONE).replace(tzinfo=None)
+
+
+def _latest_machine_activity(docs, convention):
+    latest_by_machine = {}
+    for doc in docs:
+        machine_name = doc.get("_canonical_machine")
+        timestamp = _to_wall_clock(doc.get("timestamp"), convention)
+        if (
+            machine_name
+            and timestamp
+            and (
+                machine_name not in latest_by_machine
+                or timestamp > latest_by_machine[machine_name]
+            )
+        ):
+            latest_by_machine[machine_name] = timestamp
+    return latest_by_machine
+
+
+def _machine_activity_is_stale(last_activity, now, live_status_window):
+    return (
+        live_status_window
+        and last_activity is not None
+        and now - last_activity > timedelta(minutes=30)
+    )
 
 
 def _trace_collection_name(plant_code):
@@ -1538,6 +1596,15 @@ def _format_duration(seconds):
     return f"{h:02d}:{m:02d}"
 
 
+def _format_duration_hms(seconds):
+    if seconds is None:
+        return "—"
+    total_seconds = max(0, int(seconds))
+    hours, remainder = divmod(total_seconds, 3600)
+    minutes, second_count = divmod(remainder, 60)
+    return f"{hours:02d} h {minutes:02d} m {second_count:02d} s"
+
+
 @mongo_login_required
 def line_monitoring_project_select(request):
     """Project/line picker page: choose a saved production line to monitor."""
@@ -1694,7 +1761,10 @@ def _build_production_dashboard_payload(
     else:
         cycle_maps, part_names = cycle_data
     part_cycles = cycle_maps["parts"]
-    machine_cycles = cycle_maps["machines"]
+    part_plan_seconds = cycle_maps.get("part_plan_seconds", part_cycles)
+    machine_plan_seconds = cycle_maps.get(
+        "machine_plan_seconds", cycle_maps["machines"]
+    )
 
     working_seconds = _shift_working_seconds(shift_filter, shifts)
 
@@ -1720,6 +1790,8 @@ def _build_production_dashboard_payload(
     window_docs = _get_production_data(
         db, trace_collection_name, machine_names, start_bound, end_bound
     )
+    machine_last_activity = _latest_machine_activity(window_docs, convention)
+    live_status_window = start_ist <= now < end_ist
     part_numbers_by_id = cycle_maps.get("part_numbers", {})
     part_numbers_by_name = cycle_maps.get("part_numbers_by_name", {})
     available_work_orders = set()
@@ -1917,12 +1989,10 @@ def _build_production_dashboard_payload(
     machine_targets = {}
     for machine in machines:
         machine_name = machine["machine_name"]
-        cycle_seconds = machine_cycles.get(machine_name) or 0
+        plan_seconds = machine_plan_seconds.get(machine_name) or 0
         machine_targets[machine_name] = {
-            "cycle_seconds": cycle_seconds,
-            "target": (
-                int(working_seconds // cycle_seconds) if cycle_seconds else None
-            ),
+            "cycle_seconds": plan_seconds,
+            "target": (int(working_seconds // plan_seconds) if plan_seconds else None),
         }
 
     def configured_cycle_for_card(machine_name, production):
@@ -1995,6 +2065,20 @@ def _build_production_dashboard_payload(
         actual for actual in machine_card_actuals.values() if actual is not None
     )
 
+    machine_running_status = {}
+    for machine in machines:
+        machine_name = machine["machine_name"]
+        last_activity = machine_last_activity.get(machine_name)
+        stale_activity = _machine_activity_is_stale(
+            last_activity, now, live_status_window
+        )
+        actual = machine_card_actuals.get(machine_name)
+        if actual is None:
+            actual = machine_production.get(machine_name, {}).get("produced", 0)
+        machine_running_status[machine_name] = (
+            (actual or 0) > 0
+        ) and not stale_activity
+
     # --- Machine status derived from real production activity ---
     stopped = sum(
         1
@@ -2007,10 +2091,7 @@ def _build_production_dashboard_payload(
         for machine in machines
         if machine.get("enabled", True)
         and (machine.get("status") or "").strip().lower() in ("", "active")
-        and (
-            machine["machine_name"] in machine_production
-            or (machine_card_actuals.get(machine["machine_name"]) or 0) > 0
-        )
+        and machine_running_status[machine["machine_name"]]
     )
     idle = max(0, len(machines) - running - stopped)
     achievement = None
@@ -2062,12 +2143,20 @@ def _build_production_dashboard_payload(
         if machine_is_disabled:
             status = "Stopped"
             status_class = "stopped"
-        elif machine_name in machine_production or (card_actual or 0) > 0:
+        elif machine_running_status[machine_name]:
             status = "Running"
             status_class = "running"
         else:
             status = "Idle"
             status_class = "idle"
+
+        last_activity = machine_last_activity.get(machine_name)
+        idle_seconds = (
+            (now - last_activity).total_seconds()
+            if status == "Idle" and live_status_window and last_activity
+            else None
+        )
+        unplanned_minutes = unplanned_downtime_minutes.get(machine_name)
 
         card_achievement = None
         if target and displayed_actual is not None:
@@ -2097,8 +2186,10 @@ def _build_production_dashboard_payload(
                 "target": target,
                 "runtime": runtime_display,
                 "runtime_seconds": runtime_seconds,
-                "unplanned_downtime_minutes": unplanned_downtime_minutes.get(
-                    machine_name
+                "idle_time_display": _format_duration_hms(idle_seconds),
+                "unplanned_downtime_minutes": unplanned_minutes,
+                "unplanned_downtime_display": _format_duration_hms(
+                    unplanned_minutes * 60 if unplanned_minutes is not None else None
                 ),
                 "part_count": card_part_count,
                 "actual_source": (
@@ -2120,9 +2211,9 @@ def _build_production_dashboard_payload(
         1,
     ):
         cycle_targets = [
-            int(working_seconds // cycle_seconds)
+            int(working_seconds // plan_seconds)
             for machine_name in data["machines"]
-            if (cycle_seconds := part_cycles.get(part_no, {}).get(machine_name))
+            if (plan_seconds := part_plan_seconds.get(part_no, {}).get(machine_name))
         ]
         part_target = min(cycle_targets) if cycle_targets else None
         if not part_target:
@@ -2619,7 +2710,7 @@ def _production_dashboard_cache_key(
         )
     )
     digest = hashlib.sha256(cache_identity.encode("utf-8")).hexdigest()
-    return f"line-production-dashboard:{digest}"
+    return f"line-production-dashboard-v2:{digest}"
 
 
 def _production_dashboard_cycle_cache_key(plant_code, line_name, part_number):
@@ -2627,7 +2718,7 @@ def _production_dashboard_cycle_cache_key(plant_code, line_name, part_number):
     digest = hashlib.sha256(
         "\0".join((str(plant_code), line_name, part_number)).encode("utf-8")
     ).hexdigest()
-    return f"line-production-cycle-maps:{digest}"
+    return f"line-production-cycle-maps-v2:{digest}"
 
 
 def _build_machine_plan_payload(
@@ -2662,6 +2753,14 @@ def _build_machine_plan_payload(
             if part_number
             else None
         ) or cycle_maps.get("machines", {}).get(machine_name)
+        plan_seconds = (
+            cycle_maps.get("part_plan_seconds", {})
+            .get(part_number, {})
+            .get(machine_name)
+            if part_number
+            else None
+        ) or cycle_maps.get("machine_plan_seconds", {}).get(machine_name)
+        plan_seconds = plan_seconds or cycle_seconds
         machine_is_disabled = not machine.get("enabled", True) or (
             (machine.get("status") or "").strip().lower() not in ("", "active")
         )
@@ -2673,7 +2772,7 @@ def _build_machine_plan_payload(
                 "status_class": "stopped" if machine_is_disabled else "idle",
                 "cycle_time_seconds": cycle_seconds,
                 "target": (
-                    int(working_seconds // cycle_seconds) if cycle_seconds else None
+                    int(working_seconds // plan_seconds) if plan_seconds else None
                 ),
             }
         )
@@ -2739,19 +2838,32 @@ def _dashboard_machine_actuals_payload(payload):
 
 
 def _dashboard_machine_runtime_payload(payload):
-    fields = ("machine_name", "runtime")
     return {
         "machine_cards": [
-            _dashboard_section_fields(card, fields) for card in payload["machine_cards"]
+            {
+                "machine_name": card["machine_name"],
+                "runtime": card.get("runtime"),
+                "idle_time_display": card.get("idle_time_display", "—"),
+            }
+            for card in payload["machine_cards"]
         ]
     }
 
 
 def _dashboard_machine_downtime_payload(payload):
-    fields = ("machine_name", "unplanned_downtime_minutes")
     return {
         "machine_cards": [
-            _dashboard_section_fields(card, fields) for card in payload["machine_cards"]
+            {
+                "machine_name": card["machine_name"],
+                "unplanned_downtime_minutes": card.get("unplanned_downtime_minutes"),
+                "unplanned_downtime_display": card.get("unplanned_downtime_display")
+                or _format_duration_hms(
+                    card.get("unplanned_downtime_minutes") * 60
+                    if card.get("unplanned_downtime_minutes") is not None
+                    else None
+                ),
+            }
+            for card in payload["machine_cards"]
         ]
     }
 
@@ -2791,6 +2903,24 @@ def _dashboard_machine_wise_payload(payload):
     return _dashboard_section_fields(payload, ("machine_wise",))
 
 
+def _dashboard_machine_list_payload(payload):
+    return {
+        "machine_cards": [
+            {
+                **card,
+                "idle_time_display": card.get("idle_time_display", "—"),
+                "unplanned_downtime_display": card.get("unplanned_downtime_display")
+                or _format_duration_hms(
+                    card.get("unplanned_downtime_minutes") * 60
+                    if card.get("unplanned_downtime_minutes") is not None
+                    else None
+                ),
+            }
+            for card in payload["machine_cards"]
+        ]
+    }
+
+
 _PRODUCTION_DASHBOARD_SECTION_BUILDERS = {
     "kpis": _dashboard_kpis_payload,
     "machine-actuals": _dashboard_machine_actuals_payload,
@@ -2800,6 +2930,7 @@ _PRODUCTION_DASHBOARD_SECTION_BUILDERS = {
     "production-summary": _dashboard_production_summary_payload,
     "work-order-summary": _dashboard_work_order_summary_payload,
     "machine-wise": _dashboard_machine_wise_payload,
+    "machine-list": _dashboard_machine_list_payload,
 }
 
 
@@ -2843,6 +2974,8 @@ def _build_dashboard_kpis_payload(
     window_docs = _get_production_data(
         db, trace_collection_name, machine_names, start_bound, end_bound
     )
+    machine_last_activity = _latest_machine_activity(window_docs, convention)
+    live_status_window = start_ist <= now < end_ist
     part_numbers_by_id = cycle_maps.get("part_numbers", {})
     part_numbers_by_name = cycle_maps.get("part_numbers_by_name", {})
     machine_name_keys = {name.strip().casefold() for name in machine_names}
@@ -2900,12 +3033,16 @@ def _build_dashboard_kpis_payload(
     )
     machine_targets = {}
     machine_actuals = {}
-    machine_names_with_production = set(trace_actuals)
+    machine_names_with_production = set()
     for machine in machines:
         name = machine["machine_name"]
-        cycle_seconds = cycle_maps.get("machines", {}).get(name) or 0
+        plan_seconds = (
+            cycle_maps.get("machine_plan_seconds", {}).get(name)
+            or cycle_maps.get("machines", {}).get(name)
+            or 0
+        )
         machine_targets[name] = (
-            int(working_seconds // cycle_seconds) if cycle_seconds else None
+            int(working_seconds // plan_seconds) if plan_seconds else None
         )
         category = _normalize_machine_category(machine.get("category"))
         if category in ("fanuc", "mbd", "fanuc_focas"):
@@ -2913,7 +3050,8 @@ def _build_dashboard_kpis_payload(
         else:
             actual = trace_actuals.get(name, 0)
         machine_actuals[name] = actual
-        if (actual or 0) > 0:
+        activity_count = trace_actuals.get(name, 0) if actual is None else actual
+        if (activity_count or 0) > 0:
             machine_names_with_production.add(name)
 
     known_targets = [target for target in machine_targets.values() if target]
@@ -2933,6 +3071,11 @@ def _build_dashboard_kpis_payload(
         if machine.get("enabled", True)
         and (machine.get("status") or "").strip().lower() in ("", "active")
         and machine["machine_name"] in machine_names_with_production
+        and not _machine_activity_is_stale(
+            machine_last_activity.get(machine["machine_name"]),
+            now,
+            live_status_window,
+        )
     )
     idle = max(0, len(machines) - running - stopped)
     achievement = (
@@ -3147,7 +3290,10 @@ def _line_monitoring_dashboard_section_response(request, section):
                     status=503,
                 )
 
-            if cached_payload is None and section != "machine-actuals":
+            if cached_payload is None and section not in {
+                "machine-actuals",
+                "machine-list",
+            }:
                 return JsonResponse(
                     {
                         "success": False,
@@ -3285,6 +3431,11 @@ def line_monitoring_dashboard_machine_wise_api(request):
 
 
 @mongo_login_required
+def line_monitoring_dashboard_machine_list_api(request):
+    return _line_monitoring_dashboard_section_response(request, "machine-list")
+
+
+@mongo_login_required
 def line_monitoring_dashboard_full_api(request):
     return _line_monitoring_dashboard_section_response(request, "all")
 
@@ -3299,6 +3450,7 @@ _PRODUCTION_DASHBOARD_SECTION_VIEWS = {
     "production-summary": line_monitoring_dashboard_production_summary_api,
     "work-order-summary": line_monitoring_dashboard_work_order_summary_api,
     "machine-wise": line_monitoring_dashboard_machine_wise_api,
+    "machine-list": line_monitoring_dashboard_machine_list_api,
     "all": line_monitoring_dashboard_full_api,
 }
 
@@ -3312,3 +3464,267 @@ def line_monitoring_dashboard_api(request, section="all"):
             {"success": False, "error": "Unknown dashboard section."}, status=404
         )
     return view(request)
+
+
+def _plc_snapshot_dashboard_payload(documents, production_date, selected_machine=None):
+    """Build one machine's metrics from PLC snapshots."""
+    selected_day = datetime.strptime(production_date, "%Y-%m-%d").date()
+    timed_documents = []
+    for document in documents:
+        timestamp = _parse_source_datetime(
+            document.get("timestamp_ist") or document.get("timestamp")
+        )
+        if timestamp:
+            timed_documents.append((timestamp, document))
+    timed_documents.sort(key=lambda item: item[0])
+
+    latest = next(
+        (
+            document
+            for timestamp, document in reversed(timed_documents)
+            if timestamp.date() == selected_day
+            and isinstance(document.get("machines"), dict)
+        ),
+        None,
+    )
+    latest_machines = latest.get("machines") if latest else {}
+    machine_options = sorted(
+        {
+            str(metrics.get("machine_name") or machine_key).strip()
+            for machine_key, metrics in latest_machines.items()
+            if isinstance(metrics, dict)
+            and str(metrics.get("machine_name") or machine_key).strip()
+        },
+        key=str.casefold,
+    )
+    selected_machine = next(
+        (
+            machine_name
+            for machine_name in machine_options
+            if machine_name.casefold() == str(selected_machine or "").strip().casefold()
+        ),
+        machine_options[0] if machine_options else "",
+    )
+
+    hourly_counts = [0] * 24
+    distinct_production_values = set()
+    for timestamp, document in timed_documents:
+        if timestamp.date() != selected_day or not selected_machine:
+            continue
+        machines = document.get("machines")
+        if not isinstance(machines, dict):
+            continue
+        for machine_key, metrics in machines.items():
+            if not isinstance(metrics, dict):
+                continue
+            machine_name = str(metrics.get("machine_name") or machine_key).strip()
+            if machine_name.casefold() != selected_machine.casefold():
+                continue
+            count = _safe_int(metrics.get("production_count"))
+            if count > 0 and count not in distinct_production_values:
+                distinct_production_values.add(count)
+                hourly_counts[timestamp.hour] += 1
+
+    machine_cards = []
+    if latest:
+        for machine_key, metrics in latest_machines.items():
+            if not isinstance(metrics, dict):
+                continue
+            machine_name = str(metrics.get("machine_name") or machine_key).strip()
+            if machine_name.casefold() != selected_machine.casefold():
+                continue
+            runtime = _snapshot_number(metrics.get("run_time_seconds"))
+            idle = _snapshot_number(metrics.get("idle_time_seconds"))
+            cycle_time = _snapshot_number(metrics.get("cycle_time_seconds"))
+            busy = _coerce_bool(metrics.get("cnc_busy"))
+            stopped = _coerce_bool(metrics.get("cnc_stop"))
+            error = _coerce_bool(metrics.get("cnc_error"))
+            if error:
+                status = "Alarm"
+                status_class = "alarm"
+            elif stopped:
+                status = "Stopped"
+                status_class = "stopped"
+            elif busy:
+                status = "Running"
+                status_class = "running"
+            else:
+                status = "Idle"
+                status_class = "idle"
+            total_time = runtime + idle
+            machine_cards.append(
+                {
+                    "machine_name": machine_name,
+                    "production_count": len(distinct_production_values),
+                    "run_time_seconds": runtime,
+                    "idle_time_seconds": idle,
+                    "cycle_time_seconds": cycle_time,
+                    "alarm_count": _safe_int(metrics.get("alarm_count")),
+                    "status": status,
+                    "status_class": status_class,
+                    "run_percent": (
+                        round(runtime / total_time * 100, 1) if total_time > 0 else 0
+                    ),
+                }
+            )
+    max_machine_count = max(
+        (machine["production_count"] for machine in machine_cards), default=0
+    )
+    for index, machine in enumerate(machine_cards):
+        production_height = (
+            round(machine["production_count"] / max_machine_count * 110)
+            if max_machine_count
+            else 0
+        )
+        machine["production_svg_center"] = round(
+            (index + 1) * 420 / (len(machine_cards) + 1)
+        )
+        machine["production_svg_x"] = machine["production_svg_center"] - 22
+        machine["production_svg_y"] = 145 - production_height
+        machine["production_svg_height"] = production_height
+        total_time = machine["run_time_seconds"] + machine["idle_time_seconds"]
+        machine["idle_percent"] = (
+            round(100 - machine["run_percent"], 1) if total_time else 0
+        )
+        machine["run_svg_width"] = (
+            round(machine["run_time_seconds"] / total_time * 600) if total_time else 0
+        )
+        machine["idle_svg_width"] = (
+            600 - machine["run_svg_width"] if total_time else 0
+        )
+
+    total_production = sum(machine["production_count"] for machine in machine_cards)
+    total_runtime = sum(machine["run_time_seconds"] for machine in machine_cards)
+    total_idle = sum(machine["idle_time_seconds"] for machine in machine_cards)
+    cycle_times = [
+        machine["cycle_time_seconds"]
+        for machine in machine_cards
+        if machine["cycle_time_seconds"] > 0
+    ]
+    max_hourly = max(hourly_counts, default=0)
+    for hour, count in enumerate(hourly_counts):
+        svg_height = round(count / max_hourly * 75) if max_hourly else 0
+        hourly_counts[hour] = {
+            "label": f"{hour:02d}:00",
+            "count": count,
+            "svg_x": hour * 25 + 12.5,
+            "svg_y": 95 - svg_height,
+            "svg_height": svg_height,
+        }
+
+    snapshot_time = None
+    source = ""
+    plc_ip = ""
+    if latest:
+        snapshot_time = _parse_source_datetime(
+            latest.get("timestamp_ist") or latest.get("timestamp")
+        )
+        source = str(latest.get("source") or "")
+        plc_ip = str(latest.get("plc_ip") or "")
+
+    return {
+        "production_date": production_date,
+        "machines": machine_cards,
+        "machine_options": machine_options,
+        "selected_machine": selected_machine,
+        "machine_count": len(machine_cards),
+        "total_production": total_production,
+        "average_cycle_time": (
+            round(sum(cycle_times) / len(cycle_times), 2) if cycle_times else 0
+        ),
+        "total_runtime": round(total_runtime, 2),
+        "total_idle": round(total_idle, 2),
+        "total_alarms": sum(machine["alarm_count"] for machine in machine_cards),
+        "hourly_counts": hourly_counts,
+        "source": source,
+        "plc_ip": plc_ip,
+        "last_update": (
+            snapshot_time.strftime("%d-%b-%Y %H:%M:%S") if snapshot_time else ""
+        ),
+        "has_data": bool(machine_cards),
+    }
+
+
+def _snapshot_number(value):
+    """Return a finite, non-negative PLC numeric value."""
+    if value is None or isinstance(value, bool):
+        return 0.0
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if math.isfinite(number) and number >= 0 else 0.0
+
+
+@mongo_login_required
+def plc_snapshot_dashboard(request):
+    """Show PLC snapshot production metrics for the selected business date."""
+    plant_code = _plant_code_or_signin(request)
+    if not plant_code:
+        return redirect("signin")
+
+    production_date = _validated_production_date(request.GET.get("date"))
+    selected_day = datetime.strptime(production_date, "%Y-%m-%d").date()
+    day_start = datetime.combine(selected_day, dtime.min, tzinfo=PLANT_TIMEZONE)
+    day_end = day_start + timedelta(days=1)
+    day_start_text = f"{production_date}T00:00:00"
+    day_end_text = f"{day_end:%Y-%m-%d}T00:00:00"
+    projection = {
+        "_id": 0,
+        "timestamp": 1,
+        "timestamp_ist": 1,
+        "source": 1,
+        "plc_ip": 1,
+        "machines": 1,
+    }
+    query = {
+        "$or": [
+            {"timestamp_ist": {"$gte": day_start_text, "$lt": day_end_text}},
+            {
+                "timestamp": {
+                    "$gte": day_start.astimezone(timezone.utc),
+                    "$lt": day_end.astimezone(timezone.utc),
+                }
+            },
+        ]
+    }
+    try:
+        db = get_db_connection_machine(plant_code)
+        collection = db["plc_tag_snapshots"]
+        snapshots = list(collection.find(query, projection).sort("timestamp", 1))
+        payload = _plc_snapshot_dashboard_payload(
+            snapshots,
+            production_date,
+            request.GET.get("machine"),
+        )
+    except Exception:
+        logger.exception("PLC snapshot dashboard query failed for plant %s", plant_code)
+        response = render(
+            request,
+            "LineMonitoring/plc_snapshot_dashboard.html",
+            {
+                "dashboard": {
+                    "production_date": production_date,
+                    "machines": [],
+                    "hourly_counts": [],
+                    "has_data": False,
+                },
+                "load_error": True,
+                "skip_inline_style_vendors": True,
+            },
+            status=503,
+        )
+        response["Cache-Control"] = "no-store"
+        return response
+
+    response = render(
+        request,
+        "LineMonitoring/plc_snapshot_dashboard.html",
+        {
+            "dashboard": payload,
+            "load_error": False,
+            "skip_inline_style_vendors": True,
+        },
+    )
+    response["Cache-Control"] = "no-store"
+    return response

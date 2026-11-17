@@ -3,7 +3,7 @@
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 <link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/LineMonitoring/line_production_dashboard.css' %}?v=20261029-1100">
+<link rel="stylesheet" href="{% static 'internal/css/LineMonitoring/line_production_dashboard.css' %}?v=20261117-1453">
 
 {% endblock page_css %}
 {% block body %}
@@ -164,22 +164,24 @@
                             <span class="pm-metric-value">{% if card.today_production is not None %}{{ card.today_production }}{% else %}—{% endif %}</span>
                         </div>
                         <div class="pm-metric">
-                            <span class="pm-metric-label">This Hour</span>
-                            <span class="pm-metric-value" title="{% if card.current_hour is not None %}{{ card.current_hour }}{% else %}—{% endif %}">{% if card.current_hour is not None %}{{ card.current_hour }}{% else %}—{% endif %}</span>
-                        </div>
-                        <div class="pm-metric">
                             <span class="pm-metric-label">Plan / Target</span>
                             <span class="pm-metric-value" title="{% if card.target is not None %}{{ card.target }}{% else %}—{% endif %}">{% if card.target is not None %}{{ card.target }}{% else %}—{% endif %}</span>
                         </div>
                     </div>
                     <div class="pm-metric-row pm-metric-row-secondary">
                         <div class="pm-metric">
-                            <span class="pm-metric-label">Cycle Time</span>
-                            <span class="pm-metric-value">{{ card.cycle_time }}</span>
-                        </div>
-                        <div class="pm-metric">
                             <span class="pm-metric-label">Run Time</span>
                             <span class="pm-metric-value">{{ card.runtime }}</span>
+                        </div>
+                    </div>
+                    <div class="pm-metric-row pm-metric-row-secondary">
+                        <div class="pm-metric">
+                            <span class="pm-metric-label">Idle Time</span>
+                            <span class="pm-metric-value">{{ card.idle_time_display }}</span>
+                        </div>
+                        <div class="pm-metric">
+                            <span class="pm-metric-label">Unplanned Downtime</span>
+                            <span class="pm-metric-value">{{ card.unplanned_downtime_display }}</span>
                         </div>
                     </div>
                 </div>
@@ -378,6 +380,6 @@
 <script src="{% static 'assets/js/flatpickr.js' %}"></script>
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
 <script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
-<script src="{% static 'internal/js/LineMonitoring/line_production_dashboard.js' %}?v=20261031-1713"></script>
+<script src="{% static 'internal/js/LineMonitoring/line_production_dashboard.js' %}?v=20261117-1453"></script>
 
 {% endblock body %}

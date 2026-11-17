@@ -257,7 +257,7 @@ const REPORT_COLUMNS = {
       minWidth: 90,
     },
     { title: "Day", field: "day", minWidth: 75 },
-    { title: "Line", field: "line", minWidth: 80 },
+    { title: "Block", field: "line", minWidth: 80 },
     { title: "Shift", field: "shift", hozAlign: "center", minWidth: 70 },
     { title: "Machine", field: "machine", minWidth: 90 },
     {
@@ -308,7 +308,7 @@ const REPORT_COLUMNS = {
     },
   ],
   machine: [
-    { title: "Line", field: "line", minWidth: 80 },
+    { title: "Block", field: "line", minWidth: 80 },
     { title: "Machine", field: "machine", minWidth: 90 },
     {
       title: "Date",
@@ -380,7 +380,7 @@ const REPORT_COLUMNS = {
       formatter: pcDayFormatter,
     },
     {
-      title: "Line",
+      title: "Block",
       field: "line",
       frozen: true,
       cssClass: "pc-merge-line",
@@ -1237,7 +1237,7 @@ function exportExcel(rows, reportType) {
     headers = [
       "Date",
       "Day",
-      "Line",
+      "Block",
       "Shift",
       "Machine",
       "OEE (%)",
@@ -1256,7 +1256,7 @@ function exportExcel(rows, reportType) {
     buildShiftWiseGroups(rows).forEach(function (g) {
       if (g.type === "date_line") {
         wsData.push([
-          `${formatDateDisplay(g.date)} ${g.day} — LINE: ${g.line}`,
+          `${formatDateDisplay(g.date)} ${g.day} — BLOCK: ${g.line}`,
           ...Array(headers.length - 1).fill(""),
         ]);
       } else if (g.type === "shift") {
@@ -1335,7 +1335,7 @@ function exportExcel(rows, reportType) {
     return;
   } else if (reportType === "machine") {
     headers = [
-      "Line",
+      "Block",
       "Machine",
       "Date",
       "Day",
@@ -1355,7 +1355,10 @@ function exportExcel(rows, reportType) {
     wsData.push(headers);
     buildMachineWiseGroups(rows).forEach(function (g) {
       if (g.type === "line") {
-        wsData.push([`LINE: ${g.line}`, ...Array(headers.length - 1).fill("")]);
+        wsData.push([
+          `BLOCK: ${g.line}`,
+          ...Array(headers.length - 1).fill(""),
+        ]);
       } else if (g.type === "machine") {
         wsData.push([
           `MACHINE: ${g.machine}`,
@@ -1416,7 +1419,7 @@ function exportExcel(rows, reportType) {
     headers = [
       "Date",
       "Day",
-      "Line",
+      "Block",
       "Machine",
       "Part No",
       "Shift",
@@ -1438,7 +1441,7 @@ function exportExcel(rows, reportType) {
     buildPartCountGroups(rows).forEach(function (g) {
       if (g.type === "date_line") {
         wsData.push([
-          `${formatDateDisplay(g.date)}  ${g.day}   |   LINE: ${g.line}`,
+          `${formatDateDisplay(g.date)}  ${g.day}   |   BLOCK: ${g.line}`,
           ...Array(headers.length - 1).fill(""),
         ]);
       } else if (g.type === "machine_header") {
@@ -1638,7 +1641,7 @@ function generatePdf(rows, reportType, totalActual) {
     headers = [
       "Date",
       "Day",
-      "Line",
+      "Block",
       "Shift",
       "Machine",
       "OEE %",
@@ -1655,7 +1658,7 @@ function generatePdf(rows, reportType, totalActual) {
     buildShiftWiseGroups(rows).forEach((g) => {
       if (g.type === "date_line")
         addSection(
-          `${formatDateDisplay(g.date)}  ${g.day}   |   LINE: ${g.line}`,
+          `${formatDateDisplay(g.date)}  ${g.day}   |   BLOCK: ${g.line}`,
           "date",
         );
       else if (g.type === "shift") addSection(`SHIFT: ${g.shift}`, "shift");
@@ -1715,7 +1718,7 @@ function generatePdf(rows, reportType, totalActual) {
     });
   } else if (reportType === "machine") {
     headers = [
-      "Line",
+      "Block",
       "Machine",
       "Date",
       "Day",
@@ -1732,7 +1735,7 @@ function generatePdf(rows, reportType, totalActual) {
     ];
     tableRows = [];
     buildMachineWiseGroups(rows).forEach((g) => {
-      if (g.type === "line") addSection(`LINE: ${g.line}`, "line");
+      if (g.type === "line") addSection(`BLOCK: ${g.line}`, "line");
       else if (g.type === "machine")
         addSection(`MACHINE: ${g.machine}`, "machine");
       else if (g.type === "row") {
@@ -1799,7 +1802,7 @@ function generatePdf(rows, reportType, totalActual) {
     headers = [
       "Date",
       "Day",
-      "Line",
+      "Block",
       "Machine",
       "Part No",
       "Shift",

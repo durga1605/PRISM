@@ -8,10 +8,10 @@
         <h3>Machine Overall Dashboard</h3>
     </div>
 
-    {% if selected_project or selected_cell %}
+    {% if selected_project or selected_cell or selected_customer_name %}
     <div class="d-flex justify-content-between align-items-center mb-2">
-        <a href="{% url 'project_select' %}" class="btn btn-sm btn-outline-primary">
-            <i class="fas fa-arrow-left me-1"></i>Back to projects
+        <a href="{% url 'customer_select' %}" class="btn btn-sm btn-outline-primary">
+            <i class="fas fa-arrow-left me-1"></i>Change customer
         </a>
     </div>
     <!-- Button HTML -->
