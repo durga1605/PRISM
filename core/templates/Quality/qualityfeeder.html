@@ -26,15 +26,24 @@
                     </div>
                     <div class="col-md-2">
                         <label class="form-label" for="qf_partno">PARTNO</label>
-                        <input type="text" id="qf_partno" name="PARTNO" class="form-control form-control-sm" required>
+                        <select id="qf_partno" name="PARTNO" class="form-select form-select-sm" required>
+                            <option value="">Select part number</option>
+                            {% for part_name in part_names %}
+                            <option value="{{ part_name }}">{{ part_name }}</option>
+                            {% endfor %}
+                        </select>
                     </div>
+                    {% if not hide_type %}
                     <div class="col-md-2">
                         <label class="form-label" for="qf_type">TYPE</label>
                         <input type="text" id="qf_type" name="TYPE" class="form-control form-control-sm">
                     </div>
+                    {% endif %}
                     <div class="col-md-2">
                         <label class="form-label" for="qf_bapi_location">LOCATION</label>
-                        <input type="text" id="qf_bapi_location" name="LOCATION" class="form-control form-control-sm" required>
+                        <select id="qf_bapi_location" name="LOCATION" class="form-select form-select-sm" required>
+                            <option value="2000" selected>2000</option>
+                        </select>
                     </div>
                     <div class="col-md-2 d-flex align-items-end">
                         <button type="button" id="fetchBtn" class="btn btn-success btn-sm">Fetch Records</button>

@@ -143,8 +143,9 @@ body.prism-no-sidebar .iq-navbar .sidebar-toggle {
 }
 
 .sidebar.sidebar-base .sidebar-header .logo-main {
-  width: 3.25rem;
-  height: 2rem;
+  width: 8rem;
+  max-width: 100%;
+  height: 2.6rem;
   flex: 0 0 auto;
   margin: 0 auto;
   display: flex;
@@ -154,8 +155,9 @@ body.prism-no-sidebar .iq-navbar .sidebar-toggle {
 
 .sidebar.sidebar-base .sidebar-header .logo-main .logo-normal,
 .sidebar.sidebar-base .sidebar-header .logo-main .logo-mini {
-  width: 3.25rem;
-  height: 2rem;
+  width: 8rem;
+  max-width: 100%;
+  height: 2.6rem;
   margin: 0 auto;
   display: flex;
   justify-content: center;
@@ -174,12 +176,12 @@ body.prism-no-sidebar .iq-navbar .sidebar-toggle {
 
 .sidebar.sidebar-base .sidebar-header .logo-main img,
 .sidebar.sidebar-base .sidebar-header .navbar-brand .img-fluid {
-  width: 3.25rem !important;
-  height: 2rem !important;
-  max-width: 3.25rem !important;
-  max-height: 2rem !important;
-  min-width: 3.25rem !important;
-  min-height: 2rem !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 9rem !important;
+  max-height: 3.6rem !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
   object-fit: contain;
   transition: none !important;
   transform: none !important;

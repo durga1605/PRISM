@@ -1819,6 +1819,12 @@ def quality_feeder(request):
     end = datetime(today.year, today.month, last_day, 23, 59, 59)
     emp = login_empno(request)
     rows = []
+    part_names = get_db_connection_machine(internal_plant)["PMS_oee_cell"].distinct(
+        "part_name", {"part_name": {"$type": "string"}}
+    )
+    part_names = sorted(
+        {name.strip() for name in part_names if name.strip()}, key=str.casefold
+    )
 
     return render(
         request,
@@ -1829,6 +1835,8 @@ def quality_feeder(request):
             "end_date": end.strftime("%Y-%m-%d"),
             "login_empno": emp,
             "plant_code": sap_plant,
+            "part_names": part_names,
+            "hide_type": internal_plant == "041",
             "is_bosch": is_bosch_quality_plant(internal_plant, sap_plant),
         },
     )

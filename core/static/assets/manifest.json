@@ -1,0 +1,39 @@
+{
+    "id": "/",
+    "name": "PRISM",
+    "short_name": "PRISM",
+    "description": "PRISM Manufacturing Operations",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#f4f7fb",
+    "theme_color": "#0b1d36",
+    "orientation": "any",
+    "icons": [
+        {
+            "src": "/static_files/assets/icons/prism192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/static_files/assets/icons/prism512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any"
+        }
+    ],
+    "screenshots": [
+        {
+            "src": "/static_files/assets/screenshots/prism-desktop.png",
+            "sizes": "1890x968",
+            "type": "image/png",
+            "form_factor": "wide"
+        },
+        {
+            "src": "/static_files/assets/screenshots/prism-mobile.png",
+            "sizes": "406x774",
+            "type": "image/png"
+        }
+    ]
+}
