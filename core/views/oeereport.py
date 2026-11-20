@@ -13,18 +13,27 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
-from core.oee_report_source import (_sum_actual_counts,
-                                    fetch_fanuc_shift_records,
-                                    fetch_live_shift_records, merge_and_cap)
+from core.oee_report_source import (
+    _sum_actual_counts,
+    fetch_fanuc_shift_records,
+    fetch_live_shift_records,
+    merge_and_cap,
+)
 from core.utility.log import log_traceability
-from core.utility.shift_utils import (_parse_time, get_active_shifts,
-                                      get_shift_dropdown_options)
-from core.views.line_monitoring import (_build_oee_cycle_maps,
-                                        _shift_working_seconds)
-from core.views.machinedashboard import (build_machine_alias_map,
-                                         get_daily_planned_qty_map)
-from core.views.oeedailyreport import (_get_oee_source_groups,
-                                       _get_project_scoped_machines)
+from core.utility.shift_utils import (
+    _parse_time,
+    get_active_shifts,
+    get_shift_dropdown_options,
+)
+from core.views.line_monitoring import _build_oee_cycle_maps, _shift_working_seconds
+from core.views.machinedashboard import (
+    build_machine_alias_map,
+    get_daily_planned_qty_map,
+)
+from core.views.oeedailyreport import (
+    _get_oee_source_groups,
+    _get_project_scoped_machines,
+)
 
 
 def get_plant_shift_options(plant_code, db=None):
@@ -1258,22 +1267,6 @@ def oeereport(request):
         messages.info(request, "Please select a customer first.")
 
         return redirect("customer_select")
-
-    selected_project = (request.session.get("selected_project") or "").strip()
-
-    if not selected_project:
-
-        messages.info(request, "Please select a project first.")
-
-        return redirect("project_select")
-
-    if selected_project.upper() != selected_customer.upper():
-
-        # Project no longer matches the active customer → force re-pick.
-
-        messages.info(request, "Customer changed. Please pick a project again.")
-
-        return redirect("project_select")
 
     request_started = perf_counter()
     db = get_db_connection_machine(plant_code)

@@ -1,6 +1,6 @@
 const _meta = document.getElementById("customer-select-meta").dataset;
 const URL_SET_CUSTOMER = _meta.urlSetCustomer || "";
-const URL_PROJECT_SELECT = _meta.urlProjectSelect || _meta.urlWipDashboard;
+const URL_MACHINE_DASHBOARD = _meta.urlMachineDashboard || "";
 
 function getCSRFToken() {
   const el = document.getElementById("csrfToken");
@@ -22,7 +22,7 @@ document.querySelectorAll(".customer-card").forEach((card) => {
       .then((res) => res.json())
       .then((res) => {
         if (res.success) {
-          window.location.href = URL_PROJECT_SELECT;
+          window.location.href = URL_MACHINE_DASHBOARD;
         } else {
           console.error("Failed to set customer:", res);
         }

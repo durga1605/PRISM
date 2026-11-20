@@ -41,6 +41,8 @@ def set_plant_code(request):
         if plant_name:
             request.session["plant_name"] = plant_name
         if previous and previous != plant_code:
+            request.session.pop("selected_customer_name", None)
+            request.session.pop("selected_project", None)
             invalidate_plant_cache(previous)
         invalidate_plant_cache(plant_code)
         return JsonResponse(

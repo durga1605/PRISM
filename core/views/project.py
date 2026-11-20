@@ -86,6 +86,7 @@ def set_selected_customer(request):
         return JsonResponse({"error": "No customer selected"}, status=400)
 
     request.session["selected_customer_name"] = customer_name
+    request.session.pop("selected_project", None)
     return JsonResponse({"success": True})
 
 

@@ -380,13 +380,6 @@ def oeedailyreport(request):
     if not selected_customer:
         messages.info(request, "Please select a customer first.")
         return redirect("customer_select")
-    selected_project = (request.session.get("selected_project") or "").strip()
-    if not selected_project:
-        messages.info(request, "Please select a project first.")
-        return redirect("project_select")
-    if selected_project.upper() != selected_customer.upper():
-        messages.info(request, "Customer changed. Please pick a project again.")
-        return redirect("project_select")
 
     db = get_db_connection_machine(plant_code)
     machine_report = db["daily_oee_report"]
