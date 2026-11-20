@@ -21,13 +21,13 @@
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
     <div class="oee-report-tabs" role="tablist" aria-label="OEE report type">
-        <button type="button" class="btn btn-outline-primary report-tab" data-report-type="shift" role="tab" aria-controls="report-section">
+        <button type="button" class="btn btn-outline-primary report-tab{% if report_type == 'partcount' %} active{% endif %}" data-report-type="partcount" role="tab" aria-controls="report-section" aria-selected="{% if report_type == 'partcount' %}true{% else %}false{% endif %}" tabindex="{% if report_type == 'partcount' %}0{% else %}-1{% endif %}">
+            Production Part Qty
+        </button>
+        <button type="button" class="btn btn-outline-primary report-tab{% if report_type == 'shift' %} active{% endif %}" data-report-type="shift" role="tab" aria-controls="report-section" aria-selected="{% if report_type == 'shift' %}true{% else %}false{% endif %}" tabindex="{% if report_type == 'shift' %}0{% else %}-1{% endif %}">
             Shift-wise OEE
         </button>
-        <button type="button" class="btn btn-outline-primary report-tab" data-report-type="partcount" role="tab" aria-controls="report-section">
-            Detailed Part Qty
-        </button>
-        <button type="button" class="btn btn-outline-primary report-tab" data-report-type="oeedaily" role="tab" aria-controls="report-section">
+        <button type="button" class="btn btn-outline-primary report-tab{% if report_type == 'oeedaily' %} active{% endif %}" data-report-type="oeedaily" role="tab" aria-controls="report-section" aria-selected="{% if report_type == 'oeedaily' %}true{% else %}false{% endif %}" tabindex="{% if report_type == 'oeedaily' %}0{% else %}-1{% endif %}">
             OEE Daily
         </button>
     </div>
@@ -71,6 +71,33 @@
 
             </div>
 
+            <!-- PART NUMBER -->
+            <div class="col-md-2">
+
+                <label class="form-label fw-semibold mb-1">
+                    Part No
+                </label>
+                <select name="part_no" id="part-no-select" class="form-control">
+
+                    <option value="All Parts" ' {% if selected_part_number == "All Parts" %}' selected{% endif %}>
+
+                        All Parts
+
+                    </option>
+
+                    {% for part_number in all_part_numbers %}
+
+                    <option value="{{ part_number }}" ' {% if part_number == selected_part_number %}' selected{% endif %}>
+
+                        {{ part_number }}
+
+                    </option>
+
+                    {% endfor %}
+
+                </select>
+            </div>
+
 
             <!-- MACHINE -->
             <div class="col-md-2">
@@ -82,6 +109,8 @@
                 <div class="machine-filter-container" id="machine-filter-container">
 
                     <select name="machine" id="machine-select" class="form-control" multiple>
+
+                        <option value="" disabled>All Machines</option>
 
                         {% for machine in all_machines %}
 
@@ -96,6 +125,9 @@
                     </select>
 
                 </div>
+                <small id="machine-empty-state" class="text-muted" role="status" hidden>
+                    No machines are assigned to this Part No.
+                </small>
 
             </div>
 
@@ -118,34 +150,6 @@
             </div>
 
 
-            <!-- PART NAME -->
-            <div class="col-md-2">
-
-                <label class="form-label fw-semibold mb-1">
-                    Part Name
-                </label>
-
-                <select name="part_name" id="part-name-select" class="form-control">
-
-                    <option value="All Parts" ' {% if selected_part_name == "All Parts" %}' selected{% endif %}>
-
-                        All Parts
-
-                    </option>
-
-                    {% for part_name in all_part_names %}
-
-                    <option value="{{ part_name }}" ' {% if part_name == selected_part_name %}' selected{% endif %}>
-
-                        {{ part_name }}
-
-                    </option>
-
-                    {% endfor %}
-
-                </select>
-
-            </div>
 
         </form>
 
@@ -218,7 +222,15 @@
 
             <h4 class="fw-bold mb-0" id="report-title">
 
+                {% if report_type == "partcount" %}
+                DETAILED PART QTY REPORT
+                {% elif report_type == "machine" %}
+                MACHINE-WISE OEE REPORT
+                {% elif report_type == "oeedaily" %}
+                OEE DAILY REPORT
+                {% else %}
                 SHIFT-WISE OEE REPORT
+                {% endif %}
 
             </h4>
 
@@ -260,13 +272,13 @@
 
 
 <!-- REPORT METADATA -->
-<div id="oeeshift-meta" data-url-oeereport="{% url 'oeereport' %}" data-url-oeedaily="{% url 'oeedailyreport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" data-selected-project="{{ selected_project }}" hidden>
+<div id="oeeshift-meta" data-url-oeereport="{% url 'oeereport' %}" data-url-oeereport-machines="{% url 'oeereport_machines' %}" data-url-oeedaily="{% url 'oeedailyreport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" data-selected-project="{{ selected_project }}" hidden>
 
 </div>
 
 
 <!-- REPORT JS -->
-<script src="{% static 'internal/js/Report/oeereport.js' %}?v=34">
+<script src="{% static 'internal/js/Report/oeereport.js' %}?v=33">
 </script>
 
 {% endblock %}

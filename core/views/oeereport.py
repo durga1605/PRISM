@@ -1,6 +1,7 @@
 """Package/module `core.views.oeereport`."""
 
 import logging
+import re
 from datetime import datetime
 from datetime import time as dtime
 from datetime import timedelta, timezone
@@ -45,27 +46,35 @@ def get_plant_shift_options(plant_code, db=None):
 ist = ZoneInfo("Asia/Kolkata")
 
 MAX_ROWS = 5000
+
 logger = logging.getLogger(__name__)
 
 
 def _normalize_trace_value(value):
     """Normalize MongoDB lookup values."""
+
     return str(value or "").strip().upper()
 
 
 def _get_part_names_from_pcb_trace(db, work_orders, machines=None, plant_code=None):
     """
+
     Fetch Part Names from PCB_Trace.
 
     Primary mapping:
+
         work_order + machine_id -> part_name
 
     Secondary mapping:
+
         work_order + machine_name -> part_name
 
     Safe fallback:
+
         work_order -> part_name
+
         Only when work_order has exactly one unique part name.
+
     """
 
     trace_collection = (
@@ -73,6 +82,7 @@ def _get_part_names_from_pcb_trace(db, work_orders, machines=None, plant_code=No
     )
 
     part_name_map = {}
+
     work_order_part_map = {}
 
     try:
@@ -84,6 +94,7 @@ def _get_part_names_from_pcb_trace(db, work_orders, machines=None, plant_code=No
         }
 
         if not normalized_work_orders:
+
             return {}
 
         query = {"work_order": {"$in": list(normalized_work_orders)}}
@@ -112,22 +123,27 @@ def _get_part_names_from_pcb_trace(db, work_orders, machines=None, plant_code=No
             part_name = str(doc.get("part_name") or "").strip()
 
             if not work_order or not part_name:
+
                 continue
 
             # Work order + machine ID
+
             if machine_id:
 
                 part_name_map[(work_order, machine_id)] = part_name
 
             # Work order + machine name
+
             if machine_name:
 
                 part_name_map[(work_order, machine_name)] = part_name
 
             # Collect unique part names for each work order
+
             work_order_part_map.setdefault(work_order, set()).add(part_name)
 
         # Safe work-order-only fallback
+
         for work_order, part_names in work_order_part_map.items():
 
             if len(part_names) == 1:
@@ -145,10 +161,13 @@ def _get_part_names_from_pcb_trace(db, work_orders, machines=None, plant_code=No
 
 def _enrich_raw_rows_with_part_names(db, raw_rows, plant_code=None):
     """
+
     Attach part_name to OEE production records.
 
     IMPORTANT:
+
     This must execute BEFORE merge_and_cap().
+
     """
 
     if not raw_rows:
@@ -156,9 +175,11 @@ def _enrich_raw_rows_with_part_names(db, raw_rows, plant_code=None):
         return raw_rows
 
     work_orders = set()
+
     machines = set()
 
     # Collect work orders and machine identifiers
+
     for row in raw_rows:
 
         work_order = row.get("work_order")
@@ -174,11 +195,13 @@ def _enrich_raw_rows_with_part_names(db, raw_rows, plant_code=None):
             machines.add(str(machine).strip())
 
     # Fetch Part Name mapping
+
     part_name_map = _get_part_names_from_pcb_trace(
         db, work_orders, machines, plant_code=plant_code
     )
 
     # Attach part_name to every OEE record
+
     for row in raw_rows:
 
         work_order = _normalize_trace_value(row.get("work_order"))
@@ -190,9 +213,11 @@ def _enrich_raw_rows_with_part_names(db, raw_rows, plant_code=None):
         if work_order:
 
             # Primary matching
+
             part_name = part_name_map.get((work_order, machine), "")
 
             # Safe fallback
+
             if not part_name:
 
                 part_name = part_name_map.get((work_order, ""), "")
@@ -236,8 +261,11 @@ def _get_machines_by_line(db, line=None):
 
 def _get_machine_line_map(db, machines=None):
     """Return {machine_name: cell_id} for all machines."""
+
     try:
+
         query = {} if machines is None else {"machine_name": {"$in": list(machines)}}
+
         rows = db["PMS_machine_info"].find(
             {
                 "$and": [
@@ -257,8 +285,8 @@ def _get_machine_line_map(db, machines=None):
         return {}
 
 
-def _plan_machine_key(value):
-
+def _normalize_machine_key(value):
+    """Normalize machine identifiers for reliable cross-collection matching."""
     return "".join(char for char in str(value or "").upper() if char.isalnum())
 
 
@@ -276,21 +304,31 @@ def _report_date_key(value):
 
 
 def _previous_report_date(date_str):
+
     try:
+
         date = datetime.strptime(date_str, "%Y-%m-%d").date()
+
     except ValueError:
+
         return date_str
+
     return (date - timedelta(days=1)).strftime("%Y-%m-%d")
 
 
 def _part_count_business_date(row):
+
     source_date = _report_date_key(row.get("date", "") or row.get("created_at", ""))
+
     if row.get("shift") == "Shift 3":
+
         return _previous_report_date(source_date)
+
     return source_date
 
 
 def _filter_part_count_rows_by_business_date(rows, start_date, end_date):
+
     return [
         row for row in rows if start_date <= _part_count_business_date(row) <= end_date
     ]
@@ -298,14 +336,21 @@ def _filter_part_count_rows_by_business_date(rows, start_date, end_date):
 
 def _get_daily_planning_targets(db, dates, machines, plant_code=None):
     """Return daily targets using same source and fallback as OEE Daily."""
+
     targets = {}
+
     machines = list(machines)
+
     if not machines:
+
         return targets
+
     alias_map = build_machine_alias_map(db, machines)
+
     plan_doc_cache = {}
 
     for date in dates:
+
         planned = get_daily_planned_qty_map(
             db,
             machines,
@@ -327,7 +372,7 @@ def _get_daily_planning_targets(db, dates, machines, plant_code=None):
 
                 value = 0
 
-            targets[(date, _plan_machine_key(machine))] = (
+            targets[(date, _normalize_machine_key(machine))] = (
                 int(value) if value.is_integer() else value
             )
 
@@ -336,19 +381,27 @@ def _get_daily_planning_targets(db, dates, machines, plant_code=None):
 
 def _get_part_count_cycle_times(db, machines, plant_code=None):
     """Return normalized active PMS_oee_cell cycle times by part and machine."""
+
     cycle_maps = _build_oee_cycle_maps(db, machines, plant_code=plant_code)
+
     normalized = {}
+
     for part_number, machine_cycles in cycle_maps.get("parts", {}).items():
+
         part_key = _normalize_trace_value(part_number)
+
         if not part_key:
+
             continue
+
         normalized.setdefault(part_key, {}).update(
             {
-                _plan_machine_key(machine): cycle_seconds
+                _normalize_machine_key(machine): cycle_seconds
                 for machine, cycle_seconds in machine_cycles.items()
-                if _plan_machine_key(machine)
+                if _normalize_machine_key(machine)
             }
         )
+
     return normalized
 
 
@@ -356,12 +409,17 @@ def _part_count_planned_qty(
     machine, part_number, part_name, shift, cycle_times, active_shifts
 ):
     """Calculate planned quantity using the matching part/machine cycle time."""
-    machine_key = _plan_machine_key(machine)
+
+    machine_key = _normalize_machine_key(machine)
+
     part_cycles = cycle_times.get(
         _normalize_trace_value(part_number)
     ) or cycle_times.get(_normalize_trace_value(part_name))
+
     cycle_seconds = (part_cycles or {}).get(machine_key)
+
     if not cycle_seconds:
+
         return 0
 
     working_shifts = [
@@ -370,6 +428,7 @@ def _part_count_planned_qty(
         if str(configured.get("shift_type") or "Working Shift").strip().casefold()
         == "working shift"
     ]
+
     shift_config = next(
         (
             configured
@@ -379,11 +438,15 @@ def _part_count_planned_qty(
         ),
         None,
     )
+
     if not shift_config:
+
         return 0
+
     working_seconds = _shift_working_seconds(
         str(shift_config.get("display_order")), working_shifts
     )
+
     return int(working_seconds // cycle_seconds)
 
 
@@ -533,17 +596,23 @@ def _build_shift_wise_rows(
         line = machine_line_map.get(machine, "")
 
         source_date_str = _report_date_key(r.get("date", "") or r.get("created_at", ""))
+
         shift = r.get("shift", "")
+
         date_str = source_date_str
+
         if shift == "Shift 3":
+
             date_str = _previous_report_date(source_date_str)
+
             if start_date and date_str < start_date:
+
                 continue
 
         day = _get_day_name(date_str)
 
         target = (daily_targets or {}).get(
-            (source_date_str, _plan_machine_key(machine)), r.get("planned", 0)
+            (source_date_str, _normalize_machine_key(machine)), r.get("planned", 0)
         ) or 0
 
         actual = r.get("actual", 0) or r.get("total_count", 0) or 0
@@ -570,6 +639,7 @@ def _build_shift_wise_rows(
         )
 
     enriched.sort(key=lambda row: (row.get("shift", ""), row.get("machine", "")))
+
     enriched.sort(key=lambda row: row.get("date", ""), reverse=True)
 
     return enriched
@@ -591,7 +661,7 @@ def _build_machine_wise_rows(raw_rows, machine_line_map, daily_targets=None):
         day = _get_day_name(date_str)
 
         target = (daily_targets or {}).get(
-            (date_str, _plan_machine_key(machine)), r.get("planned", 0)
+            (date_str, _normalize_machine_key(machine)), r.get("planned", 0)
         ) or 0
 
         actual = r.get("actual", 0) or r.get("total_count", 0) or 0
@@ -629,22 +699,93 @@ def _build_machine_wise_rows(raw_rows, machine_line_map, daily_targets=None):
     return enriched
 
 
-def _normalize_part_number_machine(value):
-    return "".join(char for char in str(value or "").upper() if char.isalnum())
-
-
 def _get_pcb_trace_part_numbers(db):
     """Return unique, non-empty part names recorded in PCB_Trace."""
+
     parts_by_key = {}
+
     for value in db["PCB_Trace"].distinct("part_name"):
+
         part_number = str(value or "").strip()
+
         if part_number:
+
             parts_by_key.setdefault(part_number.casefold(), part_number)
+
     return sorted(parts_by_key.values(), key=str.casefold)
+
+
+def _get_pcb_trace_part_machines(db, selected_part_number, allowed_machines):
+    """Map PCB_Trace machine identifiers to project-scoped machine names."""
+    allowed_machines = sorted(
+        {
+            str(machine).strip()
+            for machine in (allowed_machines or [])
+            if str(machine or "").strip()
+        },
+        key=str.casefold,
+    )
+    if not allowed_machines:
+        return []
+    if not selected_part_number or selected_part_number == "All Parts":
+        return sorted(allowed_machines, key=str.casefold)
+
+    part_query = {
+        "part_name": {
+            "$regex": r"^\s*" + re.escape(str(selected_part_number).strip()) + r"\s*$",
+            "$options": "i",
+        }
+    }
+    trace_values = set()
+    for field in ("machine_name", "machine_id"):
+        for value in db["PCB_Trace"].distinct(field, part_query):
+            if value is not None and str(value).strip():
+                trace_values.add(value)
+    trace_identifiers = {
+        _normalize_machine_key(value)
+        for value in trace_values
+        if _normalize_machine_key(value)
+    }
+    if not trace_identifiers:
+        return []
+
+    machines = set()
+    machine_rows = db["PMS_machine_info"].find(
+        {
+            "$and": [
+                {"machine_name": {"$in": allowed_machines}},
+                {
+                    "$or": [
+                        {field: {"$in": list(trace_values)}}
+                        for field in ("machine_name", "machine_id", "serial_number")
+                    ]
+                },
+            ]
+        },
+        {
+            "machine_name": 1,
+            "machine_id": 1,
+            "serial_number": 1,
+            "_id": 0,
+        },
+    )
+    for machine in machine_rows:
+        machine_name = str(machine.get("machine_name") or "").strip()
+        if not machine_name or machine_name not in allowed_machines:
+            continue
+        identities = {
+            _normalize_machine_key(machine.get(field))
+            for field in ("machine_name", "machine_id", "serial_number")
+            if _normalize_machine_key(machine.get(field))
+        }
+        if identities.intersection(trace_identifiers):
+            machines.add(machine_name)
+    return sorted(machines, key=str.casefold)
 
 
 def _get_part_count_machine_options(rows):
     """Return unique machine names from the filtered part-count table rows."""
+
     return sorted(
         {
             str(row.get("machine") or "").strip()
@@ -656,18 +797,26 @@ def _get_part_count_machine_options(rows):
 
 
 def _valid_selected_part_number(selected_part_number, available_part_numbers):
+
     selected = str(selected_part_number or "").strip()
+
     if not selected or selected.casefold() in {"all", "all parts"}:
+
         return "All Parts"
+
     available = {str(number).casefold() for number in available_part_numbers}
+
     return selected if selected.casefold() in available else "All Parts"
 
 
 def _apply_part_number_filter(raw_rows, selected_part_number):
+
     if not selected_part_number or selected_part_number == "All Parts":
+
         return raw_rows
 
     selected = str(selected_part_number).strip().casefold()
+
     return [
         row
         for row in raw_rows
@@ -680,43 +829,55 @@ def _apply_part_number_filter(raw_rows, selected_part_number):
 
 
 def _part_number_for_row(part_number_maps, machine, date, shift):
+
     part_numbers_by_shift, part_number_by_machine = part_number_maps
+
     return part_numbers_by_shift.get(
         (
-            _normalize_part_number_machine(machine),
+            _normalize_machine_key(machine),
             str(date or ""),
             str(shift or ""),
         ),
         part_number_by_machine.get(
-            _normalize_part_number_machine(machine),
+            _normalize_machine_key(machine),
             "",
         ),
     )
 
 
 def _attach_machine_part_numbers(raw_rows, part_number_maps):
+
     for row in raw_rows:
+
         row["part_no"] = _part_number_for_row(
             part_number_maps,
             row.get("machine"),
             _part_count_business_date(row),
             row.get("shift"),
         )
+
     return raw_rows
 
 
 def _get_configured_machine_part_numbers(db, machines):
     """Return each machine's latest active configured part number."""
+
     if not machines:
+
         return {}
 
     machine_keys = set()
+
     for machine in machines:
-        machine_key = _normalize_part_number_machine(machine)
+
+        machine_key = _normalize_machine_key(machine)
+
         if machine_key:
+
             machine_keys.add(machine_key)
 
     latest_part_ids = {}
+
     for doc in db["PMS_oee_cell"].find(
         {"processes.process.machines.machineName": {"$in": list(machines)}},
         {
@@ -726,28 +887,45 @@ def _get_configured_machine_part_numbers(db, machines):
             "processes.process.machines.createdAt": 1,
         },
     ):
+
         partno_id = str(doc.get("partno_id") or "")
+
         if not partno_id:
+
             continue
+
         for cell in doc.get("processes", []) or []:
+
             for process in cell.get("process", []) or []:
+
                 for configured_machine in process.get("machines", []) or []:
-                    machine_key = _normalize_part_number_machine(
+
+                    machine_key = _normalize_machine_key(
                         configured_machine.get("machineName")
                     )
+
                     if machine_key not in machine_keys:
+
                         continue
+
                     status = str(configured_machine.get("processStatus") or "").strip()
+
                     if status and status.casefold() != "active":
+
                         continue
+
                     created_at = configured_machine.get("createdAt")
+
                     created_key = (
                         created_at.isoformat()
                         if isinstance(created_at, datetime)
                         else str(created_at or "")
                     )
+
                     current = latest_part_ids.get(machine_key)
+
                     if current is None or created_key > current[0]:
+
                         latest_part_ids[machine_key] = (created_key, partno_id)
 
     part_ids = {
@@ -755,7 +933,9 @@ def _get_configured_machine_part_numbers(db, machines):
         for _, partno_id in latest_part_ids.values()
         if ObjectId.is_valid(partno_id)
     }
+
     if not part_ids:
+
         return {}
 
     part_numbers = {
@@ -765,6 +945,7 @@ def _get_configured_machine_part_numbers(db, machines):
             {"part_number": 1},
         )
     }
+
     return {
         machine_key: part_numbers.get(partno_id, "")
         for machine_key, (_, partno_id) in latest_part_ids.items()
@@ -784,11 +965,15 @@ def _get_report_part_numbers(
     shift_options=None,
 ):
     """Return the Part Nos that the report table will display for these filters."""
+
     machines = list(machines or [])
+
     if not machines:
+
         return []
 
     if part_number_maps is None:
+
         part_number_maps = _get_machine_part_number_map(
             db,
             machines,
@@ -799,23 +984,34 @@ def _get_report_part_numbers(
         )
 
     if shift_options is None:
+
         shift_options = sorted({shift for _, _, shift in part_number_maps[0]})
+
     shifts = [selected_shift] if selected_shift else shift_options
+
     available = set()
+
     for report_date in _get_report_dates(start_date, end_date):
+
         for machine in machines:
+
             for shift in shifts:
+
                 part_number = _part_number_for_row(
                     part_number_maps, machine, report_date, shift
                 )
+
                 if part_number:
+
                     available.add(str(part_number).strip())
 
     return sorted(available, key=str.casefold)
 
 
 def _machine_shift_date(timestamp, active_shifts):
+
     if not isinstance(timestamp, datetime):
+
         return None
 
     timestamp_utc = (
@@ -823,23 +1019,37 @@ def _machine_shift_date(timestamp, active_shifts):
         if timestamp.tzinfo is None
         else timestamp
     )
+
     local_timestamp = timestamp_utc.astimezone(ist)
+
     local_time = local_timestamp.timetz().replace(tzinfo=None)
 
     for shift in active_shifts:
+
         shift_name = str(shift.get("name") or "").strip()
+
         start_time = _parse_time(shift.get("start_time"))
+
         end_time = _parse_time(shift.get("end_time"))
+
         if not shift_name:
+
             continue
 
         if end_time <= start_time:
+
             if local_time >= start_time:
+
                 return shift_name, local_timestamp.date().strftime("%Y-%m-%d")
+
             if local_time < end_time:
+
                 report_date = local_timestamp.date() - timedelta(days=1)
+
                 return shift_name, report_date.strftime("%Y-%m-%d")
+
         elif start_time <= local_time < end_time:
+
             return shift_name, local_timestamp.date().strftime("%Y-%m-%d")
 
     return None
@@ -854,18 +1064,27 @@ def _get_machine_part_number_map(
     active_shifts=None,
 ):
     """Map machine/date/shift Part Nos, falling back to active machine configuration."""
+
     if not machines:
+
         return {}, {}
 
     if active_shifts is None:
+
         active_shifts = get_active_shifts(plant_code, db=db)
 
     machine_patterns = []
+
     seen_machine_keys = set()
+
     for machine in machines:
-        machine_key = _normalize_part_number_machine(machine)
+
+        machine_key = _normalize_machine_key(machine)
+
         if machine_key and machine_key not in seen_machine_keys:
+
             seen_machine_keys.add(machine_key)
+
             machine_patterns.append(
                 {
                     "machine_name": {
@@ -876,18 +1095,25 @@ def _get_machine_part_number_map(
                     }
                 }
             )
+
     if not machine_patterns:
+
         return {}, {}
 
     start_day = datetime.strptime(start_date, "%Y-%m-%d").date()
+
     end_day = datetime.strptime(end_date, "%Y-%m-%d").date()
+
     start_timestamp = datetime.combine(start_day, dtime.min, tzinfo=ist)
+
     end_timestamp = datetime.combine(
         end_day + timedelta(days=2),
         dtime.min,
         tzinfo=ist,
     )
+
     part_number_fields = ("part_number", "part_no", "partno")
+
     query = {
         "$and": [
             {"$or": machine_patterns},
@@ -910,6 +1136,7 @@ def _get_machine_part_number_map(
             },
         ]
     }
+
     projection = {
         "machine_name": 1,
         "timestamp": 1,
@@ -917,7 +1144,9 @@ def _get_machine_part_number_map(
     }
 
     latest_by_machine_shift = {}
+
     for document in db["machine_data"].find(query, projection):
+
         part_number = next(
             (
                 str(document.get(field) or "").strip()
@@ -926,28 +1155,41 @@ def _get_machine_part_number_map(
             ),
             "",
         )
-        machine_name = _normalize_part_number_machine(document.get("machine_name"))
+
+        machine_name = _normalize_machine_key(document.get("machine_name"))
+
         shift_date = _machine_shift_date(document.get("timestamp"), active_shifts)
+
         if not machine_name or not part_number or not shift_date:
+
             continue
 
         shift_name, report_date = shift_date
+
         if shift_name == "Shift 3":
+
             report_date = _previous_report_date(report_date)
+
         key = (machine_name, report_date, shift_name)
+
         timestamp = document["timestamp"]
+
         timestamp_key = (
             timestamp.replace(tzinfo=timezone.utc)
             if timestamp.tzinfo is None
             else timestamp.astimezone(timezone.utc)
         )
+
         current = latest_by_machine_shift.get(key)
+
         if current is None or timestamp_key > current[0]:
+
             latest_by_machine_shift[key] = (timestamp_key, part_number)
 
     part_number_by_machine_shift = {
         key: part_number for key, (_, part_number) in latest_by_machine_shift.items()
     }
+
     part_number_by_machine = _get_configured_machine_part_numbers(db, machines)
 
     return part_number_by_machine_shift, part_number_by_machine
@@ -974,9 +1216,11 @@ def _build_detailed_part_count_data(
     raw_rows = raw_rows or []
 
     if machine_line_map is None:
+
         machine_line_map = _get_machine_line_map(db)
 
     if part_number_maps is None:
+
         part_number_maps = _get_machine_part_number_map(
             db,
             machines,
@@ -1013,11 +1257,15 @@ def _build_detailed_part_count_data(
         cur += timedelta(days=1)
 
     if shift_options is None:
+
         try:
+
             shift_options = [
                 item[0] for item in get_shift_dropdown_options(plant_code, db=db)
             ]
+
         except Exception:
+
             shift_options = ["Shift 1", "Shift 2", "Shift 3"]
 
     # Determine early-morning shifts (start_time < Shift 1 start_time).
@@ -1029,8 +1277,11 @@ def _build_detailed_part_count_data(
     early_shifts = set()
 
     try:
+
         if active_shifts is None:
+
             active_shifts = get_active_shifts(plant_code, db=db)
+
         active_sorted = sorted(
             active_shifts, key=lambda s: int(s.get("display_order", 999))
         )
@@ -1056,6 +1307,7 @@ def _build_detailed_part_count_data(
     shifts = [selected_shift] if selected_shift else shift_options
 
     if daily_targets is None:
+
         daily_targets = _get_daily_planning_targets(db, dates, machines, plant_code)
 
     unplanned_downtime_map = {}
@@ -1103,7 +1355,9 @@ def _build_detailed_part_count_data(
                     doc_date = (doc_date_obj - timedelta(days=1)).strftime("%Y-%m-%d")
 
                 except (ValueError, TypeError):
+
                     pass
+
             for entry in doc.get("unplanned_downtime", []):
 
                 key = (doc_date, doc.get("process_name", ""), doc_shift)
@@ -1132,15 +1386,20 @@ def _build_detailed_part_count_data(
                 )
 
     except Exception as exc:
+
         log_traceability(
             f"Detailed part-count downtime lookup failed: {exc}",
             plant_code=plant_code,
         )
 
     # Part names are attached to raw_rows in oeereport() before merge_and_cap().
+
     # Keep a direct lookup so the generated date/machine/shift rows can expose it.
+
     part_name_by_key = {}
+
     for row in raw_rows:
+
         part_name_by_key[
             (
                 _part_count_business_date(row),
@@ -1201,8 +1460,13 @@ def _build_detailed_part_count_data(
                     part_name = ""
 
                 part_no = _part_number_for_row(part_number_maps, machine, date, shift)
-                target = daily_targets.get((date, _plan_machine_key(machine)), 0) or 0
+
+                target = (
+                    daily_targets.get((date, _normalize_machine_key(machine)), 0) or 0
+                )
+
                 if part_cycle_times is not None:
+
                     target = _part_count_planned_qty(
                         machine,
                         part_no,
@@ -1249,6 +1513,31 @@ def _build_detailed_part_count_data(
     return _apply_part_number_filter(enriched, selected_part_number)
 
 
+def oeereport_machines(request):
+    """Return customer-scoped machines related to the selected PCB part."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET is required."}, status=405)
+
+    plant_code = request.session.get("plant_code")
+    selected_customer = (request.session.get("selected_customer_name") or "").strip()
+    if not plant_code:
+        return JsonResponse({"error": "Your session has expired."}, status=401)
+    if not selected_customer:
+        return JsonResponse({"error": "Please select a customer first."}, status=403)
+
+    try:
+        db = get_db_connection_machine(plant_code)
+        project_machines = _get_project_scoped_machines(db, request)
+        selected_part_number = request.GET.get("part_no") or "All Parts"
+        machines = _get_pcb_trace_part_machines(
+            db, selected_part_number, project_machines
+        )
+        return JsonResponse({"machines": machines})
+    except Exception as exc:
+        logger.exception("Could not load machines for selected part")
+        return JsonResponse({"error": str(exc)}, status=500)
+
+
 def oeereport(request):
     """OEE / Production Report — supports shift-wise, machine-wise, and detailed part count."""
 
@@ -1269,6 +1558,7 @@ def oeereport(request):
         return redirect("customer_select")
 
     request_started = perf_counter()
+
     db = get_db_connection_machine(plant_code)
 
     report_type = (
@@ -1299,22 +1589,34 @@ def oeereport(request):
 
     oee_results = []
 
-    # Machines scoped to session project (no Line dropdown needed)
+    # Machines scoped to the session-selected customer (no Line dropdown needed)
 
     all_machines = _get_project_scoped_machines(db, request)
+
     available_machines = all_machines
+
     active_shifts = get_active_shifts(plant_code, db=db)
+
     all_shifts = [list(s) for s in get_shift_dropdown_options(plant_code, db=db)]
+
     shift_ids = [item[0] for item in all_shifts]
 
     is_ajax = request.headers.get("x-requested-with") == "XMLHttpRequest"
+
     all_part_numbers = []
+
     if request.method == "GET":
+
         try:
+
             all_part_numbers = _get_pcb_trace_part_numbers(db)
+
         except Exception:
+
             logger.exception("Could not load PCB_Trace part-number options")
+
             raise
+
     logger.info(
         "OEE report options ready: elapsed_ms=%.1f machines=%d shifts=%d",
         (perf_counter() - request_started) * 1000,
@@ -1361,22 +1663,37 @@ def oeereport(request):
         selected_part_number = (
             request.POST.get("part_no") or request.POST.get("part_name") or "All Parts"
         )
+
         available_part_numbers = []
+
         available_machines = all_machines
+
         try:
+
             if report_type == "partcount":
+
                 all_part_numbers = _get_pcb_trace_part_numbers(db)
+
                 selected_part_number = _valid_selected_part_number(
                     selected_part_number, all_part_numbers
                 )
+
                 available_part_numbers = all_part_numbers
+
             elif not is_ajax:
+
                 all_part_numbers = _get_pcb_trace_part_numbers(db)
+
         except Exception as exc:
+
             logger.exception("Could not load report filter options")
+
             if is_ajax:
+
                 return JsonResponse({"error": str(exc)}, status=500)
+
             raise
+
         try:
 
             query.update(_date_range_query(start_date, end_date))
@@ -1416,32 +1733,43 @@ def oeereport(request):
         if is_ajax:
 
             try:
+
                 report_started = perf_counter()
+
                 source_machines = selected_machines or all_machines
+
                 category_started = perf_counter()
+
                 if source_machines:
+
                     (
                         fanuc_machines,
                         mbd_machines,
                         focas_machines,
                         detailed_sources,
                     ) = _get_oee_source_groups(db, source_machines)
+
                 else:
+
                     fanuc_machines, mbd_machines, focas_machines, detailed_sources = (
                         [],
                         [],
                         [],
                         True,
                     )
+
                 logger.info(
                     "OEE machine source mapping finished: elapsed_ms=%.1f machines=%d",
                     (perf_counter() - category_started) * 1000,
                     len(fanuc_machines) + len(mbd_machines) + len(focas_machines),
                 )
+
                 source_started = perf_counter()
 
                 source_end_date = end_date
+
                 if report_type == "partcount":
+
                     source_end_date = (
                         datetime.strptime(end_date, "%Y-%m-%d").date()
                         + timedelta(days=1)
@@ -1454,6 +1782,7 @@ def oeereport(request):
                     source_end_date,
                     plant_code,
                 )
+
                 fanuc_rows = (
                     fetch_fanuc_shift_records(
                         *fanuc_args,
@@ -1465,6 +1794,7 @@ def oeereport(request):
                         *fanuc_args, selected_shift=selected_shift
                     )
                 )
+
                 live_args = (
                     db,
                     mbd_machines + focas_machines,
@@ -1472,6 +1802,7 @@ def oeereport(request):
                     source_end_date,
                     plant_code,
                 )
+
                 live_rows = (
                     fetch_live_shift_records(
                         *live_args,
@@ -1487,6 +1818,7 @@ def oeereport(request):
                 )
 
                 raw_rows = fanuc_rows + live_rows
+
                 logger.info(
                     "OEE report source fetch finished: type=%s elapsed_ms=%.1f fanuc_rows=%d live_rows=%d",
                     report_type,
@@ -1496,19 +1828,27 @@ def oeereport(request):
                 )
 
                 # Always scope to project machines before traceability lookup.
+
                 allowed_set = set(all_machines)
+
                 raw_rows = [r for r in raw_rows if r.get("machine") in allowed_set]
+
                 if report_type == "partcount":
+
                     raw_rows = _filter_part_count_rows_by_business_date(
                         raw_rows, start_date, end_date
                     )
 
                 part_number_maps = ({}, {})
+
                 if report_type == "partcount":
+
                     part_lookup_started = perf_counter()
+
                     raw_rows = _enrich_raw_rows_with_part_names(
                         db, raw_rows, plant_code=plant_code
                     )
+
                     part_number_maps = _get_machine_part_number_map(
                         db,
                         selected_machines or all_machines,
@@ -1517,8 +1857,11 @@ def oeereport(request):
                         plant_code=plant_code,
                         active_shifts=active_shifts,
                     )
+
                     raw_rows = _attach_machine_part_numbers(raw_rows, part_number_maps)
+
                     raw_rows = _apply_part_number_filter(raw_rows, selected_part_number)
+
                     logger.info(
                         "OEE part-number lookup finished: elapsed_ms=%.1f rows=%d",
                         (perf_counter() - part_lookup_started) * 1000,
@@ -1526,6 +1869,7 @@ def oeereport(request):
                     )
 
                 total_actual = _sum_actual_counts(raw_rows)
+
                 raw_rows, truncated = merge_and_cap(
                     raw_rows, MAX_ROWS, include_shift=True
                 )
@@ -1541,13 +1885,16 @@ def oeereport(request):
                 )
 
                 planning_started = perf_counter()
+
                 report_dates = _get_report_dates(start_date, end_date)
+
                 daily_targets = _get_daily_planning_targets(
                     db,
                     report_dates,
                     target_machines,
                     plant_code,
                 )
+
                 logger.info(
                     "OEE planning lookup finished: elapsed_ms=%.1f dates=%d machines=%d",
                     (perf_counter() - planning_started) * 1000,
@@ -1568,6 +1915,7 @@ def oeereport(request):
                     )
 
                 else:
+
                     part_cycle_times = _get_part_count_cycle_times(
                         db, selected_machines or all_machines, plant_code
                     )
@@ -1604,14 +1952,21 @@ def oeereport(request):
                 }
 
                 if report_type == "partcount":
+
                     payload["available_part_numbers"] = available_part_numbers
+
                     if selected_part_number == "All Parts":
+
                         payload["available_machines"] = all_machines
+
                     elif not selected_machines:
+
                         payload["available_machines"] = _get_part_count_machine_options(
                             results
                         )
+
                 else:
+
                     payload["available_machines"] = all_machines
 
                 if truncated:
@@ -1627,10 +1982,13 @@ def oeereport(request):
                     (perf_counter() - request_started) * 1000,
                     len(results),
                 )
+
                 return JsonResponse(payload)
 
             except Exception as exc:
+
                 logger.exception("OEE report request failed: type=%s", report_type)
+
                 return JsonResponse({"error": str(exc)}, status=500)
 
     else:
@@ -1658,11 +2016,15 @@ def oeereport(request):
         )
 
     source_machines = selected_machines or all_machines
+
     if source_machines:
+
         fanuc_machines, mbd_machines, focas_machines, detailed_sources = (
             _get_oee_source_groups(db, source_machines)
         )
+
     else:
+
         fanuc_machines, mbd_machines, focas_machines, detailed_sources = (
             [],
             [],
@@ -1671,6 +2033,7 @@ def oeereport(request):
         )
 
     fanuc_args = (db, fanuc_machines, start_date, end_date, plant_code)
+
     fanuc_rows = (
         fetch_fanuc_shift_records(
             *fanuc_args,
@@ -1680,6 +2043,7 @@ def oeereport(request):
         if detailed_sources
         else fetch_fanuc_shift_records(*fanuc_args, selected_shift=selected_shift)
     )
+
     live_args = (
         db,
         mbd_machines + focas_machines,
@@ -1687,6 +2051,7 @@ def oeereport(request):
         end_date,
         plant_code,
     )
+
     live_rows = (
         fetch_live_shift_records(
             *live_args,
@@ -1702,10 +2067,13 @@ def oeereport(request):
     raw_rows = fanuc_rows + live_rows
 
     allowed_set = set(all_machines)
+
     raw_rows = [r for r in raw_rows if r.get("machine") in allowed_set]
 
     if report_type == "partcount":
+
         raw_rows = _enrich_raw_rows_with_part_names(db, raw_rows, plant_code=plant_code)
+
         part_number_maps = _get_machine_part_number_map(
             db,
             selected_machines or all_machines,
@@ -1714,9 +2082,13 @@ def oeereport(request):
             plant_code=plant_code,
             active_shifts=active_shifts,
         )
+
         raw_rows = _attach_machine_part_numbers(raw_rows, part_number_maps)
+
         raw_rows = _apply_part_number_filter(raw_rows, selected_part_number)
+
     else:
+
         part_number_maps = ({}, {})
 
     part_cycle_times = (
@@ -1726,6 +2098,7 @@ def oeereport(request):
     )
 
     total_actual = _sum_actual_counts(raw_rows)
+
     raw_rows, truncated = merge_and_cap(raw_rows, MAX_ROWS, include_shift=True)
 
     machine_line_map = _get_machine_line_map(db, selected_machines or all_machines)
@@ -1773,6 +2146,7 @@ def oeereport(request):
         )
 
     if report_type == "partcount" and selected_part_number != "All Parts":
+
         available_machines = _get_part_count_machine_options(oee_results)
 
     return render(

@@ -1,7 +1,11 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
 <link rel="stylesheet" href="{% static 'internal/css/Report/wip_report.css' %}">
+{% endblock %}
+
 {% block body %}
 <link rel="stylesheet" href="{% static 'internal/css/Report/oeereport.css' %}">
 
@@ -16,12 +20,12 @@
         {% csrf_token %}
         <div class="row mb-3 mt-3">
             <div class="col-md-4">
-                <label for="start-date">Start Date:</label>
-                <input type="date" id="start-date" name="start_date" class="form-control" value="{{ start_date }}">
+                <label for="start-date">From Date:</label>
+                <input type="text" id="start-date" name="start_date" class="form-control" placeholder="From Date" value="{{ start_date }}">
             </div>
             <div class="col-md-4">
-                <label for="end-date">End Date:</label>
-                <input type="date" id="end-date" name="end_date" class="form-control" value="{{ end_date }}">
+                <label for="end-date">To Date:</label>
+                <input type="text" id="end-date" name="end_date" class="form-control" placeholder="To Date" value="{{ end_date }}">
             </div>
             <div class="col-md-2 d-flex align-items-end">
                 <button type="submit" class="btn btn-primary w-100">Apply</button>
@@ -99,4 +103,65 @@
     {% endif %}
 
 </div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'assets/js/flatpickr.js' %}"></script>
+<script>
+    (function () {
+        const fromInput = document.getElementById("start-date");
+        const toInput = document.getElementById("end-date");
+        if (!fromInput || !toInput) {
+            return;
+        }
+        if (typeof window.flatpickr !== "function") {
+            throw new Error("Flatpickr is required for the WIP Report date filters.");
+        }
+
+        function updateToDateMinimum(selectedDates) {
+            const toPicker = toInput._flatpickr;
+            if (!toPicker) {
+                return;
+            }
+
+            const fromDate = selectedDates[0] || null;
+            toPicker.set("minDate", fromDate);
+            if (
+                fromDate &&
+                toPicker.selectedDates[0] &&
+                toPicker.selectedDates[0] < fromDate
+            ) {
+                toPicker.clear();
+            }
+        }
+
+        const fromPicker = fromInput._flatpickr || window.flatpickr(fromInput, {
+            dateFormat: "Y-m-d",
+            altInput: true,
+            altFormat: "d-m-Y",
+            altInputClass: "form-control",
+            allowInput: false,
+            disableMobile: true,
+            onChange: updateToDateMinimum,
+        });
+        const toPicker = toInput._flatpickr || window.flatpickr(toInput, {
+            dateFormat: "Y-m-d",
+            altInput: true,
+            altFormat: "d-m-Y",
+            altInputClass: "form-control",
+            allowInput: false,
+            disableMobile: true,
+        });
+
+        if (fromPicker.selectedDates[0]) {
+            toPicker.set("minDate", fromPicker.selectedDates[0]);
+            if (
+                toPicker.selectedDates[0] &&
+                toPicker.selectedDates[0] < fromPicker.selectedDates[0]
+            ) {
+                toPicker.clear();
+            }
+        }
+    })();
+</script>
 {% endblock %}

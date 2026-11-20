@@ -609,6 +609,11 @@ Dashboard_OEEproject = [
         name="getProcessMachineDataURL",
     ),
     path("oeereport/", oeereport.oeereport, name="oeereport"),
+    path(
+        "oeereport/machines/",
+        oeereport.oeereport_machines,
+        name="oeereport_machines",
+    ),
     path("/", oeedailyreport.oeedailyreport, name="oeedailyreport"),
     path(
         "oee_report_source/",
