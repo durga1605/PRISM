@@ -236,13 +236,28 @@ def _trace_part_and_machine_options(
             },
             key=str.casefold,
         )
+        all_machines = _get_machines(db)
+        machine_alias, machine_categories = _build_machine_metadata(
+            db,
+            all_machines or machines,
+        )
+        supported_categories = {
+            _CAT_FANUC,
+            _CAT_FANUC_FOCAS,
+            _CAT_MBD,
+        }
+        supported_machines = {
+            machine
+            for machine, category in machine_categories.items()
+            if category in supported_categories
+        }
         selected_part = requested_part if requested_part in part_numbers else ""
         if not selected_part and part_numbers:
             selected_part = part_numbers[0]
 
-        machine_options = set(machines)
+        machine_options = set(machines).intersection(supported_machines)
         if selected_part:
-            machine_alias, _ = _build_machine_metadata(db, machines)
+            machine_options.clear()
             part_machine_rows = trace_collection.find(
                 {
                     "timestamp": {
@@ -258,10 +273,12 @@ def _trace_part_and_machine_options(
             for doc in part_machine_rows:
                 for field in ("machine_name", "machine_id"):
                     raw_machine = str(doc.get(field) or "").strip()
-                    canonical = _canon_machine(machine_alias, raw_machine)
-                    if canonical in machine_options:
+                    canonical = (
+                        _canon_machine(machine_alias, raw_machine) or raw_machine
+                    )
+                    if canonical in supported_machines:
                         part_machines.add(canonical)
-            machine_options.intersection_update(part_machines)
+            machine_options.update(part_machines)
     except Exception:
         logger.exception(
             "Failed to load hourly chart filter options from %s",
@@ -1365,7 +1382,7 @@ def hourly_chart_data_api(request):
             )
         )
         if not selected_machines and machine_options:
-            selected_machines = [machine_options[0]]
+            selected_machines = list(machine_options)
 
         shift_options = [
             {

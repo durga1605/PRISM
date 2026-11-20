@@ -237,6 +237,68 @@ class HourlyReportPlanTests(TestCase):
 
 
 class HourlyChartApiTests(TestCase):
+    @patch("core.views.hourlyreport._timestamp_convention", return_value="local")
+    def test_part_machine_options_come_from_trace_not_machine_master(
+        self, _timestamp_convention
+    ):
+        start = datetime(2026, 10, 27, 8)
+        end = datetime(2026, 10, 28, 8)
+
+        machine_master = MagicMock()
+        machine_master.distinct.return_value = [
+            "KM-TU-16",
+            "KM-TU-30",
+            "KM-OTHER",
+        ]
+        trace_collection = MagicMock()
+        trace_collection.distinct.return_value = ["PMD3841"]
+        trace_collection.find.return_value = [
+            {"machine_id": "MACHINE-16"},
+            {"machine_name": "KM-TU-30"},
+            {"machine_id": "KM-MANUAL"},
+        ]
+        db = {
+            "PMS_machine_info": machine_master,
+            "PCB_Trace": trace_collection,
+        }
+
+        alias = {
+            "MACHINE-16": "KM-TU-16",
+            "KM-TU-16": "KM-TU-16",
+            "KM-TU-30": "KM-TU-30",
+            "KM-MANUAL": "KM-MANUAL",
+        }
+        categories = {
+            "KM-TU-16": "fanuc",
+            "KM-TU-30": "mbd",
+            "KM-MANUAL": "manual",
+        }
+        with (
+            patch(
+                "core.views.hourlyreport._get_machines",
+                return_value=["KM-TU-16", "KM-TU-30", "KM-OTHER"],
+            ),
+            patch(
+                "core.views.hourlyreport._build_machine_metadata",
+                return_value=(alias, categories),
+            ),
+        ):
+            part_numbers, selected_part, machine_options = (
+                _trace_part_and_machine_options(
+                    db,
+                    "001",
+                    ["KM-TU-16"],
+                    "PMD3841",
+                    start,
+                    end,
+                    [],
+                )
+            )
+
+        self.assertEqual(part_numbers, ["PMD3841"])
+        self.assertEqual(selected_part, "PMD3841")
+        self.assertEqual(machine_options, ["KM-TU-16", "KM-TU-30"])
+
     @patch(
         "core.views.hourlyreport._build_machine_metadata",
         return_value=(
@@ -244,7 +306,7 @@ class HourlyChartApiTests(TestCase):
                 "KM-LM-04": "KM-LM-04",
                 "MACHINE-004": "KM-LM-04",
             },
-            {},
+            {"KM-LM-04": "fanuc_focas"},
         ),
     )
     @patch("core.views.hourlyreport._timestamp_convention", return_value="local")
@@ -262,7 +324,10 @@ class HourlyChartApiTests(TestCase):
             "PN-200",
         ]
         trace_collection.find.return_value = [{"machine_id": "MACHINE-004"}]
-        db = {"PCB_Trace": trace_collection}
+        db = {
+            "PMS_machine_info": MagicMock(),
+            "PCB_Trace": trace_collection,
+        }
 
         part_numbers, selected_part, machine_options = _trace_part_and_machine_options(
             db,

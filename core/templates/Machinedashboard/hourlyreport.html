@@ -105,7 +105,7 @@
                             <label for="hourlyChartMachine" class="form-label">Machine Name</label>
                             <select id="hourlyChartMachine" multiple>
                                 {% for machine in machines %}
-                                <option value="{{ machine }}" '{% if machine == chart_machine %}' selected{% endif %}>
+                                <option value="{{ machine }}">
                                     {{ machine }}
                                 </option>
                                 {% empty %}
@@ -165,4 +165,5 @@
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
 <script src="{% static 'internal/js/Dashboard/hourlyreport_chart.js' %}"></script>
 <script src="{% static 'internal/js/Dashboard/hourlyreport.js' %}?v=20261106-4"></script>
+
 {% endblock %}
