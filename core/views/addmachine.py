@@ -147,13 +147,17 @@ def Machinelist(request):
     db = get_db_connection_machine(plant_code)
     machine_collection = db["PMS_machine_info"]
     machines = list(machine_collection.find({}))
-    cells = sorted(
-        {
-            str(cell_name).strip()
-            for cell_name in db["PMS_cellmaster"].distinct("cell_name")
-            if cell_name is not None and str(cell_name).strip()
-        }
+    cells = {
+        str(cell_name).strip()
+        for cell_name in db["PMS_cellmaster"].distinct("cell_name")
+        if cell_name is not None and str(cell_name).strip()
+    }
+    cells.update(
+        str(cell_id).strip()
+        for cell_id in machine_collection.distinct("cell_id")
+        if cell_id is not None and str(cell_id).strip()
     )
+    cells = sorted(cells)
     for machine in machines:
         machine["id"] = str(machine.get("_id", ""))
         machine["enabled"] = _coerce_bool(machine.get("enabled", True))

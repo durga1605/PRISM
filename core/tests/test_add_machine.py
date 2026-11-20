@@ -14,6 +14,11 @@ class AddMachineTests(SimpleTestCase):
     def test_machine_list_uses_cell_names_from_cellmaster(self, get_db, render):
         machine_collection = Mock()
         machine_collection.find.return_value = []
+        machine_collection.distinct.return_value = [
+            "BMW BLOCK C",
+            "BMW BLOCK B",
+            "BOSCH BLOCK A",
+        ]
         cell_collection = Mock()
         cell_collection.distinct.return_value = ["BOSCH", "BMW", "BMW", None]
         get_db.return_value = {
@@ -30,9 +35,19 @@ class AddMachineTests(SimpleTestCase):
         render.assert_called_once_with(
             request,
             "Machine/machinelist.html",
-            {"machine": [], "cells": ["BMW", "BOSCH"]},
+            {
+                "machine": [],
+                "cells": [
+                    "BMW",
+                    "BMW BLOCK B",
+                    "BMW BLOCK C",
+                    "BOSCH",
+                    "BOSCH BLOCK A",
+                ],
+            },
         )
         cell_collection.distinct.assert_called_once_with("cell_name")
+        machine_collection.distinct.assert_called_once_with("cell_id")
 
     @patch("core.views.addmachine.get_db_connection_machine")
     def test_saves_machine_when_serial_number_is_not_submitted(self, get_db):

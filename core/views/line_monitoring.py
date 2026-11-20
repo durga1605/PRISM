@@ -17,9 +17,8 @@ import hashlib
 import logging
 import math
 import re
-from datetime import datetime
-from datetime import time as dtime
-from datetime import timedelta, timezone
+from bisect import bisect_right
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -27,6 +26,7 @@ from django.contrib import messages
 from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
+from django.views.decorators.http import require_GET
 
 from core.mbd_cycle_utils import (
     normalize_machine_cycle_seconds,
@@ -2588,6 +2588,8 @@ def line_monitoring_dashboard(request):
     selected_customer = (request.session.get("selected_customer_name") or "").strip()
 
     production_date = _validated_production_date(request.GET.get("date"))
+    end_date_param = request.GET.get("end_date")
+    end_date = _validated_production_date(end_date_param) if end_date_param else None
     requested_shift = _validated_shift(request.GET.get("shift"))
     part_number = (request.GET.get("part") or "").strip()
     now = datetime.now(PLANT_TIMEZONE)
@@ -3466,182 +3468,317 @@ def line_monitoring_dashboard_api(request, section="all"):
     return view(request)
 
 
-def _plc_snapshot_dashboard_payload(documents, production_date, selected_machine=None):
-    """Build one machine's metrics from PLC snapshots."""
+def _snapshot_document_datetime(document):
+    """Return parsed local timestamp, trying both snapshot timestamp fields."""
+    for field in ("timestamp_ist", "timestamp"):
+        parsed = _parse_source_datetime(document.get(field))
+        if parsed:
+            return parsed
+    return None
+
+
+def _snapshot_machine_name(machine_key, metrics):
+    """Return stable display name for a nested PLC machine entry."""
+    return str(metrics.get("machine_name") or machine_key or "").strip()
+
+
+def _plc_hour_bucket_edges(start, end):
+    """Build hourly edges anchored to configured shift boundaries."""
+    edges = [start]
+    next_hour = start.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    while next_hour < end:
+        edges.append(next_hour)
+        next_hour += timedelta(hours=1)
+    edges.append(end)
+    return edges
+
+
+def _plc_plant_datetime(value):
+    """Normalize a PLC timestamp to the plant timezone."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=PLANT_TIMEZONE)
+    return value.astimezone(PLANT_TIMEZONE)
+
+
+def _plc_add_hourly_production(hourly_counts, machine_rows, business_windows):
+    """Accumulate per-machine counter deltas into configured hour buckets."""
+    previous_counts = {}
+    for timestamp, machine_name, metrics, _document in machine_rows:
+        machine_key = machine_name.casefold()
+        current_count = _safe_int(metrics.get("production_count"))
+        previous_count = previous_counts.get(machine_key)
+        count_delta = (
+            current_count
+            if previous_count is None or current_count < previous_count
+            else current_count - previous_count
+        )
+        if business_windows:
+            for window in business_windows:
+                if window["chart_start"] <= timestamp < window["chart_end"]:
+                    bucket_index = bisect_right(window["bucket_edges"], timestamp) - 1
+                    if 0 <= bucket_index < len(hourly_counts):
+                        hourly_counts[bucket_index] += max(count_delta, 0)
+                    break
+        else:
+            hourly_counts[timestamp.hour] += max(count_delta, 0)
+        previous_counts[machine_key] = current_count
+
+
+def _plc_machine_rows(timed_documents, selected_machine):
+    """Return one or all machines' valid snapshot rows in timestamp order."""
+    rows = []
+    for timestamp, document in timed_documents:
+        for machine_key, metrics in document["machines"].items():
+            if not isinstance(metrics, dict):
+                continue
+            machine_name = _snapshot_machine_name(machine_key, metrics)
+            if (
+                selected_machine != "__all__"
+                and machine_name.casefold() != selected_machine.casefold()
+            ):
+                continue
+            rows.append((timestamp, machine_name, metrics, document))
+    return rows
+
+
+def _plc_machine_history(machine_rows):
+    """Build de-duplicated cycle trend and latest snapshot per machine."""
+    cycle_trend = []
+    seen_cycle_keys = set()
+    latest_by_machine = {}
+    for timestamp, machine_name, metrics, document in machine_rows:
+        machine_key = machine_name.casefold()
+        latest_by_machine[machine_key] = (timestamp, machine_name, metrics, document)
+
+        cycle_time = _snapshot_number(metrics.get("cycle_time_seconds"))
+        if cycle_time <= 0:
+            continue
+        cycle_stop = str(metrics.get("cycle_stop_time_ist") or "").strip()
+        cycle_key = (
+            (machine_key, "stop", cycle_stop)
+            if cycle_stop
+            else (machine_key, "time", timestamp)
+        )
+        if cycle_key in seen_cycle_keys:
+            continue
+        seen_cycle_keys.add(cycle_key)
+        cycle_trend.append(
+            {
+                "timestamp": timestamp.isoformat(),
+                "cycle_time_seconds": cycle_time,
+            }
+        )
+    return cycle_trend, latest_by_machine
+
+
+def _plc_snapshot_dashboard_payload(
+    documents,
+    production_date,
+    selected_machine=None,
+    end_date=None,
+    shift_config=None,
+):
+    """Build machine metrics and shift-aligned hourly counts."""
+    shift_config = shift_config or {}
+    business_windows = shift_config.get("business_windows")
+    shift_filter = shift_config.get("filter", "all")
+    shift_options = shift_config.get("options", [])
     selected_day = datetime.strptime(production_date, "%Y-%m-%d").date()
+    selected_end_day = (
+        datetime.strptime(end_date, "%Y-%m-%d").date() if end_date else selected_day
+    )
+    selected_end_day = max(selected_end_day, selected_day)
     timed_documents = []
     for document in documents:
-        timestamp = _parse_source_datetime(
-            document.get("timestamp_ist") or document.get("timestamp")
-        )
+        timestamp = _snapshot_document_datetime(document)
         if timestamp:
-            timed_documents.append((timestamp, document))
-    timed_documents.sort(key=lambda item: item[0])
-
-    latest = next(
-        (
-            document
-            for timestamp, document in reversed(timed_documents)
-            if timestamp.date() == selected_day
-            and isinstance(document.get("machines"), dict)
-        ),
-        None,
-    )
-    latest_machines = latest.get("machines") if latest else {}
-    machine_options = sorted(
-        {
-            str(metrics.get("machine_name") or machine_key).strip()
-            for machine_key, metrics in latest_machines.items()
-            if isinstance(metrics, dict)
-            and str(metrics.get("machine_name") or machine_key).strip()
-        },
-        key=str.casefold,
-    )
-    selected_machine = next(
-        (
-            machine_name
-            for machine_name in machine_options
-            if machine_name.casefold() == str(selected_machine or "").strip().casefold()
-        ),
-        machine_options[0] if machine_options else "",
-    )
-
-    hourly_counts = [0] * 24
-    distinct_production_values = set()
-    for timestamp, document in timed_documents:
-        if timestamp.date() != selected_day or not selected_machine:
-            continue
-        machines = document.get("machines")
-        if not isinstance(machines, dict):
-            continue
-        for machine_key, metrics in machines.items():
-            if not isinstance(metrics, dict):
-                continue
-            machine_name = str(metrics.get("machine_name") or machine_key).strip()
-            if machine_name.casefold() != selected_machine.casefold():
-                continue
-            count = _safe_int(metrics.get("production_count"))
-            if count > 0 and count not in distinct_production_values:
-                distinct_production_values.add(count)
-                hourly_counts[timestamp.hour] += 1
-
-    machine_cards = []
-    if latest:
-        for machine_key, metrics in latest_machines.items():
-            if not isinstance(metrics, dict):
-                continue
-            machine_name = str(metrics.get("machine_name") or machine_key).strip()
-            if machine_name.casefold() != selected_machine.casefold():
-                continue
-            runtime = _snapshot_number(metrics.get("run_time_seconds"))
-            idle = _snapshot_number(metrics.get("idle_time_seconds"))
-            cycle_time = _snapshot_number(metrics.get("cycle_time_seconds"))
-            busy = _coerce_bool(metrics.get("cnc_busy"))
-            stopped = _coerce_bool(metrics.get("cnc_stop"))
-            error = _coerce_bool(metrics.get("cnc_error"))
-            if error:
-                status = "Alarm"
-                status_class = "alarm"
-            elif stopped:
-                status = "Stopped"
-                status_class = "stopped"
-            elif busy:
-                status = "Running"
-                status_class = "running"
+            timestamp = _plc_plant_datetime(timestamp)
+            if business_windows:
+                in_business_window = any(
+                    window["full_start"] <= timestamp < window["full_end"]
+                    for window in business_windows
+                )
             else:
-                status = "Idle"
-                status_class = "idle"
-            total_time = runtime + idle
-            machine_cards.append(
-                {
-                    "machine_name": machine_name,
-                    "production_count": len(distinct_production_values),
-                    "run_time_seconds": runtime,
-                    "idle_time_seconds": idle,
-                    "cycle_time_seconds": cycle_time,
-                    "alarm_count": _safe_int(metrics.get("alarm_count")),
-                    "status": status,
-                    "status_class": status_class,
-                    "run_percent": (
-                        round(runtime / total_time * 100, 1) if total_time > 0 else 0
-                    ),
-                }
-            )
-    max_machine_count = max(
-        (machine["production_count"] for machine in machine_cards), default=0
-    )
-    for index, machine in enumerate(machine_cards):
-        production_height = (
-            round(machine["production_count"] / max_machine_count * 110)
-            if max_machine_count
-            else 0
-        )
-        machine["production_svg_center"] = round(
-            (index + 1) * 420 / (len(machine_cards) + 1)
-        )
-        machine["production_svg_x"] = machine["production_svg_center"] - 22
-        machine["production_svg_y"] = 145 - production_height
-        machine["production_svg_height"] = production_height
-        total_time = machine["run_time_seconds"] + machine["idle_time_seconds"]
-        machine["idle_percent"] = (
-            round(100 - machine["run_percent"], 1) if total_time else 0
-        )
-        machine["run_svg_width"] = (
-            round(machine["run_time_seconds"] / total_time * 600) if total_time else 0
-        )
-        machine["idle_svg_width"] = (
-            600 - machine["run_svg_width"] if total_time else 0
+                in_business_window = (
+                    selected_day <= timestamp.date() <= selected_end_day
+                )
+            if in_business_window:
+                timed_documents.append((timestamp, document))
+    timed_documents.sort(key=lambda item: (item[0], str(item[1].get("_id") or "")))
+    timed_documents = [
+        item for item in timed_documents if isinstance(item[1].get("machines"), dict)
+    ]
+    machines_by_key = {}
+    for timestamp, document in timed_documents:
+        for machine_key, metrics in document["machines"].items():
+            if not isinstance(metrics, dict):
+                continue
+            machine_name = _snapshot_machine_name(machine_key, metrics)
+            if machine_name:
+                machines_by_key.setdefault(machine_name.casefold(), machine_name)
+    machine_options = sorted(machines_by_key.values(), key=str.casefold)
+    requested_machine = str(selected_machine or "").strip()
+    if requested_machine.casefold() == "__all__":
+        selected_machine = "__all__"
+    else:
+        selected_machine = next(
+            (
+                machine_name
+                for machine_name in machine_options
+                if machine_name.casefold() == requested_machine.casefold()
+            ),
+            "__all__",
         )
 
-    total_production = sum(machine["production_count"] for machine in machine_cards)
-    total_runtime = sum(machine["run_time_seconds"] for machine in machine_cards)
-    total_idle = sum(machine["idle_time_seconds"] for machine in machine_cards)
-    cycle_times = [
-        machine["cycle_time_seconds"]
-        for machine in machine_cards
-        if machine["cycle_time_seconds"] > 0
-    ]
-    max_hourly = max(hourly_counts, default=0)
-    for hour, count in enumerate(hourly_counts):
-        svg_height = round(count / max_hourly * 75) if max_hourly else 0
-        hourly_counts[hour] = {
-            "label": f"{hour:02d}:00",
-            "count": count,
-            "svg_x": hour * 25 + 12.5,
-            "svg_y": 95 - svg_height,
-            "svg_height": svg_height,
+    if business_windows:
+        first_bucket_edges = business_windows[0]["bucket_edges"]
+        hourly_labels = [edge.strftime("%H:%M") for edge in first_bucket_edges[:-1]]
+    else:
+        hourly_labels = [f"{hour:02d}:00" for hour in range(24)]
+    hourly_counts = [0] * len(hourly_labels)
+    machine_rows = _plc_machine_rows(timed_documents, selected_machine)
+    _plc_add_hourly_production(hourly_counts, machine_rows, business_windows)
+    cycle_trend, latest_by_machine = _plc_machine_history(machine_rows)
+
+    machine = None
+    if latest_by_machine:
+        latest_rows = list(latest_by_machine.values())
+        latest_timestamp, _, latest_metrics, _ = max(
+            latest_rows, key=lambda row: row[0]
+        )
+        total_production = sum(
+            _safe_int(metrics.get("production_count"))
+            for _, _, metrics, _ in latest_rows
+        )
+        runtime = sum(
+            _snapshot_number(metrics.get("run_time_seconds"))
+            for _, _, metrics, _ in latest_rows
+        )
+        idle = sum(
+            _snapshot_number(metrics.get("idle_time_seconds"))
+            for _, _, metrics, _ in latest_rows
+        )
+        cycle_times = [
+            _snapshot_number(metrics.get("cycle_time_seconds"))
+            for _, _, metrics, _ in latest_rows
+        ]
+        cycle_times = [value for value in cycle_times if value > 0]
+        cycle_time = round(sum(cycle_times) / len(cycle_times), 2) if cycle_times else 0
+        busy = any(
+            _coerce_bool(metrics.get("cnc_busy")) for _, _, metrics, _ in latest_rows
+        )
+        stopped = all(
+            _coerce_bool(metrics.get("cnc_stop")) for _, _, metrics, _ in latest_rows
+        )
+        error = any(
+            _coerce_bool(metrics.get("cnc_error")) for _, _, metrics, _ in latest_rows
+        )
+        job_complete = all(
+            _coerce_bool(metrics.get("cnc_job_complete"))
+            for _, _, metrics, _ in latest_rows
+        )
+        alarm_count = sum(
+            _safe_int(metrics.get("alarm_count")) for _, _, metrics, _ in latest_rows
+        )
+        machine_label = (
+            "All Machines" if selected_machine == "__all__" else latest_rows[0][1]
+        )
+        if error:
+            status, status_class = "Alarm", "alarm"
+        elif stopped:
+            status, status_class = "Stopped", "stopped"
+        elif busy:
+            status, status_class = "Running", "running"
+        else:
+            status, status_class = "Idle", "idle"
+        total_time = runtime + idle
+        sources = sorted(
+            {
+                str(row[3].get("source") or "").strip()
+                for row in latest_rows
+                if str(row[3].get("source") or "").strip()
+            }
+        )
+        plc_ips = sorted(
+            {
+                str(row[3].get("plc_ip") or "").strip()
+                for row in latest_rows
+                if str(row[3].get("plc_ip") or "").strip()
+            }
+        )
+        cobot_cycle_times = [
+            {
+                "machine_name": machine_name,
+                "cycle_time_per_part": _snapshot_number(
+                    metrics.get("cobot_cycle_time_per_part")
+                ),
+            }
+            for _, machine_name, metrics, _ in latest_rows
+            if _snapshot_number(metrics.get("cobot_cycle_time_per_part")) > 0
+        ]
+        machine = {
+            "machine_name": machine_label,
+            "production_count": total_production,
+            "run_time_seconds": runtime,
+            "idle_time_seconds": idle,
+            "cycle_time_seconds": cycle_time,
+            "cobot_cycle_times": cobot_cycle_times,
+            "alarm_count": alarm_count,
+            "cnc_busy": busy,
+            "cnc_stop": stopped,
+            "cnc_error": error,
+            "cnc_job_complete": job_complete,
+            "cycle_start_time_ist": str(
+                latest_metrics.get("cycle_start_time_ist") or ""
+            ),
+            "cycle_stop_time_ist": str(latest_metrics.get("cycle_stop_time_ist") or ""),
+            "current_cycle_start_time_ist": str(
+                latest_metrics.get("current_cycle_start_time_ist") or ""
+            ),
+            "status": status,
+            "status_class": status_class,
+            "run_percent": (
+                round(runtime / total_time * 100, 1) if total_time > 0 else 0
+            ),
+            "snapshot_time": latest_timestamp.isoformat(),
+            "source": ", ".join(sources),
+            "plc_ip": ", ".join(plc_ips),
         }
 
-    snapshot_time = None
-    source = ""
-    plc_ip = ""
-    if latest:
-        snapshot_time = _parse_source_datetime(
-            latest.get("timestamp_ist") or latest.get("timestamp")
+    average_cycle_time = (
+        round(
+            sum(point["cycle_time_seconds"] for point in cycle_trend)
+            / len(cycle_trend),
+            2,
         )
-        source = str(latest.get("source") or "")
-        plc_ip = str(latest.get("plc_ip") or "")
+        if cycle_trend
+        else 0
+    )
 
     return {
         "production_date": production_date,
-        "machines": machine_cards,
+        "machine": machine,
         "machine_options": machine_options,
         "selected_machine": selected_machine,
-        "machine_count": len(machine_cards),
-        "total_production": total_production,
-        "average_cycle_time": (
-            round(sum(cycle_times) / len(cycle_times), 2) if cycle_times else 0
-        ),
-        "total_runtime": round(total_runtime, 2),
-        "total_idle": round(total_idle, 2),
-        "total_alarms": sum(machine["alarm_count"] for machine in machine_cards),
+        "total_production": machine["production_count"] if machine else 0,
+        "average_cycle_time": average_cycle_time,
+        "total_runtime": machine["run_time_seconds"] if machine else 0,
+        "total_idle": machine["idle_time_seconds"] if machine else 0,
+        "cycle_trend": cycle_trend,
         "hourly_counts": hourly_counts,
-        "source": source,
-        "plc_ip": plc_ip,
+        "hourly_labels": hourly_labels,
+        "shift_options": shift_options or [],
+        "selected_shift": str(shift_filter or "all"),
+        "source": machine["source"] if machine else "",
+        "plc_ip": machine["plc_ip"] if machine else "",
         "last_update": (
-            snapshot_time.strftime("%d-%b-%Y %H:%M:%S") if snapshot_time else ""
+            datetime.fromisoformat(machine["snapshot_time"]).strftime(
+                "%d-%b-%Y %H:%M:%S"
+            )
+            if machine
+            else ""
         ),
-        "has_data": bool(machine_cards),
+        "has_data": machine is not None,
     }
 
 
@@ -3656,6 +3793,118 @@ def _snapshot_number(value):
     return number if math.isfinite(number) and number >= 0 else 0.0
 
 
+def _load_plc_snapshot_dashboard(
+    plant_code,
+    production_date,
+    selected_machine=None,
+    end_date=None,
+    shift_filter="all",
+):
+    """Fetch PLC snapshots and apply configured shift-aligned business windows."""
+    selected_day = datetime.strptime(production_date, "%Y-%m-%d").date()
+    selected_end_day = (
+        datetime.strptime(end_date, "%Y-%m-%d").date() if end_date else selected_day
+    )
+    selected_end_day = max(selected_end_day, selected_day)
+    db = get_db_connection_machine(plant_code)
+    shifts = _configured_working_shifts(db, plant_code)
+    shift_options = [{"value": "all", "label": "All Shifts"}]
+    shift_options.extend(
+        {
+            "value": str(shift["display_order"]),
+            "label": (f'{shift["name"]} ({shift["start_time"]}–{shift["end_time"]})'),
+        }
+        for shift in shifts
+    )
+    requested_shift = str(shift_filter or "all").strip().casefold()
+    if requested_shift in ("all", "fullday"):
+        selected_shift = "all"
+    else:
+        selected_shift = next(
+            (
+                str(shift["display_order"])
+                for shift in shifts
+                if str(shift["display_order"]) == requested_shift
+            ),
+            None,
+        )
+        if selected_shift is None:
+            raise ShiftConfigurationError(
+                f"Unknown PLC dashboard shift filter: {shift_filter!r}."
+            )
+
+    business_windows = []
+    current_day = selected_day
+    while current_day <= selected_end_day:
+        day_text = current_day.strftime("%Y-%m-%d")
+        full_start_naive, full_end_naive = _shift_window_bounds("all", day_text, shifts)
+        if selected_shift == "all":
+            chart_start_naive, chart_end_naive = (
+                full_start_naive,
+                full_end_naive,
+            )
+        else:
+            chart_start_naive, chart_end_naive = _shift_window_bounds(
+                selected_shift, day_text, shifts
+            )
+        full_start = full_start_naive.replace(tzinfo=PLANT_TIMEZONE)
+        full_end = full_end_naive.replace(tzinfo=PLANT_TIMEZONE)
+        chart_start = chart_start_naive.replace(tzinfo=PLANT_TIMEZONE)
+        chart_end = chart_end_naive.replace(tzinfo=PLANT_TIMEZONE)
+        business_windows.append(
+            {
+                "full_start": full_start,
+                "full_end": full_end,
+                "chart_start": chart_start,
+                "chart_end": chart_end,
+                "bucket_edges": _plc_hour_bucket_edges(chart_start, chart_end),
+            }
+        )
+        current_day += timedelta(days=1)
+
+    query_start = business_windows[0]["full_start"]
+    query_end = business_windows[-1]["full_end"]
+    query_start_text = query_start.strftime("%Y-%m-%dT%H:%M:%S")
+    query_end_text = query_end.strftime("%Y-%m-%dT%H:%M:%S")
+    query = {
+        "$or": [
+            {
+                "timestamp_ist": {
+                    "$gte": query_start_text,
+                    "$lt": query_end_text,
+                }
+            },
+            {
+                "timestamp": {
+                    "$gte": query_start.astimezone(timezone.utc),
+                    "$lt": query_end.astimezone(timezone.utc),
+                }
+            },
+        ]
+    }
+    projection = {
+        "_id": 1,
+        "timestamp": 1,
+        "timestamp_ist": 1,
+        "source": 1,
+        "plc_ip": 1,
+        "machines": 1,
+    }
+    snapshots = list(db["plc_tag_snapshots"].find(query, projection))
+    shift_config = {
+        "filter": selected_shift,
+        "business_windows": business_windows,
+        "options": shift_options,
+    }
+    return _plc_snapshot_dashboard_payload(
+        snapshots,
+        production_date,
+        selected_machine,
+        selected_end_day.strftime("%Y-%m-%d"),
+        shift_config,
+    )
+
+
 @mongo_login_required
 def plc_snapshot_dashboard(request):
     """Show PLC snapshot production metrics for the selected business date."""
@@ -3664,38 +3913,16 @@ def plc_snapshot_dashboard(request):
         return redirect("signin")
 
     production_date = _validated_production_date(request.GET.get("date"))
-    selected_day = datetime.strptime(production_date, "%Y-%m-%d").date()
-    day_start = datetime.combine(selected_day, dtime.min, tzinfo=PLANT_TIMEZONE)
-    day_end = day_start + timedelta(days=1)
-    day_start_text = f"{production_date}T00:00:00"
-    day_end_text = f"{day_end:%Y-%m-%d}T00:00:00"
-    projection = {
-        "_id": 0,
-        "timestamp": 1,
-        "timestamp_ist": 1,
-        "source": 1,
-        "plc_ip": 1,
-        "machines": 1,
-    }
-    query = {
-        "$or": [
-            {"timestamp_ist": {"$gte": day_start_text, "$lt": day_end_text}},
-            {
-                "timestamp": {
-                    "$gte": day_start.astimezone(timezone.utc),
-                    "$lt": day_end.astimezone(timezone.utc),
-                }
-            },
-        ]
-    }
+    end_date_param = request.GET.get("end_date")
+    end_date = _validated_production_date(end_date_param) if end_date_param else None
+    shift_filter = request.GET.get("shift", "all")
     try:
-        db = get_db_connection_machine(plant_code)
-        collection = db["plc_tag_snapshots"]
-        snapshots = list(collection.find(query, projection).sort("timestamp", 1))
-        payload = _plc_snapshot_dashboard_payload(
-            snapshots,
+        payload = _load_plc_snapshot_dashboard(
+            plant_code,
             production_date,
             request.GET.get("machine"),
+            end_date,
+            shift_filter,
         )
     except Exception:
         logger.exception("PLC snapshot dashboard query failed for plant %s", plant_code)
@@ -3726,5 +3953,69 @@ def plc_snapshot_dashboard(request):
             "skip_inline_style_vendors": True,
         },
     )
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@mongo_login_required
+@require_GET
+def plc_snapshot_dashboard_api(request):
+    """Return fresh metrics for one machine and business date."""
+    plant_code = _plant_code_or_signin(request)
+    if not plant_code:
+        return JsonResponse(
+            {"success": False, "error": "Plant is not selected."},
+            status=400,
+        )
+
+    raw_date = (request.GET.get("date") or "").strip()
+    production_date = raw_date or datetime.now(PLANT_TIMEZONE).strftime("%Y-%m-%d")
+    try:
+        parsed_date = datetime.strptime(production_date, "%Y-%m-%d")
+    except ValueError:
+        return JsonResponse(
+            {"success": False, "error": "Date must use YYYY-MM-DD format."},
+            status=400,
+        )
+    if parsed_date.strftime("%Y-%m-%d") != production_date:
+        return JsonResponse(
+            {"success": False, "error": "Date must use YYYY-MM-DD format."},
+            status=400,
+        )
+
+    raw_end_date = (request.GET.get("end_date") or "").strip()
+    end_date = None
+    if raw_end_date:
+        try:
+            parsed_end_date = datetime.strptime(raw_end_date, "%Y-%m-%d")
+        except ValueError:
+            return JsonResponse(
+                {"success": False, "error": "End date must use YYYY-MM-DD format."},
+                status=400,
+            )
+        if parsed_end_date.strftime("%Y-%m-%d") != raw_end_date:
+            return JsonResponse(
+                {"success": False, "error": "End date must use YYYY-MM-DD format."},
+                status=400,
+            )
+        end_date = raw_end_date
+
+    try:
+        payload = _load_plc_snapshot_dashboard(
+            plant_code,
+            production_date,
+            request.GET.get("machine"),
+            end_date,
+            request.GET.get("shift", "all"),
+        )
+    except Exception:
+        logger.exception("PLC snapshot API query failed for plant %s", plant_code)
+        response = JsonResponse(
+            {"success": False, "error": "Could not load PLC snapshot data."},
+            status=503,
+        )
+    else:
+        payload["refreshed_at"] = datetime.now(PLANT_TIMEZONE).isoformat()
+        response = JsonResponse({"success": True, "dashboard": payload})
     response["Cache-Control"] = "no-store"
     return response

@@ -28,5 +28,5 @@
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'internal/js/csrf.js' %}"></script>
 <div id="customer-select-meta" hidden data-url-set-customer="{% url 'set_selected_customer' %}" data-url-project-select="{% url 'project_select' %}" data-url-wip-dashboard="{% url 'wipdashboard' %}"></div>
-<script src="{% static 'internal/js/Project/customer_select.js' %}"></script>
+<script src="{% static 'internal/js/Project/customer_select.js' %}?v=1"></script>
 {% endblock body %}

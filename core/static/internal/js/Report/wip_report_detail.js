@@ -71,15 +71,104 @@ $(document).ready(function () {
     const $processError = $("#process-error");
     const $processInitial = $("#process-initial");
     const $productionCountCard = $("#production-count-card");
+    const $processPagination = $("#process-pagination");
+    const $processPaginationWrap = $("#process-pagination-wrap");
+    const pageSize = 10;
+    let currentProcesses = [];
+    let currentTotal = 0;
+    let currentPage = 1;
 
     function clearProcessResult() {
         $processBody.empty();
         $processTable.addClass("d-none");
+        $processPaginationWrap.addClass("d-none");
         $processStatus.addClass("d-none").text("");
         $processError.addClass("d-none").text("");
         $processInitial.addClass("d-none");
         $productionCountCard.addClass("d-none");
         $("#total-production-count, #table-total-production-count").text("0");
+        currentProcesses = [];
+        currentTotal = 0;
+        currentPage = 1;
+    }
+
+    function formatCount(value) {
+        const count = Number(value);
+        return Number.isFinite(count) ? String(count) : "0";
+    }
+
+    function renderPagination() {
+        $processPagination.empty();
+        const pageCount = Math.max(
+            1,
+            Math.ceil(currentProcesses.length / pageSize),
+        );
+        if (pageCount <= 1) {
+            $processPaginationWrap.addClass("d-none");
+            return;
+        }
+        $processPaginationWrap.removeClass("d-none");
+
+        function appendPage(label, page, disabled, active) {
+            const $item = $("<li>").addClass("page-item");
+            if (disabled) {
+                $item.addClass("disabled");
+            }
+            if (active) {
+                $item.addClass("active");
+            }
+            const $link = $("<button>")
+                .addClass("page-link")
+                .attr("type", "button")
+                .text(label);
+            if (!disabled) {
+                $link.on("click", function () {
+                    currentPage = page;
+                    renderProcessPage();
+                });
+            }
+            $item.append($link).appendTo($processPagination);
+        }
+
+        appendPage("Previous", currentPage - 1, currentPage === 1, false);
+        for (let page = 1; page <= pageCount; page += 1) {
+            appendPage(String(page), page, false, page === currentPage);
+        }
+        appendPage("Next", currentPage + 1, currentPage === pageCount, false);
+    }
+
+    function renderProcessPage() {
+        $processBody.empty();
+        const pageCount = Math.max(
+            1,
+            Math.ceil(currentProcesses.length / pageSize),
+        );
+        currentPage = Math.min(Math.max(currentPage, 1), pageCount);
+        const start = (currentPage - 1) * pageSize;
+        const pageProcesses = currentProcesses.slice(start, start + pageSize);
+
+        pageProcesses.forEach(function (process, pageIndex) {
+            const $row = $("<tr>");
+            $("<td>")
+                .text(start + pageIndex + 1)
+                .appendTo($row);
+            $("<td>")
+                .text(process.process_name || "")
+                .appendTo($row);
+            $("<td>")
+                .text(process.description || "")
+                .appendTo($row);
+            $("<td>").text(formatCount(process.count)).appendTo($row);
+            $("<td>")
+                .text(
+                    Array.isArray(process.work_orders)
+                        ? process.work_orders.join(", ")
+                        : "",
+                )
+                .appendTo($row);
+            $processBody.append($row);
+        });
+        renderPagination();
     }
 
     function showProcessStatus(message) {
@@ -122,29 +211,13 @@ $(document).ready(function () {
             return;
         }
 
-        processes.forEach(function (process, index) {
-            const $row = $("<tr>");
-            $("<td>")
-                .text(index + 1)
-                .appendTo($row);
-            $("<td>")
-                .text(process.process_name || "")
-                .appendTo($row);
-            $("<td>")
-                .text(process.description || "")
-                .appendTo($row);
-            $("<td>").text(process.count).appendTo($row);
-            $("<td>")
-                .text(
-                    Array.isArray(process.work_orders)
-                        ? process.work_orders.join(", ")
-                        : "",
-                )
-                .appendTo($row);
-            $processBody.append($row);
-        });
-
-        $("#total-production-count, #table-total-production-count").text(total);
+        currentProcesses = processes;
+        currentTotal = total;
+        currentPage = 1;
+        renderProcessPage();
+        $("#total-production-count, #table-total-production-count").text(
+            formatCount(total),
+        );
         $productionCountCard.removeClass("d-none");
         $processTable.removeClass("d-none");
     }
@@ -298,6 +371,273 @@ $(document).ready(function () {
             if (activeRequest === bapiRequest) {
                 activeRequest = null;
             }
+        });
+    });
+
+    function getFileName(extension) {
+        const today = new Date().toISOString().slice(0, 10);
+        return `WIP_Detail_Report_${today}.${extension}`;
+    }
+
+    function imageAsDataUrl(source) {
+        return new Promise(function (resolve, reject) {
+            const image = new Image();
+            image.onload = function () {
+                const canvas = document.createElement("canvas");
+                canvas.width = image.naturalWidth;
+                canvas.height = image.naturalHeight;
+                const context = canvas.getContext("2d");
+                if (!context) {
+                    reject(new Error("Could not prepare report logo."));
+                    return;
+                }
+                context.drawImage(image, 0, 0);
+                resolve(canvas.toDataURL("image/png"));
+            };
+            image.onerror = function () {
+                reject(new Error("Could not load report logo."));
+            };
+            image.src = source;
+        });
+    }
+
+    function formatPdfDate(value) {
+        if (!value) {
+            return "";
+        }
+        const parts = String(value).split("-");
+        return parts.length === 3
+            ? `${parts[2]}-${parts[1]}-${parts[0]}`
+            : value;
+    }
+
+    async function downloadWipDetailPdf() {
+        const jsPDF = window.jspdf && window.jspdf.jsPDF;
+        if (!jsPDF) {
+            throw new Error("PDF library unavailable.");
+        }
+
+        const selectedPart = $("#part-filter").val() || "";
+        const startDate = fromPicker.selectedDates[0]
+            ? fromPicker.formatDate(fromPicker.selectedDates[0], "Y-m-d")
+            : "";
+        const endDate = toPicker.selectedDates[0]
+            ? toPicker.formatDate(toPicker.selectedDates[0], "Y-m-d")
+            : "";
+        const period = `${formatPdfDate(startDate)} to ${formatPdfDate(endDate)}`;
+
+        const logoImages = document.querySelectorAll(
+            ".oeedaily-report-header .logo-normal img",
+        );
+        if (logoImages.length < 2) {
+            throw new Error("Report logos missing.");
+        }
+        const leftLogo = await imageAsDataUrl(logoImages[0].src);
+        const rightLogo = await imageAsDataUrl(logoImages[1].src);
+
+        const doc = new jsPDF({
+            orientation: "landscape",
+            unit: "pt",
+            format: "a4",
+        });
+        const pageWidth = doc.internal.pageSize.getWidth();
+        const pageHeight = doc.internal.pageSize.getHeight();
+        const margin = 28;
+
+        function drawHeader(pageNumber) {
+            doc.setPage(pageNumber);
+            doc.addImage(leftLogo, "PNG", margin, 18, 48, 20);
+            doc.addImage(rightLogo, "PNG", pageWidth - margin - 48, 18, 48, 20);
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(12);
+            doc.setTextColor(32, 53, 111);
+            doc.text("WIP DETAIL REPORT", pageWidth / 2, 27, {
+                align: "center",
+            });
+
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(7);
+            doc.setTextColor(75, 85, 99);
+            const details =
+                `Report Type: WIP DETAIL    |    Period: ${period}    |    ` +
+                `Plant Code: ${SAP_PLANT_CODE}    |    Part Number: ${selectedPart}`;
+            doc.text(details, pageWidth / 2, 43, {
+                align: "center",
+                maxWidth: pageWidth - 145,
+            });
+
+            doc.setDrawColor(39, 55, 111);
+            doc.setLineWidth(0.55);
+            doc.line(margin, 53, pageWidth - margin, 53);
+        }
+
+        drawHeader(1);
+
+        const body = currentProcesses.map(function (process, index) {
+            return [
+                String(index + 1),
+                process.process_name || "",
+                process.description || "",
+                formatCount(process.count),
+                Array.isArray(process.work_orders)
+                    ? process.work_orders.join(", ")
+                    : "",
+            ];
+        });
+
+        doc.autoTable({
+            startY: 63,
+            margin: { top: 63, right: margin, bottom: 28, left: margin },
+            head: [
+                [
+                    "Sl. No.",
+                    "Process Name",
+                    "Description",
+                    "Count",
+                    "Work Order",
+                ],
+            ],
+            body,
+            foot: [
+                [
+                    "",
+                    "",
+                    "Total Production Count",
+                    formatCount(currentTotal),
+                    "",
+                ],
+            ],
+            tableWidth: pageWidth - margin * 2,
+            styles: {
+                font: "helvetica",
+                fontSize: 7,
+                textColor: [38, 50, 56],
+                lineColor: [203, 211, 220],
+                lineWidth: 0.35,
+                cellPadding: 3,
+                valign: "middle",
+                overflow: "linebreak",
+            },
+            headStyles: {
+                fillColor: [145, 22, 22],
+                textColor: [255, 255, 255],
+                fontStyle: "bold",
+                halign: "center",
+                valign: "middle",
+                cellPadding: 3,
+                minCellHeight: 16,
+            },
+            bodyStyles: {
+                minCellHeight: 14,
+            },
+            alternateRowStyles: {
+                fillColor: [245, 247, 250],
+            },
+            columnStyles: {
+                0: { halign: "center", cellWidth: 45 },
+                1: { cellWidth: 150 },
+                2: { cellWidth: 230 },
+                3: { halign: "center", cellWidth: 55 },
+                4: { cellWidth: 305 },
+            },
+            footStyles: {
+                fillColor: [233, 236, 239],
+                textColor: [38, 50, 56],
+                fontStyle: "bold",
+                lineWidth: 0.35,
+                cellPadding: 3,
+            },
+            rowPageBreak: "avoid",
+            showHead: "everyPage",
+            showFoot: "lastPage",
+            didParseCell: function (data) {
+                if (data.section === "foot" && data.column.index === 2) {
+                    data.cell.styles.halign = "right";
+                }
+                if (data.section === "foot" && data.column.index === 3) {
+                    data.cell.styles.halign = "center";
+                }
+            },
+            didDrawPage: function (data) {
+                if (data.pageNumber > 1) {
+                    drawHeader(data.pageNumber);
+                }
+            },
+        });
+
+        const pageCount = doc.internal.getNumberOfPages();
+        for (let page = 1; page <= pageCount; page += 1) {
+            doc.setPage(page);
+            doc.setDrawColor(39, 55, 111);
+            doc.setLineWidth(0.3);
+            doc.line(
+                margin,
+                pageHeight - 20,
+                pageWidth - margin,
+                pageHeight - 20,
+            );
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(7);
+            doc.setTextColor(120);
+            doc.text(
+                `Page ${page} of ${pageCount}`,
+                pageWidth - margin,
+                pageHeight - 10,
+                { align: "right" },
+            );
+        }
+        doc.save(getFileName("pdf"));
+    }
+
+    $("#generateExcel").on("click", function () {
+        if (typeof XLSX === "undefined" || currentProcesses.length === 0) {
+            showProcessError("Filter the report before exporting.");
+            return;
+        }
+
+        const rows = [
+            ["Sl. No.", "Process Name", "Description", "Count", "Work Order"],
+        ];
+        currentProcesses.forEach(function (process, index) {
+            rows.push([
+                index + 1,
+                process.process_name || "",
+                process.description || "",
+                formatCount(process.count),
+                Array.isArray(process.work_orders)
+                    ? process.work_orders.join(", ")
+                    : "",
+            ]);
+        });
+        rows.push([
+            "",
+            "",
+            "Total Production Count",
+            formatCount(currentTotal),
+            "",
+        ]);
+
+        const worksheet = XLSX.utils.aoa_to_sheet(rows);
+        worksheet["!cols"] = [
+            { wch: 10 },
+            { wch: 24 },
+            { wch: 36 },
+            { wch: 12 },
+            { wch: 55 },
+        ];
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, "WIP Detail");
+        XLSX.writeFile(workbook, getFileName("xlsx"));
+    });
+
+    $("#generatePdf").on("click", function () {
+        if (currentProcesses.length === 0) {
+            showProcessError("Filter the report before exporting.");
+            return;
+        }
+        downloadWipDetailPdf().catch(function (error) {
+            console.error("WIP detail PDF export failed:", error);
+            showProcessError("Unable to create PDF. Please try again.");
         });
     });
 

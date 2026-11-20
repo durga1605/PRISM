@@ -10,6 +10,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
+
 from core.mongo_connection import get_db_connection_machine
 
 logger = logging.getLogger(__name__)
@@ -98,8 +99,7 @@ def _get_wip_detail_trace_counts(
 
         input_rows = _trace_input_rows(document)
         if not input_rows and (
-            document.get("WO_ORDER") is not None
-            or document.get("LOT_QTY") is not None
+            document.get("WO_ORDER") is not None or document.get("LOT_QTY") is not None
         ):
             input_rows = [document]
 
@@ -121,7 +121,9 @@ def _get_wip_detail_trace_counts(
                     document.get("process_name"),
                     work_order,
                 )
-                raise ValueError("PCB_Trace contains an invalid LOT_QTY value.") from exc
+                raise ValueError(
+                    "PCB_Trace contains an invalid LOT_QTY value."
+                ) from exc
             if not quantity.is_finite():
                 logger.error(
                     "Non-finite LOT_QTY in PCB_Trace for process=%s work_order=%s",
@@ -301,9 +303,8 @@ def wip_report_detail(request):
                     ):
                         processes_by_name[process_key]["machine_nos"].append(machine_no)
 
-            if (
-                not processes_by_name[process_key].get("description")
-                and process.get("description")
+            if not processes_by_name[process_key].get("description") and process.get(
+                "description"
             ):
                 processes_by_name[process_key]["description"] = process["description"]
 
@@ -381,8 +382,7 @@ def wip_report_detail(request):
                     "work_orders": process_work_orders[process_key],
                 }
             )
-            if _is_final_inspection(process):
-                total_count += count
+            total_count += count
             process_results.append(result)
 
         return JsonResponse(

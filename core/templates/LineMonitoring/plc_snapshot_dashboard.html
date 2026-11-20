@@ -1,186 +1,196 @@
 {% extends 'dashboard/layout.html' %}
 {% load static %}
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'internal/css/LineMonitoring/plc_snapshot_dashboard.css' %}?v=20261117-1728">
+<link rel="stylesheet" href="{% static 'internal/css/LineMonitoring/plc_snapshot_dashboard.css' %}?v=20261118-1430">
 {% endblock page_css %}
 {% block body %}
-<div class="plc-dashboard">
-    <header class="plc-header">
-        <div class="plc-brand">
-            <span class="plc-logo">LGB</span>
+<div class="plc-dashboard" id="plcDashboard" data-api-url="{% url 'plc_snapshot_dashboard_api' %}" data-refresh-ms="15000">
+    <header class="plc-intro">
+        <div class="plc-intro-brand">
+            <span class="plc-brand-mark">LGB</span>
             <div>
-                <h1>Machine Production Dashboard</h1>
-                <p>Real-time Machine Monitoring</p>
+                <p class="plc-eyebrow">Production intelligence</p>
+                <h1>Machine Performance</h1>
+                <p class="plc-intro-copy">Live machine health and production, in one view.</p>
             </div>
         </div>
-        <form class="plc-toolbar" method="get">
-            <label for="plcMachine">Machine</label>
-            <select id="plcMachine" name="machine">
-                {% for machine_name in dashboard.machine_options %}
-                <option value="{{ machine_name }}" '{% if dashboard.selected_machine == machine_name %}' selected{% endif %}>{{ machine_name }}</option>
-                {% endfor %}
-            </select>
-            <label for="plcBusinessDate">Business Date</label>
-            <input id="plcBusinessDate" name="date" type="date" value="{{ dashboard.production_date }}">
-            <button type="submit">Load</button>
-            {% if dashboard.last_update %}
-            <span class="plc-update">Last Update: {{ dashboard.last_update }}</span>
-            {% endif %}
-        </form>
+        <div class="plc-intro-meta">
+            <span class="plc-auto-refresh"><i aria-hidden="true"></i> Live · 15 sec</span>
+            <span class="plc-updated">Updated <time id="plcUpdatedAt">{{ dashboard.last_update|default:"—" }}</time></span>
+        </div>
     </header>
 
-    {% if load_error %}
-    <div class="plc-notice plc-error" role="alert">Could not load PLC snapshot data. Try again.</div>
-    {% elif not dashboard.has_data %}
-    <div class="plc-notice" role="status">No PLC snapshot data for this date.</div>
-    {% else %}
-    <div class="plc-source">
-        <span>{{ dashboard.source }}</span>
-        {% if dashboard.plc_ip %}<span>PLC: {{ dashboard.plc_ip }}</span>{% endif %}
+    <nav class="plc-period-tabs" aria-label="Dashboard period">
+        <button type="button" class="plc-period-tab" data-period="shift">Current Shift</button>
+        <button type="button" class="plc-period-tab" data-period="today">Today</button>
+        <button type="button" class="plc-period-tab" data-period="yesterday">Yesterday</button>
+        <button type="button" class="plc-period-tab" data-period="7days">Last 7 Days</button>
+        <button type="button" class="plc-period-tab" data-period="month">This Month</button>
+        <button type="button" class="plc-period-tab" data-period="year">This Year</button>
+        <button type="button" class="plc-period-tab" data-period="custom">Custom Range</button>
+    </nav>
+
+    <div class="plc-custom-range" id="plcCustomRange" hidden>
+        <label for="plcStartDate">Start date</label>
+        <input id="plcStartDate" type="date" value="{{ dashboard.production_date }}">
+        <label for="plcEndDate">End date</label>
+        <input id="plcEndDate" type="date" value="{{ dashboard.production_date }}">
+        <button type="button" id="plcApplyRange">Apply Range</button>
     </div>
 
-    <section class="plc-kpis" aria-label="Production summary">
-        <article class="plc-kpi plc-kpi-production">
-            <span class="plc-kpi-icon">⚙</span>
+    <form class="plc-toolbar" id="plcFilters" method="get">
+        <div class="plc-toolbar-period">
+            <span class="plc-toolbar-label">Selected period</span>
+            <span id="plcPeriodSummary">{{ dashboard.production_date }}</span>
+            <input id="plcBusinessDate" name="date" type="date" value="{{ dashboard.production_date }}" aria-label="Business date">
+        </div>
+        <div class="plc-toolbar-filters">
+            <label for="plcMachine">CNC Machine</label>
+            <select id="plcMachine" name="machine">
+                <option value="__all__"{% if dashboard.selected_machine == "__all__" %} selected{% endif %}>All CNC Machines</option>
+                {% for machine_name in dashboard.machine_options %}
+                <option value="{{ machine_name }}"{% if dashboard.selected_machine == machine_name %} selected{% endif %}>{{ machine_name }}</option>
+                {% endfor %}
+            </select>
+            <label for="plcShift">Shift</label>
+            <select id="plcShift" name="shift">
+                {% for shift_option in dashboard.shift_options %}
+                <option value="{{ shift_option.value }}"{% if dashboard.selected_shift == shift_option.value %} selected{% endif %}>{{ shift_option.label }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit">Load data</button>
+        </div>
+    </form>
+
+    <div class="plc-period-summary">
+        <span class="plc-live-status" id="plcRefreshStatus" role="status" aria-live="polite">{% if load_error %}Could not load PLC snapshot data.{% elif dashboard.has_data %}Live updates every 15 seconds{% else %}No snapshot data for this date.{% endif %}</span>
+    </div>
+
+    <section class="plc-health-grid" aria-label="Machine health">
+        <article class="plc-health-card plc-health-machine">
+            <span class="plc-health-icon" aria-hidden="true">◉</span>
             <div>
-                <p>Total Production Count</p><strong>{{ dashboard.total_production }}</strong>
+                <p>Machine status</p>
+                <strong id="plcMachineStatus" class="plc-status plc-status-value {% if dashboard.machine %}{{ dashboard.machine.status_class }}{% else %}unknown{% endif %}">{% if dashboard.machine %}{{ dashboard.machine.status }}{% else %}No Data{% endif %}</strong>
+                <small id="plcMachineName">{{ dashboard.selected_machine|default:"No machine data" }}</small>
             </div>
         </article>
-        <article class="plc-kpi plc-kpi-cycle">
-            <span class="plc-kpi-icon">◷</span>
+        <article class="plc-health-card plc-health-busy">
+            <span class="plc-health-icon" aria-hidden="true">⌁</span>
             <div>
-                <p>Avg. Cycle Time</p><strong>{{ dashboard.average_cycle_time|floatformat:2 }} s</strong>
+                <p>CNC busy</p>
+                <strong id="plcBusyFlag" class="plc-flag">{% if dashboard.machine.cnc_busy %}Active{% else %}Inactive{% endif %}</strong>
+                <small>Live machine signal</small>
+            </div>
+        </article>
+        <article class="plc-health-card plc-health-stop">
+            <span class="plc-health-icon" aria-hidden="true">Ⅱ</span>
+            <div>
+                <p>CNC stop</p>
+                <strong id="plcStopFlag" class="plc-flag">{% if dashboard.machine.cnc_stop %}Active{% else %}Inactive{% endif %}</strong>
+                <small>Stop signal</small>
+            </div>
+        </article>
+        <article class="plc-health-card plc-health-error">
+            <span class="plc-health-icon" aria-hidden="true">!</span>
+            <div>
+                <p>CNC error</p>
+                <strong id="plcErrorFlag" class="plc-flag">{% if dashboard.machine.cnc_error %}Active{% else %}Clear{% endif %}</strong>
+                <small>Alarm count <b id="plcAlarmCount">{{ dashboard.machine.alarm_count|default:"0" }}</b></small>
+            </div>
+        </article>
+    </section>
+
+    <section class="plc-kpis" aria-label="Selected period production KPIs">
+        <article class="plc-kpi plc-kpi-production">
+            <span class="plc-kpi-icon" aria-hidden="true">▥</span>
+            <div>
+                <p>Actual production</p>
+                <strong id="plcProductionCount">{% if dashboard.machine %}{{ dashboard.machine.production_count }}{% else %}—{% endif %}</strong>
+                <small>Completed parts · selected period</small>
+            </div>
+        </article>
+        <article class="plc-kpi plc-kpi-cobot">
+            <span class="plc-kpi-icon" aria-hidden="true">◷</span>
+            <div>
+                <p>Cobot cycle / part</p>
+                <strong id="plcCobotKpiTime">{% for cobot_cycle in dashboard.machine.cobot_cycle_times %}{{ cobot_cycle.machine_name }}: {{ cobot_cycle.cycle_time_per_part|floatformat:2 }} sec{% if not forloop.last %} · {% endif %}{% empty %}—{% endfor %}</strong>
+                <small>Per machine · seconds</small>
             </div>
         </article>
         <article class="plc-kpi plc-kpi-run">
-            <span class="plc-kpi-icon">▶</span>
+            <span class="plc-kpi-icon" aria-hidden="true">▶</span>
             <div>
-                <p>Total Run Time</p><strong>{{ dashboard.total_runtime|floatformat:2 }} s</strong>
+                <p>Run time</p><strong><span id="plcRunTime">{% if dashboard.machine %}{{ dashboard.machine.run_time_seconds|floatformat:2 }}{% else %}—{% endif %}</span> <small class="plc-unit">sec</small></strong>
+                <small>Selected business date total</small>
             </div>
         </article>
         <article class="plc-kpi plc-kpi-idle">
-            <span class="plc-kpi-icon">Ⅱ</span>
+            <span class="plc-kpi-icon" aria-hidden="true">Ⅱ</span>
             <div>
-                <p>Total Idle Time</p><strong>{{ dashboard.total_idle|floatformat:2 }} s</strong>
+                <p>Idle time</p><strong><span id="plcIdleTime">{% if dashboard.machine %}{{ dashboard.machine.idle_time_seconds|floatformat:2 }}{% else %}—{% endif %}</span> <small class="plc-unit">sec</small></strong>
+                <small>Selected business date total</small>
             </div>
         </article>
     </section>
 
-    <section class="plc-machine-grid" aria-label="Machine status">
-        {% for machine in dashboard.machines %}
-        <article class="plc-machine-card">
-            <header>
-                <h2>{{ machine.machine_name }}</h2>
-                <span class="plc-status {{ machine.status_class }}">{{ machine.status }}</span>
-            </header>
-            <div class="plc-machine-metrics">
-                <p><span>Production Count</span><strong>{{ machine.production_count }}</strong></p>
-                <p><span>Cycle Time</span><strong>{{ machine.cycle_time_seconds|floatformat:2 }} s</strong></p>
-                <p><span>Run Time</span><strong>{{ machine.run_time_seconds|floatformat:2 }} s</strong></p>
-                <p><span>Idle Time</span><strong>{{ machine.idle_time_seconds|floatformat:2 }} s</strong></p>
+    <div class="plc-notice plc-error" id="plcErrorNotice" role="alert" hidden></div>
+    <div class="plc-notice" id="plcEmptyNotice" role="status" {% if dashboard.has_data %}hidden{% endif %}>No PLC snapshot data for selected machine and date.</div>
+
+    <section class="plc-chart-grid" aria-label="Machine performance charts">
+        <article class="plc-panel plc-chart-panel plc-hourly-panel">
+            <div class="plc-panel-heading">
+                <div><h2>Hourly production trend</h2><p class="plc-chart-subtitle">Completed parts by configured shift-hour</p></div>
+                <span class="plc-panel-tag">Live trend</span>
             </div>
-            <svg class="plc-run-track" viewBox="0 0 100 8" role="img" aria-label="Run time {{ machine.run_percent }}%">
-                <rect class="plc-run-fill" x="0" y="0" width="{{ machine.run_percent }}" height="8" rx="4"></rect>
-            </svg>
-            <footer>Run Time {{ machine.run_percent }}% <span>Alarms: {{ machine.alarm_count }}</span></footer>
+            <div class="plc-chart-scroll">
+                <svg class="plc-hourly-svg" id="plcHourlyChart" viewBox="0 0 720 260" role="img" aria-label="Hourly production count chart"></svg>
+            </div>
         </article>
-        {% endfor %}
-        <article class="plc-panel plc-hourly-panel">
-            <h2>Hourly Production Count</h2>
-            <div class="plc-hourly-chart">
-                <svg class="plc-hourly-svg" viewBox="0 0 600 125" role="img" aria-label="Hourly production counts">
-                    <line class="plc-chart-gridline" x1="0" y1="20" x2="600" y2="20"></line>
-                    <line class="plc-chart-gridline" x1="0" y1="55" x2="600" y2="55"></line>
-                    <line class="plc-chart-gridline" x1="0" y1="95" x2="600" y2="95"></line>
-                    {% for hour in dashboard.hourly_counts %}
-                    <rect class="plc-hour-bar" x="{{ hour.svg_x|add:'-4' }}" y="{{ hour.svg_y }}" width="8" height="{{ hour.svg_height }}" rx="2">
-                        <title>{{ hour.label }}:00 — {{ hour.count }}</title>
-                    </rect>
-                    <text class="plc-hour-count" x="{{ hour.svg_x }}" y="{{ hour.svg_y|add:'-3' }}">{{ hour.count }}</text>
-                    <text class="plc-chart-label" x="{{ hour.svg_x }}" y="115">{{ hour.label }}</text>
-                    {% endfor %}
+        <article class="plc-panel plc-chart-panel plc-runtime-panel">
+            <div class="plc-panel-heading">
+                <div><h2>Run time vs idle time</h2><p class="plc-chart-subtitle">Selected period utilization</p></div>
+            </div>
+            <div class="plc-donut-wrap">
+                <svg class="plc-donut-svg" id="plcRuntimeChart" viewBox="0 0 220 220" role="img" aria-label="Run time and idle time chart">
+                    <circle class="plc-donut-track" cx="110" cy="110" r="82"></circle>
+                    <circle class="plc-donut-run" id="plcRuntimeArc" cx="110" cy="110" r="82"></circle>
+                    <text class="plc-donut-value" id="plcRuntimePercent" x="110" y="106">—</text>
+                    <text class="plc-donut-caption" x="110" y="128">Run Time</text>
                 </svg>
-            </div>
-        </article>
-    </section>
-
-    <section class="plc-panel plc-table-panel">
-        <h2>Machine-wise Details</h2>
-        <div class="plc-table-scroll">
-            <table>
-                <thead>
-                    <tr>
-                        <th>S.No.</th>
-                        <th>Machine Name</th>
-                        <th>Production Count</th>
-                        <th>Cycle Time (s)</th>
-                        <th>Run Time (s)</th>
-                        <th>Idle Time (s)</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for machine in dashboard.machines %}
-                    <tr>
-                        <td>{{ forloop.counter }}</td>
-                        <td>{{ machine.machine_name }}</td>
-                        <td>{{ machine.production_count }}</td>
-                        <td>{{ machine.cycle_time_seconds|floatformat:2 }}</td>
-                        <td>{{ machine.run_time_seconds|floatformat:2 }}</td>
-                        <td>{{ machine.idle_time_seconds|floatformat:2 }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-                <tfoot>
-                    <tr>
-                        <th colspan="2">Total</th>
-                        <th>{{ dashboard.total_production }}</th>
-                        <th>{{ dashboard.average_cycle_time|floatformat:2 }}</th>
-                        <th>{{ dashboard.total_runtime|floatformat:2 }}</th>
-                        <th>{{ dashboard.total_idle|floatformat:2 }}</th>
-                    </tr>
-                </tfoot>
-            </table>
-        </div>
-    </section>
-
-    <section class="plc-chart-grid">
-        <article class="plc-panel">
-            <h2>Production Count — {{ dashboard.selected_machine }}</h2>
-            <div class="plc-production-chart">
-                <svg class="plc-production-svg" viewBox="0 0 420 180" role="img" aria-label="Production count by machine">
-                    <line class="plc-chart-gridline" x1="0" y1="35" x2="420" y2="35"></line>
-                    <line class="plc-chart-gridline" x1="0" y1="90" x2="420" y2="90"></line>
-                    <line class="plc-chart-gridline" x1="0" y1="145" x2="420" y2="145"></line>
-                    {% for machine in dashboard.machines %}
-                    <rect class="plc-production-bar" x="{{ machine.production_svg_x }}" y="{{ machine.production_svg_y }}" width="44" height="{{ machine.production_svg_height }}" rx="4">
-                        <title>{{ machine.machine_name }}: {{ machine.production_count }}</title>
-                    </rect>
-                    <text class="plc-production-count" x="{{ machine.production_svg_center }}" y="{{ machine.production_svg_y|add:'-5' }}">{{ machine.production_count }}</text>
-                    <text class="plc-production-label" x="{{ machine.production_svg_center }}" y="168">{{ machine.machine_name }}</text>
-                    {% endfor %}
-                </svg>
-            </div>
-        </article>
-        <article class="plc-panel">
-            <h2>Run Time vs Idle Time — {{ dashboard.selected_machine }}</h2>
-            <div class="plc-runtime-chart">
-                {% for machine in dashboard.machines %}
-                <div class="plc-runtime-row">
-                    <label>{{ machine.machine_name }}</label>
-                    <svg class="plc-runtime-svg" viewBox="0 0 600 34" role="img" aria-label="{{ machine.machine_name }} run time {{ machine.run_time_seconds }} seconds, idle time {{ machine.idle_time_seconds }} seconds">
-                        <rect class="plc-runtime-run" x="0" y="2" width="{{ machine.run_svg_width }}" height="30" rx="4"></rect>
-                        <rect class="plc-runtime-idle" x="{{ machine.run_svg_width }}" y="2" width="{{ machine.idle_svg_width }}" height="30" rx="4"></rect>
-                    </svg>
-                    <span class="plc-runtime-values">{{ machine.run_time_seconds|floatformat:2 }} s / {{ machine.idle_time_seconds|floatformat:2 }} s</span>
+                <div class="plc-legend">
+                    <span><i class="plc-legend-run"></i>Run Time <strong id="plcRunLegend">—</strong></span>
+                    <span><i class="plc-legend-idle"></i>Idle Time <strong id="plcIdleLegend">—</strong></span>
                 </div>
-                {% endfor %}
             </div>
-            <div class="plc-legend"><span>Run Time (s)</span><span>Idle Time (s)</span></div>
+        </article>
+        <article class="plc-panel plc-chart-panel plc-cycle-panel">
+            <div class="plc-panel-heading">
+                <div><h2>Cycle time trend</h2><p class="plc-chart-subtitle">Completed cycle samples · seconds</p></div>
+                <span class="plc-panel-tag">Selected period</span>
+            </div>
+            <div class="plc-chart-scroll">
+                <svg class="plc-cycle-svg" id="plcCycleChart" viewBox="0 0 720 260" role="img" aria-label="Cycle time trend chart"></svg>
+            </div>
+        </article>
+        <article class="plc-panel plc-machine-details" aria-label="Machine details">
+            <div class="plc-panel-heading">
+                <div><h2>Machine signals</h2><p class="plc-chart-subtitle">Latest PLC snapshot</p></div>
+                <span class="plc-detail-machine" id="plcDetailMachine">{{ dashboard.selected_machine|default:"All CNC Machines" }}</span>
+            </div>
+            <div class="plc-detail-grid">
+                <div><span>Job completion</span><strong id="plcJobStatus">{% if dashboard.machine.cnc_job_complete %}Complete{% else %}In progress{% endif %}</strong></div>
+                <div><span>Machine cycle / part</span><strong><span id="plcCycleTime">{% if dashboard.machine %}{{ dashboard.machine.cycle_time_seconds|floatformat:2 }}{% else %}—{% endif %}</span> sec</strong></div>
+                <div><span>PLC data source</span><strong id="plcSource">{{ dashboard.source|default:"Unavailable" }}</strong></div>
+                <div><span>PLC address</span><strong id="plcIp">{{ dashboard.plc_ip|default:"—" }}</strong></div>
+            </div>
+            <time id="plcCycleStart" hidden></time>
+            <time id="plcCycleStop" hidden></time>
+            <time id="plcCurrentCycleStart" hidden></time>
         </article>
     </section>
-    {% endif %}
 </div>
 {% endblock body %}
 {% block page_scripts %}
-<script src="{% static 'internal/js/LineMonitoring/plc_snapshot_dashboard.js' %}?v=20261117-1715" defer></script>
+<script src="{% static 'internal/js/LineMonitoring/plc_snapshot_dashboard.js' %}?v=20261118-1430" defer></script>
 {% endblock page_scripts %}
