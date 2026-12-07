@@ -1415,7 +1415,11 @@ def _build_filter_context(db, filters):
     master_data = cache.get_or_set(
         master_key,
         lambda: {
-            "all_cells": sorted(db["PMS_machine_info"].distinct("cell_id")),
+            "all_cells": sorted(
+                cell
+                for cell in db["PMS_machine_info"].distinct("cell_id")
+                if cell is not None
+            ),
         },
         120,
     )

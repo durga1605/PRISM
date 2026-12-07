@@ -290,7 +290,7 @@ const REPORT_COLUMNS = {
       hozAlign: "center",
       minWidth: 85,
     },
-    // { title: "Target", field: "target", hozAlign: "center", minWidth: 70 },
+    { title: "Target", field: "target", hozAlign: "center", minWidth: 70 },
     { title: "Actual", field: "actual", hozAlign: "center", minWidth: 70 },
     // { title: "Variance", field: "variance", hozAlign: "center", minWidth: 80 },
     {
@@ -1183,6 +1183,17 @@ function groupBy(arr, keyFn) {
 function sumValues(arr, key) {
   return arr.reduce((acc, item) => acc + (Number(item[key]) || 0), 0);
 }
+function sumDailyTargets(rows) {
+  const targets = new Map();
+  rows.forEach(function (row) {
+    const key = JSON.stringify([
+      row.date || row.created_at || "",
+      row.machine || "",
+    ]);
+    if (!targets.has(key)) targets.set(key, Number(row.target) || 0);
+  });
+  return Array.from(targets.values()).reduce((sum, target) => sum + target, 0);
+}
 function avgValues(arr, key) {
   if (!arr.length) return 0;
   return sumValues(arr, key) / arr.length;
@@ -1226,11 +1237,13 @@ function buildShiftWiseGroups(rows) {
               });
             });
           const dayRows = Object.values(dateMap[date][line]).flat();
+          const dailyTarget = sumDailyTargets(dayRows);
+          const dailyActual = sumValues(dayRows, "actual");
           groups.push({
             type: "daily_total",
-            target: sumValues(dayRows, "target"),
-            actual: sumValues(dayRows, "actual"),
-            variance: sumValues(dayRows, "variance"),
+            target: dailyTarget,
+            actual: dailyActual,
+            variance: dailyTarget - dailyActual,
           });
         });
     });
@@ -1259,11 +1272,13 @@ function buildMachineWiseGroups(rows) {
           machineRows.forEach(function (r) {
             groups.push({ type: "row", data: r });
           });
+          const target = sumDailyTargets(machineRows);
+          const actual = sumValues(machineRows, "actual");
           groups.push({
             type: "machine_summary",
-            target: sumValues(machineRows, "target"),
-            actual: sumValues(machineRows, "actual"),
-            variance: sumValues(machineRows, "variance"),
+            target,
+            actual,
+            variance: target - actual,
             oee: avgValues(machineRows, "oee"),
             availability: avgValues(machineRows, "availability"),
             performance: avgValues(machineRows, "performance"),

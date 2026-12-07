@@ -21,15 +21,11 @@ from core.oee_report_source import (
     merge_and_cap,
 )
 from core.utility.log import log_traceability
+from core.utility.machine_plan import get_cycle_setup_plan_qty_map
 from core.utility.shift_utils import (
     _parse_time,
     get_active_shifts,
     get_shift_dropdown_options,
-)
-from core.views.line_monitoring import _build_oee_cycle_maps, _shift_working_seconds
-from core.views.machinedashboard import (
-    build_machine_alias_map,
-    get_daily_planned_qty_map,
 )
 from core.views.oeedailyreport import (
     _get_oee_source_groups,
@@ -334,120 +330,24 @@ def _filter_part_count_rows_by_business_date(rows, start_date, end_date):
     ]
 
 
-def _get_daily_planning_targets(db, dates, machines, plant_code=None):
-    """Return daily targets using same source and fallback as OEE Daily."""
+def _get_daily_planning_targets(db, dates, machines, plant_code=None, shifts=None):
+    """Return daily cycle/setup targets, matching machine dashboard plan."""
 
     targets = {}
-
     machines = list(machines)
-
     if not machines:
-
         return targets
 
-    alias_map = build_machine_alias_map(db, machines)
-
-    plan_doc_cache = {}
-
+    planned_by_machine = get_cycle_setup_plan_qty_map(
+        db, machines, plant_code, shifts=shifts
+    )
     for date in dates:
-
-        planned = get_daily_planned_qty_map(
-            db,
-            machines,
-            date,
-            plant_code=plant_code,
-            alias_map=alias_map,
-            plan_doc_cache=plan_doc_cache,
-        )
-
         for machine in machines:
-
-            value = planned.get(machine, 0) or 0
-
-            try:
-
-                value = float(value)
-
-            except (TypeError, ValueError):
-
-                value = 0
-
             targets[(date, _normalize_machine_key(machine))] = (
-                int(value) if value.is_integer() else value
+                planned_by_machine.get(machine, 0) or 0
             )
 
     return targets
-
-
-def _get_part_count_cycle_times(db, machines, plant_code=None):
-    """Return normalized active PMS_oee_cell cycle times by part and machine."""
-
-    cycle_maps = _build_oee_cycle_maps(db, machines, plant_code=plant_code)
-
-    normalized = {}
-
-    for part_number, machine_cycles in cycle_maps.get("parts", {}).items():
-
-        part_key = _normalize_trace_value(part_number)
-
-        if not part_key:
-
-            continue
-
-        normalized.setdefault(part_key, {}).update(
-            {
-                _normalize_machine_key(machine): cycle_seconds
-                for machine, cycle_seconds in machine_cycles.items()
-                if _normalize_machine_key(machine)
-            }
-        )
-
-    return normalized
-
-
-def _part_count_planned_qty(
-    machine, part_number, part_name, shift, cycle_times, active_shifts
-):
-    """Calculate planned quantity using the matching part/machine cycle time."""
-
-    machine_key = _normalize_machine_key(machine)
-
-    part_cycles = cycle_times.get(
-        _normalize_trace_value(part_number)
-    ) or cycle_times.get(_normalize_trace_value(part_name))
-
-    cycle_seconds = (part_cycles or {}).get(machine_key)
-
-    if not cycle_seconds:
-
-        return 0
-
-    working_shifts = [
-        configured
-        for configured in (active_shifts or [])
-        if str(configured.get("shift_type") or "Working Shift").strip().casefold()
-        == "working shift"
-    ]
-
-    shift_config = next(
-        (
-            configured
-            for configured in working_shifts
-            if str(configured.get("name") or "").strip().casefold()
-            == str(shift or "").strip().casefold()
-        ),
-        None,
-    )
-
-    if not shift_config:
-
-        return 0
-
-    working_seconds = _shift_working_seconds(
-        str(shift_config.get("display_order")), working_shifts
-    )
-
-    return int(working_seconds // cycle_seconds)
 
 
 def _get_report_dates(start_date, end_date):
@@ -612,7 +512,7 @@ def _build_shift_wise_rows(
         day = _get_day_name(date_str)
 
         target = (daily_targets or {}).get(
-            (source_date_str, _normalize_machine_key(machine)), r.get("planned", 0)
+            (date_str, _normalize_machine_key(machine)), r.get("planned", 0)
         ) or 0
 
         actual = r.get("actual", 0) or r.get("total_count", 0) or 0
@@ -1209,7 +1109,6 @@ def _build_detailed_part_count_data(
     active_shifts=None,
     part_number_maps=None,
     selected_part_number=None,
-    part_cycle_times=None,
 ):
     """Build detailed part count rows including zero-production dates."""
 
@@ -1308,7 +1207,9 @@ def _build_detailed_part_count_data(
 
     if daily_targets is None:
 
-        daily_targets = _get_daily_planning_targets(db, dates, machines, plant_code)
+        daily_targets = _get_daily_planning_targets(
+            db, dates, machines, plant_code, shifts=active_shifts
+        )
 
     unplanned_downtime_map = {}
 
@@ -1464,17 +1365,6 @@ def _build_detailed_part_count_data(
                 target = (
                     daily_targets.get((date, _normalize_machine_key(machine)), 0) or 0
                 )
-
-                if part_cycle_times is not None:
-
-                    target = _part_count_planned_qty(
-                        machine,
-                        part_no,
-                        part_name,
-                        shift,
-                        part_cycle_times,
-                        active_shifts,
-                    )
 
                 actual = total
 
@@ -1893,6 +1783,7 @@ def oeereport(request):
                     report_dates,
                     target_machines,
                     plant_code,
+                    shifts=active_shifts,
                 )
 
                 logger.info(
@@ -1916,10 +1807,6 @@ def oeereport(request):
 
                 else:
 
-                    part_cycle_times = _get_part_count_cycle_times(
-                        db, selected_machines or all_machines, plant_code
-                    )
-
                     results = _build_detailed_part_count_data(
                         selected_machines or all_machines,
                         start_date,
@@ -1934,7 +1821,6 @@ def oeereport(request):
                         active_shifts=active_shifts,
                         part_number_maps=part_number_maps,
                         selected_part_number=selected_part_number,
-                        part_cycle_times=part_cycle_times,
                     )
 
                 payload = {
@@ -2091,12 +1977,6 @@ def oeereport(request):
 
         part_number_maps = ({}, {})
 
-    part_cycle_times = (
-        _get_part_count_cycle_times(db, selected_machines or all_machines, plant_code)
-        if report_type == "partcount"
-        else None
-    )
-
     total_actual = _sum_actual_counts(raw_rows)
 
     raw_rows, truncated = merge_and_cap(raw_rows, MAX_ROWS, include_shift=True)
@@ -2112,6 +1992,7 @@ def oeereport(request):
         _get_report_dates(start_date, end_date),
         target_machines,
         plant_code,
+        shifts=active_shifts,
     )
 
     if report_type == "shift":
@@ -2142,7 +2023,6 @@ def oeereport(request):
             active_shifts=active_shifts,
             part_number_maps=part_number_maps,
             selected_part_number=selected_part_number,
-            part_cycle_times=part_cycle_times,
         )
 
     if report_type == "partcount" and selected_part_number != "All Parts":

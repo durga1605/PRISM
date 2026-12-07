@@ -609,11 +609,6 @@ Dashboard_OEEproject = [
         name="getProcessMachineDataURL",
     ),
     path("oeereport/", oeereport.oeereport, name="oeereport"),
-    path(
-        "oeereport/machines/",
-        oeereport.oeereport_machines,
-        name="oeereport_machines",
-    ),
     path("/", oeedailyreport.oeedailyreport, name="oeedailyreport"),
     path(
         "oee_report_source/",
@@ -1310,6 +1305,11 @@ Dashboard_OEEproject = [
         "pressmachine/api/reports/data/",
         pressmachine_reports.press_reports_api_data,
         name="press_reports_api_data",
+    ),
+    path(
+        "oeereport/machines/",
+        oeereport.oeereport_machines,
+        name="oeereport_machines",
     ),
     path(
         "pressmachine/api/reports/export/",

@@ -18,18 +18,7 @@
                 <span class="item-name">Project List</span>
             </a>
         </li>
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'heat_treatment' %}">
-                <i class="fa fa-industry text-warning"></i>
-                <span class="item-name">Create Heat Treatment</span>
-            </a>
-        </li>
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'listheattreatment' %}">
-                <i class="fa fa-list-alt text-secondary"></i>
-                <span class="item-name">Heat Treatment List</span>
-            </a>
-        </li>
+
     </ul>
 </li>
 {% endif %}
@@ -56,7 +45,7 @@
         <li class="nav-item">
             <a class="nav-link" href="{% url 'plc_snapshot_dashboard' %}">
                 <i class="fas fa-chart-bar me-2 text-primary"></i>
-                <span class="item-name">PLC Production Dashboard</span>
+                <span class="item-name">Cobo Dashboard</span>
             </a>
         </li>
         <li class="nav-item">
@@ -84,12 +73,7 @@
                 <span class="item-name">Power Dashboard</span>
             </a>
         </li>
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'reportdashboard' %}">
-                <i class="fas fa-boxes me-2 text-info"></i>
-                <span class="item-name">Machine Reports</span>
-            </a>
-        </li>
+
     </ul>
 </li>
 {% endif %}
@@ -320,163 +304,81 @@
 </li>
 {% endif %}
 
-<!-- Downtime Section -->
-{% if nav_modules_enabled.downtime %}
+{% if nav_modules_enabled.Tool_COnfig %}
 <li class="nav-item">
-    <a class="nav-link" data-bs-toggle="collapse" href="#menu-planning" role="button" aria-expanded="false" aria-controls="menu-planning">
-        <i class="fa fa-calendar-check"></i>
-        <span class="item-name">Downtime</span>
+    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-Tool_COnfig" role="button" aria-expanded="false" aria-controls="menu-Tool_COnfig">
+        <i class="fa fa-cog"></i>
+        <span class="item-name">Tool Config</span>
         <i class="right-icon fa fa-chevron-down"></i>
     </a>
-    <ul class="sub-nav collapse" id="menu-planning" data-bs-parent="#sidebar-menu">
+    <ul class="sub-nav collapse" id="menu-Tool_COnfig" data-bs-parent="#sidebar-menu">
+        <!-- Tool Management -->
         <li class="nav-item">
-            <a class="nav-link" href="{% url 'planned_downtime' %}">
-                <i class="fa fa-plus text-success"></i>
-                <span class="item-name">Add Planned</span>
+            <a class="nav-link" data-bs-toggle="collapse" href="#menu-tool" role="button" aria-expanded="false" aria-controls="menu-tool">
+                <i class="fa fa-wrench"></i>
+                <span class="item-name">Tool Management</span>
+                <i class="right-icon fa fa-chevron-down"></i>
             </a>
+            <ul class="sub-nav collapse" id="menu-tool" data-bs-parent="#sidebar-menu">
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'tool_management_home' %}">
+                        <i class="fa fa-plus text-success"></i>
+                        <span class="item-name">Tool Master</span>
+                    </a>
+                </li>
+            </ul>
         </li>
         <li class="nav-item">
-            <a class="nav-link" href="{% url 'unplanned_downtime' %}">
-                <i class="fa fa-file-alt text-warning"></i>
-                <span class="item-name">Add Unplanned</span>
+            <a class="nav-link collapsed" data-bs-toggle="collapse" href="#tool_calib" role="button" aria-expanded="false">
+                <i class="fa fa-user-shield me-2"></i>
+                <span class="item-name">Tool Calibration</span>
+                <i class="fa fa-chevron-down right-icon ms-auto"></i>
             </a>
-        </li>
-    </ul>
-</li>
-{% endif %}
 
-<!-- Add Machine -->
-{% if nav_modules_enabled.machine %}
-<li class="nav-item">
-    <a class="nav-link" data-bs-toggle="collapse" href="#menu-machine" role="button" aria-expanded="false" aria-controls="menu-machine">
-        <i class="fa fa-gears"></i>
-        <span class="item-name">Machine</span>
-        <i class="right-icon fa fa-chevron-down"></i>
-    </a>
-    <ul class="sub-nav collapse" id="menu-machine" data-bs-parent="#sidebar-menu">
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'add_machine' %}">
-                <i class="fa fa-plus text-success"></i>
-                <span class="item-name">Add Machine</span>
-            </a>
-        </li>
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'machinelist' %}">
-                <i class="fa fa-list text-info"></i>
-                <span class="item-name">Machine List</span>
-            </a>
-        </li>
-    </ul>
-</li>
-{% endif %}
+            <ul class="sub-nav collapse" id="tool_calib" data-bs-parent="#sidebar-menu">
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'tool_dashboard' %}">
+                        <i class="fa fa-plus-circle me-2 text-success"></i>
+                        <span class="item-name">Dashboard</span>
+                    </a>
+                </li>
+                {% if not is_readonly_view %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'tool_fixture_master_add' %}">
+                        <i class="fa fa-plus-circle me-2 text-success"></i>
+                        <span class="item-name">Add Tool</span>
+                    </a>
+                </li>
+                {% endif %}
 
-{% if nav_modules_enabled.cell_master %}
-<li class="nav-item">
-    <a class="nav-link" data-bs-toggle="collapse" href="#menu-cell" role="button" aria-expanded="false" aria-controls="menu-cell">
-        <i class="fa fa-th-large"></i>
-        <span class="item-name">Customer Master</span>
-        <i class="right-icon fa fa-chevron-down"></i>
-    </a>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'tool_fixture_master_list' %}">
+                        <i class="fa fa-list text-secondary me-2"></i>
+                        <span class="item-name">Tool List</span>
+                    </a>
+                </li>
 
-    <ul class="sub-nav collapse" id="menu-cell" data-bs-parent="#sidebar-menu">
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'completed_calibration_list' %}">
+                        <i class="fa fa-check-circle text-success me-2"></i>
+                        <span class="item-name">Completed Calibrations</span>
+                    </a>
+                </li>
 
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'cellmaster' %}">
-                <i class="fa fa-plus text-success"></i>
-                <span class="item-name">Add Customer</span>
-            </a>
-        </li>
-    </ul>
-</li>
-{% endif %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'service_calibrations' %}">
+                        <i class="fa fa-tools text-warning me-2"></i>
+                        <span class="item-name">Service Calibrations</span>
+                    </a>
+                </li>
 
-<!-- Line Master -->
-{% if nav_modules_enabled.line_master %}
-<li class="nav-item">
-    <a class="nav-link" data-bs-toggle="collapse" href="#menu-line-master" role="button" aria-expanded="false" aria-controls="menu-line-master">
-        <i class="fa fa-layer-group"></i>
-        <span class="item-name">Line Master</span>
-        <i class="right-icon fa fa-chevron-down"></i>
-    </a>
-    <ul class="sub-nav collapse" id="menu-line-master" data-bs-parent="#sidebar-menu">
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'line_master' %}">
-                <i class="fa fa-industry text-success"></i>
-                <span class="item-name">Line Master</span>
-            </a>
-        </li>
-    </ul>
-</li>
-{% endif %}
-{% include "layouts/navbar_costing.html" %}
-<!-- Tool Management -->
-{% if nav_modules_enabled.tool_management %}
-<li class="nav-item">
-    <a class="nav-link" data-bs-toggle="collapse" href="#menu-tool" role="button" aria-expanded="false" aria-controls="menu-tool">
-        <i class="fa fa-wrench"></i>
-        <span class="item-name">Tool Management</span>
-        <i class="right-icon fa fa-chevron-down"></i>
-    </a>
-    <ul class="sub-nav collapse" id="menu-tool" data-bs-parent="#sidebar-menu">
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'tool_management_home' %}">
-                <i class="fa fa-plus text-success"></i>
-                <span class="item-name">Tool Master</span>
-            </a>
-        </li>
-    </ul>
-</li>
-{% endif %}
-{% if nav_modules_enabled.tool_calibration %}
-<li class="nav-item">
-    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#tool_calib" role="button" aria-expanded="false">
-        <i class="fa fa-user-shield me-2"></i>
-        <span class="item-name">Tool Calibration</span>
-        <i class="fa fa-chevron-down right-icon ms-auto"></i>
-    </a>
-
-    <ul class="sub-nav collapse" id="tool_calib" data-bs-parent="#sidebar-menu">
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'tool_dashboard' %}">
-                <i class="fa fa-plus-circle me-2 text-success"></i>
-                <span class="item-name">Dashboard</span>
-            </a>
-        </li>
-        {% if not is_readonly_view %}
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'tool_fixture_master_add' %}">
-                <i class="fa fa-plus-circle me-2 text-success"></i>
-                <span class="item-name">Add Tool</span>
-            </a>
-        </li>
-        {% endif %}
-
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'tool_fixture_master_list' %}">
-                <i class="fa fa-list text-secondary me-2"></i>
-                <span class="item-name">Tool List</span>
-            </a>
-        </li>
-
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'completed_calibration_list' %}">
-                <i class="fa fa-check-circle text-success me-2"></i>
-                <span class="item-name">Completed Calibrations</span>
-            </a>
-        </li>
-
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'service_calibrations' %}">
-                <i class="fa fa-tools text-warning me-2"></i>
-                <span class="item-name">Service Calibrations</span>
-            </a>
-        </li>
-
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'reject_calibrations' %}">
-                <i class="fa fa-times-circle text-danger me-2"></i>
-                <span class="item-name">Rejected Calibrations</span>
-            </a>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'reject_calibrations' %}">
+                        <i class="fa fa-times-circle text-danger me-2"></i>
+                        <span class="item-name">Rejected Calibrations</span>
+                    </a>
+                </li>
+            </ul>
         </li>
     </ul>
 </li>
@@ -551,7 +453,166 @@
                 <span class="item-name">Packing & Assembly Report</span>
             </a>
         </li>
+        <li class="nav-item">
+            <a class="nav-link" href="{% url 'reportdashboard' %}">
+                <i class="fas fa-boxes me-2 text-info"></i>
+                <span class="item-name">Machine Reports</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" href="{% url 'revtrace' %}">
+                <i class="fa fa-receipt text-info"></i>
+                <span class="item-name">Reverse Traceability</span>
+            </a>
+        </li>
+    </ul>
+</li>
+{% endif %}
+{% if nav_modules_enabled.MasterConfig %}
+<li class="nav-item">
+    <a class="nav-link collapsed" data-bs-toggle="collapse" href="#menu-master-config" role="button" aria-expanded="false" aria-controls="menu-master-config">
+        <i class="fa fa-cog"></i>
+        <span class="item-name">Master Config</span>
+        <i class="right-icon fa fa-chevron-down"></i>
+    </a>
+    <ul class="sub-nav collapse" id="menu-master-config" data-bs-parent="#sidebar-menu">
+        <li class="nav-item">
+            <a class="nav-link" data-bs-toggle="collapse" href="#menu-finalass" role="button" aria-expanded="false" aria-controls="menu-finalass">
+                <i class="fa fa-calendar-check"></i>
+                <span class="item-name">Final Assembly</span>
+                <i class="right-icon fa fa-chevron-down"></i>
+            </a>
+            <ul class="sub-nav collapse" id="menu-finalass" data-bs-parent="#menu-master-config">
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'add_process' %}">
+                        <i class="fa fa-plus text-success"></i>
+                        <span class="item-name">Add Process</span>
+                    </a>
+                </li>
+            </ul>
+        </li>
 
+        <!-- Downtime Section -->
+        <li class="nav-item">
+            <a class="nav-link" data-bs-toggle="collapse" href="#menu-planning" role="button" aria-expanded="false" aria-controls="menu-planning">
+                <i class="fa fa-calendar-check"></i>
+                <span class="item-name">Downtime</span>
+                <i class="right-icon fa fa-chevron-down"></i>
+            </a>
+            <ul class="sub-nav collapse" id="menu-planning" data-bs-parent="#menu-master-config">
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'planned_downtime' %}">
+                        <i class="fa fa-plus text-success"></i>
+                        <span class="item-name">Add Planned</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'unplanned_downtime' %}">
+                        <i class="fa fa-file-alt text-warning"></i>
+                        <span class="item-name">Add Unplanned</span>
+                    </a>
+                </li>
+            </ul>
+        </li>
+
+        <!-- Add Machine -->
+        <li class="nav-item">
+            <a class="nav-link" data-bs-toggle="collapse" href="#menu-machine" role="button" aria-expanded="false" aria-controls="menu-machine">
+                <i class="fa fa-gears"></i>
+                <span class="item-name">Machine</span>
+                <i class="right-icon fa fa-chevron-down"></i>
+            </a>
+            <ul class="sub-nav collapse" id="menu-machine" data-bs-parent="#menu-master-config">
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'add_machine' %}">
+                        <i class="fa fa-plus text-success"></i>
+                        <span class="item-name">Add Machine</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'machinelist' %}">
+                        <i class="fa fa-list text-info"></i>
+                        <span class="item-name">Machine List</span>
+                    </a>
+                </li>
+            </ul>
+        </li>
+
+        <li class="nav-item">
+            <a class="nav-link" data-bs-toggle="collapse" href="#menu-cell" role="button" aria-expanded="false" aria-controls="menu-cell">
+                <i class="fa fa-th-large"></i>
+                <span class="item-name">Customer Master</span>
+                <i class="right-icon fa fa-chevron-down"></i>
+            </a>
+
+            <ul class="sub-nav collapse" id="menu-cell" data-bs-parent="#menu-master-config">
+
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'cellmaster' %}">
+                        <i class="fa fa-plus text-success"></i>
+                        <span class="item-name">Add Customer</span>
+                    </a>
+                </li>
+            </ul>
+        </li>
+
+        <!-- Line Master -->
+        <li class="nav-item">
+            <a class="nav-link" data-bs-toggle="collapse" href="#menu-line-master" role="button" aria-expanded="false" aria-controls="menu-line-master">
+                <i class="fa fa-layer-group"></i>
+                <span class="item-name">Line Master</span>
+                <i class="right-icon fa fa-chevron-down"></i>
+            </a>
+            <ul class="sub-nav collapse" id="menu-line-master" data-bs-parent="#menu-master-config">
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'line_master' %}">
+                        <i class="fa fa-industry text-success"></i>
+                        <span class="item-name">Line Master</span>
+                    </a>
+                </li>
+            </ul>
+        </li>
+        {% include "layouts/navbar_costing.html" %}
+
+        <li class="nav-item">
+            <a class="nav-link" data-bs-toggle="collapse" href="#menu-packing" role="button" aria-expanded="false" aria-controls="menu-packing">
+                <i class="fa fa-calendar-check"></i>
+                <span class="item-name">Packing</span>
+                <i class="right-icon fa fa-chevron-down"></i>
+            </a>
+            <ul class="sub-nav collapse" id="menu-packing" data-bs-parent="#menu-master-config">
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'pre_packing' %}">
+                        <i class="fa fa-plus text-success"></i>
+                        <span class="item-name">Pre-packing</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'packing' %}">
+                        <i class="fa fa-file-alt text-warning"></i>
+                        <span class="item-name">Packing</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'packing_list' %}">
+                        <i class="fa fa-file-alt text-info"></i>
+                        <span class="item-name">Packing List</span>
+                    </a>
+                </li>
+            </ul>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" href="{% url 'heat_treatment' %}">
+                <i class="fa fa-industry text-warning"></i>
+                <span class="item-name">Create Heat Treatment</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" href="{% url 'listheattreatment' %}">
+                <i class="fa fa-list-alt text-secondary"></i>
+                <span class="item-name">Heat Treatment List</span>
+            </a>
+        </li>
     </ul>
 </li>
 {% endif %}
@@ -581,80 +642,5 @@
         </li>
 
     </ul>
-</li>
-{% endif %}
-
-{% if nav_modules_enabled.traceability %}
-<li class="nav-item">
-    <a class="nav-link" data-bs-toggle="collapse" href="#menu-trace" role="button" aria-expanded="false" aria-controls="menu-trace">
-        <i class="fa fa-project-diagram"></i>
-        <span class="item-name">Traceability</span>
-        <i class="right-icon fa fa-chevron-down"></i>
-    </a>
-    <ul class="sub-nav collapse" id="menu-trace" data-bs-parent="#sidebar-menu">
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'revtrace' %}">
-                <i class="fa fa-receipt text-info"></i>
-                <span class="item-name">Reverse Traceability</span>
-            </a>
-        </li>
-
-    </ul>
-</li>
-{% endif %}
-{% if nav_modules_enabled.packing %}
-<li class="nav-item">
-    <a class="nav-link" data-bs-toggle="collapse" href="#menu-packing" role="button" aria-expanded="false" aria-controls="menu-packing">
-        <i class="fa fa-calendar-check"></i>
-        <span class="item-name">Packing</span>
-        <i class="right-icon fa fa-chevron-down"></i>
-    </a>
-    <ul class="sub-nav collapse" id="menu-packing" data-bs-parent="#sidebar-menu">
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'pre_packing' %}">
-                <i class="fa fa-plus text-success"></i>
-                <span class="item-name">Pre-packing</span>
-            </a>
-        </li>
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'packing' %}">
-                <i class="fa fa-file-alt text-warning"></i>
-                <span class="item-name">Packing</span>
-            </a>
-        </li>
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'packing_list' %}">
-                <i class="fa fa-file-alt text-info"></i>
-                <span class="item-name">Packing List</span>
-            </a>
-        </li>
-    </ul>
-</li>
-{% endif %}
-{% if nav_modules_enabled.final_assembly %}
-<li class="nav-item">
-    <a class="nav-link" data-bs-toggle="collapse" href="#menu-finalass" role="button" aria-expanded="false" aria-controls="menu-finalass">
-        <i class="fa fa-calendar-check"></i>
-        <span class="item-name">Final Assembly</span>
-        <i class="right-icon fa fa-chevron-down"></i>
-    </a>
-    <ul class="sub-nav collapse" id="menu-finalass" data-bs-parent="#sidebar-menu">
-        <li class="nav-item">
-            <a class="nav-link" href="{% url 'add_process' %}">
-                <i class="fa fa-plus text-success"></i>
-                <span class="item-name">Add Process</span>
-            </a>
-        </li>
-    </ul>
-</li>
-{% endif %}
-
-
-{% if nav_modules_enabled.email %}
-<li class="nav-item">
-    <a class="nav-link" href="{% url 'email' %}">
-        <i class="fa fa-envelope text-warning"></i>
-        <span class="item-name">Email</span>
-    </a>
 </li>
 {% endif %}

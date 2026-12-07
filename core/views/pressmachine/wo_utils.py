@@ -221,6 +221,14 @@ def _as_utc(dt: datetime) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def _as_ist(dt: datetime) -> datetime:
+    """Convert IST datetime to UTC for MongoDB query."""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=IST)
+
+    return dt.astimezone(timezone.utc)
+
+
 def mongo_field_bounds(start: datetime, end: datetime, *fields: str) -> dict[str, Any]:
     """Match datetime fields whether stored as IST-naive, UTC-naive, or aware BSON.
 
@@ -295,6 +303,22 @@ def wo_time_match(
         "timestamp": {
             "$gte": start_utc,
             "$lt": end_utc,
+        }
+    }
+
+
+def time_match(
+    start: datetime,
+    end: datetime,
+) -> dict[str, Any]:
+
+    start_ist = start.astimezone(IST) if start.tzinfo else start
+    end_ist = end.astimezone(IST) if end.tzinfo else end
+
+    return {
+        "work_start_time": {
+            "$gte": start_ist.replace(tzinfo=None),
+            "$lt": end_ist.replace(tzinfo=None),
         }
     }
 
@@ -468,6 +492,34 @@ def build_wo_match(filters: dict[str, Any]) -> dict[str, Any]:
     return {"$and": and_parts} if len(and_parts) > 1 else and_parts[0]
 
 
+def build_match(filters: dict[str, Any]) -> dict[str, Any]:
+    """Full $match for work_order_entry from report filters."""
+    and_parts: list[dict[str, Any]] = [time_match(filters["start_n"], filters["end_n"])]
+    if filters.get("machine"):
+        and_parts.append(
+            {
+                "$or": [
+                    {"machine_id": filters["machine"]},
+                    {"machine_name": filters["machine"]},
+                ]
+            }
+        )
+    if filters.get("work_order"):
+        and_parts.append({"work_order": filters["work_order"]})
+    if filters.get("employee"):
+        and_parts.append({"operator_id": filters["employee"]})
+    if filters.get("process"):
+        and_parts.append(
+            {
+                "$or": [
+                    {"old_material": filters["process"]},
+                    {"process_name": filters["process"]},
+                ]
+            }
+        )
+    return {"$and": and_parts} if len(and_parts) > 1 else and_parts[0]
+
+
 def to_seconds(value: Any) -> float:
     """Normalize duration fields (seconds / HH:MM:SS) to seconds."""
     if value is None or value == "":
@@ -608,7 +660,10 @@ def get_ms_stroke_map(db, start, end, machine=None):
     }
 
     if machine:
-        match["machine_name"] = machine
+        match["$or"] = [
+            {"machine_name": machine},
+            {"machine_id": machine},
+        ]
 
     cursor = db[MS_COL].aggregate(
         [

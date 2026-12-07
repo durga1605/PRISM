@@ -59,11 +59,11 @@ REPORT_LABELS = {
 PRODUCTION_CHART_KEYS = frozenset(
     {
         "production_single_day",
-        "production_part_stroke",
         "production_part_date",
-        "production_machine_part",
-        "production_part_spm",
         "production_hour_stroke",
+        "production_machine_part",
+        "production_part_stroke",
+        "production_part_spm",
     }
 )
 
@@ -225,30 +225,31 @@ def _status_of(doc: dict) -> str:
 
 def _rows_production_single_day(col, f: dict) -> tuple[list[str], list[list]]:
     pipeline = [
-        {"$match": wu.build_wo_match(f)},
+        {"$match": wu.build_match(f)},
         {
-            "$group": {
-                "_id": {
-                    "date": {
-                        "$dateToString": {
-                            "format": "%d-%m-%Y",
-                            "date": {"$ifNull": ["$timestamp", "$work_start_time"]},
-                        }
-                    },
-                    "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
-                    "work": "$work_order",
-                    "employee": _emp_name_expr(),
+            "$project": {
+                "_id": 1,
+                "date": {
+                    "$dateToString": {
+                        "format": "%d-%m-%Y %H:%M:%S",
+                        "date": "$work_start_time",
+                        "timezone": "Asia/Kolkata",
+                    }
                 },
-                "planned": {"$sum": _planned_expr()},
-                "production": {"$sum": _prod_expr()},
-                "rejected": {"$sum": {"$ifNull": ["$rejected_count", 0]}},
-                "reworked": {"$sum": {"$ifNull": ["$reworked_count", 0]}},
-                "verified": {"$sum": {"$ifNull": ["$verified_count", 0]}},
+                "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
+                "work": "$work_order",
+                "employee": _emp_name_expr(),
+                "planned": _planned_expr(),
+                "production": _prod_expr(),
+                "rejected": {"$ifNull": ["$rejected_count", 0]},
+                "reworked": {"$ifNull": ["$reworked_count", 0]},
+                "verified": {"$ifNull": ["$verified_count", 0]},
             }
         },
-        {"$sort": {"_id.date": 1, "_id.machine": 1}},
+        {"$sort": {"date": 1, "machine": 1, "_id": 1}},
         {"$limit": wu.MAX_ROWS},
     ]
+
     headers = [
         "S.No",
         "Date",
@@ -262,27 +263,30 @@ def _rows_production_single_day(col, f: dict) -> tuple[list[str], list[list]]:
         "Verified Count",
         "Difference Count",
     ]
-    rows: list[list] = []
+
+    rows = []
+
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
-        key = doc.get("_id") or {}
         planned = wu.num(doc.get("planned"))
-        prod = wu.num(doc.get("production"))
+        production = wu.num(doc.get("production"))
         verified = wu.num(doc.get("verified"))
+
         rows.append(
             [
                 idx,
-                key.get("date") or "-",
-                key.get("machine") or "-",
-                key.get("work") or "-",
-                _emp_display(key.get("employee")),
+                doc.get("date") or "-",
+                doc.get("machine") or "-",
+                doc.get("work") or "-",
+                _emp_display(doc.get("employee")),
                 int(planned),
-                int(prod),
+                int(production),
                 wu.dash_or_num(doc.get("rejected")),
                 wu.dash_or_num(doc.get("reworked")),
                 int(verified),
-                int(planned - prod),
+                int(planned - production),
             ]
         )
+
     return headers, rows
 
 
@@ -380,24 +384,32 @@ def _rows_production_part_date(col, f: dict) -> tuple[list[str], list[list]]:
 
 
 def _rows_production_machine_part(col, f: dict) -> tuple[list[str], list[list]]:
+    # Stroke count comes directly from machine_status using selected date range.
+    db = col.database
+    stroke_map = wu.get_ms_stroke_map(
+        db,
+        f.get("start"),
+        f.get("end"),
+        f.get("machine", ""),
+    )
+
+    # Production details continue to come from work_order_entry.
     pipeline = [
         {"$match": wu.build_wo_match(f)},
         {
             "$group": {
-                "_id": {
-                    "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
-                    "work": "$work_order",
-                },
+                "_id": {"$ifNull": ["$machine_name", "$machine_id"]},
+                "work_orders": {"$addToSet": "$work_order"},
                 "planned": {"$sum": _planned_expr()},
                 "production": {"$sum": _prod_expr()},
-                "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
                 "rejected": {"$sum": {"$ifNull": ["$rejected_count", 0]}},
                 "run_sec": {"$sum": {"$ifNull": ["$running_duration", 0]}},
             }
         },
-        {"$sort": {"_id.machine": 1, "_id.work": 1}},
+        {"$sort": {"_id": 1}},
         {"$limit": wu.MAX_ROWS},
     ]
+
     headers = [
         "S.No",
         "Machine Name",
@@ -408,25 +420,66 @@ def _rows_production_machine_part(col, f: dict) -> tuple[list[str], list[list]]:
         "Rejected Quantity",
         "Running Duration",
     ]
+
     rows = []
+
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
-        key = doc.get("_id") or {}
+        machine = str(doc.get("_id") or "-").strip()
+
+        work_orders = sorted(
+            str(work).strip() for work in (doc.get("work_orders") or []) if work
+        )
+
         rows.append(
             [
                 idx,
-                key.get("machine") or "-",
-                key.get("work") or "-",
+                machine,
+                ", ".join(work_orders) or "-",
                 int(wu.num(doc.get("planned"))),
                 int(wu.num(doc.get("production"))),
-                int(wu.num(doc.get("strokes"))),
+                # Machine-level stroke total from machine_status.
+                int(stroke_map.get(machine, 0)),
                 wu.dash_or_num(doc.get("rejected")),
                 wu.fmt_duration(wu.to_seconds(doc.get("run_sec"))),
             ]
         )
+
     return headers, rows
 
 
 def _rows_production_part_spm(col, f: dict) -> tuple[list[str], list[list]]:
+    db = col.database
+
+    print("\n========== PART SPM DEBUG START ==========")
+
+    # --------------------------------------------------
+    # 1. Selected filters
+    # --------------------------------------------------
+    machine_filter = (f.get("machine") or "").strip()
+    start = f.get("start")
+    end = f.get("end")
+
+    print("Machine Filter :", repr(machine_filter))
+    print("Start Date      :", start)
+    print("End Date        :", end)
+
+    # --------------------------------------------------
+    # 2. Get stroke count from machine_status
+    # --------------------------------------------------
+    stroke_map = wu.get_ms_stroke_map(
+        db,
+        start,
+        end,
+        machine_filter,
+    )
+
+    print("Stroke Map      :", stroke_map)
+    print("Total Strokes   :", sum(stroke_map.values()))
+
+    # --------------------------------------------------
+    # 3. Get running duration and production
+    #    from work_order_entry
+    # --------------------------------------------------
     pipeline = [
         {"$match": wu.build_wo_match(f)},
         {
@@ -435,7 +488,6 @@ def _rows_production_part_spm(col, f: dict) -> tuple[list[str], list[list]]:
                     "work": "$work_order",
                     "machine": {"$ifNull": ["$machine_name", "$machine_id"]},
                 },
-                "strokes": {"$sum": {"$ifNull": ["$stroke_count", 0]}},
                 "run_sec": {"$sum": {"$ifNull": ["$running_duration", 0]}},
                 "production": {"$sum": _prod_expr()},
             }
@@ -443,6 +495,14 @@ def _rows_production_part_spm(col, f: dict) -> tuple[list[str], list[list]]:
         {"$sort": {"_id.work": 1}},
         {"$limit": wu.MAX_ROWS},
     ]
+
+    wo_data = _agg(col, pipeline)
+
+    print("Work Order Groups:", len(wo_data))
+
+    # --------------------------------------------------
+    # 4. Table headers
+    # --------------------------------------------------
     headers = [
         "S.No",
         "Work Name",
@@ -452,24 +512,58 @@ def _rows_production_part_spm(col, f: dict) -> tuple[list[str], list[list]]:
         "SPM",
         "Production Quantity",
     ]
+
     rows = []
-    for idx, doc in enumerate(_agg(col, pipeline), start=1):
+
+    # --------------------------------------------------
+    # 5. Calculate SPM
+    # --------------------------------------------------
+    for idx, doc in enumerate(wo_data, start=1):
+
         key = doc.get("_id") or {}
-        strokes = wu.num(doc.get("strokes"))
+
+        work = key.get("work") or "-"
+        machine = str(key.get("machine") or "-").strip()
+
+        # Machine-wise strokes from machine_status
+        strokes = int(stroke_map.get(machine, 0))
+
+        # Running duration from work_order_entry
         run_sec = wu.to_seconds(doc.get("run_sec"))
+
         run_min = run_sec / 60.0 if run_sec > 0 else 0.0
+
+        # SPM calculation
         spm = round(strokes / run_min, 2) if run_min > 0 else 0.0
+
+        production = int(wu.num(doc.get("production")))
+
+        print(
+            f"ROW {idx} | "
+            f"Work={work} | "
+            f"Machine={machine} | "
+            f"Strokes={strokes} | "
+            f"RunSec={run_sec} | "
+            f"RunMin={run_min:.2f} | "
+            f"SPM={spm} | "
+            f"Production={production}"
+        )
+
         rows.append(
             [
                 idx,
-                key.get("work") or "-",
-                key.get("machine") or "-",
-                int(strokes),
+                work,
+                machine,
+                strokes,
                 wu.fmt_duration(run_sec),
                 spm,
-                int(wu.num(doc.get("production"))),
+                production,
             ]
         )
+
+    print("Final Rows      :", len(rows))
+    print("========== PART SPM DEBUG END ==========\n")
+
     return headers, rows
 
 
@@ -1326,110 +1420,287 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
         return chart
 
     # --- 4. Machine Part Wise (by machine) ---
+    # --- 4. Machine Part Wise (stroke count from machine_status) ---
     if report == "production_machine_part":
         chart["x_title"] = "Machine Name"
-        pipeline = [
-            {"$match": match},
-            {
-                "$group": {
-                    "_id": {"$ifNull": ["$machine_name", "$machine_id"]},
-                    "production": {"$sum": _prod_expr()},
-                }
-            },
-        ]
-        by_machine = {
-            str(r.get("_id") or "").strip(): int(wu.num(r.get("production")))
-            for r in _agg(col, pipeline)
-        }
+        chart["y_title"] = "Stroke Count"
+
+        stroke_map = wu.get_ms_stroke_map(
+            db,
+            f.get("start"),
+            f.get("end"),
+            f.get("machine", ""),
+        )
+
         machines = _all_machine_names(col)
-        for name in by_machine:
+
+        for name in stroke_map:
             if name and name not in machines:
                 machines.append(name)
+
+        if f.get("machine"):
+            machines = [name for name in machines if name == f["machine"]]
+
         ranked = sorted(
             machines,
-            key=lambda m: (-by_machine.get(m, 0), m.lower()),
+            key=lambda m: (-int(stroke_map.get(m, 0)), m.lower()),
         )
-        for m in ranked:
-            qty = by_machine.get(m, 0)
-            chart["categories"].append(f"{m.upper()}:({qty})")
-            chart["values"].append(qty)
+
+        for machine in ranked:
+            strokes = int(stroke_map.get(machine, 0))
+            chart["categories"].append(f"{machine.upper()}:({strokes})")
+            chart["values"].append(strokes)
+
         chart["total"] = sum(chart["values"])
         return chart
 
-    # --- 5. Part SPM (stroke count per minute) ---
+    # --- 5. Part SPM (same production window as Hour Wise Stroke) ---
+
     if report == "production_part_spm":
         chart["y_title"] = "Stroke Count"
         chart["x_title"] = "Time (Minutes)"
-        chart["page_size"] = 50
-        if not f.get("machine"):
-            chart["message"] = "Select a machine to view SPM chart"
+        chart["page_size"] = 10
+
+        # ---------------------------------------------------------
+        # 1. Get selected date and time filters
+        # ---------------------------------------------------------
+        from_date_value = f.get("from_date")
+        to_date_value = f.get("to_date")
+
+        # Fallback to existing start date if from_date is unavailable
+        if not from_date_value:
+            from_date_value = f.get("start")
+
+        if not from_date_value:
+            chart["message"] = "Selected production date is not available."
             return chart
 
-        day = wu.parse_date(f["from_date"]) or wu.production_day(
-            plant_code=f.get("plant_code", "")
-        )
+        # ---------------------------------------------------------
+        # 2. Parse selected calendar date
+        # ---------------------------------------------------------
+        if isinstance(from_date_value, datetime):
+            selected_date = from_date_value.date()
+
+        elif isinstance(from_date_value, str):
+            try:
+                selected_date = datetime.strptime(
+                    from_date_value.strip(),
+                    "%Y-%m-%d",
+                ).date()
+            except ValueError:
+                chart["message"] = "Invalid selected date format."
+                return chart
+
+        else:
+            selected_date = from_date_value
+
+        # ---------------------------------------------------------
+        # 3. Read selected time filters
+        # ---------------------------------------------------------
+        from_time = str(f.get("from_time") or "00:00").strip()
+
+        to_time = str(f.get("to_time") or "23:59").strip()
+
         try:
-            fh, fm = map(int, f.get("from_time", "00:00").split(":")[:2])
-            th, tm = map(int, f.get("to_time", "23:59").split(":")[:2])
-        except (ValueError, TypeError):
-            fh, fm, th, tm = 0, 0, 23, 59
-        window_start = datetime.combine(day, time(fh, fm), tzinfo=wu.IST)
-        window_end = datetime.combine(day, time(th, tm), tzinfo=wu.IST)
+            from_clock = datetime.strptime(
+                from_time,
+                "%H:%M",
+            ).time()
+
+            to_clock = datetime.strptime(
+                to_time,
+                "%H:%M",
+            ).time()
+
+        except ValueError:
+            chart["message"] = "Invalid time filter. Use HH:MM format."
+            return chart
+
+        # ---------------------------------------------------------
+        # 4. Construct exact MongoDB datetime window
+        # ---------------------------------------------------------
+        window_start = datetime.combine(
+            selected_date,
+            from_clock,
+        )
+
+        window_end = datetime.combine(
+            selected_date,
+            to_clock,
+        )
+
+        # Include the complete selected final minute.
+        # Example: 23:59 -> next day 00:00 (exclusive).
+        window_end += timedelta(minutes=1)
+
+        # Support overnight time selection.
+        # Example: 22:00 to 06:00 next day.
         if window_end <= window_start:
             window_end += timedelta(days=1)
 
-        minute_totals: dict[str, int] = defaultdict(int)
-        ms_match: dict[str, Any] = {}
-        tm = wu.ms_time_match(window_start, window_end)
-        mc = wu.ms_machine_match(f.get("machine", ""))
-        if tc := mc:
-            ms_match["$and"] = [tm, tc]
-        else:
-            ms_match.update(tm)
-        for doc in (
+        selected_machine = str(f.get("machine") or "").strip()
+
+        print("\n========== PART SPM TIME FILTER DEBUG ==========")
+        print("SELECTED DATE:", selected_date)
+        print("FROM TIME:", from_time)
+        print("TO TIME:", to_time)
+        print("SPM WINDOW START:", window_start)
+        print("SPM WINDOW END:", window_end)
+        print("SPM MACHINE:", selected_machine or "ALL MACHINES")
+
+        # ---------------------------------------------------------
+        # 5. MongoDB match condition
+        # ---------------------------------------------------------
+        ms_match = {
+            "start_time": {
+                "$gte": window_start,
+                "$lt": window_end,
+            }
+        }
+
+        if selected_machine:
+            ms_match["$or"] = [
+                {"machine_id": selected_machine},
+                {"machine_name": selected_machine},
+            ]
+
+        print("SPM MONGO MATCH:", ms_match)
+
+        # ---------------------------------------------------------
+        # 6. Read machine_status collection
+        # ---------------------------------------------------------
+        machine_totals = defaultdict(lambda: defaultdict(int))
+        machine_names = set()
+        matched_documents = 0
+
+        cursor = (
             db[wu.MS_COL]
             .find(
                 ms_match,
-                {"created_at": 1, "stroke_count": 1},
+                {
+                    "_id": 0,
+                    "start_time": 1,
+                    "machine_name": 1,
+                    "machine_id": 1,
+                    "stroke_count": 1,
+                },
             )
             .max_time_ms(wu.QUERY_MAX_TIME_MS)
-        ):
-            ts = doc.get("created_at")
+        )
+
+        for doc in cursor:
+            ts = doc.get("start_time")
+
             if not isinstance(ts, datetime):
                 continue
-            if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=wu.IST)
-            else:
-                ts = ts.astimezone(wu.IST)
-            if ts < window_start or ts > window_end:
+
+            # Match the datetime handling of existing helper.
+            if ts.tzinfo is not None:
+                ts = ts.replace(tzinfo=None)
+
+            # Validate selected time range.
+            if ts < window_start or ts >= window_end:
                 continue
-            label = ts.strftime("%H:%M")
-            minute_totals[label] += int(wu.num(doc.get("stroke_count")))
 
-        if not minute_totals:
-            for row in col.find(
-                match,
-                {"timestamp": 1, "work_start_time": 1, "stroke_count": 1},
-            ).max_time_ms(wu.QUERY_MAX_TIME_MS):
-                ts = row.get("timestamp") or row.get("work_start_time")
-                if not isinstance(ts, datetime):
-                    continue
-                if ts.tzinfo is None:
-                    ts = ts.replace(tzinfo=wu.IST)
-                else:
-                    ts = ts.astimezone(wu.IST)
-                if ts < window_start or ts > window_end:
-                    continue
-                label = ts.strftime("%H:%M")
-                minute_totals[label] += int(wu.num(row.get("stroke_count")))
+            machine = str(
+                doc.get("machine_name") or doc.get("machine_id") or "Unknown Machine"
+            ).strip()
 
-        cursor = window_start
-        while cursor <= window_end:
-            label = cursor.strftime("%H:%M")
-            chart["categories"].append(label)
-            chart["values"].append(minute_totals.get(label, 0))
-            cursor += timedelta(minutes=1)
+            if not machine:
+                machine = "Unknown Machine"
+
+            minute_label = ts.strftime("%H:%M")
+
+            strokes = int(wu.num(doc.get("stroke_count")))
+
+            machine_names.add(machine)
+
+            machine_totals[machine][minute_label] += strokes
+
+            matched_documents += 1
+
+        # ---------------------------------------------------------
+        # 7. Generate minute categories
+        # ---------------------------------------------------------
+        categories = []
+
+        current_minute = window_start.replace(
+            second=0,
+            microsecond=0,
+        )
+
+        while current_minute < window_end:
+            categories.append(current_minute.strftime("%H:%M"))
+
+            current_minute += timedelta(minutes=1)
+
+        # ---------------------------------------------------------
+        # 8. Generate machine-wise series
+        # ---------------------------------------------------------
+        series = []
+
+        for machine in sorted(machine_names, key=str.lower):
+
+            values = [
+                int(machine_totals[machine].get(label, 0)) for label in categories
+            ]
+
+            if any(values):
+                series.append(
+                    {
+                        "name": machine,
+                        "data": values,
+                    }
+                )
+
+        # ---------------------------------------------------------
+        # 9. Final chart data
+        # ---------------------------------------------------------
+        chart["categories"] = categories
+        chart["series"] = series
+
+        chart["values"] = [
+            sum(item["data"][i] for item in series) for i in range(len(categories))
+        ]
+
         chart["total"] = sum(chart["values"])
+
+        # ---------------------------------------------------------
+        # 10. Debug information
+        # ---------------------------------------------------------
+        print("SPM MATCHED DOCUMENTS:", matched_documents)
+        print("SPM CATEGORY COUNT:", len(categories))
+
+        print(
+            "SPM FIRST CATEGORY:",
+            categories[0] if categories else None,
+        )
+
+        print(
+            "SPM LAST CATEGORY:",
+            categories[-1] if categories else None,
+        )
+
+        print("SPM MACHINES:", sorted(machine_names))
+
+        print(
+            "SPM MACHINE TOTALS:",
+            {
+                machine: sum(values.values())
+                for machine, values in machine_totals.items()
+            },
+        )
+
+        print("SPM TOTAL STROKES:", chart["total"])
+
+        print("========== PART SPM DEBUG END ==========\n")
+
+        if not series:
+            chart["message"] = (
+                "No stroke data found in machine_status "
+                "for the selected date and time range."
+            )
+
         return chart
 
     # --- 6. Part Qty Hour Wise Stroke (by hour bucket) ---
@@ -1531,11 +1802,21 @@ def _build_api_payload(db, col, f: dict) -> dict[str, Any]:
         "rows": rows,
         "count": len(rows),
     }
-    if f["report"] in PRODUCTION_CHART_KEYS:
+    report_key = f["report"]
+
+    # print("========== API CHART DEBUG ==========")
+    # print("REPORT KEY:", repr(report_key))
+    # print("CHART KEYS:", PRODUCTION_CHART_KEYS)
+    # print("IS CHART REPORT:", report_key in PRODUCTION_CHART_KEYS)
+
+    if report_key in PRODUCTION_CHART_KEYS:
         payload["view"] = "chart"
         payload["chart"] = _build_production_chart(db, col, f)
     else:
         payload["view"] = "table"
+
+    # print("FINAL API VIEW:", payload["view"])
+
     return payload
 
 
@@ -1543,10 +1824,14 @@ def _build_api_payload(db, col, f: dict) -> dict[str, Any]:
 @require_GET
 def press_reports_page(request):
     """Render Press Production Reports shell page."""
+
     plant_code = request.session.get("plant_code")
+
     if not plant_code:
         return redirect("signin")
-    today = wu.production_day(plant_code=plant_code).strftime("%Y-%m-%d")
+
+    today = datetime.now(wu.IST).strftime("%Y-%m-%d")
+
     return render(
         request,
         "pressmachine/reports.html",

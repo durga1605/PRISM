@@ -1,17 +1,4 @@
-"""Line Monitoring dashboard — project/line selection and line monitoring.
-
-Follows the same four-step flow as the existing Machine (OEE) Dashboard:
-
-1. Open the dashboard  -> project/line selection screen.
-2. Selection screen    -> customer banner + clickable line cards.
-3. Line cards          -> read dynamically from the ``PMS_line_master``
-                            collection (never hardcoded).
-4. Line monitoring     -> the machines assigned to the selected line, resolved
-                            against ``PMS_machine_info``.
-
-Uses the project's existing MongoDB connection helper and reuses the existing
-project/customer selection session logic.
-"""
+"""Line Monitoring dashboard — project/line selection and line monitoring."""
 
 import hashlib
 import logging
@@ -34,6 +21,7 @@ from core.mbd_cycle_utils import (
 )
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
+from core.utility.machine_plan import get_cycle_setup_plan_qty_map
 from core.utility.shift_utils import ShiftConfigurationError, get_configured_shifts
 from core.views.mainviews import mongo_login_required
 
@@ -503,15 +491,19 @@ def _configured_working_shifts(db, plant_code):
         )
 
     validation_windows = _shift_windows_for_date("2000-01-01", working_shifts)
-    if any(
-        previous_end != next_start
-        for (_, previous_end), (next_start, _) in zip(
-            validation_windows, validation_windows[1:]
+    production_day_end = validation_windows[0][0] + timedelta(days=1)
+    if (
+        any(
+            previous_end > next_start
+            for (_, previous_end), (next_start, _) in zip(
+                validation_windows, validation_windows[1:]
+            )
         )
-    ) or validation_windows[-1][1] != validation_windows[0][0] + timedelta(days=1):
+        or validation_windows[-1][1] > production_day_end
+    ):
         raise ShiftConfigurationError(
-            "PMS_shift_config working shift windows must be contiguous to avoid "
-            "gaps or duplicate production at shift boundaries."
+            "PMS_shift_config working shift windows must not overlap or extend "
+            "beyond one production day."
         )
     return working_shifts
 
@@ -781,8 +773,19 @@ def _machine_activity_is_stale(last_activity, now, live_status_window):
     return (
         live_status_window
         and last_activity is not None
-        and now - last_activity > timedelta(minutes=30)
+        and now - last_activity >= timedelta(minutes=20)
     )
+
+
+def _production_machine_status(machine, actual, last_activity, now, live_status_window):
+    machine_is_disabled = not machine.get("enabled", True) or (
+        (machine.get("status") or "").strip().lower() not in ("", "active")
+    )
+    if machine_is_disabled or (actual or 0) <= 0:
+        return "Down"
+    if _machine_activity_is_stale(last_activity, now, live_status_window):
+        return "Idle"
+    return "Running"
 
 
 def _trace_collection_name(plant_code):
@@ -1767,6 +1770,13 @@ def _build_production_dashboard_payload(
     )
 
     working_seconds = _shift_working_seconds(shift_filter, shifts)
+    planned_qty_by_machine = get_cycle_setup_plan_qty_map(
+        db,
+        machine_names,
+        plant_code,
+        shifts=shifts,
+        production_seconds=working_seconds,
+    )
 
     # --- Selected window (plant wall clock) ---
     start_ist, end_ist = _shift_window_bounds(shift_filter, production_date, shifts)
@@ -1985,14 +1995,14 @@ def _build_production_dashboard_payload(
     hourly_operators = [len(operator_ids) for operator_ids in hourly_operator_ids]
     hourly_data_available = False
 
-    # --- Machine targets from the fixed machine cycle times in PMS_oee_cell ---
+    # --- Machine targets from the shared cycle-plus-setup plan configuration ---
     machine_targets = {}
     for machine in machines:
         machine_name = machine["machine_name"]
         plan_seconds = machine_plan_seconds.get(machine_name) or 0
         machine_targets[machine_name] = {
             "cycle_seconds": plan_seconds,
-            "target": (int(working_seconds // plan_seconds) if plan_seconds else None),
+            "target": planned_qty_by_machine.get(machine_name) or None,
         }
 
     def configured_cycle_for_card(machine_name, production):
@@ -2065,35 +2075,21 @@ def _build_production_dashboard_payload(
         actual for actual in machine_card_actuals.values() if actual is not None
     )
 
-    machine_running_status = {}
+    machine_statuses = {}
     for machine in machines:
         machine_name = machine["machine_name"]
         last_activity = machine_last_activity.get(machine_name)
-        stale_activity = _machine_activity_is_stale(
-            last_activity, now, live_status_window
-        )
         actual = machine_card_actuals.get(machine_name)
         if actual is None:
             actual = machine_production.get(machine_name, {}).get("produced", 0)
-        machine_running_status[machine_name] = (
-            (actual or 0) > 0
-        ) and not stale_activity
+        machine_statuses[machine_name] = _production_machine_status(
+            machine, actual, last_activity, now, live_status_window
+        )
 
     # --- Machine status derived from real production activity ---
-    stopped = sum(
-        1
-        for machine in machines
-        if not machine.get("enabled", True)
-        or (machine.get("status") or "").strip().lower() not in ("", "active")
-    )
-    running = sum(
-        1
-        for machine in machines
-        if machine.get("enabled", True)
-        and (machine.get("status") or "").strip().lower() in ("", "active")
-        and machine_running_status[machine["machine_name"]]
-    )
-    idle = max(0, len(machines) - running - stopped)
+    running = sum(status == "Running" for status in machine_statuses.values())
+    idle = sum(status == "Idle" for status in machine_statuses.values())
+    stopped = sum(status == "Down" for status in machine_statuses.values())
     achievement = None
     ring_offset = None
     if target_known and total_target:
@@ -2137,18 +2133,12 @@ def _build_production_dashboard_payload(
         else:
             runtime_display = f"{runtime_seconds / 3600:.1f} h"
 
-        machine_is_disabled = not machine.get("enabled", True) or (
-            machine.get("status") or ""
-        ).strip().lower() not in ("", "active")
-        if machine_is_disabled:
-            status = "Stopped"
-            status_class = "stopped"
-        elif machine_running_status[machine_name]:
-            status = "Running"
-            status_class = "running"
-        else:
-            status = "Idle"
-            status_class = "idle"
+        status = machine_statuses[machine_name]
+        status_class = {
+            "Down": "stopped",
+            "Idle": "idle",
+            "Running": "running",
+        }[status]
 
         last_activity = machine_last_activity.get(machine_name)
         idle_seconds = (
@@ -2736,6 +2726,13 @@ def _build_machine_plan_payload(
     machines = _machines_for_line(db, line_name)
     shifts = _configured_working_shifts(db, plant_code)
     working_seconds = _shift_working_seconds(shift_filter, shifts)
+    planned_qty_by_machine = get_cycle_setup_plan_qty_map(
+        db,
+        [machine["machine_name"] for machine in machines],
+        plant_code,
+        shifts=shifts,
+        production_seconds=working_seconds,
+    )
     if cycle_data is None:
         part_names = {}
         cycle_maps = _build_oee_cycle_maps(
@@ -2770,11 +2767,13 @@ def _build_machine_plan_payload(
             {
                 "key": f"machine-{index}",
                 "machine_name": machine_name,
-                "status": "Stopped" if machine_is_disabled else "Idle",
+                "status": "Down" if machine_is_disabled else "Idle",
                 "status_class": "stopped" if machine_is_disabled else "idle",
                 "cycle_time_seconds": cycle_seconds,
                 "target": (
-                    int(working_seconds // plan_seconds) if plan_seconds else None
+                    int(working_seconds // plan_seconds)
+                    if part_number and plan_seconds
+                    else planned_qty_by_machine.get(machine_name) or None
                 ),
             }
         )
@@ -2973,6 +2972,13 @@ def _build_dashboard_kpis_payload(
         end_bound = end_ist.replace(tzinfo=PLANT_TIMEZONE).astimezone(timezone.utc)
 
     machine_names = [machine["machine_name"] for machine in machines]
+    planned_qty_by_machine = get_cycle_setup_plan_qty_map(
+        db,
+        machine_names,
+        plant_code,
+        shifts=shifts,
+        production_seconds=working_seconds,
+    )
     window_docs = _get_production_data(
         db, trace_collection_name, machine_names, start_bound, end_bound
     )
@@ -3035,17 +3041,10 @@ def _build_dashboard_kpis_payload(
     )
     machine_targets = {}
     machine_actuals = {}
-    machine_names_with_production = set()
+    machine_statuses = {}
     for machine in machines:
         name = machine["machine_name"]
-        plan_seconds = (
-            cycle_maps.get("machine_plan_seconds", {}).get(name)
-            or cycle_maps.get("machines", {}).get(name)
-            or 0
-        )
-        machine_targets[name] = (
-            int(working_seconds // plan_seconds) if plan_seconds else None
-        )
+        machine_targets[name] = planned_qty_by_machine.get(name) or None
         category = _normalize_machine_category(machine.get("category"))
         if category in ("fanuc", "mbd", "fanuc_focas"):
             actual = source_metrics.get(name, {}).get("actual")
@@ -3053,33 +3052,22 @@ def _build_dashboard_kpis_payload(
             actual = trace_actuals.get(name, 0)
         machine_actuals[name] = actual
         activity_count = trace_actuals.get(name, 0) if actual is None else actual
-        if (activity_count or 0) > 0:
-            machine_names_with_production.add(name)
+        machine_statuses[name] = _production_machine_status(
+            machine,
+            activity_count,
+            machine_last_activity.get(name),
+            now,
+            live_status_window,
+        )
 
     known_targets = [target for target in machine_targets.values() if target]
     total_target = sum(known_targets) if known_targets else None
     total_production = sum(
         actual for actual in machine_actuals.values() if actual is not None
     )
-    stopped = sum(
-        1
-        for machine in machines
-        if not machine.get("enabled", True)
-        or (machine.get("status") or "").strip().lower() not in ("", "active")
-    )
-    running = sum(
-        1
-        for machine in machines
-        if machine.get("enabled", True)
-        and (machine.get("status") or "").strip().lower() in ("", "active")
-        and machine["machine_name"] in machine_names_with_production
-        and not _machine_activity_is_stale(
-            machine_last_activity.get(machine["machine_name"]),
-            now,
-            live_status_window,
-        )
-    )
-    idle = max(0, len(machines) - running - stopped)
+    running = sum(status == "Running" for status in machine_statuses.values())
+    idle = sum(status == "Idle" for status in machine_statuses.values())
+    stopped = sum(status == "Down" for status in machine_statuses.values())
     achievement = (
         round((total_production / total_target) * 100, 1) if total_target else None
     )
@@ -3290,18 +3278,6 @@ def _line_monitoring_dashboard_section_response(request, section):
                         "error": "Dashboard data cache is unavailable. Please refresh.",
                     },
                     status=503,
-                )
-
-            if cached_payload is None and section not in {
-                "machine-actuals",
-                "machine-list",
-            }:
-                return JsonResponse(
-                    {
-                        "success": False,
-                        "error": "Dashboard refresh expired. Please refresh the page.",
-                    },
-                    status=409,
                 )
 
             if cached_payload is None:
