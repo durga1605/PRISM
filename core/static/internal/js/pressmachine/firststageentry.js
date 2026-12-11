@@ -4,17 +4,18 @@
   const approveUrl = "/pressmachine/firststage/approve/";
   const lookupUrl = "/pressmachine/firststage/lookup/";
   const masterSaveUrl = "/pressmachine/firststage/master/save/";
+  const reconcileUrl = "/pressmachine/firststage/reconcile/";
   const approvedSortCol = 0;
-  let dateCol = -1;
 
   document.addEventListener("DOMContentLoaded", function () {
-    const table = document.getElementById("firststage-table");
-    dateCol = table
-      ? Array.from(table.querySelectorAll("thead th")).findIndex(
-          (header) => header.textContent.trim() === "Date",
-        )
-      : -1;
-    if (table && dateCol >= 0 && window.jQuery && jQuery.fn.DataTable) {
+    const tables = Array.from(document.querySelectorAll(".firststage-table"));
+    tables.forEach(function (table) {
+      const tableDateCol = Array.from(
+        table.querySelectorAll("thead th"),
+      ).findIndex((header) => header.textContent.trim() === "Date");
+      if (tableDateCol < 0 || !window.jQuery || !jQuery.fn.DataTable) {
+        return;
+      }
       jQuery(table).DataTable({
         pageLength: 10,
         pagingType: "full_numbers",
@@ -24,7 +25,7 @@
         ],
         order: [
           [approvedSortCol, "asc"],
-          [dateCol, "asc"],
+          [tableDateCol, "asc"],
         ],
         columnDefs: [
           { visible: false, targets: [approvedSortCol] },
@@ -45,13 +46,13 @@
           },
         },
         drawCallback: function () {
-          stylePager(this.api());
+          stylePager(this.api(), table.id);
         },
         initComplete: function () {
-          stylePager(this.api());
+          stylePager(this.api(), table.id);
         },
       });
-    }
+    });
 
     const scroller =
       document.querySelector(".dataTables_scrollBody") ||
@@ -69,7 +70,7 @@
       );
     }
 
-    if (table) {
+    tables.forEach(function (table) {
       table.addEventListener("click", function (e) {
         const btn = e.target.closest(".wo-approve-btn");
         if (!btn) {
@@ -79,10 +80,74 @@
         const ids = rowIds(row, btn);
         confirmApprove(btn, ids);
       });
-    }
-
+    });
+    setupReconciliation();
     setupMaster();
   });
+
+  function setupReconciliation() {
+    const button = document.getElementById("reconcile-sap-work-orders");
+    if (!button) {
+      return;
+    }
+
+    button.addEventListener("click", function () {
+      button.disabled = true;
+      const originalText = button.textContent;
+      button.textContent = "Checking...";
+
+      fetch(reconcileUrl, {
+        method: "POST",
+        headers: {
+          "X-CSRFToken": getCSRFToken(),
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+      })
+        .then(function (response) {
+          return response.json().then(function (data) {
+            return { ok: response.ok, data: data };
+          });
+        })
+        .then(function (result) {
+          if (!result.ok || !result.data.success) {
+            throw new Error(result.data.error || "SAP reconciliation failed.");
+          }
+          const message =
+            result.data.error_count > 0
+              ? `Checked ${result.data.old_material_count} old materials. ${result.data.error_count} SAP call(s) failed.`
+              : `Checked ${result.data.old_material_count} old materials and found ${result.data.sap_work_order_count} SAP work orders.`;
+          if (typeof Swal !== "undefined") {
+            Swal.fire({
+              icon: result.data.error_count > 0 ? "warning" : "success",
+              title: "SAP Check Complete",
+              text: message,
+              confirmButtonColor: "#0d6efd",
+            }).then(function () {
+              window.location.reload();
+            });
+          } else {
+            window.alert(message);
+            window.location.reload();
+          }
+        })
+        .catch(function (error) {
+          if (typeof Swal !== "undefined") {
+            Swal.fire({
+              icon: "error",
+              title: "SAP Check Failed",
+              text: error.message,
+              confirmButtonColor: "#dc3545",
+            });
+          } else {
+            window.alert(error.message);
+          }
+        })
+        .finally(function () {
+          button.disabled = false;
+          button.textContent = originalText;
+        });
+    });
+  }
 
   function setupMaster() {
     const openButton = document.getElementById("open-work-order-master");
@@ -523,20 +588,20 @@
     });
   }
 
-  function dataTable() {
+  function dataTable(tableId) {
     if (
       window.jQuery &&
       jQuery.fn.DataTable &&
-      jQuery.fn.DataTable.isDataTable("#firststage-table")
+      jQuery.fn.DataTable.isDataTable("#" + tableId)
     ) {
-      return jQuery("#firststage-table").DataTable();
+      return jQuery("#" + tableId).DataTable();
     }
     return null;
   }
 
-  function stylePager(api) {
+  function stylePager(api, tableId) {
     const pager = document.querySelector(
-      "#firststage-table_wrapper .dataTables_paginate",
+      "#" + tableId + "_wrapper .dataTables_paginate",
     );
 
     if (!pager) {
@@ -631,17 +696,43 @@
     if (sortCell) {
       sortCell.textContent = "1";
     }
-    const dt = dataTable();
-    if (dt) {
-      dt.row(row).invalidate();
-      dt.order([
-        [approvedSortCol, "asc"],
-        [dateCol, "asc"],
-      ]).draw(false);
-      return;
+    const pendingTable = dataTable("pending-firststage-table");
+    if (pendingTable) {
+      pendingTable.row(row).remove(false);
+    } else {
+      row.remove();
     }
-    if (row.parentNode) {
-      row.parentNode.appendChild(row);
+
+    const approvedBody = document.querySelector(
+      "#approved-firststage-table tbody",
+    );
+    if (approvedBody) {
+      approvedBody.appendChild(row);
+    }
+
+    const approvedTable = dataTable("approved-firststage-table");
+    if (approvedTable) {
+      const tableDateCol = Array.from(
+        approvedTable.table().header().querySelectorAll("th"),
+      ).findIndex((header) => header.textContent.trim() === "Date");
+      approvedTable.row.add(row).draw(false);
+      approvedTable
+        .order([
+          [approvedSortCol, "asc"],
+          [tableDateCol, "asc"],
+        ])
+        .draw(false);
+    }
+
+    const pendingBadge = document.querySelector("#pending-tab .badge");
+    const approvedBadge = document.querySelector("#approved-tab .badge");
+    if (pendingBadge) {
+      pendingBadge.textContent = String(
+        Math.max(0, Number(pendingBadge.textContent) - 1),
+      );
+    }
+    if (approvedBadge) {
+      approvedBadge.textContent = String(Number(approvedBadge.textContent) + 1);
     }
   }
 

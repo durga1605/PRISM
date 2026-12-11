@@ -1,12 +1,22 @@
 """Package/module `core.views.heattreatment`."""
 
+import io
 import json
 from datetime import datetime
+from pathlib import Path
+from xml.sax.saxutils import escape
 
 from django.contrib import messages
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas
+from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.utils import get_db_connection_machine
 
@@ -35,10 +45,23 @@ def add_heattreatment(request):
                 serial_no = process.get("serial_no")
                 process_name = process.get("process_name")
                 machines = process.get("machines", [])
+                existing_process = collection.find_one(
+                    {
+                        "process_name": process_name,
+                        "process_status": {"$in": ["enabled", "disabled"]},
+                    },
+                    {"process_status": 1},
+                )
+                process_status = (
+                    existing_process.get("process_status", "disabled")
+                    if existing_process
+                    else "disabled"
+                )
 
                 record = {
                     "serial_no": serial_no,
                     "process_name": process_name,
+                    "process_status": process_status,
                     "machines": machines,
                 }
 
@@ -71,23 +94,62 @@ def heattreatment(request):
 def list_heattreatment(request):
     """Render the report view with saved heat treatment data"""
     plant_code = request.session.get("plant_code")
-    heat_data = []
+    processes_by_name = {}
 
     if plant_code:
         db = get_db_connection_machine(plant_code)
         collection = db["PMS_heattreatment"]
         records = collection.find({})
         for doc in records:
-            heat_data.append(
-                {
+            process_name = doc.get("process_name", "")
+            if process_name not in processes_by_name:
+                processes_by_name[process_name] = {
                     "serial_no": doc.get("serial_no"),
-                    "process_name": doc.get("process_name"),
-                    "machines": doc.get("machines", []),
+                    "process_name": process_name,
+                    "process_status": doc.get("process_status", "not set"),
+                    "machines": [],
                 }
-            )
+            elif processes_by_name[process_name][
+                "process_status"
+            ] == "not set" and doc.get("process_status"):
+                processes_by_name[process_name]["process_status"] = doc[
+                    "process_status"
+                ]
+            processes_by_name[process_name]["machines"].extend(doc.get("machines", []))
 
     return render(
-        request, "Heattreatment/heattreatmentlist.html", {"heat_data": heat_data}
+        request,
+        "Heattreatment/heattreatmentlist.html",
+        {"heat_data": list(processes_by_name.values())},
+    )
+
+
+@require_POST
+def update_heattreatment_process_status(request):
+    """Set a process-level enabled or disabled status."""
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"error": "Session expired"}, status=401)
+
+    process_name = request.POST.get("process_name", "")
+    process_status = request.POST.get("process_status")
+    if not process_name.strip() or process_status not in {"enabled", "disabled"}:
+        return JsonResponse({"error": "Invalid process name or status"}, status=400)
+
+    db = get_db_connection_machine(plant_code)
+    collection = db["PMS_heattreatment"]
+    result = collection.update_many(
+        {"process_name": process_name},
+        {"$set": {"process_status": process_status}},
+    )
+    if not result.matched_count:
+        return JsonResponse({"error": "Process not found"}, status=404)
+
+    return JsonResponse(
+        {
+            "message": "Process status updated successfully",
+            "process_status": process_status,
+        }
     )
 
 
@@ -100,12 +162,33 @@ def _fmt_dt(value):
     return ""
 
 
+def _text(value):
+    """Return a clean scalar value without discarding numeric identifiers."""
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return ""
+    return str(value).strip()
+
+
+def _first_text(record, keys):
+    """Return the first non-empty scalar field from a record."""
+    for key in keys:
+        value = _text(record.get(key))
+        if value:
+            return value
+    return ""
+
+
 def _extract_batch_nos(raw_batch_no):
     """Extract batch numbers from various possible formats."""
     if raw_batch_no is None:
         return []
     if isinstance(raw_batch_no, str):
         value = raw_batch_no.strip()
+        return [value] if value else []
+    if isinstance(raw_batch_no, (int, float)):
+        value = _text(raw_batch_no)
         return [value] if value else []
     if isinstance(raw_batch_no, list):
         result = []
@@ -128,8 +211,8 @@ def _extract_batch_nos(raw_batch_no):
                 value = str(value).strip()
                 if value:
                     result.append(value)
-            elif isinstance(item, str):
-                value = item.strip()
+            elif isinstance(item, (str, int, float)):
+                value = _text(item)
                 if value:
                     result.append(value)
         if not result:
@@ -155,47 +238,110 @@ def _extract_batch_nos(raw_batch_no):
     return []
 
 
+def _extract_work_order_nos(raw_work_orders):
+    """Extract work-order numbers from the supported MongoDB shapes."""
+    if isinstance(raw_work_orders, dict):
+        raw_work_orders = [raw_work_orders]
+    if isinstance(raw_work_orders, str):
+        raw_work_orders = [raw_work_orders]
+    if not isinstance(raw_work_orders, list):
+        return []
+
+    work_orders = []
+    for item in raw_work_orders:
+        if isinstance(item, dict):
+            value = (
+                item.get("workorder_no")
+                or item.get("work_order_no")
+                or item.get("work_order")
+                or item.get("workorder")
+                or ""
+            )
+        else:
+            value = item
+        value = _text(value)
+        if value and value not in work_orders:
+            work_orders.append(value)
+    return work_orders
+
+
+def _old_material_for_work_order(sap_details, work_order):
+    """Read old material from keyed or flat SAP details without changing MongoDB."""
+    if not isinstance(sap_details, dict) or not work_order:
+        return ""
+
+    candidates = [sap_details.get(work_order)]
+    if not candidates[0]:
+        candidates.extend(
+            value
+            for key, value in sap_details.items()
+            if str(key).strip().lower() == work_order.strip().lower()
+        )
+
+    for candidate in candidates:
+        if isinstance(candidate, list):
+            candidate = candidate[0] if candidate else None
+        if not isinstance(candidate, dict):
+            continue
+        old_material = (
+            candidate.get("OP_OLDMATERIAL")
+            or candidate.get("OP_OLDMaterial")
+            or candidate.get("op_oldmaterial")
+            or candidate.get("old_material")
+            or ""
+        )
+        if old_material:
+            return _text(old_material)
+
+    if any(
+        key in sap_details
+        for key in (
+            "OP_OLDMATERIAL",
+            "OP_OLDMaterial",
+            "op_oldmaterial",
+            "old_material",
+        )
+    ):
+        return _text(
+            sap_details.get("OP_OLDMATERIAL")
+            or sap_details.get("OP_OLDMaterial")
+            or sap_details.get("op_oldmaterial")
+            or sap_details.get("old_material")
+        )
+    return ""
+
+
 def _group_records_by_charge(records):
     """Group heat treatment records by charge number."""
     groups = []
-    seen = set()
+    records_by_charge = {}
 
     for rec in records:
-        charge_no = rec.get("chargeno", "").strip()
+        charge_no = _first_text(rec, ("chargeno", "charge_no", "chargeNumber"))
         if not charge_no:
             continue
-        if charge_no in seen:
-            continue
-        seen.add(charge_no)
+        records_by_charge.setdefault(charge_no, []).append(rec)
 
-        charge_records = [
-            r for r in records if (r.get("chargeno", "").strip() or "") == charge_no
-        ]
-
-        first = charge_records[0]
+    for charge_no, charge_records in records_by_charge.items():
         work_orders = []
-        sap_details = first.get("sap_details", {}) or {}
         for r in charge_records:
-            for wo in r.get("work_orders", []):
-                if isinstance(wo, dict):
-                    wo_no = wo.get("workorder_no") or wo.get("work_order")
-                    if wo_no and wo_no not in work_orders:
-                        work_orders.append(wo_no)
+            for wo_no in _extract_work_order_nos(r.get("work_orders")):
+                if wo_no not in work_orders:
+                    work_orders.append(wo_no)
 
         work_order_details = []
         for wo_no in work_orders:
-            old_material = ""
-            wo_sap = sap_details.get(wo_no)
-            if isinstance(wo_sap, list) and wo_sap:
-                first_sap = wo_sap[0]
-                if isinstance(first_sap, dict):
-                    old_material = (
-                        first_sap.get("OP_OLDMATERIAL")
-                        or first_sap.get("OP_OLDMaterial")
-                        or first_sap.get("op_oldmaterial")
-                        or ""
-                    )
-                    old_material = str(old_material).strip()
+            old_material = next(
+                (
+                    value
+                    for r in charge_records
+                    for value in [
+                        _old_material_for_work_order(r.get("sap_details"), wo_no)
+                    ]
+                    if value
+                ),
+                "",
+            )
             work_order_details.append(
                 {
                     "wo_no": wo_no,
@@ -214,19 +360,30 @@ def _group_records_by_charge(records):
                 )
             processes.append(
                 {
-                    "process_name": r.get("process_name", ""),
+                    "process_name": _text(r.get("process_name")),
                     "start_time": _fmt_dt(r.get("start_time")),
                     "end_time": _fmt_dt(r.get("end_time")),
                     "batch_no": extracted,
-                    "scanned_machine": r.get("scanned_machine", ""),
+                    "scanned_machine": _text(r.get("scanned_machine")),
                 }
             )
 
+        operator_id = next(
+            (
+                value
+                for r in charge_records
+                for value in [_first_text(r, ("operator_id", "operator"))]
+                if value
+            ),
+            "",
+        )
         groups.append(
             {
                 "charge_no": charge_no,
-                "operator_id": first.get("operator_id", ""),
-                "scanned_machine": first.get("scanned_machine", ""),
+                "operator_id": operator_id,
+                "scanned_machine": _first_text(
+                    charge_records[0], ("scanned_machine", "machine")
+                ),
                 "work_orders": [d["wo_no"] for d in work_order_details],
                 "work_order_details": work_order_details,
                 "processes": processes,
@@ -234,6 +391,59 @@ def _group_records_by_charge(records):
         )
 
     return groups
+
+
+def _build_report_query(post_data):
+    """Build the shared Heat Treatment report MongoDB query."""
+    query = {}
+    operator_id = post_data.get("operator_id")
+    scanned_machine = post_data.get("scanned_machine")
+    chargeno = post_data.get("chargeno")
+    batch_no = post_data.get("batch_no")
+    process_name = post_data.get("process_name")
+    work_order = post_data.get("work_order")
+    start_date = post_data.get("start_date")
+    end_date = post_data.get("end_date")
+
+    if operator_id:
+        query["operator_id"] = operator_id
+    if scanned_machine:
+        query["scanned_machine"] = scanned_machine
+    if chargeno:
+        query["chargeno"] = chargeno
+    if process_name:
+        query["process_name"] = process_name
+    if batch_no:
+        query["batch_no.batch_no"] = batch_no
+    if work_order:
+        query["work_orders.workorder_no"] = {
+            "$regex": work_order,
+            "$options": "i",
+        }
+
+    if not start_date and not end_date:
+        today = datetime.now().date()
+        query["start_time"] = {
+            "$gte": datetime.combine(today, datetime.min.time()),
+            "$lte": datetime.combine(today, datetime.max.time()),
+        }
+    elif start_date and end_date:
+        start_dt = datetime.strptime(start_date, "%Y-%m-%d").date()
+        end_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
+        query["start_time"] = {
+            "$gte": datetime.combine(start_dt, datetime.min.time()),
+            "$lte": datetime.combine(end_dt, datetime.max.time()),
+        }
+
+    return query
+
+
+def _get_report_groups(plant_code, post_data):
+    """Fetch and group report records for the screen, JSON, and PDF."""
+    db = get_db_connection_machine(plant_code)
+    collection = db["heat_treatment"]
+    records = list(collection.find(_build_report_query(post_data)))
+    return _group_records_by_charge(records)
 
 
 def heat_treatment_report(request):
@@ -245,55 +455,7 @@ def heat_treatment_report(request):
     db = get_db_connection_machine(plant_code)
     collection = db["heat_treatment"]
 
-    query = {}
-
-    if request.method == "POST":
-        operator_id = request.POST.get("operator_id")
-        scanned_machine = request.POST.get("scanned_machine")
-        chargeno = request.POST.get("chargeno")
-        batch_no = request.POST.get("batch_no")
-        process_name = request.POST.get("process_name")
-        work_order = request.POST.get("work_order")
-        start_date = request.POST.get("start_date")
-        end_date = request.POST.get("end_date")
-    else:
-        operator_id = scanned_machine = chargeno = batch_no = process_name = (
-            work_order
-        ) = None
-        start_date = end_date = None
-
-    if operator_id:
-        query["operator_id"] = operator_id
-
-    if scanned_machine:
-        query["scanned_machine"] = scanned_machine
-
-    if chargeno:
-        query["chargeno"] = chargeno
-
-    if process_name:
-        query["process_name"] = process_name
-
-    if batch_no:
-        query["batch_no.batch_no"] = batch_no
-
-    if work_order:
-        query["work_orders.workorder_no"] = {"$regex": work_order, "$options": "i"}
-
-    if not start_date and not end_date:
-        today = datetime.now().date()
-        start_dt = datetime.combine(today, datetime.min.time())
-        end_dt = datetime.combine(today, datetime.max.time())
-        query["start_time"] = {"$gte": start_dt, "$lte": end_dt}
-
-    elif start_date and end_date:
-        start_dt = datetime.strptime(start_date, "%Y-%m-%d")
-        end_dt = datetime.strptime(end_date, "%Y-%m-%d")
-        start_dt = datetime.combine(start_dt.date(), datetime.min.time())
-        end_dt = datetime.combine(end_dt.date(), datetime.max.time())
-        query["start_time"] = {"$gte": start_dt, "$lte": end_dt}
-
-    records = list(collection.find(query))
+    records = list(collection.find(_build_report_query(request.POST)))
     for idx, rec in enumerate(records[:3], 1):
         print(
             "[heattreatment] record%s chargeno=%s batch_no=%s"
@@ -332,43 +494,7 @@ def heat_treatment_report_filter(request):
     db = get_db_connection_machine(plant_code)
     collection = db["heat_treatment"]
 
-    query = {}
-
-    operator_id = request.POST.get("operator_id")
-    scanned_machine = request.POST.get("scanned_machine")
-    chargeno = request.POST.get("chargeno")
-    batch_no = request.POST.get("batch_no")
-    process_name = request.POST.get("process_name")
-    work_order = request.POST.get("work_order")
-    start_date = request.POST.get("start_date")
-    end_date = request.POST.get("end_date")
-
-    if operator_id:
-        query["operator_id"] = operator_id
-    if scanned_machine:
-        query["scanned_machine"] = scanned_machine
-    if chargeno:
-        query["chargeno"] = chargeno
-    if process_name:
-        query["process_name"] = process_name
-    if batch_no:
-        query["batch_no.batch_no"] = batch_no
-    if work_order:
-        query["work_orders.workorder_no"] = {"$regex": work_order, "$options": "i"}
-
-    # Default → today data
-    if not start_date and not end_date:
-        today = datetime.now().date()
-        start_dt = datetime.combine(today, datetime.min.time())
-        end_dt = datetime.combine(today, datetime.max.time())
-        query["start_time"] = {"$gte": start_dt, "$lte": end_dt}
-    elif start_date and end_date:
-        start_dt = datetime.strptime(start_date, "%Y-%m-%d")
-        end_dt = datetime.strptime(end_date, "%Y-%m-%d")
-        start_dt = datetime.combine(start_dt.date(), datetime.min.time())
-        end_dt = datetime.combine(end_dt.date(), datetime.max.time())
-        query["start_time"] = {"$gte": start_dt, "$lte": end_dt}
-
+    query = _build_report_query(request.POST)
     records = list(collection.find(query))
     print("[heattreatment] filter records count=%s query=%s" % (len(records), query))
     for idx, rec in enumerate(records[:3], 1):
@@ -400,6 +526,217 @@ def heat_treatment_report_filter(request):
         result.append(group_data)
 
     return JsonResponse({"records": result})
+
+
+@require_POST
+def heat_treatment_report_pdf(request):
+    """Download the filtered Heat Treatment report as a server-rendered PDF."""
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"error": "Session expired"}, status=401)
+
+    groups = _get_report_groups(plant_code, request.POST)
+    page_width, page_height = landscape(A4)
+    margin = 12 * mm
+    buffer = io.BytesIO()
+
+    def draw_header(pdf_canvas):
+        pdf_canvas.saveState()
+        pdf_canvas.setFillColor(colors.HexColor("#20356f"))
+        pdf_canvas.setFont("Helvetica-Bold", 14)
+        pdf_canvas.drawCentredString(
+            page_width / 2, page_height - 23 * mm, "HEAT TREATMENT REPORT"
+        )
+
+        image_dir = Path(__file__).resolve().parents[1] / "static" / "assets" / "images"
+        logo_path = image_dir / "LGB_Logo.png"
+        if logo_path.exists():
+            logo = ImageReader(str(logo_path))
+            image_width, image_height = logo.getSize()
+            logo_width = 28 * mm
+            logo_height = logo_width * image_height / image_width
+            pdf_canvas.drawImage(
+                logo,
+                margin,
+                page_height - 30 * mm,
+                width=logo_width,
+                height=logo_height,
+                preserveAspectRatio=True,
+                mask="auto",
+            )
+            pdf_canvas.drawImage(
+                logo,
+                page_width - margin - logo_width,
+                page_height - 30 * mm,
+                width=logo_width,
+                height=logo_height,
+                preserveAspectRatio=True,
+                mask="auto",
+            )
+
+        start_date = request.POST.get("start_date") or datetime.now().strftime(
+            "%Y-%m-%d"
+        )
+        end_date = request.POST.get("end_date") or start_date
+        process_count = sum(len(group.get("processes", [])) for group in groups)
+        pdf_canvas.setFillColor(colors.HexColor("#495057"))
+        pdf_canvas.setFont("Helvetica", 8)
+        pdf_canvas.drawCentredString(
+            page_width / 2,
+            page_height - 31 * mm,
+            f"Report period: {start_date} to {end_date} | Process records: {process_count}",
+        )
+        pdf_canvas.restoreState()
+
+    pdf_canvas = canvas.Canvas(
+        buffer,
+        pagesize=landscape(A4),
+        pageCompression=1,
+    )
+    pdf_canvas.setTitle("Heat Treatment Report")
+    styles = getSampleStyleSheet()
+    cell_style = ParagraphStyle(
+        "HeatTreatmentCell",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=7,
+        leading=8,
+        alignment=1,
+        textColor=colors.HexColor("#212529"),
+    )
+    header_style = ParagraphStyle(
+        "HeatTreatmentHeader",
+        parent=cell_style,
+        fontName="Helvetica-Bold",
+        textColor=colors.white,
+    )
+
+    table_data = [
+        [
+            Paragraph("S.No", header_style),
+            Paragraph("Charge No", header_style),
+            Paragraph("Work Order", header_style),
+            Paragraph("Operator ID", header_style),
+            Paragraph("Batch No", header_style),
+            Paragraph("Machine", header_style),
+            Paragraph("Process Name", header_style),
+            Paragraph("Start Time", header_style),
+            Paragraph("End Time", header_style),
+        ]
+    ]
+    row_spans = []
+    serial = 0
+    for group in groups:
+        serial += 1
+        processes = group.get("processes", [])
+        start_row = len(table_data)
+        work_orders = []
+        for work_order in group.get("work_order_details", []):
+            value = str(work_order.get("wo_no") or "")
+            old_material = str(work_order.get("old_material") or "")
+            if old_material:
+                value += f" ({old_material})"
+            work_orders.append(value)
+
+        for process_index, process in enumerate(processes, start=1):
+            work_order_text = "<br/>".join(
+                escape(work_order) for work_order in work_orders
+            )
+            row = [
+                str(serial) if process_index == 1 else f"{serial}.{process_index}",
+                str(group.get("charge_no") or "") if process_index == 1 else "",
+                work_order_text if process_index == 1 else "",
+                str(group.get("operator_id") or "") if process_index == 1 else "",
+                ", ".join(str(value) for value in (process.get("batch_no") or [])),
+                str(process.get("scanned_machine") or ""),
+                str(process.get("process_name") or ""),
+                str(process.get("start_time") or ""),
+                str(process.get("end_time") or ""),
+            ]
+            table_data.append(
+                [
+                    Paragraph(
+                        value if column == 2 else escape(value),
+                        cell_style,
+                    )
+                    for column, value in enumerate(row)
+                ]
+            )
+
+        if len(processes) > 1:
+            row_spans.extend(
+                [
+                    ("SPAN", (1, start_row), (1, start_row + len(processes) - 1)),
+                    ("SPAN", (2, start_row), (2, start_row + len(processes) - 1)),
+                    ("SPAN", (3, start_row), (3, start_row + len(processes) - 1)),
+                ]
+            )
+
+    if len(table_data) == 1:
+        table_data.append([""] * 9)
+
+    available_width = page_width - (2 * margin)
+    column_widths = [
+        available_width * 0.04,
+        available_width * 0.08,
+        available_width * 0.21,
+        available_width * 0.10,
+        available_width * 0.14,
+        available_width * 0.07,
+        available_width * 0.11,
+        available_width * 0.125,
+        available_width * 0.125,
+    ]
+    table = Table(table_data, colWidths=column_widths, repeatRows=1)
+    table_style = [
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#20356f")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 7),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#b8bec5")),
+        (
+            "ROWBACKGROUNDS",
+            (0, 1),
+            (-1, -1),
+            [colors.white, colors.HexColor("#f8f9fa")],
+        ),
+        ("LEFTPADDING", (0, 0), (-1, -1), 3),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        *row_spans,
+    ]
+    table.setStyle(TableStyle(table_style))
+    table_top = page_height - 38 * mm
+    table_bottom = 10 * mm
+    table_parts = table.split(
+        available_width,
+        table_top - table_bottom,
+    )
+    if not table_parts:
+        table_parts = [table]
+
+    for page_index, table_part in enumerate(table_parts):
+        if page_index:
+            pdf_canvas.showPage()
+        draw_header(pdf_canvas)
+        table_part.wrapOn(pdf_canvas, available_width, table_top - table_bottom)
+        table_height = table_part._height
+        table_part.drawOn(
+            pdf_canvas,
+            margin,
+            table_top - table_height,
+        )
+
+    pdf_canvas.save()
+    buffer.seek(0)
+
+    filename = f"{datetime.now().strftime('%Y-%m-%d')}_HeatTreatment_Report.pdf"
+    response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
 
 
 def heat_treatment_charge_nos(request):

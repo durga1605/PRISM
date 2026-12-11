@@ -3,7 +3,6 @@
 import sys
 from pathlib import Path
 
-from celery.schedules import schedule
 from cryptography.fernet import Fernet
 from decouple import config
 from dotenv import load_dotenv

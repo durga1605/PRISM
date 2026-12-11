@@ -773,19 +773,8 @@ def _machine_activity_is_stale(last_activity, now, live_status_window):
     return (
         live_status_window
         and last_activity is not None
-        and now - last_activity >= timedelta(minutes=20)
+        and now - last_activity > timedelta(minutes=30)
     )
-
-
-def _production_machine_status(machine, actual, last_activity, now, live_status_window):
-    machine_is_disabled = not machine.get("enabled", True) or (
-        (machine.get("status") or "").strip().lower() not in ("", "active")
-    )
-    if machine_is_disabled or (actual or 0) <= 0:
-        return "Down"
-    if _machine_activity_is_stale(last_activity, now, live_status_window):
-        return "Idle"
-    return "Running"
 
 
 def _trace_collection_name(plant_code):
@@ -2075,21 +2064,35 @@ def _build_production_dashboard_payload(
         actual for actual in machine_card_actuals.values() if actual is not None
     )
 
-    machine_statuses = {}
+    machine_running_status = {}
     for machine in machines:
         machine_name = machine["machine_name"]
         last_activity = machine_last_activity.get(machine_name)
+        stale_activity = _machine_activity_is_stale(
+            last_activity, now, live_status_window
+        )
         actual = machine_card_actuals.get(machine_name)
         if actual is None:
             actual = machine_production.get(machine_name, {}).get("produced", 0)
-        machine_statuses[machine_name] = _production_machine_status(
-            machine, actual, last_activity, now, live_status_window
-        )
+        machine_running_status[machine_name] = (
+            (actual or 0) > 0
+        ) and not stale_activity
 
     # --- Machine status derived from real production activity ---
-    running = sum(status == "Running" for status in machine_statuses.values())
-    idle = sum(status == "Idle" for status in machine_statuses.values())
-    stopped = sum(status == "Down" for status in machine_statuses.values())
+    stopped = sum(
+        1
+        for machine in machines
+        if not machine.get("enabled", True)
+        or (machine.get("status") or "").strip().lower() not in ("", "active")
+    )
+    running = sum(
+        1
+        for machine in machines
+        if machine.get("enabled", True)
+        and (machine.get("status") or "").strip().lower() in ("", "active")
+        and machine_running_status[machine["machine_name"]]
+    )
+    idle = max(0, len(machines) - running - stopped)
     achievement = None
     ring_offset = None
     if target_known and total_target:
@@ -2133,12 +2136,18 @@ def _build_production_dashboard_payload(
         else:
             runtime_display = f"{runtime_seconds / 3600:.1f} h"
 
-        status = machine_statuses[machine_name]
-        status_class = {
-            "Down": "stopped",
-            "Idle": "idle",
-            "Running": "running",
-        }[status]
+        machine_is_disabled = not machine.get("enabled", True) or (
+            machine.get("status") or ""
+        ).strip().lower() not in ("", "active")
+        if machine_is_disabled:
+            status = "Stopped"
+            status_class = "stopped"
+        elif machine_running_status[machine_name]:
+            status = "Running"
+            status_class = "running"
+        else:
+            status = "Idle"
+            status_class = "idle"
 
         last_activity = machine_last_activity.get(machine_name)
         idle_seconds = (
@@ -2767,7 +2776,7 @@ def _build_machine_plan_payload(
             {
                 "key": f"machine-{index}",
                 "machine_name": machine_name,
-                "status": "Down" if machine_is_disabled else "Idle",
+                "status": "Stopped" if machine_is_disabled else "Idle",
                 "status_class": "stopped" if machine_is_disabled else "idle",
                 "cycle_time_seconds": cycle_seconds,
                 "target": (
@@ -3041,7 +3050,7 @@ def _build_dashboard_kpis_payload(
     )
     machine_targets = {}
     machine_actuals = {}
-    machine_statuses = {}
+    machine_names_with_production = set()
     for machine in machines:
         name = machine["machine_name"]
         machine_targets[name] = planned_qty_by_machine.get(name) or None
@@ -3052,22 +3061,33 @@ def _build_dashboard_kpis_payload(
             actual = trace_actuals.get(name, 0)
         machine_actuals[name] = actual
         activity_count = trace_actuals.get(name, 0) if actual is None else actual
-        machine_statuses[name] = _production_machine_status(
-            machine,
-            activity_count,
-            machine_last_activity.get(name),
-            now,
-            live_status_window,
-        )
+        if (activity_count or 0) > 0:
+            machine_names_with_production.add(name)
 
     known_targets = [target for target in machine_targets.values() if target]
     total_target = sum(known_targets) if known_targets else None
     total_production = sum(
         actual for actual in machine_actuals.values() if actual is not None
     )
-    running = sum(status == "Running" for status in machine_statuses.values())
-    idle = sum(status == "Idle" for status in machine_statuses.values())
-    stopped = sum(status == "Down" for status in machine_statuses.values())
+    stopped = sum(
+        1
+        for machine in machines
+        if not machine.get("enabled", True)
+        or (machine.get("status") or "").strip().lower() not in ("", "active")
+    )
+    running = sum(
+        1
+        for machine in machines
+        if machine.get("enabled", True)
+        and (machine.get("status") or "").strip().lower() in ("", "active")
+        and machine["machine_name"] in machine_names_with_production
+        and not _machine_activity_is_stale(
+            machine_last_activity.get(machine["machine_name"]),
+            now,
+            live_status_window,
+        )
+    )
+    idle = max(0, len(machines) - running - stopped)
     achievement = (
         round((total_production / total_target) * 100, 1) if total_target else None
     )
@@ -3278,6 +3298,18 @@ def _line_monitoring_dashboard_section_response(request, section):
                         "error": "Dashboard data cache is unavailable. Please refresh.",
                     },
                     status=503,
+                )
+
+            if cached_payload is None and section not in {
+                "machine-actuals",
+                "machine-list",
+            }:
+                return JsonResponse(
+                    {
+                        "success": False,
+                        "error": "Dashboard refresh expired. Please refresh the page.",
+                    },
+                    status=409,
                 )
 
             if cached_payload is None:

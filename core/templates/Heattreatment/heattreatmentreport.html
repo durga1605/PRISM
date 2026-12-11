@@ -3,23 +3,13 @@
 
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=5">
-<link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatmentreport.css' %}?v=4">
-<link rel="stylesheet" href="{% static 'internal/css/Report/pdf_report_template.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/Heattreatment/heattreatmentreport.css' %}?v=10">
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 {% endblock %}
 
 {% block body %}
 
 <div class="container-fluid">
-    <div class="d-flex justify-content-end mb-2">
-        <a href="#" class="btn-download" id="generatePdf">
-            <span>Download</span><span>PDF</span>
-        </a>
-        <a href="#" class="btn-download" id="generateExcel">
-            <span>Download</span><span>Excel</span>
-        </a>
-    </div>
-
     <form id="filterForm" class="row g-2 mb-2 align-items-center" method="post">
         {% csrf_token %}
 
@@ -45,26 +35,40 @@
 
         <div class="col-md-2">
             <select id="chargeNoSelect" name="chargeno" class="form-control slim-select">
-                <option value="">All Charges</option>
+                <option value="">All Charge Nos</option>
             </select>
         </div>
 
-        <div class="col-md-2 d-flex flex-wrap justify-content-end align-items-center gap-2">
+
+        <div class="col-md-3 d-flex justify-content-end align-items-center gap-2 ht-export-actions">
+
             <button type="button" id="filterBtn" class="btn btn-outline-primary">Filter</button>
+
             <button type="button" id="clearBtn" class="btn btn-outline-danger">Clear</button>
+
+            <a href="#" class="ht-export-btn ht-export-btn-pdf" id="generatePdf">
+                PDF
+            </a>
+
+            <a href="#" class="ht-export-btn ht-export-btn-excel" id="generateExcel">
+                Excel
+            </a>
+
         </div>
+
     </form>
 
     <div class="table-responsive mt-3" id="report-section">
-        <div class="ht-report-header mb-3">
+        <div class="ht-report-header">
             <div class="ht-report-logo ht-report-logo-left">
-                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="LGB logo" class="img-fluid">
+                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="LGB Logo">
             </div>
-            <h3 class="font-weight-bolder mb-0 ht-report-title">HEAT TREATMENT REPORT</h3>
+            <h3 class="ht-report-title">HEAT TREATMENT REPORT</h3>
             <div class="ht-report-logo ht-report-logo-right">
-                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Rolon logo" class="img-fluid">
+                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="LGB Logo">
             </div>
         </div>
+        <p id="report-period-summary" class="ht-report-summary"></p>
         <div class="htreport-table-wrap table-responsive">
             <table class="table table-bordered mb-0" id="heattable">
                 <thead>
@@ -91,21 +95,19 @@
                         <td rowspan="{{ procs|length }}">{{ group.charge_no }}</td>
                         <td rowspan="{{ procs|length }}">
                             {% for wo in group.work_order_details %}
-                            {{ wo.wo_no }}{% if wo.old_material %} ({{ wo.old_material }}){% endif %}{% if not forloop.last %}, {% endif %}
+                            <span>{{ wo.wo_no }}{% if wo.old_material %} ({{ wo.old_material }}){% endif %}</span>{% if not forloop.last %}<br>{% endif %}
                             {% endfor %}
                         </td>
                         <td rowspan="{{ procs|length }}">{{ group.operator_id }}</td>
                         {% else %}
                         <td>{{ forloop.parentloop.counter }}.{{ forloop.counter }}</td>
                         {% endif %}
-                        <td>
-                            <ul class="mb-0 ps-3 ht-report-list">
-                                {% for b in proc.batch_no %}
-                                <li>{{ b }}</li>
-                                {% empty %}
-                                <li style="color:#dc3545">[empty batch_no]</li>
-                                {% endfor %}
-                            </ul>
+                        <td class="ht-report-batch">
+                            {% for b in proc.batch_no %}
+                            {{ b }}{% if not forloop.last %}, {% endif %}
+                            {% empty %}
+                            <span class="text-danger">[empty batch_no]</span>
+                            {% endfor %}
                         </td>
                         <td>{{ proc.scanned_machine }}</td>
                         <td>{{ proc.process_name }}</td>
@@ -127,14 +129,14 @@
     </div>
 </div>
 
-<div id="heattreatment-report-meta" hidden data-url-filter="{% url 'heat_treatment_report_filter' %}" data-url-charge-nos="{% url 'heat_treatment_charge_nos' %}"></div>
+<div id="heattreatment-report-meta" hidden data-url-filter="{% url 'heat_treatment_report_filter' %}" data-url-charge-nos="{% url 'heat_treatment_charge_nos' %}" data-url-pdf="{% url 'heat_treatment_report_pdf' %}"></div>
+{{ grouped_records|json_script:"heat-treatment-report-data" }}
 
 {% endblock %}
 
 {% block page_scripts %}
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
-<script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
-<script src="{% static 'internal/js/Report/pdf_report_template.js' %}"></script>
+<script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
-<script src="{% static 'internal/js/Heattreatment/heattreatmentreport.js' %}?v=7"></script>
+<script src="{% static 'internal/js/Heattreatment/heattreatmentreport.js' %}?v=10"></script>
 {% endblock %}

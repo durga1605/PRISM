@@ -1,4 +1,5 @@
-#firststage-table_wrapper .dataTables_paginate {
+#pending-firststage-table_wrapper .dataTables_paginate,
+#approved-firststage-table_wrapper .dataTables_paginate {
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -10,7 +11,8 @@
 }
 
 /* Remove DataTables default styling */
-#firststage-table_wrapper .dataTables_paginate .paginate_button {
+#pending-firststage-table_wrapper .dataTables_paginate .paginate_button,
+#approved-firststage-table_wrapper .dataTables_paginate .paginate_button {
     float: none !important;
 
     margin: 0 !important;
@@ -22,7 +24,8 @@
     box-shadow: none !important;
 }
 
-#firststage-table_wrapper .dataTables_paginate .fs-page-btn {
+#pending-firststage-table_wrapper .dataTables_paginate .fs-page-btn,
+#approved-firststage-table_wrapper .dataTables_paginate .fs-page-btn {
     min-width: 48px !important;
     height: 36px !important;
 
@@ -52,7 +55,8 @@
 }
 
 
-#firststage-table_wrapper .dataTables_paginate .fs-page-btn--nav {
+#pending-firststage-table_wrapper .dataTables_paginate .fs-page-btn--nav,
+#approved-firststage-table_wrapper .dataTables_paginate .fs-page-btn--nav {
     background: #ffffff !important;
     color: #495057 !important;
     border-color: #ced4da !important;
@@ -60,14 +64,16 @@
 
 
 /* Hover */
-#firststage-table_wrapper .dataTables_paginate .fs-page-btn--nav:hover {
+#pending-firststage-table_wrapper .dataTables_paginate .fs-page-btn--nav:hover,
+#approved-firststage-table_wrapper .dataTables_paginate .fs-page-btn--nav:hover {
     background: #e9ecef !important;
     color: #0d6efd !important;
     border-color: #0d6efd !important;
 }
 
 
-#firststage-table_wrapper .dataTables_paginate .fs-page-btn--active {
+#pending-firststage-table_wrapper .dataTables_paginate .fs-page-btn--active,
+#approved-firststage-table_wrapper .dataTables_paginate .fs-page-btn--active {
     background: #0d6efd !important;
     color: #ffffff !important;
     border-color: #0d6efd !important;
@@ -76,7 +82,8 @@
 }
 
 
-#firststage-table_wrapper .dataTables_paginate .fs-page-btn--disabled {
+#pending-firststage-table_wrapper .dataTables_paginate .fs-page-btn--disabled,
+#approved-firststage-table_wrapper .dataTables_paginate .fs-page-btn--disabled {
     background: #f8f9fa !important;
     color: #adb5bd !important;
     border-color: #e9ecef !important;
@@ -86,7 +93,8 @@
 }
 
 /* Prevent DataTables hover override */
-#firststage-table_wrapper .dataTables_paginate .paginate_button:hover {
+#pending-firststage-table_wrapper .dataTables_paginate .paginate_button:hover,
+#approved-firststage-table_wrapper .dataTables_paginate .paginate_button:hover {
     border: none !important;
     background: transparent !important;
     box-shadow: none !important;

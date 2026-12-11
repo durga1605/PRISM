@@ -171,6 +171,11 @@ Dashboard_OEEproject = [
         name="api_dashboard_kpi",
     ),
     path(
+        "oeereport/machines/",
+        oeereport.oeereport_machines,
+        name="oeereport_machines",
+    ),
+    path(
         "machine_dashboard/api/chart/oee/",
         machinedashboard.api_dashboard_chart_oee,
         name="api_dashboard_chart_oee",
@@ -595,12 +600,22 @@ Dashboard_OEEproject = [
         name="heat_treatment_charge_nos",
     ),
     path(
+        "heat_treatment/report/pdf/",
+        heattreatment.heat_treatment_report_pdf,
+        name="heat_treatment_report_pdf",
+    ),
+    path(
         "heat_treatment/add/", heattreatment.add_heattreatment, name="add_heattreatment"
     ),
     path(
         "listheattreatment/",
         heattreatment.list_heattreatment,
         name="listheattreatment",
+    ),
+    path(
+        "heat_treatment/process/status/",
+        heattreatment.update_heattreatment_process_status,
+        name="update_heattreatment_process_status",
     ),
     # urls.py
     path(
@@ -1287,6 +1302,11 @@ Dashboard_OEEproject = [
         name="work_order_master_lookup",
     ),
     path(
+        "pressmachine/firststage/reconcile/",
+        pressmachine_firststage.reconcile_work_order_master_details,
+        name="work_order_master_reconcile",
+    ),
+    path(
         "pressmachine/firststage/master/save/",
         pressmachine_firststage.work_order_master_save,
         name="work_order_master_save",
@@ -1305,11 +1325,6 @@ Dashboard_OEEproject = [
         "pressmachine/api/reports/data/",
         pressmachine_reports.press_reports_api_data,
         name="press_reports_api_data",
-    ),
-    path(
-        "oeereport/machines/",
-        oeereport.oeereport_machines,
-        name="oeereport_machines",
     ),
     path(
         "pressmachine/api/reports/export/",

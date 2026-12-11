@@ -16,18 +16,31 @@
                     <th>Process Name</th>
                     <th>Machine Name(s)</th>
                     <th>Status</th>
+                    <th>Process Status</th>
                     <th>Capacity (KG)</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
                 {% for item in heat_data %}
                 {% for machine in item.machines %}
-                <tr>
+                <tr data-process-name="{{ item.process_name }}">
                     <td>{{ item.serial_no }}</td>
                     <td>{{ item.process_name }}</td>
                     <td>{{ machine.machine_name }}</td>
                     <td>{{ machine.status }}</td>
+                    <td class="heat-process-status-value">{{ item.process_status|title }}</td>
                     <td>{{ machine.capacity_kg }}</td>
+                    <td>
+                        {% if forloop.first %}
+                        <button type="button" class="btn btn-success btn-sm heat-process-status" data-process-name="{{ item.process_name }}" data-process-status="enabled">
+                            Enable
+                        </button>
+                        <button type="button" class="btn btn-danger btn-sm heat-process-status" data-process-name="{{ item.process_name }}" data-process-status="disabled">
+                            Disable
+                        </button>
+                        {% endif %}
+                    </td>
                 </tr>
                 {% endfor %}
                 {% endfor %}
@@ -36,6 +49,8 @@
     </div>
 </div>
 
+<form id="heat-treatment-csrf" hidden>{% csrf_token %}</form>
+<div id="heat-treatment-list-meta" hidden data-url-status="{% url 'update_heattreatment_process_status' %}"></div>
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
 <script src="{% static 'internal/js/Heattreatment/heattreatmentlist.js' %}"></script>
 {% endblock %}

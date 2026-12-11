@@ -1,7 +1,7 @@
 """First stage work order entry views."""
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from bson import ObjectId
@@ -13,10 +13,16 @@ from core.Callbapi import call_bapi
 from core.mongo_connection import get_db_connection_machine
 from core.utility.shift_utils import (
     ShiftConfigurationError,
+    get_business_day,
     get_shift_windows_for_report_date,
 )
 from core.utils import log_event
 from core.views.mainviews import mongo_login_required
+from core.views.pressmachine.firststage_reconciliation import (
+    _canonical_work_order,
+    get_latest_first_stage_reconciliation,
+    reconcile_first_stage_sap_work_orders,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -740,8 +746,9 @@ def first_stage_entry(request):
     collection = db[WORK_ORDER_ENTRY]
 
     now = _now_ist()
-    today = now.date()
-    today_str = today.strftime("%Y-%m-%d")
+    business_day = get_business_day(now, plant_code)
+    default_report_date = business_day - timedelta(days=1)
+    today_str = default_report_date.strftime("%Y-%m-%d")
     from_date = (request.GET.get("from_date") or "").strip() or today_str
     to_date = (request.GET.get("to_date") or "").strip() or today_str
     work_center = (request.GET.get("work_center") or "").strip()
@@ -755,7 +762,7 @@ def first_stage_entry(request):
     except ValueError:
         messages.error(request, "Choose a valid date range. Showing today's shifts.")
         from_date = to_date = today_str
-        from_day = to_day = today
+        from_day = to_day = default_report_date
 
     start, _ = _shift_bounds(from_day, plant_code, db)
     _, end_exclusive = _shift_bounds(to_day, plant_code, db)
@@ -827,24 +834,105 @@ def first_stage_entry(request):
         doc["id"] = str(doc.pop("_id"))
         records.append(doc)
 
-    pending = [
-        row for row in records if row.get("flag") != 1 and not row.get("approved")
-    ]
-    approved = [row for row in records if row.get("flag") == 1 or row.get("approved")]
-    records = pending + approved
+    reconciliation = get_latest_first_stage_reconciliation(db, plant_code) or {}
+    reconciliation_start = reconciliation.get("window_start")
+    reconciliation_end = reconciliation.get("window_end")
+    reconciliation_matches_window = (
+        reconciliation_start == start and reconciliation_end == end_exclusive
+    )
+    sap_work_orders = (
+        {
+            _canonical_work_order(work_order)
+            for work_order in reconciliation.get("sap_work_orders", [])
+        }
+        if reconciliation_matches_window
+        else set()
+    )
+
+    approved = []
+    pending = []
+    for row in records:
+        is_local_approved = row.get("flag") == 1 or row.get("approved")
+        is_sap_approved = (
+            _canonical_work_order(row.get("work_order") or row.get("WO_ORDER"))
+            in sap_work_orders
+        )
+        if is_local_approved or is_sap_approved:
+            approved.append(row)
+        else:
+            pending.append(row)
+
+    if reconciliation_matches_window:
+        db_work_orders = {
+            _canonical_work_order(row.get("work_order") or row.get("WO_ORDER"))
+            for row in records
+        }
+        for sap_row in reconciliation.get("sap_rows", []):
+            work_order = _txt(sap_row.get("work_order"))
+            if not work_order or _canonical_work_order(work_order) in db_work_orders:
+                continue
+            raw = sap_row.get("raw") or {}
+            sap_data = {
+                "WO_ORDER": work_order,
+                "RM_COIL_BATCH": _pick_field(
+                    (raw, "COIL_NO"), (raw, "COIL_CODE"), (raw, "COIL")
+                ),
+                "INP_MAT": _pick_field(
+                    (raw, "INPUT_MATERIAL"), (raw, "MATERIAL"), (raw, "MATNR")
+                ),
+                "INP_BATCH": _pick_field(
+                    (raw, "INP_BATCH"), (raw, "COIL_NO"), (raw, "COIL_CODE")
+                ),
+                "INP_STK_QTY": _pick_field(
+                    (raw, "INP_MATSTOCK"), (raw, "INP_MAT_STOCK"), (raw, "STOCK_QTY")
+                ),
+                "OP_MAT": _pick_field(
+                    (raw, "OP_MATERIAL"), (raw, "MATERIAL"), (raw, "MATNR")
+                ),
+                "ALT_BOM": _pick_field((raw, "ALT_BOM"), (raw, "ALTBOM")),
+                "TOOL_CODE": _pick_field(
+                    (raw, "TOOLCODE"), (raw, "TOOL_CODE"), (raw, "TOOL")
+                ),
+                "WORK_CENTER": _pick_field(
+                    (raw, "WORK_CENTER"), (raw, "WORKCENTER"), (raw, "WC")
+                ),
+                "EMPNO": _pick_field((raw, "EMPNO"), (raw, "EMP_NO")),
+                "PROD_QTY": _pick_field((raw, "PROD_QTY"), (raw, "PROD_QTY")),
+                "LOT_QTY": _pick_field((raw, "LOT_QTY"), (raw, "WOQTY")),
+                "REJ_QTY": "",
+                "DATE": _pick_field((raw, "DATE"), (raw, "WO_DATE")),
+                "FLAG": "W",
+            }
+            approved.append(
+                {
+                    "id": f"sap-{_canonical_work_order(work_order)}",
+                    "sap": sap_data,
+                    "work_order": work_order,
+                    "approved": True,
+                    "sap_only": True,
+                    "entry_date": "",
+                    "timestamp_time": "",
+                    "timestamp_sort": "",
+                }
+            )
 
     return render(
         request,
         "pressmachine/firststageentry.html",
         {
-            "work_orders": records,
+            "approved_records": approved,
+            "pending_records": pending,
             "from_date": from_date,
             "to_date": to_date,
             "work_center": work_center,
             "op_mat": op_mat,
             "work_center_options": work_center_options,
             "op_mat_options": op_mat_options,
+            "approved_count": len(approved),
+            "pending_count": len(pending),
             "total_count": len(records),
+            "reconciliation_status": reconciliation.get("status", "not_run"),
+            "reconciliation_run_at": reconciliation.get("run_at"),
             "master_ent_type": SAP_ENT_TYPE,
             "master_stage": SAP_STAGE,
             "master_plant": sap_plant,
@@ -888,6 +976,40 @@ def lookup_work_order_master_details(request):
         )
 
     return JsonResponse({"success": True, "data": lookup.get("data", {})})
+
+
+@mongo_login_required
+def reconcile_work_order_master_details(request):
+    """Run the SAP work-order reconciliation for the current shift window."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Invalid request method."}, status=405)
+
+    plant_code = request.session.get("plant_code")
+    if not plant_code:
+        return JsonResponse({"error": "Your session has expired."}, status=400)
+
+    try:
+        result = reconcile_first_stage_sap_work_orders(plant_code)
+    except Exception:
+        logger.exception(
+            "Manual first-stage SAP reconciliation failed for plant=%s",
+            plant_code,
+        )
+        return JsonResponse(
+            {"success": False, "error": "SAP reconciliation failed."},
+            status=400,
+        )
+
+    return JsonResponse(
+        {
+            "success": True,
+            "status": result["status"],
+            "old_material_count": len(result["old_materials"]),
+            "sap_work_order_count": len(result["sap_work_orders"]),
+            "error_count": len(result["errors"]),
+            "errors": result["errors"],
+        }
+    )
 
 
 @mongo_login_required

@@ -3,7 +3,7 @@
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 <link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/LineMonitoring/line_production_dashboard.css' %}?v=20261117-1456">
+<link rel="stylesheet" href="{% static 'internal/css/LineMonitoring/line_production_dashboard.css' %}?v=20261117-1453">
 
 {% endblock page_css %}
 {% block body %}
@@ -104,7 +104,7 @@
             <div class="pm-kpi-icon"><i class="fas fa-stop"></i></div>
             <div class="pm-kpi-copy">
                 <div class="pm-kpi-value" id="pmKpiStopped">{{ stopped }}</div>
-                <div class="pm-kpi-label">Down</div>
+                <div class="pm-kpi-label">Stopped</div>
             </div>
         </div>
         <div class="pm-kpi-card pm-kpi-operators">
@@ -144,7 +144,7 @@
             <div class="pm-flow-legend" aria-label="Machine status">
                 <span class="pm-legend-item"><span class="pm-legend-dot running"></span>Running</span>
                 <span class="pm-legend-item"><span class="pm-legend-dot idle"></span>Idle</span>
-                <span class="pm-legend-item"><span class="pm-legend-dot stopped"></span>Down</span>
+                <span class="pm-legend-item"><span class="pm-legend-dot stopped"></span>Stopped</span>
             </div>
         </div>
         <div class="pm-empty-state" id="pmEmptyNotice" hidden>
@@ -179,10 +179,10 @@
                             <span class="pm-metric-label">Idle Time</span>
                             <span class="pm-metric-value">{{ card.idle_time_display }}</span>
                         </div>
-                        <!-- <div class="pm-metric">
+                        <div class="pm-metric">
                             <span class="pm-metric-label">Unplanned Downtime</span>
                             <span class="pm-metric-value">{{ card.unplanned_downtime_display }}</span>
-                        </div> -->
+                        </div>
                     </div>
                 </div>
                 <div class="pm-progress-bar">
@@ -380,6 +380,6 @@
 <script src="{% static 'assets/js/flatpickr.js' %}"></script>
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
 <script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
-<script src="{% static 'internal/js/LineMonitoring/line_production_dashboard.js' %}?v=20261117-1456"></script>
+<script src="{% static 'internal/js/LineMonitoring/line_production_dashboard.js' %}?v=20261117-1453"></script>
 
 {% endblock body %}

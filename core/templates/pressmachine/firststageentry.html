@@ -59,95 +59,26 @@
         </div>
     </form>
 
-    <div class="table-responsive pb-2">
-        <table id="firststage-table" class="table table-bordered table-striped align-middle mb-0">
-            <thead class="table-dark">
-                <tr>
-                    <th>Approved</th>
-                    <!-- <th>Ent Type</th>
-                    <th>Stage</th> -->
-                    <!-- <th>Plant</th> -->
-                    <th>Date</th>
-                    <th>Time</th>
-                    <th>WO Order</th>
-                    <th>RM Coil Batch</th>
-                    <th>Inp Mat</th>
-                    <!-- <th>Inp Prod Loc</th> -->
-                    <th>Inp Batch</th>
-                    <th>Inp Mat Stock</th>
-                    <th>OP Mat</th>
-                    <th>Alt Bom</th>
-                    <th>Tool Code</th>
-                    <th>Work Center</th>
-                    <th>EmpNo</th>
-                    <th>Prod Qty</th>
-                    <th>Wo Qty</th>
-                    <th>Rej Qty</th>
-                    <!-- <th>Flag</th> -->
-                    <th>Action</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for wo in work_orders %}
-                <tr data-entry-id="{{ wo.id }}" data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.sap.WO_ORDER }}" data-work-center="{{ wo.sap.WORK_CENTER }}" data-entry-date="{{ wo.entry_date }}" data-entry-time="{{ wo.entry_time }}" data-db-work-order="{{ wo.work_order|default:wo.sap.WO_ORDER }}" data-db-coil-code="{{ wo.coil_code|default:wo.sap.RM_COIL_BATCH }}" data-db-input-material="{{ wo.input_material|default:wo.sap.INP_MAT }}" data-db-inp-prodloc="{{ wo.inp_prodloc|default:wo.sap.INP_LOC }}" data-db-inp-mat-stock="{{ wo.inp_mat_stock|default:wo.sap.INP_STK_QTY }}" data-db-output-material="{{ wo.output_material|default:wo.sap.OP_MAT }}" data-db-alt-bom="{{ wo.alt_bom|default:wo.sap.ALT_BOM }}" data-db-tool-code="{{ wo.tool_code|default:wo.sap.TOOL_CODE }}" data-db-machine-id="{{ wo.machine_id|default:wo.sap.WORK_CENTER }}" data-db-operator-id="{{ wo.operator_id|default:wo.sap.EMPNO }}" data-db-work-order-count="{{ wo.work_order_count|default:wo.sap.PROD_QTY }}" data-db-planned-qty="{{ wo.planned_qty|default:wo.sap.LOT_QTY }}" data-db-rejected-count="{{ wo.rejected_count|default:wo.sap.REJ_QTY }}" data-approved="{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}">
-                    <td class="wo-approved-sort">{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}</td>
-                    <!-- <td>{{ wo.sap.ENT_TYPE }}</td>
-                    <td>{{ wo.sap.STAGE }}</td>
-                    <td>{{ wo.sap.PLANT }}</td> -->
-                    <td data-order="{{ wo.timestamp_sort }}">{{ wo.sap.DATE }}</td>
-                    <td>{{ wo.timestamp_time }}</td>
-                    <td>
-                        {{ wo.sap.WO_ORDER }}
-                        <!-- {% if not wo.flag == 1 and not wo.approved and request.session.role_id|stringformat:'s' == '2' or request.session.role_id|stringformat:'s' == '4' %}
-                        <button type="button" class="btn btn-sm btn-outline-secondary edit-master-btn" title="Edit work order" aria-label="Edit work order">&#9998;</button>
-                        {% endif %} -->
-                    </td>
-                    <td>{{ wo.sap.RM_COIL_BATCH }}</td>
-                    <td>{{ wo.sap.INP_MAT }}</td>
-                    <!-- <td class="inp-prodloc-cell">
-                        {% if wo.has_inp_prodloc %}
-                        <span class="inp-prodloc-value">{{ wo.inp_prodloc }}</span>
-                        <input type="hidden" class="inp-prodloc" name="inp_prodloc" value="{{ wo.inp_prodloc }}">
-                        {% else %}
-                        <input type="text" class="form-control form-control-sm inp-prodloc" name="inp_prodloc" value="" placeholder="Enter loc">
-                        {% endif %}
-                    </td> -->
-                    <td>{{ wo.sap.INP_BATCH }}</td>
-                    <td class="inp-mat-stock-cell">
-                        {% if wo.has_inp_mat_stock %}
-                        <span class="inp-mat-stock-value">{{ wo.inp_mat_stock }}</span>
-                        <input type="hidden" class="inp-mat-stock" name="inp_mat_stock" value="{{ wo.inp_mat_stock }}">
-                        {% else %}
-                        <input type="number" class="form-control form-control-sm inp-mat-stock" name="inp_mat_stock" value="" placeholder="Enter stock" min="0" step="any">
-                        {% endif %}
-                    </td>
-                    <td>{{ wo.sap.OP_MAT }}</td>
-                    <td class="alt-bom-cell">
-                        {% if wo.has_alt_bom %}
-                        <span class="alt-bom-value">{{ wo.alt_bom }}</span>
-                        <input type="hidden" class="alt-bom" name="alt_bom" value="{{ wo.alt_bom }}">
-                        {% else %}
-                        <input type="text" class="form-control form-control-sm alt-bom" name="alt_bom" value="" placeholder="Enter alt bom">
-                        {% endif %}
-                    </td>
-                    <td>{{ wo.sap.TOOL_CODE }}</td>
-                    <td>{{ wo.sap.WORK_CENTER }}</td>
-                    <td>{{ wo.sap.EMPNO }}</td>
-                    <td>{{ wo.sap.PROD_QTY }}</td>
-                    <td>{{ wo.sap.LOT_QTY }}</td>
-                    <td>{{ wo.sap.REJ_QTY }}</td>
-                    <!-- <td class="wo-flag">{{ wo.sap.FLAG }}</td> -->
-                    <td>
-                        {% if wo.flag == 1 %}
-                        <span class="badge bg-success">Approved</span>
-                        {% elif wo.entry_date == master_date %}
-                        <button type="button" class="btn btn-sm btn-primary wo-approve-btn" data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.sap.WO_ORDER }}" data-work-center="{{ wo.sap.WORK_CENTER }}">Approve</button>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <ul class="nav nav-tabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="pending-tab" data-bs-toggle="tab" data-bs-target="#pending-pane" type="button" role="tab">Pending <span class="badge bg-warning text-dark">{{ pending_count }}</span></button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="approved-tab" data-bs-toggle="tab" data-bs-target="#approved-pane" type="button" role="tab">Approved <span class="badge bg-success">{{ approved_count }}</span></button>
+            </li>
+        </ul>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="reconcile-sap-work-orders">
+            Check SAP Work Orders
+        </button>
+    </div>
+    <div class="tab-content">
+        <div class="tab-pane fade show active" id="pending-pane" role="tabpanel">
+            {% include "pressmachine/_firststage_table.html" with table_id="pending-firststage-table" records=pending_records %}
+        </div>
+        <div class="tab-pane fade" id="approved-pane" role="tabpanel">
+            {% include "pressmachine/_firststage_table.html" with table_id="approved-firststage-table" records=approved_records %}
+        </div>
     </div>
 </div>
 
