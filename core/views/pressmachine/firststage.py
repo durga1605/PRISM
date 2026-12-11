@@ -368,7 +368,6 @@ def _lookup_work_order_master_by_sap(db, sap_plant, work_order, work_center):
                 "LV_WORKCENTER": wc,
             },
         )
-        print("SAP LOOKUP RESPONSE →", response)
     except Exception as exc:
         logger.exception("SAP lookup failed for WO=%s WC=%s", wo, wc)
         return {
@@ -858,63 +857,10 @@ def first_stage_entry(request):
             in sap_work_orders
         )
         if is_local_approved or is_sap_approved:
+            row["approved"] = True
             approved.append(row)
         else:
             pending.append(row)
-
-    if reconciliation_matches_window:
-        db_work_orders = {
-            _canonical_work_order(row.get("work_order") or row.get("WO_ORDER"))
-            for row in records
-        }
-        for sap_row in reconciliation.get("sap_rows", []):
-            work_order = _txt(sap_row.get("work_order"))
-            if not work_order or _canonical_work_order(work_order) in db_work_orders:
-                continue
-            raw = sap_row.get("raw") or {}
-            sap_data = {
-                "WO_ORDER": work_order,
-                "RM_COIL_BATCH": _pick_field(
-                    (raw, "COIL_NO"), (raw, "COIL_CODE"), (raw, "COIL")
-                ),
-                "INP_MAT": _pick_field(
-                    (raw, "INPUT_MATERIAL"), (raw, "MATERIAL"), (raw, "MATNR")
-                ),
-                "INP_BATCH": _pick_field(
-                    (raw, "INP_BATCH"), (raw, "COIL_NO"), (raw, "COIL_CODE")
-                ),
-                "INP_STK_QTY": _pick_field(
-                    (raw, "INP_MATSTOCK"), (raw, "INP_MAT_STOCK"), (raw, "STOCK_QTY")
-                ),
-                "OP_MAT": _pick_field(
-                    (raw, "OP_MATERIAL"), (raw, "MATERIAL"), (raw, "MATNR")
-                ),
-                "ALT_BOM": _pick_field((raw, "ALT_BOM"), (raw, "ALTBOM")),
-                "TOOL_CODE": _pick_field(
-                    (raw, "TOOLCODE"), (raw, "TOOL_CODE"), (raw, "TOOL")
-                ),
-                "WORK_CENTER": _pick_field(
-                    (raw, "WORK_CENTER"), (raw, "WORKCENTER"), (raw, "WC")
-                ),
-                "EMPNO": _pick_field((raw, "EMPNO"), (raw, "EMP_NO")),
-                "PROD_QTY": _pick_field((raw, "PROD_QTY"), (raw, "PROD_QTY")),
-                "LOT_QTY": _pick_field((raw, "LOT_QTY"), (raw, "WOQTY")),
-                "REJ_QTY": "",
-                "DATE": _pick_field((raw, "DATE"), (raw, "WO_DATE")),
-                "FLAG": "W",
-            }
-            approved.append(
-                {
-                    "id": f"sap-{_canonical_work_order(work_order)}",
-                    "sap": sap_data,
-                    "work_order": work_order,
-                    "approved": True,
-                    "sap_only": True,
-                    "entry_date": "",
-                    "timestamp_time": "",
-                    "timestamp_sort": "",
-                }
-            )
 
     return render(
         request,
@@ -969,7 +915,6 @@ def lookup_work_order_master_details(request):
         or request.POST.get("WORK_CENTER")
     )
     lookup = _lookup_work_order_master_by_sap(db, sap_plant, work_order, work_center)
-    print("LOOKUP RESULT →", lookup)
     if not lookup.get("status"):
         return JsonResponse(
             {"success": False, "error": lookup.get("message")}, status=400

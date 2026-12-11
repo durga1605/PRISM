@@ -7,68 +7,102 @@
   const reconcileUrl = "/pressmachine/firststage/reconcile/";
   const approvedSortCol = 0;
 
+  function setupHorizontalWheelScroll(table) {
+    const wrapper = table.closest(".dataTables_wrapper");
+    const scroller =
+      (wrapper && wrapper.querySelector(".dataTables_scrollBody")) ||
+      table.closest(".table-responsive");
+    if (!scroller || scroller.dataset.wheelHorizontalScroll === "true") {
+      return;
+    }
+
+    scroller.dataset.wheelHorizontalScroll = "true";
+    scroller.addEventListener(
+      "wheel",
+      function (e) {
+        if (e.deltaY === 0 || scroller.scrollWidth <= scroller.clientWidth) {
+          return;
+        }
+        scroller.scrollLeft += e.deltaY;
+        e.preventDefault();
+      },
+      { passive: false },
+    );
+  }
+
+  function initializeTable(table) {
+    if (
+      !table ||
+      !window.jQuery ||
+      !jQuery.fn.DataTable ||
+      jQuery.fn.DataTable.isDataTable(table) ||
+      table.querySelectorAll("thead th").length === 0
+    ) {
+      return;
+    }
+
+    const tableDateCol = Array.from(
+      table.querySelectorAll("thead th"),
+    ).findIndex((header) => header.textContent.trim() === "Date");
+    if (tableDateCol < 0) {
+      return;
+    }
+
+    jQuery(table).DataTable({
+      pageLength: 10,
+      pagingType: "full_numbers",
+      lengthMenu: [
+        [10, 25, 50, 100, -1],
+        [10, 25, 50, 100, "All"],
+      ],
+      order: [
+        [approvedSortCol, "asc"],
+        [tableDateCol, "asc"],
+      ],
+      columnDefs: [
+        { visible: false, targets: [approvedSortCol] },
+        { orderable: false, targets: [9, 11, 13, -1] },
+      ],
+      scrollX: true,
+      dom: '<"row"<"col-md-6"l><"col-md-6"f>>rt<"row"<"col-md-6"i><"col-md-6"p>>',
+      language: {
+        emptyTable: "No work order entry data available.",
+        lengthMenu: "Show _MENU_ entries",
+        info: "Showing _START_ to _END_ of _TOTAL_ entries",
+
+        paginate: {
+          first: "First",
+          previous: "Prev",
+          next: "Next",
+          last: "Last",
+        },
+      },
+      drawCallback: function () {
+        stylePager(this.api(), table.id);
+      },
+      initComplete: function () {
+        stylePager(this.api(), table.id);
+        setupHorizontalWheelScroll(table);
+      },
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     const tables = Array.from(document.querySelectorAll(".firststage-table"));
-    tables.forEach(function (table) {
-      const tableDateCol = Array.from(
-        table.querySelectorAll("thead th"),
-      ).findIndex((header) => header.textContent.trim() === "Date");
-      if (tableDateCol < 0 || !window.jQuery || !jQuery.fn.DataTable) {
-        return;
-      }
-      jQuery(table).DataTable({
-        pageLength: 10,
-        pagingType: "full_numbers",
-        lengthMenu: [
-          [10, 25, 50, 100, -1],
-          [10, 25, 50, 100, "All"],
-        ],
-        order: [
-          [approvedSortCol, "asc"],
-          [tableDateCol, "asc"],
-        ],
-        columnDefs: [
-          { visible: false, targets: [approvedSortCol] },
-          { orderable: false, targets: [9, 11, 13, -1] },
-        ],
-        scrollX: true,
-        dom: '<"row"<"col-md-6"l><"col-md-6"f>>rt<"row"<"col-md-6"i><"col-md-6"p>>',
-        language: {
-          emptyTable: "No work order entry data available.",
-          lengthMenu: "Show _MENU_ entries",
-          info: "Showing _START_ to _END_ of _TOTAL_ entries",
+    initializeTable(document.getElementById("pending-firststage-table"));
 
-          paginate: {
-            first: "First",
-            previous: "Prev",
-            next: "Next",
-            last: "Last",
-          },
-        },
-        drawCallback: function () {
-          stylePager(this.api(), table.id);
-        },
-        initComplete: function () {
-          stylePager(this.api(), table.id);
-        },
-      });
-    });
-
-    const scroller =
-      document.querySelector(".dataTables_scrollBody") ||
-      document.querySelector(".table-responsive");
-    if (scroller) {
-      scroller.addEventListener(
-        "wheel",
-        function (e) {
-          if (e.deltaY !== 0) {
-            scroller.scrollLeft += e.deltaY;
-            e.preventDefault();
+    document
+      .querySelectorAll('[data-bs-toggle="tab"]')
+      .forEach(function (tabButton) {
+        tabButton.addEventListener("shown.bs.tab", function () {
+          const pane = document.querySelector(tabButton.dataset.bsTarget);
+          const table = pane && pane.querySelector(".firststage-table");
+          if (table) {
+            initializeTable(table);
+            setupHorizontalWheelScroll(table);
           }
-        },
-        { passive: false },
-      );
-    }
+        });
+      });
 
     tables.forEach(function (table) {
       table.addEventListener("click", function (e) {
@@ -574,10 +608,13 @@
     });
   }
 
-  function showSapAlert(ok, message) {
+  function showSapAlert(ok, message, onClose) {
     const text = message || (ok ? "Approved" : "Approval failed.");
     if (typeof Swal === "undefined") {
       window.alert(text);
+      if (onClose) {
+        onClose();
+      }
       return;
     }
     Swal.fire({
@@ -585,18 +622,11 @@
       title: ok ? "Approved" : "SAP Error",
       text: text,
       confirmButtonColor: ok ? "#198754" : "#dc3545",
+    }).then(function () {
+      if (onClose) {
+        onClose();
+      }
     });
-  }
-
-  function dataTable(tableId) {
-    if (
-      window.jQuery &&
-      jQuery.fn.DataTable &&
-      jQuery.fn.DataTable.isDataTable("#" + tableId)
-    ) {
-      return jQuery("#" + tableId).DataTable();
-    }
-    return null;
   }
 
   function stylePager(api, tableId) {
@@ -608,132 +638,55 @@
       return;
     }
 
-    const info = api.page.info();
-
     pager.classList.add("fs-pager");
 
-    /*
-     * Remove DataTables page numbers and ellipsis.
-     * Keep only:
-     * First | Prev | Next | Last
-     */
     const unwantedButtons = pager.querySelectorAll(
-      ".paginate_button.current, " +
-        ".paginate_button:not(.first):not(.previous):not(.next):not(.last), " +
+      ".paginate_button:not(.first):not(.previous):not(.current):not(.next):not(.last), " +
         ".ellipsis",
     );
-
     unwantedButtons.forEach(function (btn) {
       btn.remove();
     });
 
-    /*
-     * Style First / Prev / Next / Last
-     */
     const firstButton = pager.querySelector(".paginate_button.first");
     const previousButton = pager.querySelector(".paginate_button.previous");
+    const currentButton = pager.querySelector(".paginate_button.current");
     const nextButton = pager.querySelector(".paginate_button.next");
     const lastButton = pager.querySelector(".paginate_button.last");
 
-    [firstButton, previousButton, nextButton, lastButton].forEach(
-      function (btn) {
-        if (!btn) {
-          return;
-        }
+    [
+      firstButton,
+      previousButton,
+      currentButton,
+      nextButton,
+      lastButton,
+    ].forEach(function (btn) {
+      if (!btn) {
+        return;
+      }
 
-        btn.classList.add("fs-page-btn");
+      btn.classList.add("fs-page-btn");
+      if (btn.classList.contains("first")) {
+        btn.setAttribute("aria-label", "First page");
+      } else if (btn.classList.contains("previous")) {
+        btn.setAttribute("aria-label", "Previous page");
+      } else if (btn.classList.contains("next")) {
+        btn.setAttribute("aria-label", "Next page");
+      } else if (btn.classList.contains("last")) {
+        btn.setAttribute("aria-label", "Last page");
+      }
 
-        if (btn.classList.contains("disabled")) {
-          btn.classList.add("fs-page-btn--disabled");
-          btn.classList.remove("fs-page-btn--nav");
-        } else {
-          btn.classList.add("fs-page-btn--nav");
-          btn.classList.remove("fs-page-btn--disabled");
-        }
-      },
-    );
-
-    /*
-     * Remove previously created current page button
-     */
-    const existingCurrent = pager.querySelector(".fs-page-current");
-
-    if (existingCurrent) {
-      existingCurrent.remove();
-    }
-
-    /*
-     * If only one page exists, stop here
-     */
-    if (info.pages <= 1) {
-      return;
-    }
-
-    /*
-     * Create current page button
-     */
-    const currentPage = document.createElement("button");
-
-    currentPage.type = "button";
-    currentPage.className = "fs-page-btn fs-page-btn--active fs-page-current";
-
-    currentPage.textContent = String(info.page + 1);
-    currentPage.disabled = true;
-
-    /*
-     * Insert current page between Prev and Next
-     */
-    if (nextButton) {
-      pager.insertBefore(currentPage, nextButton);
-    } else {
-      pager.appendChild(currentPage);
-    }
-  }
-
-  function moveApprovedRow(row) {
-    row.setAttribute("data-approved", "1");
-    const sortCell = row.querySelector(".wo-approved-sort");
-    if (sortCell) {
-      sortCell.textContent = "1";
-    }
-    const pendingTable = dataTable("pending-firststage-table");
-    if (pendingTable) {
-      pendingTable.row(row).remove(false);
-    } else {
-      row.remove();
-    }
-
-    const approvedBody = document.querySelector(
-      "#approved-firststage-table tbody",
-    );
-    if (approvedBody) {
-      approvedBody.appendChild(row);
-    }
-
-    const approvedTable = dataTable("approved-firststage-table");
-    if (approvedTable) {
-      const tableDateCol = Array.from(
-        approvedTable.table().header().querySelectorAll("th"),
-      ).findIndex((header) => header.textContent.trim() === "Date");
-      approvedTable.row.add(row).draw(false);
-      approvedTable
-        .order([
-          [approvedSortCol, "asc"],
-          [tableDateCol, "asc"],
-        ])
-        .draw(false);
-    }
-
-    const pendingBadge = document.querySelector("#pending-tab .badge");
-    const approvedBadge = document.querySelector("#approved-tab .badge");
-    if (pendingBadge) {
-      pendingBadge.textContent = String(
-        Math.max(0, Number(pendingBadge.textContent) - 1),
-      );
-    }
-    if (approvedBadge) {
-      approvedBadge.textContent = String(Number(approvedBadge.textContent) + 1);
-    }
+      if (btn.classList.contains("disabled")) {
+        btn.classList.add("fs-page-btn--disabled");
+        btn.classList.remove("fs-page-btn--nav");
+      } else if (btn.classList.contains("current")) {
+        btn.classList.add("fs-page-btn--active");
+        btn.classList.remove("fs-page-btn--nav");
+      } else {
+        btn.classList.add("fs-page-btn--nav");
+        btn.classList.remove("fs-page-btn--disabled");
+      }
+    });
   }
 
   function confirmApprove(btn, ids) {
@@ -828,8 +781,9 @@
         if (cell) {
           cell.innerHTML = '<span class="badge bg-success">Approved</span>';
         }
-        moveApprovedRow(row);
-        showSapAlert(true, sapMessage(result.data, "Approved"));
+        showSapAlert(true, sapMessage(result.data, "Approved"), function () {
+          window.location.reload();
+        });
       })
       .catch(function () {
         btn.disabled = false;

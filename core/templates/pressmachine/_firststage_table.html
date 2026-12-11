@@ -23,7 +23,7 @@
         </thead>
         <tbody>
             {% for wo in records %}
-            <tr data-entry-id="{{ wo.id }}" data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.sap.WO_ORDER }}" data-work-center="{{ wo.sap.WORK_CENTER }}" data-entry-date="{{ wo.entry_date }}" data-entry-time="{{ wo.entry_time }}" data-db-work-order="{{ wo.work_order|default:wo.sap.WO_ORDER }}" data-db-coil-code="{{ wo.coil_code|default:wo.sap.RM_COIL_BATCH }}" data-db-input-material="{{ wo.input_material|default:wo.sap.INP_MAT }}" data-db-inp-prodloc="{{ wo.inp_prodloc|default:wo.sap.INP_LOC }}" data-db-inp-mat-stock="{{ wo.inp_mat_stock|default:wo.sap.INP_STK_QTY }}" data-db-output-material="{{ wo.output_material|default:wo.sap.OP_MAT }}" data-db-alt-bom="{{ wo.alt_bom|default:wo.sap.ALT_BOM }}" data-db-tool-code="{{ wo.tool_code|default:wo.sap.TOOL_CODE }}" data-db-machine-id="{{ wo.machine_id|default:wo.sap.WORK_CENTER }}" data-db-operator-id="{{ wo.operator_id|default:wo.sap.EMPNO }}" data-db-work-order-count="{{ wo.work_order_count|default:wo.sap.PROD_QTY }}" data-db-planned-qty="{{ wo.planned_qty|default:wo.sap.LOT_QTY }}" data-db-rejected-count="{{ wo.rejected_count|default:wo.sap.REJ_QTY }}" data-approved="{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}">
+            <tr data-entry-id="{{ wo.id }}" data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.sap.WO_ORDER }}" data-work-center="{{ wo.sap.WORK_CENTER }}" data-entry-date="{{ wo.entry_date }}" data-entry-time="{{ wo.entry_time }}" data-db-work-order="{{ wo.work_order|default:wo.sap.WO_ORDER }}" data-db-coil-code="{{ wo.coil_code|default:wo.sap.RM_COIL_BATCH }}" data-db-input-material="{{ wo.input_material|default:wo.sap.INP_MAT }}" data-db-inp-prodloc="{{ wo.inp_prodloc|default:'' }}" data-db-inp-mat-stock="{{ wo.inp_mat_stock|default:wo.sap.INP_STK_QTY }}" data-db-output-material="{{ wo.output_material|default:wo.sap.OP_MAT }}" data-db-alt-bom="{{ wo.alt_bom|default:wo.sap.ALT_BOM }}" data-db-tool-code="{{ wo.tool_code|default:wo.sap.TOOL_CODE }}" data-db-machine-id="{{ wo.machine_id|default:wo.sap.WORK_CENTER }}" data-db-operator-id="{{ wo.operator_id|default:wo.sap.EMPNO }}" data-db-work-order-count="{{ wo.work_order_count|default:wo.sap.PROD_QTY }}" data-db-planned-qty="{{ wo.planned_qty|default:wo.sap.LOT_QTY }}" data-db-rejected-count="{{ wo.rejected_count|default:wo.sap.REJ_QTY }}" data-approved="{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}">
                 <td class="wo-approved-sort">{% if wo.flag == 1 or wo.approved %}1{% else %}0{% endif %}</td>
                 <td data-order="{{ wo.timestamp_sort }}">{{ wo.sap.DATE }}</td>
                 <td>{{ wo.timestamp_time }}</td>
@@ -35,8 +35,6 @@
                     {% if wo.has_inp_mat_stock %}
                     <span class="inp-mat-stock-value">{{ wo.inp_mat_stock }}</span>
                     <input type="hidden" class="inp-mat-stock" name="inp_mat_stock" value="{{ wo.inp_mat_stock }}">
-                    {% elif wo.sap_only %}
-                    {{ wo.sap.INP_STK_QTY }}
                     {% else %}
                     <input type="number" class="form-control form-control-sm inp-mat-stock" name="inp_mat_stock" value="" placeholder="Enter stock" min="0" step="any">
                     {% endif %}
@@ -46,8 +44,6 @@
                     {% if wo.has_alt_bom %}
                     <span class="alt-bom-value">{{ wo.alt_bom }}</span>
                     <input type="hidden" class="alt-bom" name="alt_bom" value="{{ wo.alt_bom }}">
-                    {% elif wo.sap_only %}
-                    {{ wo.sap.ALT_BOM }}
                     {% else %}
                     <input type="text" class="form-control form-control-sm alt-bom" name="alt_bom" value="" placeholder="Enter alt bom">
                     {% endif %}
@@ -65,10 +61,6 @@
                     <button type="button" class="btn btn-sm btn-primary wo-approve-btn" data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.sap.WO_ORDER }}" data-work-center="{{ wo.sap.WORK_CENTER }}">Approve</button>
                     {% endif %}
                 </td>
-            </tr>
-            {% empty %}
-            <tr>
-                <td colspan="17" class="text-center text-muted">No records available.</td>
             </tr>
             {% endfor %}
         </tbody>

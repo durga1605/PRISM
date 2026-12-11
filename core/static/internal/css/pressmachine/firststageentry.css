@@ -2,12 +2,27 @@
 #approved-firststage-table_wrapper .dataTables_paginate {
     display: flex !important;
     align-items: center !important;
-    justify-content: center !important;
+    justify-content: flex-end !important;
     gap: 5px !important;
 
     margin: 0 !important;
     padding: 0 !important;
     float: none !important;
+}
+
+#pending-firststage-table_wrapper .dataTables_info,
+#approved-firststage-table_wrapper .dataTables_info {
+    float: left !important;
+    padding-top: 10px !important;
+    color: #495057 !important;
+    font-size: 0.875rem !important;
+    white-space: nowrap !important;
+}
+
+#pending-firststage-table_wrapper .dataTables_paginate,
+#approved-firststage-table_wrapper .dataTables_paginate {
+    float: right !important;
+    padding-top: 5px !important;
 }
 
 /* Remove DataTables default styling */
