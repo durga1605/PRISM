@@ -1,641 +1,679 @@
 (function () {
-  "use strict";
+    "use strict";
 
-  const SVG_NS = "http://www.w3.org/2000/svg";
-  const root = document.getElementById("plcDashboard");
-  if (!root) return;
+    const root = document.getElementById("plcDashboard");
+    if (!root) return;
 
-  const form = document.getElementById("plcFilters");
-  const machineSelect = document.getElementById("plcMachine");
-  const dateInput = document.getElementById("plcBusinessDate");
-  const shiftSelect = document.getElementById("plcShift");
-  const periodTabs = Array.from(root.querySelectorAll(".plc-period-tab"));
-  const customRange = document.getElementById("plcCustomRange");
-  const startDateInput = document.getElementById("plcStartDate");
-  const endDateInput = document.getElementById("plcEndDate");
-  const applyRangeButton = document.getElementById("plcApplyRange");
-  const periodSummary = document.getElementById("plcPeriodSummary");
-  const loadButton = form.querySelector("button[type='submit']");
-  const refreshStatus = document.getElementById("plcRefreshStatus");
-  const errorNotice = document.getElementById("plcErrorNotice");
-  const e = document.getElementById("plcEmptyNotice");
-  const circumference = 2 * Math.PI * 82;
-  const refreshMs = Math.max(Number(root.dataset.refreshMs) || 15000, 5000);
-  let requestActive = false;
-  let refreshQueued = false;
+    const ns = "http://www.w3.org/2000/svg";
+    const form = document.getElementById("plcFilters");
+    const statusNode = document.getElementById("plcRefreshStatus");
+    const loadingOverlay = document.getElementById("plcLoadingOverlay");
 
-  function byId(id) {
-    return document.getElementById(id);
-  }
+    function showDashboardLoader() {
+        if (loadingOverlay) {
+            loadingOverlay.hidden = false;
+        }
+    }
 
-  function setText(id, value) {
-    const node = byId(id);
-    if (node) node.textContent = value == null ? "—" : String(value);
-  }
+    function hideDashboardLoader() {
+        if (loadingOverlay) {
+            loadingOverlay.hidden = true;
+        }
+    }
+    let dashboard = readDashboard();
 
-  function formatNumber(value, decimals) {
-    const number = Number(value);
-    return Number.isFinite(number) ? number.toFixed(decimals || 0) : "0";
-  }
+    function readDashboard() {
+        const node = document.getElementById("plc-dashboard-data");
+        if (!node) return {};
+        try {
+            return JSON.parse(node.textContent);
+        } catch (error) {
+            return {};
+        }
+    }
 
-  function svgNode(name, attributes, text) {
-    const node = document.createElementNS(SVG_NS, name);
-    Object.keys(attributes || {}).forEach(function (key) {
-      node.setAttribute(key, String(attributes[key]));
-    });
-    if (text != null) node.textContent = String(text);
-    return node;
-  }
+    function text(id, value) {
+        const node = document.getElementById(id);
+        if (node)
+            node.textContent =
+                value == null || value === "" ? "0" : String(value);
+    }
 
-  function clearSvg(svg) {
-    while (svg.firstChild) svg.removeChild(svg.firstChild);
-  }
+    function numberValue(value) {
+        if (value == null || value === "") return null;
+        const number = Number(value);
+        return Number.isFinite(number) ? number : null;
+    }
 
-  function renderHourlyChart(hourlyCounts, hourlyLabels) {
-    const svg = byId("plcHourlyChart");
-    clearSvg(svg);
-
-    const width = 720;
-    const height = 260;
-    const left = 48;
-    const right = 704;
-    const top = 18;
-    const bottom = 220;
-    const counts = Array.isArray(hourlyCounts) ? hourlyCounts : [];
-    const maxCount = Math.max.apply(
-      null,
-      counts
-        .map(function (count) {
-          return Math.max(0, Number(count) || 0);
-        })
-        .concat([1]),
-    );
-    const ticks = [0, Math.ceil(maxCount / 2), maxCount];
-    const plotHeight = bottom - top;
-
-    ticks.forEach(function (tick) {
-      const y = bottom - (tick / maxCount) * plotHeight;
-      svg.appendChild(
-        svgNode("line", {
-          class: "plc-chart-gridline",
-          x1: left,
-          y1: y,
-          x2: right,
-          y2: y,
-        }),
-      );
-      svg.appendChild(
-        svgNode(
-          "text",
-          { class: "plc-chart-y-label", x: left - 8, y: y + 4 },
-          tick,
-        ),
-      );
-    });
-    svg.appendChild(
-      svgNode("line", {
-        class: "plc-chart-axis",
-        x1: left,
-        y1: bottom,
-        x2: right,
-        y2: bottom,
-      }),
-    );
-
-    const labels = Array.isArray(hourlyLabels) ? hourlyLabels : [];
-    const bucketCount = Math.max(counts.length, 1);
-    const step = (right - left) / bucketCount;
-    counts.forEach(function (rawCount, hour) {
-      const count = Math.max(0, Number(rawCount) || 0);
-      const barHeight = (count / maxCount) * plotHeight;
-      const x = left + hour * step + step * 0.2;
-      const y = bottom - barHeight;
-      const bar = svgNode("rect", {
-        class: "plc-hour-bar",
-        x: x,
-        y: y,
-        width: step * 0.6,
-        height: barHeight,
-        rx: 3,
-      });
-      bar.appendChild(
-        svgNode(
-          "title",
-          {},
-          (labels[hour] || String(hour).padStart(2, "0") + ":00") +
-            " — " +
-            count,
-        ),
-      );
-      svg.appendChild(bar);
-      if (count > 0) {
-        svg.appendChild(
-          svgNode(
-            "text",
-            {
-              class: "plc-chart-value",
-              x: left + hour * step + step / 2,
-              y: Math.max(top + 12, y - 6),
-            },
-            count,
-          ),
-        );
-      }
-      const labelStride = Math.max(1, Math.ceil(bucketCount / 12));
-      if (hour % labelStride === 0 || hour === bucketCount - 1) {
-        svg.appendChild(
-          svgNode(
-            "text",
-            {
-              class: "plc-chart-label",
-              x: left + hour * step + step / 2,
-              y: 242,
-            },
-            labels[hour] || String(hour).padStart(2, "0") + ":00",
-          ),
-        );
-      }
-    });
-
-    svg.setAttribute("viewBox", "0 0 " + width + " " + height);
-  }
-
-  function renderRuntimeChart(machine) {
-    const runtime = Math.max(
-      0,
-      Number(machine && machine.run_time_seconds) || 0,
-    );
-    const idle = Math.max(0, Number(machine && machine.idle_time_seconds) || 0);
-    const total = runtime + idle;
-    const percent = total ? (runtime / total) * 100 : 0;
-    const arc = byId("plcRuntimeArc");
-    arc.setAttribute("stroke-dasharray", String(circumference));
-    arc.setAttribute(
-      "stroke-dashoffset",
-      String(circumference * (1 - percent / 100)),
-    );
-    setText("plcRuntimePercent", total ? Math.round(percent) + "%" : "—");
-    setText("plcRunLegend", formatNumber(runtime, 2) + " s");
-    setText("plcIdleLegend", formatNumber(idle, 2) + " s");
-  }
-
-  function renderCycleChart(cycleTrend) {
-    const svg = byId("plcCycleChart");
-    clearSvg(svg);
-    const points = Array.isArray(cycleTrend)
-      ? cycleTrend.filter(function (point) {
-          return Number.isFinite(Number(point.cycle_time_seconds));
-        })
-      : [];
-    const width = 720;
-    const height = 260;
-    const left = 50;
-    const right = 704;
-    const top = 20;
-    const bottom = 220;
-    const values = points.map(function (point) {
-      return Number(point.cycle_time_seconds);
-    });
-    const maxValue = Math.max.apply(null, values.concat([1]));
-    const minValue = Math.min.apply(null, values.concat([0]));
-    const range = Math.max(maxValue - minValue, 1);
-    const yMin = Math.max(0, minValue - range * 0.1);
-    const yMax = maxValue + range * 0.1;
-    const yRange = Math.max(yMax - yMin, 1);
-    const ticks = [yMin, (yMin + yMax) / 2, yMax];
-
-    ticks.forEach(function (tick) {
-      const y = bottom - ((tick - yMin) / yRange) * (bottom - top);
-      svg.appendChild(
-        svgNode("line", {
-          class: "plc-chart-gridline",
-          x1: left,
-          y1: y,
-          x2: right,
-          y2: y,
-        }),
-      );
-      svg.appendChild(
-        svgNode(
-          "text",
-          { class: "plc-chart-y-label", x: left - 8, y: y + 4 },
-          formatNumber(tick, 1),
-        ),
-      );
-    });
-    svg.appendChild(
-      svgNode("line", {
-        class: "plc-chart-axis",
-        x1: left,
-        y1: bottom,
-        x2: right,
-        y2: bottom,
-      }),
-    );
-
-    if (points.length) {
-      const positions = points.map(function (point, index) {
-        const x =
-          points.length === 1
-            ? (left + right) / 2
-            : left + (index / (points.length - 1)) * (right - left);
-        const y =
-          bottom -
-          ((Number(point.cycle_time_seconds) - yMin) / yRange) * (bottom - top);
-        return { x: x, y: y, point: point };
-      });
-      svg.appendChild(
-        svgNode("polyline", {
-          class: "plc-cycle-line",
-          points: positions
-            .map(function (point) {
-              return point.x + "," + point.y;
-            })
-            .join(" "),
-        }),
-      );
-      positions.forEach(function (position, index) {
-        const dot = svgNode("circle", {
-          class: "plc-cycle-point",
-          cx: position.x,
-          cy: position.y,
-          r: 3.5,
+    function svg(name, attrs, parent, value) {
+        const node = document.createElementNS(ns, name);
+        Object.keys(attrs || {}).forEach(function (key) {
+            node.setAttribute(key, String(attrs[key]));
         });
-        dot.appendChild(
-          svgNode(
-            "title",
-            {},
-            position.point.timestamp.slice(11, 16) +
-              " — " +
-              formatNumber(position.point.cycle_time_seconds, 2) +
-              " s",
-          ),
-        );
-        svg.appendChild(dot);
-        const valueStride = Math.max(1, Math.ceil(positions.length / 14));
-        if (index % valueStride === 0 || index === positions.length - 1) {
-          svg.appendChild(
-            svgNode(
-              "text",
-              {
-                class: "plc-chart-value plc-chart-value-cycle",
-                x: position.x,
-                y: Math.max(top + 12, position.y - 8),
-              },
-              formatNumber(position.point.cycle_time_seconds, 1),
-            ),
-          );
-        }
-        if (index === 0 || index === positions.length - 1 || index % 4 === 0) {
-          svg.appendChild(
-            svgNode(
-              "text",
-              { class: "plc-chart-label", x: position.x, y: 242 },
-              position.point.timestamp.slice(11, 16),
-            ),
-          );
-        }
-      });
-    } else {
-      svg.appendChild(
-        svgNode(
-          "text",
-          { class: "plc-chart-label", x: (left + right) / 2, y: 125 },
-          "No cycle data",
-        ),
-      );
+        if (value != null) node.textContent = String(value);
+        if (parent) parent.appendChild(node);
+        return node;
     }
 
-    svg.setAttribute("viewBox", "0 0 " + width + " " + height);
-  }
-
-  function setFlag(id, active, isError, inactiveLabel) {
-    const node = byId(id);
-    if (!node) return;
-    node.textContent = active ? "Active" : inactiveLabel || "Inactive";
-    node.classList.toggle("is-active", Boolean(active));
-    node.classList.toggle("is-error", Boolean(active && isError));
-  }
-
-  function formatSnapshotTime(value) {
-    if (!value) return "—";
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "—";
-    return new Intl.DateTimeFormat("en-IN", {
-      timeZone: "Asia/Kolkata",
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    }).format(date);
-  }
-
-  function formatMachineTime(value) {
-    if (!value) return "—";
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return String(value);
-    return new Intl.DateTimeFormat("en-IN", {
-      timeZone: "Asia/Kolkata",
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-    }).format(date);
-  }
-
-  function updateMachineOptions(options, selected) {
-    const names = ["__all__"].concat(Array.isArray(options) ? options : []);
-    const currentOptions = Array.from(machineSelect.options).map(
-      function (option) {
-        return option.value;
-      },
-    );
-    const sameOptions =
-      names.length === currentOptions.length &&
-      names.every(function (name, index) {
-        return name === currentOptions[index];
-      });
-    if (!sameOptions) {
-      while (machineSelect.firstChild)
-        machineSelect.removeChild(machineSelect.firstChild);
-      names.forEach(function (name) {
-        machineSelect.add(
-          new Option(name === "__all__" ? "All Machines" : name, name),
-        );
-      });
+    function clear(node) {
+        while (node && node.firstChild) node.removeChild(node.firstChild);
     }
-    machineSelect.value = selected || "";
-    machineSelect.disabled = names.length === 0;
-  }
 
-  function renderDashboard(payload) {
-    const machine = payload.machine;
-    updateMachineOptions(payload.machine_options, payload.selected_machine);
-    dateInput.value = payload.production_date || dateInput.value;
-    shiftSelect.value = payload.selected_shift || "all";
+    function renderOee() {
+        const oee = dashboard.oee || {};
+        const value = numberValue(oee.oee);
+        text("plcOeeValue", value == null ? "0%" : Math.round(value) + "%");
+        text(
+            "plcAvailability",
+            oee.availability == null ? "0%" : oee.availability + "%",
+        );
+        text(
+            "plcPerformance",
+            oee.performance == null ? "0%" : oee.performance + "%",
+        );
+        text("plcQuality", oee.quality == null ? "0%" : oee.quality + "%");
+    }
 
-    setText(
-      "plcMachineName",
-      machine ? machine.machine_name : "No machine data",
-    );
-    setText("plcProductionCount", machine ? machine.production_count : "—");
-    setText("plcStatusProduction", machine ? machine.production_count : "—");
-    setText(
-      "plcRunTime",
-      machine ? formatNumber(machine.run_time_seconds, 2) : "—",
-    );
-    setText(
-      "plcStatusRunTime",
-      machine ? formatNumber(machine.run_time_seconds, 2) : "—",
-    );
-    setText(
-      "plcIdleTime",
-      machine ? formatNumber(machine.idle_time_seconds, 2) : "—",
-    );
-    setText(
-      "plcStatusIdleTime",
-      machine ? formatNumber(machine.idle_time_seconds, 2) : "—",
-    );
-    setText(
-      "plcCycleTime",
-      machine ? formatNumber(machine.cycle_time_seconds, 2) : "—",
-    );
-    const cobotCycleTimes = Array.isArray(machine && machine.cobot_cycle_times)
-      ? machine.cobot_cycle_times
-      : [];
-    setText(
-      "plcCobotKpiTime",
-      cobotCycleTimes.length
-        ? cobotCycleTimes
-            .map(function (item) {
-              return (
-                item.machine_name +
-                ": " +
-                formatNumber(item.cycle_time_per_part, 2) +
-                " sec"
-              );
+    function renderProduction() {
+        const production = dashboard.production_summary || {};
+        text("plcTotalOutput", production.total_output);
+        text("plcFinishedTray", production.finished_tray);
+        text("plcTrayQty", production.tray_quantity);
+    }
+
+    function renderMachines() {
+        const grid = document.getElementById("plcMachineGrid");
+        clear(grid);
+        const cards = Array.isArray(dashboard.machine_cards)
+            ? dashboard.machine_cards
+            : [];
+        text(
+            "plcMachineCount",
+            cards.length + " machine" + (cards.length === 1 ? "" : "s"),
+        );
+        cards.forEach(function (card) {
+            const article = document.createElement("article");
+            article.className = "plc-card plc-machine-card";
+            const stateClass = card.status_class || "idle";
+            article.innerHTML =
+                '<div class="plc-machine-head"><span class="plc-machine-icon"><i class="bi bi-gear-fill"></i></span>' +
+                "<div><h3>" +
+                escapeHtml(card.machine_name) +
+                "</h3>" +
+                '<span class="plc-state ' +
+                escapeHtml(stateClass) +
+                '"><i></i>' +
+                escapeHtml(card.state || "Idle") +
+                "</span></div></div>" +
+                '<div class="plc-status-list">' +
+                statusItem("Busy", card.busy, "busy") +
+                statusItem("Error", card.error, "error") +
+                statusItem("E-Stop", card.estop, "error") +
+                statusItem("Job Completed", card.job_completed, "completed") +
+                "</div>" +
+                '<div class="plc-machine-time"><span>Running Timer</span><strong>' +
+                timerText(card.running_seconds, card.running_timer) +
+                "</strong></div>" +
+                '<div class="plc-machine-time"><span>Loading / Unloading</span><strong>' +
+                timerText(
+                    card.loading_unloading_seconds,
+                    card.loading_unloading_duration,
+                ) +
+                "</strong></div>";
+            grid.appendChild(article);
+        });
+        if (!cards.length) {
+            const empty = document.createElement("p");
+            empty.className = "plc-empty";
+            empty.textContent = "No PLC machines available.";
+            grid.appendChild(empty);
+        }
+    }
+
+    function escapeHtml(value) {
+        const node = document.createElement("span");
+        node.textContent = value == null ? "" : String(value);
+        return node.innerHTML;
+    }
+
+    function statusItem(label, value, kind) {
+        const active = value === true;
+        return (
+            "<div><span>" +
+            escapeHtml(label) +
+            '</span><strong class="' +
+            kind +
+            (active ? " active" : "") +
+            '"><i></i>' +
+            (value == null ? "NO" : active ? "ON" : "OFF") +
+            "</strong></div>"
+        );
+    }
+
+    function timerText(seconds, raw) {
+        if (seconds == null || seconds === "") {
+            if (raw != null && String(raw).trim() !== "")
+                return escapeHtml(raw);
+            return "0";
+        }
+        const number = Number(seconds);
+        if (Number.isFinite(number) && number >= 0)
+            return number.toFixed(number % 1 ? 2 : 0) + " sec";
+        if (raw != null && String(raw).trim() !== "") return escapeHtml(raw);
+        return "0";
+    }
+
+    function renderTable(id, rows) {
+        const body = document.getElementById(id);
+        clear(body);
+        (rows || []).forEach(function (row) {
+            const tr = document.createElement("tr");
+            tr.innerHTML =
+                "<td>" +
+                escapeHtml(row.shift) +
+                "</td><td>" +
+                (row.tray == null ? "0" : escapeHtml(row.tray)) +
+                "</td><td>" +
+                (row.output == null ? "0" : escapeHtml(row.output)) +
+                "</td>";
+            body.appendChild(tr);
+        });
+        if (!rows || !rows.length) {
+            const tr = document.createElement("tr");
+            tr.innerHTML = '<td colspan="3">0</td>';
+            body.appendChild(tr);
+        }
+    }
+
+    function renderCobot() {
+        const host = document.getElementById("plcCobotOperations");
+        clear(host);
+        const operations =
+            (dashboard.cobot_cycle && dashboard.cobot_cycle.operations) || {};
+        const values = Object.keys(operations)
+            .map(function (key) {
+                return numberValue(operations[key].value);
             })
-            .join(" · ")
-        : "—",
-    );
-    setText(
-      "plcDetailMachine",
-      machine ? machine.machine_name : "No machine data",
-    );
-    setText(
-      "plcJobStatus",
-      machine
-        ? machine.cnc_job_complete
-          ? "Complete"
-          : "In Progress"
-        : "No Data",
-    );
-    setText("plcAlarmCount", machine ? machine.alarm_count : "—");
-    setText("plcSource", payload.source || "Unavailable");
-    setText("plcIp", payload.plc_ip || "—");
-    setText(
-      "plcSnapshotTime",
-      machine ? formatSnapshotTime(machine.snapshot_time) : "—",
-    );
-    setText(
-      "plcCycleStart",
-      machine ? formatMachineTime(machine.cycle_start_time_ist) : "—",
-    );
-    setText(
-      "plcCycleStop",
-      machine ? formatMachineTime(machine.cycle_stop_time_ist) : "—",
-    );
-    setText(
-      "plcCurrentCycleStart",
-      machine ? formatMachineTime(machine.current_cycle_start_time_ist) : "—",
-    );
-
-    const status = byId("plcMachineStatus");
-    status.textContent = machine ? machine.status : "No Data";
-    status.className =
-      "plc-status " +
-      (machine &&
-      ["running", "idle", "stopped", "alarm"].includes(machine.status_class)
-        ? machine.status_class
-        : "unknown");
-    setFlag("plcBusyFlag", machine && machine.cnc_busy, false);
-    setFlag("plcStopFlag", machine && machine.cnc_stop, true);
-    setFlag("plcErrorFlag", machine && machine.cnc_error, true, "Clear");
-    byId("plcEmptyNotice").hidden = Boolean(machine);
-
-    renderHourlyChart(payload.hourly_counts, payload.hourly_labels);
-    renderRuntimeChart(machine);
-    renderCycleChart(payload.cycle_trend);
-  }
-
-  function localIsoDate(date) {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-    return year + "-" + month + "-" + day;
-  }
-
-  function setPeriodSummary(label, start, end) {
-    const startText = start || dateInput.value;
-    const endText = end || startText;
-    periodSummary.textContent =
-      "Selected period: " +
-      (endText === startText ? startText : startText + " to " + endText) +
-      " (" +
-      label +
-      ")";
-  }
-
-  function activatePeriod(period, label) {
-    periodTabs.forEach(function (tab) {
-      tab.classList.toggle("is-active", tab.dataset.period === period);
-    });
-  }
-
-  periodTabs.forEach(function (tab) {
-    tab.addEventListener("click", function () {
-      const period = tab.dataset.period;
-      const today = new Date();
-      const selected = new Date(today.getTime());
-
-      if (period === "custom") {
-        activatePeriod(period, "Custom Range");
-        customRange.hidden = false;
-        startDateInput.value = dateInput.value;
-        endDateInput.value = dateInput.value;
-        return;
-      }
-
-      customRange.hidden = true;
-      if (period === "yesterday") {
-        selected.setDate(selected.getDate() - 1);
-        dateInput.value = localIsoDate(selected);
-        endDateInput.value = dateInput.value;
-        setPeriodSummary("Yesterday", dateInput.value);
-      } else if (period === "7days") {
-        const start = new Date(today.getTime());
-        start.setDate(start.getDate() - 6);
-        dateInput.value = localIsoDate(start);
-        endDateInput.value = localIsoDate(today);
-        setPeriodSummary("Last 7 Days", dateInput.value, endDateInput.value);
-      } else if (period === "month") {
-        const start = new Date(today.getFullYear(), today.getMonth(), 1);
-        dateInput.value = localIsoDate(start);
-        endDateInput.value = localIsoDate(today);
-        setPeriodSummary("This Month", dateInput.value, endDateInput.value);
-      } else if (period === "year") {
-        const start = new Date(today.getFullYear(), 0, 1);
-        dateInput.value = localIsoDate(start);
-        endDateInput.value = localIsoDate(today);
-        setPeriodSummary("This Year", dateInput.value, endDateInput.value);
-      } else {
-        dateInput.value = localIsoDate(selected);
-        endDateInput.value = dateInput.value;
-        setPeriodSummary(
-          period === "shift" ? "Current Shift" : "Today",
-          dateInput.value,
+            .filter(function (value) {
+                return value != null;
+            });
+        const max = Math.max.apply(null, values.concat([1]));
+        const average = numberValue(
+            dashboard.cobot_cycle && dashboard.cobot_cycle.average,
         );
-      }
+        text(
+            "plcCobotAverage",
+            average == null ? "0" : average.toFixed(2) + " sec",
+        );
+        Object.keys(operations).forEach(function (key) {
+            const operation = operations[key];
+            const value = numberValue(operation.value);
+            const level = value == null ? 0 : Math.ceil((value / max) * 4) * 25;
+            const row = document.createElement("div");
+            row.className = "plc-operation";
+            row.innerHTML =
+                "<span>" +
+                escapeHtml(operation.label) +
+                "</span><strong>" +
+                (value == null
+                    ? "0"
+                    : value.toFixed(value % 1 ? 2 : 0) + " sec") +
+                '</strong><div><i class="plc-level-' +
+                level +
+                '"></i></div>';
+            host.appendChild(row);
+        });
+    }
 
-      activatePeriod(period, tab.textContent.trim());
-      loadDashboard();
+    function renderTimers() {
+        const host = document.getElementById("plcTimersList");
+        clear(host);
+        const cards = Array.isArray(dashboard.machine_cards)
+            ? dashboard.machine_cards
+            : [];
+        cards.forEach(function (card) {
+            const row = document.createElement("div");
+            row.className = "plc-timer-row";
+            row.innerHTML =
+                '<span><i class="bi bi-hourglass-split"></i>' +
+                escapeHtml(card.machine_name) +
+                ' Running Timer</span><strong class="plc-timer-value">' +
+                timerText(card.running_seconds, card.running_timer) +
+                "</strong>";
+            host.appendChild(row);
+        });
+        if (!cards.length) {
+            const row = document.createElement("div");
+            row.className = "plc-timer-row";
+            row.textContent = "No machine timer data";
+            host.appendChild(row);
+        }
+    }
+
+    function renderKeyMetrics() {
+        const host = document.getElementById("plcKeyMetrics");
+        clear(host);
+        const summary = dashboard.production_summary || {};
+        [
+            ["Total Output Qty (A+B+C)", summary.total_output],
+            ["Finished Job on Output Tray", summary.finished_tray],
+            ["Tray Qty (A+B+C)", summary.tray_quantity],
+        ].forEach(function (metric) {
+            const row = document.createElement("div");
+            row.className = "plc-key-metric-row";
+            row.innerHTML =
+                '<i class="bi bi-check-circle-fill plc-key-metric-check"></i><span class="plc-key-metric-label">' +
+                escapeHtml(metric[0]) +
+                "</span><strong>" +
+                (metric[1] == null ? "0" : escapeHtml(metric[1])) +
+                "</strong>";
+            host.appendChild(row);
+        });
+    }
+
+    function renderCycleTable() {
+        const body = document.getElementById("plcCycleTable");
+        clear(body);
+        const rows = dashboard.machine_cycle_rows || [];
+        rows.forEach(function (row) {
+            const tr = document.createElement("tr");
+            tr.innerHTML =
+                "<td>" + escapeHtml(row.machine_name) + "</td><td>0</td>";
+            body.appendChild(tr);
+        });
+        if (!rows.length) {
+            const tr = document.createElement("tr");
+            tr.innerHTML = '<td colspan="2">0</td>';
+            body.appendChild(tr);
+        }
+    }
+
+    function renderSignals() {
+        const host = document.getElementById("plcSignalGrid");
+        clear(host);
+        const signals = dashboard.plc_signals || {};
+        [
+            ["Tray Plan", signals.tray_plan],
+            ["Shift Active", signals.shift_active],
+            ["Cobot Auto Mode", signals.cobot_auto],
+            ["Cobot Error Mode", signals.cobot_error],
+        ].forEach(function (item) {
+            const div = document.createElement("div");
+            const value = item[1];
+            div.innerHTML =
+                "<span>" +
+                escapeHtml(item[0]) +
+                '</span><strong class="' +
+                (value === true ? "on" : value === false ? "off" : "na") +
+                '">' +
+                (value == null ? "NO" : value ? "ON" : "OFF") +
+                "</strong>";
+            host.appendChild(div);
+        });
+    }
+
+    function renderBarChart() {
+        const svgNode = document.getElementById("plcShiftBarChart");
+        clear(svgNode);
+        const chart = dashboard.shift_chart || { labels: [], values: [] };
+        const values = chart.values || [];
+        const max = Math.max(
+            1,
+            ...values.map(function (value) {
+                return Number(value) || 0;
+            }),
+        );
+        const left = 55,
+            right = 590,
+            top = 20,
+            bottom = 220;
+        for (let tick = 0; tick <= 4; tick++) {
+            const y = bottom - (tick / 4) * (bottom - top);
+            svgNodeAppend(svgNode, "line", {
+                x1: left,
+                y1: y,
+                x2: right,
+                y2: y,
+                class: "plc-grid",
+            });
+            svgNodeAppend(
+                svgNode,
+                "text",
+                {
+                    x: left - 8,
+                    y: y + 4,
+                    "text-anchor": "end",
+                    class: "plc-axis",
+                },
+                Math.round((max * tick) / 4),
+            );
+        }
+        const colors = ["#1764c6", "#12834b", "#7357c7"];
+        values.forEach(function (value, index) {
+            const width = 110,
+                x = 105 + index * 170;
+            const height = ((Number(value) || 0) / max) * (bottom - top);
+            svgNodeAppend(svgNode, "rect", {
+                x: x,
+                y: bottom - height,
+                width: width,
+                height: height,
+                rx: 4,
+                fill: colors[index],
+            });
+            svgNodeAppend(
+                svgNode,
+                "text",
+                {
+                    x: x + width / 2,
+                    y: bottom - height - 8,
+                    "text-anchor": "middle",
+                    class: "plc-chart-value",
+                },
+                value,
+            );
+            svgNodeAppend(
+                svgNode,
+                "text",
+                {
+                    x: x + width / 2,
+                    y: 242,
+                    "text-anchor": "middle",
+                    class: "plc-axis",
+                },
+                (chart.labels || [])[index] || "",
+            );
+        });
+    }
+
+    function svgNodeAppend(parent, name, attrs, value) {
+        return svg(name, attrs, parent, value);
+    }
+
+    function renderDonut() {
+        const node = document.getElementById("plcShiftDonut");
+        clear(node);
+        const chart = dashboard.shift_chart || { values: [] };
+        const values = (chart.values || []).map(function (value) {
+            return Number(value) || 0;
+        });
+        const total = values.reduce(function (sum, value) {
+            return sum + value;
+        }, 0);
+        const cx = 130,
+            cy = 130,
+            radius = 78,
+            circumference = 2 * Math.PI * radius;
+        const legend = document.getElementById("plcShiftLegend");
+        clear(legend);
+        svgNodeAppend(node, "circle", {
+            cx: cx,
+            cy: cy,
+            r: radius,
+            class: "plc-donut-track",
+        });
+        let offset = 0;
+        const colors = ["#1764c6", "#12834b", "#7357c7"];
+        const labels = chart.labels || ["Shift A", "Shift B", "Shift C"];
+        values.forEach(function (value, index) {
+            const portion = total ? value / total : 0;
+            svgNodeAppend(node, "circle", {
+                cx: cx,
+                cy: cy,
+                r: radius,
+                class: "plc-donut-part",
+                stroke: colors[index],
+                "stroke-dasharray":
+                    circumference * portion + " " + circumference,
+                "stroke-dashoffset": -offset,
+                transform: "rotate(-90 " + cx + " " + cy + ")",
+                "stroke-width": 22,
+            });
+            offset += circumference * portion;
+            const item = document.createElement("div");
+            item.innerHTML =
+                '<i class="plc-shift-color-' +
+                index +
+                '"></i><span>' +
+                escapeHtml(labels[index] || "Shift " + (index + 1)) +
+                "</span><strong>" +
+                value +
+                " (" +
+                (total ? ((value / total) * 100).toFixed(1) : "0.0") +
+                "%)</strong>";
+            legend.appendChild(item);
+        });
+        svgNodeAppend(
+            node,
+            "text",
+            {
+                x: cx,
+                y: 124,
+                "text-anchor": "middle",
+                class: "plc-donut-total",
+            },
+            total,
+        );
+        svgNodeAppend(
+            node,
+            "text",
+            {
+                x: cx,
+                y: 146,
+                "text-anchor": "middle",
+                class: "plc-donut-label",
+            },
+            "TOTAL",
+        );
+    }
+
+    function renderAll() {
+        renderOee();
+        renderProduction();
+        renderMachines();
+        renderCobot();
+        renderTable("plcCurrentTable", dashboard.current_shift_table);
+        renderTable("plcPreviousTable", dashboard.previous_shift_table);
+        renderCycleTable();
+        renderSignals();
+        renderTimers();
+        renderKeyMetrics();
+        renderBarChart();
+        renderDonut();
+        text("plcUpdatedAt", dashboard.last_update);
+    }
+
+    function formatLocalDate(date) {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, "0");
+        const day = String(date.getDate()).padStart(2, "0");
+
+        return `${year}-${month}-${day}`;
+    }
+
+    function setPeriod(period) {
+        const dateInput = document.getElementById("plcBusinessDate");
+        const startInput = document.getElementById("plcStartDate");
+        const endInput = document.getElementById("plcEndDate");
+        const singleDateField = document.getElementById("plcSingleDateField");
+        const customDateRange = document.getElementById("plcCustomDateRange");
+
+        const today = new Date();
+        today.setHours(12, 0, 0, 0);
+
+        let start = new Date(today);
+        let end = new Date(today);
+
+        switch (period) {
+            case "shift":
+            case "today":
+                break;
+
+            case "yesterday":
+                start.setDate(start.getDate() - 1);
+                end = new Date(start);
+                break;
+
+            case "7days":
+                start.setDate(start.getDate() - 6);
+                break;
+
+            case "month":
+                start = new Date(today.getFullYear(), today.getMonth(), 1, 12);
+                break;
+
+            case "year":
+                start = new Date(today.getFullYear(), 0, 1, 12);
+                break;
+
+            case "custom":
+                startInput.value = dateInput.value || formatLocalDate(today);
+                endInput.value = endInput.value || startInput.value;
+                endInput.min = startInput.value;
+                singleDateField.hidden = true;
+                customDateRange.hidden = false;
+                document
+                    .querySelectorAll(".plc-periods button")
+                    .forEach((button) => {
+                        button.classList.toggle(
+                            "active",
+                            button.dataset.period === period,
+                        );
+                    });
+                return;
+        }
+
+        const startDate = formatLocalDate(start);
+        const endDate = formatLocalDate(end);
+
+        // Keep all date fields synchronized.
+        dateInput.value = startDate;
+        startInput.value = startDate;
+        endInput.value = endDate;
+
+        singleDateField.hidden = false;
+        customDateRange.hidden = true;
+
+        document.querySelectorAll(".plc-periods button").forEach((button) => {
+            button.classList.toggle("active", button.dataset.period === period);
+        });
+
+        form.requestSubmit();
+    }
+
+    document.querySelectorAll(".plc-periods button").forEach(function (button) {
+        button.addEventListener("click", function () {
+            setPeriod(button.dataset.period);
+        });
     });
-  });
 
-  applyRangeButton.addEventListener("click", function () {
-    if (!startDateInput.value || !endDateInput.value) return;
-    if (startDateInput.value > endDateInput.value) {
-      errorNotice.textContent = "Start date cannot be later than end date.";
-      errorNotice.hidden = false;
-      return;
-    }
-    errorNotice.hidden = true;
-    dateInput.value = startDateInput.value;
-    setPeriodSummary("Custom Range", startDateInput.value, endDateInput.value);
-    loadDashboard();
-  });
+    document
+        .getElementById("plcBusinessDate")
+        .addEventListener("change", function (event) {
+            const date = event.currentTarget.value;
+            document.getElementById("plcStartDate").value = date;
+            document.getElementById("plcEndDate").value = date;
+            document
+                .querySelectorAll(".plc-periods button")
+                .forEach((button) => button.classList.remove("active"));
+        });
 
-  function updatePageUrl() {
-    const params = new URLSearchParams();
-    if (machineSelect.value) params.set("machine", machineSelect.value);
-    if (dateInput.value) params.set("date", dateInput.value);
-    if (shiftSelect.value) params.set("shift", shiftSelect.value);
-    if (endDateInput.value && endDateInput.value !== dateInput.value) {
-      params.set("end_date", endDateInput.value);
-    }
-    const query = params.toString();
-    window.history.replaceState(
-      null,
-      "",
-      window.location.pathname + (query ? "?" + query : ""),
-    );
-  }
+    document
+        .getElementById("plcStartDate")
+        .addEventListener("change", function () {
+            document.getElementById("plcBusinessDate").value = this.value;
+            const endInput = document.getElementById("plcEndDate");
+            endInput.min = this.value;
+            if (endInput.value && endInput.value < this.value) {
+                endInput.value = this.value;
+            }
+        });
 
-  async function loadDashboard() {
-    if (requestActive) {
-      refreshQueued = true;
-      return;
-    }
-    requestActive = true;
-    loadButton.disabled = true;
-    errorNotice.hidden = true;
-    refreshStatus.textContent = "Loading machine data…";
-    const params = new URLSearchParams();
-    if (machineSelect.value) params.set("machine", machineSelect.value);
-    if (dateInput.value) params.set("date", dateInput.value);
-    if (shiftSelect.value) params.set("shift", shiftSelect.value);
-    if (endDateInput.value && endDateInput.value !== dateInput.value) {
-      params.set("end_date", endDateInput.value);
-    }
-    const separator = root.dataset.apiUrl.includes("?") ? "&" : "?";
-    try {
-      const response = await fetch(
-        root.dataset.apiUrl + separator + params.toString(),
-        {
-          method: "GET",
-          headers: { Accept: "application/json" },
-          credentials: "same-origin",
-          cache: "no-store",
+    document
+        .getElementById("plcEndDate")
+        .addEventListener("change", function () {
+            const startDate = document.getElementById("plcStartDate").value;
+            this.min = startDate;
+            if (this.value && this.value < startDate) {
+                this.value = startDate;
+            }
+        });
+
+    form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+
+        const dateInput = document.getElementById("plcBusinessDate");
+        const startInput = document.getElementById("plcStartDate");
+        const endInput = document.getElementById("plcEndDate");
+
+        const isCustomRange =
+            !document.getElementById("plcCustomDateRange").hidden;
+        const startDate = isCustomRange ? startInput.value : dateInput.value;
+        const endDate = isCustomRange ? endInput.value : startDate;
+
+        if (!startDate || !endDate) {
+            statusNode.textContent = "Please select a valid date.";
+            return;
+        }
+
+        if (startDate > endDate) {
+            statusNode.textContent =
+                "End date cannot be earlier than start date.";
+            return;
+        }
+
+        const params = new URLSearchParams();
+
+        // Backend expects date as the beginning of the range.
+        params.set("date", startDate);
+        params.set("end_date", endDate);
+
+        params.set(
+            "machine",
+            document.getElementById("plcMachine").value || "__all__",
+        );
+
+        params.set("shift", document.getElementById("plcShift").value || "all");
+
+        showDashboardLoader();
+        statusNode.textContent = "Loading PLC data...";
+
+        try {
+            const response = await fetch(
+                root.dataset.apiUrl + "?" + params.toString(),
+                {
+                    headers: {
+                        Accept: "application/json",
+                    },
+                    cache: "no-store",
+                },
+            );
+
+            const payload = await response.json();
+
+            if (!response.ok || !payload.success) {
+                throw new Error(
+                    payload.error || "Could not load PLC snapshot data.",
+                );
+            }
+
+            dashboard = payload.dashboard;
+
+            renderAll();
+
+            statusNode.textContent = "Live updates every 15 seconds";
+        } catch (error) {
+            statusNode.textContent = error.message;
+        } finally {
+            // Hide loading animation
+            hideDashboardLoader();
+        }
+    });
+    renderAll();
+    window.setInterval(
+        function () {
+            if (!document.hidden) form.requestSubmit();
         },
-      );
-      const result = await response.json();
-      if (!response.ok || !result.success || !result.dashboard) {
-        throw new Error(result.error || "Could not load machine data.");
-      }
-      renderDashboard(result.dashboard);
-      setText(
-        "plcUpdatedAt",
-        formatSnapshotTime(result.dashboard.refreshed_at),
-      );
-      refreshStatus.textContent = "Live updates every 15 seconds";
-      updatePageUrl();
-    } catch (error) {
-      refreshStatus.textContent =
-        "Refresh failed. Showing last successful data.";
-      errorNotice.textContent = error.message || "Could not load machine data.";
-      errorNotice.hidden = false;
-    } finally {
-      requestActive = false;
-      loadButton.disabled = false;
-      if (refreshQueued) {
-        refreshQueued = false;
-        loadDashboard();
-      }
-    }
-  }
-
-  form.addEventListener("submit", function (event) {
-    event.preventDefault();
-    loadDashboard();
-  });
-
-  loadDashboard();
-  window.setInterval(function () {
-    if (!document.hidden) loadDashboard();
-  }, refreshMs);
+        Math.max(5000, Number(root.dataset.refreshMs) || 15000),
+    );
 })();
