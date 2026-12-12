@@ -8,7 +8,7 @@
 {% endblock page_css %}
 {% block body %}
 
-<div class="production-monitor-dashboard" id="pmDashboardRoot" data-pm-theme="dark" data-api-url="{% url 'line_monitoring_dashboard_api' %}" data-line-name="{{ line_name|escape }}" data-production-date="{{ production_date }}" data-shift-filter="{{ shift_filter }}" data-part-filter="{{ part_filter|escape }}">
+<div class="production-monitor-dashboard" id="pmDashboardRoot" data-pm-theme="dark" data-api-url="{% url 'line_monitoring_dashboard_api' %}" data-signin-url="{% url 'signin' %}" data-line-name="{{ line_name|escape }}" data-production-date="{{ production_date }}" data-shift-filter="{{ shift_filter }}" data-part-filter="{{ part_filter|escape }}">
     <!-- Top Banner -->
     <div class="pm-topbar">
         <div class="pm-brand">
@@ -380,6 +380,6 @@
 <script src="{% static 'assets/js/flatpickr.js' %}"></script>
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
 <script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
-<script src="{% static 'internal/js/LineMonitoring/line_production_dashboard.js' %}?v=20261117-1453"></script>
+<script src="{% static 'internal/js/LineMonitoring/line_production_dashboard.js' %}?v=20261212-1158"></script>
 
 {% endblock body %}

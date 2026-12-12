@@ -72,63 +72,57 @@ def _duration_seconds(value):
 def _machine_cycle_setup_seconds(db, machines):
     wanted = set(machines)
     found = {}
-    sources = (
-        (
-            "PMS_machine_info",
-            {
-                "$or": [
-                    {"machine_name": {"$in": machines}},
-                    {"machineName": {"$in": machines}},
-                ]
-            },
-            {
-                "machine_name": 1,
-                "machineName": 1,
-                "cycleTime": 1,
-                "setupTime": 1,
-                "createdAt": 1,
-            },
-        ),
-        (
-            "PMS_oee_cell",
-            {"processes.process.machines.machineName": {"$in": machines}},
-            {
-                "processes.process.machines.machineName": 1,
-                "processes.process.machines.cycleTime": 1,
-                "processes.process.machines.setupTime": 1,
-                "processes.process.machines.createdAt": 1,
-            },
-        ),
+    documents = db["PMS_oee_cell"].find(
+        {"processes.process.machines.machineName": {"$in": machines}},
+        {
+            "processes.process.machines.machineName": 1,
+            "processes.process.machines.processStatus": 1,
+            "processes.process.machines.cycleTime": 1,
+            "processes.process.machines.setupTime": 1,
+            "processes.process.machines.createdAt": 1,
+        },
     )
-    for collection_name, query, projection in sources:
-        for document in db[collection_name].find(query, projection):
-            for entry in _machine_entries(document):
-                name = _entry_machine_name(entry)
-                if name not in wanted:
-                    continue
-                cycle_seconds = _duration_seconds(entry.get("cycleTime"))
-                setup_seconds = _duration_seconds(entry.get("setupTime"))
-                if cycle_seconds is None or cycle_seconds <= 0 or setup_seconds is None:
-                    continue
-                created_order = _entry_created_order(entry)
-                current = found.get(name)
-                if current is None or created_order > current[0]:
-                    found[name] = (
-                        created_order,
-                        cycle_seconds + setup_seconds,
-                    )
+    for document in documents:
+        for entry in _machine_entries(document):
+            name = _entry_machine_name(entry)
+            if (
+                name not in wanted
+                or str(entry.get("processStatus") or "").strip().casefold() != "active"
+            ):
+                continue
+            cycle_seconds = _duration_seconds(entry.get("cycleTime"))
+            setup_seconds = _duration_seconds(entry.get("setupTime"))
+            if cycle_seconds is None or cycle_seconds <= 0 or setup_seconds is None:
+                continue
+            created_order = _entry_created_order(entry)
+            current = found.get(name)
+            if current is None or created_order > current[0]:
+                found[name] = (
+                    created_order,
+                    cycle_seconds + setup_seconds,
+                )
     return {name: values[1] for name, values in found.items()}
 
 
-def get_cycle_setup_plan_qty_map(db, machines, plant_code, shifts=None):
-    """Return each machine's daily plan: net shift seconds / cycle plus setup."""
+def get_cycle_setup_plan_qty_map(
+    db, machines, plant_code, shifts=None, production_seconds=None
+):
+    """Return production seconds divided by each machine's cycle plus setup.
+
+    ``production_seconds`` overrides the net shift duration when the caller
+    has already calculated the selected shift's available production time.
+    """
     machines = list(dict.fromkeys(machine for machine in machines or [] if machine))
     if not machines:
         return {}
     if not shifts:
         shifts = get_active_shifts(plant_code, db=db)
 
-    net_seconds = _net_production_seconds(shifts)
+    net_seconds = (
+        max(0, int(production_seconds))
+        if production_seconds is not None
+        else _net_production_seconds(shifts)
+    )
     cycle_setup_seconds = _machine_cycle_setup_seconds(db, machines)
     missing = sorted(set(machines) - set(cycle_setup_seconds))
     if missing:

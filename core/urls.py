@@ -96,14 +96,13 @@ from core.views.line_monitoring import (
     line_monitoring_dashboard_production_summary_api,
     line_monitoring_dashboard_work_order_summary_api,
     line_monitoring_project_select,
-    plc_snapshot_dashboard,
-    plc_snapshot_dashboard_api,
 )
 from core.views.module_settings import (
     module_settings_list,
     module_settings_page,
     module_settings_toggle,
 )
+from core.views.plc_montorning import plc_snapshot_dashboard, plc_snapshot_dashboard_api
 from core.views.pressmachine import (
     combined_dashboard as pressmachine_combined_dashboard,
 )

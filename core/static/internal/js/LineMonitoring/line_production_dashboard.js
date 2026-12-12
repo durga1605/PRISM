@@ -23,6 +23,9 @@
   var API_URL = dashboardRoot
     ? dashboardRoot.getAttribute("data-api-url") || ""
     : "";
+  var SIGNIN_URL = dashboardRoot
+    ? dashboardRoot.getAttribute("data-signin-url") || "/"
+    : "/";
   var lineName = dashboardRoot
     ? dashboardRoot.getAttribute("data-line-name") || ""
     : "";
@@ -1379,6 +1382,10 @@
     );
   }
 
+  function redirectToSignIn() {
+    window.location.replace(SIGNIN_URL);
+  }
+
   function fetchDashboardSection(section, filters) {
     var url =
       API_URL +
@@ -1402,6 +1409,10 @@
       },
     })
       .then(function (response) {
+        if (response.status === 401) {
+          redirectToSignIn();
+          throw new Error("Your session has expired. Redirecting to sign in.");
+        }
         if (!response.ok) {
           return response.text().then(function (body) {
             var detail = "";
