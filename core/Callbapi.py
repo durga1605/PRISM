@@ -52,9 +52,10 @@ def call_bapi(bapi, params):
         login_response = requests.post(
             bapi_api,
             headers=headers,
-            json={"apitype": "login", "client": "RQS"},
+            json={"apitype": "login", "client": settings.BAPI_CLIENT},
             timeout=10,
         )
+        print(settings.BAPI_CLIENT, "client")
         login_response.raise_for_status()
         response = login_response.json()
 
