@@ -3,7 +3,7 @@
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 <link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/LineMonitoring/line_production_dashboard.css' %}?v=20261117-1453">
+<link rel="stylesheet" href="{% static 'internal/css/LineMonitoring/line_production_dashboard.css' %}?v=20261214-1755">
 
 {% endblock page_css %}
 {% block body %}
@@ -16,7 +16,6 @@
             <div class="pm-brand-copy">
                 <span class="pm-title">PRODUCTION MONITOR</span>
                 <span class="pm-brand-subtitle">
-                    <span id="pmLineName">{{ line_machine_count }}</span>
                     <span class="pm-dot live"></span>
                     <span class="pm-live">LIVE</span>
                     <span>Real-time Production Flow</span>
@@ -61,6 +60,10 @@
                     <option value="{{ part }}" '{% if part_filter == part %}' selected{% endif %}>{{ part }}</option>
                     {% endfor %}
                 </select>
+            </div>
+            <div class="pm-selected-line-badge" title="Selected line">
+                <span class="pm-selected-line-label">LINE</span>
+                <span class="pm-selected-line-name">{{ line_name }}</span>
             </div>
         </div>
         <div class="pm-header-right">

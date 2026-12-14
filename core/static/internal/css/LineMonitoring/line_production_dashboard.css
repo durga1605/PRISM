@@ -2820,3 +2820,43 @@ select.pm-filter-select {
     background: #071a2a;
     color: #e6f3ff;
 }
+
+.pm-selected-line-badge {
+    display: flex;
+    align-items: center;
+    align-self: center;
+    justify-self: start;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 7px 13px;
+    border: 1px solid #60a5fa;
+    border-radius: 999px;
+    background: #1d4ed8;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.pm-selected-line-label {
+    color: #dbeafe;
+    font-size: 10px;
+    letter-spacing: 0.07em;
+}
+
+.pm-selected-line-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#pmDashboardRoot[data-pm-theme="light"] .pm-selected-line-badge {
+    border-color: #1d4ed8;
+    background: #1d4ed8;
+    color: #ffffff;
+}
+
+#pmDashboardRoot[data-pm-theme="light"] .pm-selected-line-label {
+    color: #dbeafe;
+}

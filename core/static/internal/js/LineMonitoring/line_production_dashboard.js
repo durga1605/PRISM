@@ -579,7 +579,6 @@
   function renderKpisProgressively(data, showLoading) {
     var updates = [
       function () {
-        setText("pmLineName", data.total_machines + " Machines");
         setText("pmKpiTotalMachines", data.total_machines);
       },
       function () {
