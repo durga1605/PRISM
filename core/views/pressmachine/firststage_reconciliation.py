@@ -41,6 +41,17 @@ def _canonical_work_order(value):
     return text.lstrip("0") or "0"
 
 
+def _canonical_old_material(value):
+    return _text(value).casefold()
+
+
+def _canonical_material_work_order(old_material, work_order):
+    return (
+        _canonical_old_material(old_material),
+        _canonical_work_order(work_order),
+    )
+
+
 def _value_for_keys(row, keys):
     if not isinstance(row, dict):
         return ""
@@ -173,7 +184,7 @@ def reconcile_first_stage_sap_work_orders(plant_code, now=None, db=None):
 
     unique_rows = {}
     for row in sap_rows:
-        key = _canonical_work_order(row["work_order"])
+        key = _canonical_material_work_order(row["old_material"], row["work_order"])
         if key and key not in unique_rows:
             unique_rows[key] = row
 
@@ -185,6 +196,13 @@ def reconcile_first_stage_sap_work_orders(plant_code, now=None, db=None):
         "window_end": end,
         "old_materials": old_materials,
         "sap_rows": list(unique_rows.values()),
+        "sap_material_work_orders": [
+            {
+                "old_material": row["old_material"],
+                "work_order": row["work_order"],
+            }
+            for row in unique_rows.values()
+        ],
         "sap_work_orders": [row["work_order"] for row in unique_rows.values()],
         "errors": errors,
         "status": "completed" if not errors else "completed_with_errors",

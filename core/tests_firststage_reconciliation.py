@@ -5,6 +5,7 @@ from django.test import SimpleTestCase
 
 from core.views.pressmachine.firststage_reconciliation import (
     RECONCILIATION_COLLECTION,
+    _canonical_material_work_order,
     reconcile_first_stage_sap_work_orders,
 )
 
@@ -96,7 +97,26 @@ class FirstStageReconciliationTests(SimpleTestCase):
             result["sap_work_orders"],
             ["000000000001", "000000000002"],
         )
+        self.assertEqual(
+            result["sap_material_work_orders"],
+            [
+                {"old_material": "877", "work_order": "000000000001"},
+                {"old_material": "878", "work_order": "000000000002"},
+            ],
+        )
         self.assertEqual(result["status"], "completed")
+
+    def test_work_order_only_matches_when_old_material_also_matches(self):
+        returned_for_other_material = _canonical_material_work_order(
+            "1018", "00001W6506419"
+        )
+        database_record = _canonical_material_work_order("1019", "01W6506419")
+
+        self.assertNotEqual(returned_for_other_material, database_record)
+        self.assertEqual(
+            _canonical_material_work_order("1019", "00001W6506419"),
+            database_record,
+        )
 
     @patch(
         "core.views.pressmachine.firststage_reconciliation.get_shift_windows_for_business_day"

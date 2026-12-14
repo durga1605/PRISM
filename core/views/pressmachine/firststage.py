@@ -19,7 +19,7 @@ from core.utility.shift_utils import (
 from core.utils import log_event
 from core.views.mainviews import mongo_login_required
 from core.views.pressmachine.firststage_reconciliation import (
-    _canonical_work_order,
+    _canonical_material_work_order,
     get_latest_first_stage_reconciliation,
     reconcile_first_stage_sap_work_orders,
 )
@@ -839,10 +839,12 @@ def first_stage_entry(request):
     reconciliation_matches_window = (
         reconciliation_start == start and reconciliation_end == end_exclusive
     )
-    sap_work_orders = (
+    sap_material_work_orders = (
         {
-            _canonical_work_order(work_order)
-            for work_order in reconciliation.get("sap_work_orders", [])
+            _canonical_material_work_order(
+                item.get("old_material"), item.get("work_order")
+            )
+            for item in reconciliation.get("sap_material_work_orders", [])
         }
         if reconciliation_matches_window
         else set()
@@ -853,8 +855,11 @@ def first_stage_entry(request):
     for row in records:
         is_local_approved = row.get("flag") == 1 or row.get("approved")
         is_sap_approved = (
-            _canonical_work_order(row.get("work_order") or row.get("WO_ORDER"))
-            in sap_work_orders
+            _canonical_material_work_order(
+                row.get("old_material") or row.get("OLD_MATERIAL"),
+                row.get("work_order") or row.get("WO_ORDER"),
+            )
+            in sap_material_work_orders
         )
         if is_local_approved or is_sap_approved:
             row["approved"] = True
