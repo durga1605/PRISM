@@ -21,6 +21,7 @@ INSTALLED_APPS = [
     "csp",
     "django_crontab",
     "core",
+    "Furnace",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -114,6 +115,7 @@ ANNUR_CONNECTION = config("ANNUR_CONNECTION")
 VYM_CONNECTION = config("VYM_CONNECTION")
 PPM_CONNECTION = config("PPM_CONNECTION")
 PMD2_CONNECTION = config("PMD2_CONNECTION")
+PONDY_CONNECTION = config("PONDY_CONNECTION")
 SFQA_API = config("SFQA_API")
 BAPI_CLIENT = config("BAPI_CLIENT")
 LOGIN_REDIRECT_URL = "/"

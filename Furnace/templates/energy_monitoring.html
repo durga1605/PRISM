@@ -1,0 +1,236 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'css/energy_monitoring.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="container-fluid energy-screen">
+    <div class="energy-shell">
+        <h1 class="em-title">Energy Monitoring</h1>
+        <p class="em-subtitle">Power, current, voltage, frequency, and energy consumption from the SQF energy meter feed.</p>
+
+        <div class="em-filter-row">
+            <div class="em-filter">
+                <label for="machineFilter">Machine</label>
+                <select id="machineFilter">
+                    <option selected>SQF-05</option>
+                    <option>SQF-04</option>
+                    <option>SQF-03</option>
+                    <option>SQF-02</option>
+                    <option>SQF-01</option>
+                </select>
+            </div>
+            <div class="em-filter">
+                <label for="chargeFilter">Charge No</label>
+                <select id="chargeFilter">
+                    <option selected>All charges</option>
+                    <option>SC26-24</option>
+                    <option>SC26-25</option>
+                    <option>SC26-31</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="machine-strip">
+            <h2 class="machine-name">SQF-05</h2>
+            <p class="machine-meta">10/03/2026, 18:36:10 to 11/03/2026, 05:58:25</p>
+        </div>
+
+        <div class="kpi-grid">
+            <div class="kpi-tile">
+                <div class="kpi-label">Energy Used</div>
+                <div class="kpi-value small">320.5 kWh</div>
+            </div>
+            <div class="kpi-tile">
+                <div class="kpi-label">Electricity Cost</div>
+                <div class="kpi-value small">2884.5 Rs</div>
+            </div>
+            <div class="kpi-tile">
+                <div class="kpi-label">Avg Power</div>
+                <div class="kpi-value small">29.26 kW</div>
+            </div>
+            <div class="kpi-tile">
+                <div class="kpi-label">Peak Current</div>
+                <div class="kpi-value small">124.74 A</div>
+            </div>
+            <div class="kpi-tile">
+                <div class="kpi-label">Avg Voltage</div>
+                <div class="kpi-value small">239.5 V</div>
+            </div>
+            <div class="kpi-tile">
+                <div class="kpi-label">Avg Frequency</div>
+                <div class="kpi-value small">50 Hz</div>
+            </div>
+            <div class="kpi-tile">
+                <div class="kpi-label">Active Hours</div>
+                <div class="kpi-value small">10h 25m</div>
+            </div>
+        </div>
+
+        <div class="panel-card">
+            <div class="panel-head">
+                <div>
+                    <h3 class="panel-title">Energy Consumption Trend</h3>
+                    <span class="panel-note">Unit: cumulative kWh in windows with charge overlays.</span>
+                </div>
+                <div class="panel-kpi">310.3 kWh</div>
+            </div>
+            <div class="chart-wrap chart-main">
+                <svg viewBox="0 0 1200 340" preserveAspectRatio="none" aria-label="energy trend chart">
+                    <defs>
+                        <linearGradient id="mainArea" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#4f8fcd" stop-opacity="0.26" />
+                            <stop offset="100%" stop-color="#4f8fcd" stop-opacity="0.03" />
+                        </linearGradient>
+                    </defs>
+                    <rect x="0" y="0" width="1200" height="340" fill="#f7fbff" />
+                    <g stroke="#e1e8f0" stroke-width="1">
+                        <line x1="0" y1="55" x2="1200" y2="55" />
+                        <line x1="0" y1="120" x2="1200" y2="120" />
+                        <line x1="0" y1="185" x2="1200" y2="185" />
+                        <line x1="0" y1="250" x2="1200" y2="250" />
+                        <line x1="0" y1="315" x2="1200" y2="315" />
+                    </g>
+                    <g fill="#e7f0fb" opacity="0.7">
+                        <rect x="340" y="0" width="180" height="340" />
+                        <rect x="620" y="0" width="170" height="340" />
+                        <rect x="920" y="0" width="160" height="340" />
+                    </g>
+                    <path d="M10 288 L40 300 L70 320 L110 170 L140 220 L180 325 L220 235 L255 330 L310 95 L345 58 L390 316 L435 180 L470 255 L535 270 L590 262 L640 166 L680 222 L730 290 L770 240 L815 260 L860 305 L920 150 L960 260 L1000 238 L1040 300 L1085 180 L1120 235 L1160 320 L1190 312 L1190 340 L10 340 Z" fill="url(#mainArea)" />
+                    <path d="M10 288 L40 300 L70 320 L110 170 L140 220 L180 325 L220 235 L255 330 L310 95 L345 58 L390 316 L435 180 L470 255 L535 270 L590 262 L640 166 L680 222 L730 290 L770 240 L815 260 L860 305 L920 150 L960 260 L1000 238 L1040 300 L1085 180 L1120 235 L1160 320 L1190 312" fill="none" stroke="#2f5f98" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+            </div>
+        </div>
+
+        <div class="trend-grid">
+            <div class="panel-card">
+                <div class="panel-head">
+                    <div>
+                        <h3 class="panel-title">Current Trend</h3>
+                        <span class="panel-note">Average current moment across the data window.</span>
+                    </div>
+                    <div class="energy-metric-lg">124.74 A</div>
+                </div>
+                <div class="chart-wrap chart-small">
+                    <svg viewBox="0 0 1200 300" preserveAspectRatio="none" aria-label="current trend chart">
+                        <defs>
+                            <linearGradient id="currentArea" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#4f8fcd" stop-opacity="0.22" />
+                                <stop offset="100%" stop-color="#4f8fcd" stop-opacity="0.02" />
+                            </linearGradient>
+                        </defs>
+                        <rect x="0" y="0" width="1200" height="300" fill="#f7fbff" />
+                        <g stroke="#e1e8f0" stroke-width="1">
+                            <line x1="0" y1="45" x2="1200" y2="45" />
+                            <line x1="0" y1="105" x2="1200" y2="105" />
+                            <line x1="0" y1="165" x2="1200" y2="165" />
+                            <line x1="0" y1="225" x2="1200" y2="225" />
+                            <line x1="0" y1="285" x2="1200" y2="285" />
+                        </g>
+                        <g fill="#e7f0fb" opacity="0.7">
+                            <rect x="280" y="0" width="205" height="300" />
+                            <rect x="785" y="0" width="180" height="300" />
+                        </g>
+                        <path d="M15 254 L65 210 L135 214 L215 218 L290 84 L345 136 L430 152 L505 160 L575 168 L660 290 L735 180 L805 210 L875 285 L948 98 L1016 246 L1080 122 L1160 152 L1190 140 L1190 300 L15 300 Z" fill="url(#currentArea)" />
+                        <path d="M15 254 L65 210 L135 214 L215 218 L290 84 L345 136 L430 152 L505 160 L575 168 L660 290 L735 180 L805 210 L875 285 L948 98 L1016 246 L1080 122 L1160 152 L1190 140" fill="none" stroke="#2f5f98" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <div class="panel-head">
+                    <div>
+                        <h3 class="panel-title">Voltage Trend</h3>
+                        <span class="panel-note">Voltage stability across bucket windows.</span>
+                    </div>
+                    <div class="energy-metric-lg">230.61 V to 245.84 V</div>
+                </div>
+                <div class="chart-wrap chart-small">
+                    <svg viewBox="0 0 1200 300" preserveAspectRatio="none" aria-label="voltage trend chart">
+                        <defs>
+                            <linearGradient id="voltageArea" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#4f8fcd" stop-opacity="0.2" />
+                                <stop offset="100%" stop-color="#4f8fcd" stop-opacity="0.02" />
+                            </linearGradient>
+                        </defs>
+                        <rect x="0" y="0" width="1200" height="300" fill="#f7fbff" />
+                        <g stroke="#e1e8f0" stroke-width="1">
+                            <line x1="0" y1="45" x2="1200" y2="45" />
+                            <line x1="0" y1="105" x2="1200" y2="105" />
+                            <line x1="0" y1="165" x2="1200" y2="165" />
+                            <line x1="0" y1="225" x2="1200" y2="225" />
+                            <line x1="0" y1="285" x2="1200" y2="285" />
+                        </g>
+                        <g fill="#e7f0fb" opacity="0.7">
+                            <rect x="305" y="0" width="190" height="300" />
+                            <rect x="650" y="0" width="170" height="300" />
+                        </g>
+                        <path d="M15 52 L70 80 L125 42 L180 160 L245 190 L310 75 L365 58 L420 250 L475 88 L540 68 L610 90 L680 225 L760 265 L845 232 L905 132 L970 75 L1040 178 L1120 96 L1190 146 L1190 300 L15 300 Z" fill="url(#voltageArea)" />
+                        <path d="M15 52 L70 80 L125 42 L180 160 L245 190 L310 75 L365 58 L420 250 L475 88 L540 68 L610 90 L680 225 L760 265 L845 232 L905 132 L970 75 L1040 178 L1120 96 L1190 146" fill="none" stroke="#2f5f98" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel-card">
+            <h3 class="table-card-title">Chargewise Energy Details</h3>
+            <p class="table-subtitle">Charge-level energy, cost, and electrical averages for the selected machine window.</p>
+            <div class="charge-table-wrap">
+                <table class="charge-table">
+                    <colgroup>
+                        <col class="em-col-1">
+                        <col class="em-col-2">
+                        <col class="em-col-3">
+                        <col class="em-col-4">
+                        <col class="em-col-5">
+                        <col class="em-col-6">
+                        <col class="em-col-7">
+                        <col class="em-col-8">
+                        <col class="em-col-9">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th>Charge No</th>
+                            <th>Work Order</th>
+                            <th>Charge Window</th>
+                            <th>Energy Consumed</th>
+                            <th>Cost</th>
+                            <th>Avg Power</th>
+                            <th>Avg Current</th>
+                            <th>Avg Voltage</th>
+                            <th>Avg Frequency</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>SC26-25</td>
+                            <td class="wo-cell">01W0608040, 01W0608019, 01W0608029, 01W0608030, 01W0608031, 01W0608032, 01W0608034, 01W0608035, 01W0608037, 01W0608038, 01W0608039</td>
+                            <td class="charge-window-cell">02:01:00 - 04:58:23</td>
+                            <td>84.7 kWh</td>
+                            <td>762.3 Rs</td>
+                            <td>27.63 kW</td>
+                            <td>72.5 A</td>
+                            <td>236.39 V</td>
+                            <td>50.01 Hz</td>
+                        </tr>
+                        <tr>
+                            <td>SC26-24</td>
+                            <td class="wo-cell">01W0676297, 01W0676298, 01W0676140, 01W0676295, 01W0630637, 01W0666232, 01W5325196, 01W0643239, 01W0676293, 01W0676378</td>
+                            <td class="charge-window-cell">18:30:00 - 00:14:50</td>
+                            <td>201.9 kWh</td>
+                            <td>1817.1 Rs</td>
+                            <td>33.47 kW</td>
+                            <td>80.09 A</td>
+                            <td>240.60 V</td>
+                            <td>50.03 Hz</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock body%}

@@ -51,12 +51,10 @@
     }
 
     function formatCount(value) {
-        if (value == null || value === "" || Number(value) === 0) {
-            return "";
-        }
+        if (value == null || value === "") return "N/A";
 
         const number = Number(value);
-        if (!Number.isFinite(number)) return "";
+        if (!Number.isFinite(number)) return "N/A";
 
         return new Intl.NumberFormat("en-IN", {
             maximumFractionDigits: 2,
@@ -175,39 +173,40 @@
         }
         endDate.min = startDate.value;
     }
-
     function setConnectionState(status, detail) {
         const node = byId("plcConnectionState");
         const textNode = byId("plcConnectionText");
+
+        const normalizedStatus = String(status || "")
+            .trim()
+            .toLowerCase();
+
+        const isConnected = ["online", "connected", "true", "1"].includes(
+            normalizedStatus,
+        );
+
         if (node) {
             node.classList.remove(
                 "is-online",
+                "is-disconnected",
                 "is-stale",
                 "is-error",
                 "is-unknown",
             );
-            node.classList.add(
-                status === "Online"
-                    ? "is-online"
-                    : status === "Stale"
-                      ? "is-stale"
-                      : status === "Error"
-                        ? "is-error"
-                        : "is-unknown",
-            );
+
+            node.classList.add(isConnected ? "is-online" : "is-disconnected");
         }
+
         if (textNode) {
-            textNode.textContent =
-                status === "Online"
-                    ? "Live connection"
-                    : status === "Stale"
-                      ? "Snapshot stale"
-                      : status === "Error"
-                        ? "Connection error"
-                        : "Connection unavailable";
+            textNode.textContent = isConnected ? "Connected" : "Disconnected";
         }
-        setText("plcConnectionValue", status);
-        setText("plcConnectionDetail", detail);
+
+        setText(
+            "plcConnectionValue",
+            isConnected ? "DisConnected" : "Connected",
+        );
+
+        setText("plcConnectionDetail", detail || "");
     }
 
     function setStatusTone(id, tone) {
@@ -404,32 +403,10 @@
                   ? selectedShiftOption.text
                   : "Selected shift unavailable",
         );
-
-        const signals = dashboard.plc_signals || {};
-        let cobotStatus = "Unavailable";
-        let cobotDetail = "Cobot PLC signal not available";
-        if (signals.cobot_error === true) {
-            cobotStatus = "Error";
-            cobotDetail = "Cobot error signal is active";
-            setStatusTone("plcCobotCard", "red");
-        } else if (signals.cobot_auto === true) {
-            cobotStatus = "Auto";
-            cobotDetail = "Cobot is in automatic mode";
-            setStatusTone("plcCobotCard", "green");
-        } else if (signals.cobot_auto === false) {
-            cobotStatus = "Not in Auto";
-            cobotDetail = "Cobot automatic mode is inactive";
-            setStatusTone("plcCobotCard", "neutral");
-        } else {
-            setStatusTone("plcCobotCard", "neutral");
-        }
-        setText("plcCobotStatus", cobotStatus);
-        setText("plcCobotDetail", cobotDetail);
     }
 
     function renderKpis() {
         const production = dashboard.production_summary || {};
-        const cobot = dashboard.cobot_performance || {};
         setText("plcProductionTarget", formatCount(production.target));
         setText("plcActualProduction", formatCount(production.total_output));
         setText("plcRemainingQuantity", formatCount(production.remaining));
@@ -444,23 +421,6 @@
         );
         setText("plcRunningTime", formatDuration(dashboard.total_runtime));
         setText("plcCycleTime", formatDuration(dashboard.average_cycle_time));
-        setText("plcLoadingTime", formatDuration(cobot.loading_seconds));
-        setText("plcUnloadingTime", formatDuration(cobot.unloading_seconds));
-        setText("plcCobotRunning", formatDuration(cobot.running_seconds));
-        setText("plcCobotLoading", formatDuration(cobot.loading_seconds));
-        setText("plcCobotUnloading", formatDuration(cobot.unloading_seconds));
-        setText("plcCobotCycle", formatDuration(cobot.total_cycle_seconds));
-
-        const combined = cobot.loading_unloading_seconds;
-        const note = byId("plcCombinedLoadingNote");
-        if (note) {
-            note.textContent =
-                combined == null
-                    ? "Separate or combined cobot loading/unloading timers are not available."
-                    : "Combined machine loading/unloading timer: " +
-                      formatDuration(combined) +
-                      ". Separate loading and unloading values are not reported.";
-        }
     }
 
     function renderTable(id, rows, columns) {
@@ -516,34 +476,6 @@
         });
     }
 
-    function renderCobotOperations() {
-        const host = byId("plcCobotOperations");
-        host.replaceChildren();
-        const operations =
-            dashboard.cobot_cycle && dashboard.cobot_cycle.operations
-                ? dashboard.cobot_cycle.operations
-                : {};
-        const entries = Object.keys(operations);
-        entries.forEach(function (key) {
-            const operation = operations[key] || {};
-            const row = document.createElement("div");
-            row.className = "plc-operation";
-            row.innerHTML =
-                "<span>" +
-                escapeHtml(operation.label || key) +
-                "</span><strong>" +
-                escapeHtml(formatDuration(operation.value)) +
-                "</strong>";
-            host.appendChild(row);
-        });
-        if (!entries.length) {
-            const empty = document.createElement("p");
-            empty.className = "plc-empty";
-            empty.textContent = "No operation readings available.";
-            host.appendChild(empty);
-        }
-    }
-
     function renderProductionChart() {
         const labels = Array.isArray(dashboard.hourly_labels)
             ? dashboard.hourly_labels
@@ -564,15 +496,23 @@
             }
             return;
         }
-
         if (typeof Chart === "undefined") {
-            chartCanvas.hidden = true;
-            chartEmpty.hidden = false;
-            chartEmpty.textContent = "Chart.js could not be loaded.";
+            chartCanvas.hidden = false;
+            chartEmpty.hidden = true;
+
+            const ctx = chartCanvas.getContext("2d");
+            ctx.clearRect(0, 0, chartCanvas.width, chartCanvas.height);
+
             return;
         }
 
-        if (productionChart) productionChart.destroy();
+        if (productionChart) {
+            productionChart.data.labels = labels;
+            productionChart.data.datasets[0].data = values;
+            productionChart.update("none");
+            return;
+        }
+
         productionChart = new Chart(chartCanvas, {
             type: "line",
             data: {
@@ -669,22 +609,24 @@
             ? dashboard.machine_cycle_rows
             : [];
         const cycleBody = byId("plcCycleTable");
-        cycleBody.replaceChildren();
-        cycleRows.forEach(function (item) {
-            const row = document.createElement("tr");
-            row.innerHTML =
-                "<td>" +
-                escapeHtml(item.machine_name || "N/A") +
-                "</td><td>" +
-                escapeHtml(formatDuration(item.cycle_time)) +
-                "</td>";
-            cycleBody.appendChild(row);
-        });
-        if (!cycleRows.length) {
-            const row = document.createElement("tr");
-            row.innerHTML =
-                '<td class="plc-empty-row" colspan="2">No machine cycle data available.</td>';
-            cycleBody.appendChild(row);
+        if (cycleBody) {
+            cycleBody.replaceChildren();
+            cycleRows.forEach(function (item) {
+                const row = document.createElement("tr");
+                row.innerHTML =
+                    "<td>" +
+                    escapeHtml(item.machine_name || "N/A") +
+                    "</td><td>" +
+                    escapeHtml(formatDuration(item.cycle_time)) +
+                    "</td>";
+                cycleBody.appendChild(row);
+            });
+            if (!cycleRows.length) {
+                const row = document.createElement("tr");
+                row.innerHTML =
+                    '<td class="plc-empty-row" colspan="2">No machine cycle data available.</td>';
+                cycleBody.appendChild(row);
+            }
         }
 
         renderShiftAnalytics();
@@ -732,12 +674,33 @@
         ];
 
         canvases.forEach(function (item, index) {
-            if (item.chart) item.chart.destroy();
-            item.canvas.hidden =
-                !hasCompleteValues || typeof Chart === "undefined";
-            item.empty.hidden =
-                hasCompleteValues && typeof Chart !== "undefined";
-            if (hasCompleteValues && typeof Chart !== "undefined") {
+            const setChart =
+                index === 0
+                    ? function (chart) {
+                          shiftBarChart = chart;
+                      }
+                    : function (chart) {
+                          shiftDonutChart = chart;
+                      };
+            const canRender = hasCompleteValues && typeof Chart !== "undefined";
+            if (!canRender) {
+                if (item.chart) item.chart.destroy();
+                setChart(null);
+                item.canvas.hidden = true;
+                item.empty.hidden = false;
+                if (typeof Chart === "undefined") {
+                    item.empty.textContent = "Chart.js could not be loaded.";
+                }
+                return;
+            }
+
+            item.canvas.hidden = false;
+            item.empty.hidden = true;
+            if (item.chart) {
+                item.chart.data.labels = labels;
+                item.chart.data.datasets[0].data = values;
+                item.chart.update("none");
+            } else {
                 const chart = new Chart(item.canvas, {
                     type: item.type,
                     data: {
@@ -784,10 +747,7 @@
                                 : {},
                     },
                 });
-                if (index === 0) shiftBarChart = chart;
-                else shiftDonutChart = chart;
-            } else if (typeof Chart === "undefined") {
-                item.empty.textContent = "Chart.js could not be loaded.";
+                setChart(chart);
             }
         });
     }
@@ -849,7 +809,6 @@
             "output",
         ]);
         renderSignals();
-        renderCobotOperations();
         renderProductionChart();
         renderAdditionalAnalytics();
         setText("plcUpdatedAt", dashboard.last_update);
@@ -946,8 +905,10 @@
             }
 
             dashboard = result.dashboard;
+
             activePeriod = dashboard.period || activePeriod;
             root.dataset.period = activePeriod;
+
             renderAll();
             statusNode.classList.remove("is-error");
             statusNode.textContent =

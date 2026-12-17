@@ -1,0 +1,110 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'css/loading_time_analysis.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="container-fluid loading-page">
+    <div class="loading-shell">
+        <h1 class="lt-title">Loading Time Analysis</h1>
+        <p class="lt-subtitle">Loading time between consecutive cycles per machine per day.</p>
+
+        <div class="panel">
+            <div class="filter-grid">
+                <div class="field">
+                    <label for="monthFilter">Month</label>
+                    <input type="month" id="monthFilter" class="form-control" value="{{ default_month }}">
+                </div>
+                <div class="field">
+                    <label for="machineFilter">Scanned Machine</label>
+                    <select id="machineFilter">
+                        <option value="ALL" selected>All</option>
+                        {% for machine in sqf_machines %}
+                        <option value="{{ machine }}">{{ machine }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="kpi-grid">
+                <div class="kpi-card">
+                    <div class="kpi-label">Total Cycles</div>
+                    <div class="kpi-value" id="totalCycles">0</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Total Loading Time</div>
+                    <div class="kpi-value" id="totalLoading">0 sec</div>
+                </div>
+            </div>
+            <div class="rule-note" id="statusNote">(init) loading…</div>
+        </div>
+
+        <div class="panel">
+            <div class="section-head">
+                <div>
+                    <h2 class="section-title">Daily Loading Time Trend</h2>
+                    <p class="section-note">Average daily loading time across selected machine.</p>
+                </div>
+                <div class="section-right" id="scaleMaxLabel">Scale max: 0</div>
+            </div>
+            <div class="trend-list" id="trendList"></div>
+        </div>
+
+        <div class="panel">
+            <div class="section-head">
+                <h2 class="section-title">Machine vs Date Heatmap</h2>
+                <div class="section-right">Each cell shows loading time % for machine and date.</div>
+            </div>
+
+            <div class="heatmap-wrap">
+                <table class="heatmap-table" id="heatmapTable">
+                    <thead id="heatmapHead"></thead>
+                    <tbody id="heatmapBody"></tbody>
+                </table>
+            </div>
+
+            <div class="detail-wrap">
+                <table class="detail-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Machine</th>
+                            <th>Cycles</th>
+                            <th>Loading Time</th>
+                            <th>Loading Time %</th>
+                        </tr>
+                    </thead>
+                    <tbody id="detailRows"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="loadingDetailModal" class="lt-modal" hidden>
+    <div class="lt-modal-card">
+        <div class="lt-modal-head">
+            <h3 id="detailModalTitle">Cycle Details</h3>
+            <button type="button" id="detailModalClose" class="lt-modal-close">×</button>
+        </div>
+        <div class="lt-modal-body">
+            <table class="detail-table">
+                <thead>
+                    <tr>
+                        <th>Charge</th>
+                        <th>Prev Charge</th>
+                        <th>Start</th>
+                        <th>End</th>
+                        <th>Gap</th>
+                    </tr>
+                </thead>
+                <tbody id="detailModalRows"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div id="loading-time-meta" hidden data-url-api="{% url 'furnace_loading_data' %}" data-plant-code="{{ plant_code }}" data-default-month="{{ default_month }}" data-csrf-token="{{ csrf_token }}"></div>
+<script src="{% static 'js/loading_time_analysis.js' %}"></script>
+{% endblock body %}

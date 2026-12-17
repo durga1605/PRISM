@@ -1,0 +1,117 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'css/cycle_time_analysis.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="container-fluid cycle-page">
+    <div class="cycle-shell">
+        <h1 class="ct-title">Cycle Time Analysis</h1>
+        <p class="ct-subtitle">Total cycle minutes vs configurable per-furnace target.</p>
+
+        <div class="panel">
+            <div class="filter-grid">
+                <div class="field">
+                    <label for="monthFilter">Month</label>
+                    <input type="month" id="monthFilter" class="form-control" value="{{ default_month }}">
+                </div>
+                <div class="field">
+                    <label for="machineFilter">Scanned Machine</label>
+                    <select id="machineFilter">
+                        <option value="ALL" selected>All</option>
+                        {% for machine in sqf_machines %}
+                        <option value="{{ machine }}">{{ machine }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div id="targetGrid" class="target-grid"></div>
+
+            <div class="kpi-grid">
+                <div class="kpi-card">
+                    <div class="kpi-label">Total Cycle Minutes</div>
+                    <div class="kpi-value" id="totalMinutes">0</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Average Cycle Time (min)</div>
+                    <div class="kpi-value" id="avgCycle">0</div>
+                </div>
+            </div>
+            <div class="rule-note" id="statusNote">(init) loading…</div>
+        </div>
+
+        <div class="panel">
+            <div class="section-head">
+                <div>
+                    <h2 class="section-title">Daily Actual vs Target</h2>
+                    <p class="section-note">
+                        <span class="legend-tag">Actual</span>
+                        Scale max: <span id="scaleMaxLabel">0 min</span>
+                    </p>
+                </div>
+                <div class="section-right">Daily actual cycle time view.</div>
+            </div>
+            <div class="trend-list" id="trendList"></div>
+        </div>
+
+        <div class="panel">
+            <div class="section-head">
+                <h2 class="section-title">Machine vs Date Target Attainment</h2>
+                <div class="section-right">Cell value = average cycle time / target %. Green means at or above target.</div>
+            </div>
+
+            <div class="heatmap-wrap">
+                <table class="heatmap-table">
+                    <thead id="heatmapHead"></thead>
+                    <tbody id="heatmapBody"></tbody>
+                </table>
+            </div>
+
+            <div class="detail-wrap">
+                <table class="detail-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Machine</th>
+                            <th>Cycles</th>
+                            <th>Average Cycle Time (min)</th>
+                            <th>Target (min)</th>
+                            <th>Attainment %</th>
+                            <th>Variance (min)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="detailRows"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="cycleDetailModal" class="ct-modal" hidden>
+    <div class="ct-modal-card">
+        <div class="ct-modal-head">
+            <h3 id="detailModalTitle">Cycle Details</h3>
+            <button type="button" id="detailModalClose" class="ct-modal-close">&#215;</button>
+        </div>
+        <div class="ct-modal-body">
+            <table class="detail-table">
+                <thead>
+                    <tr>
+                        <th>Charge No</th>
+                        <th>Start</th>
+                        <th>End</th>
+                        <th>Duration (min)</th>
+                    </tr>
+                </thead>
+                <tbody id="detailModalRows"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div id="cycle-time-meta" hidden data-url-api="{% url 'furnace_cycle_data' %}" data-plant-code="{{ plant_code }}" data-default-month="{{ default_month }}" data-csrf-token="{{ csrf_token }}"></div>
+<script src="{% static 'js/cycle_time_analysis.js' %}"></script>
+{% endblock body %}

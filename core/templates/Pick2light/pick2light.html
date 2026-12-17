@@ -1,0 +1,168 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator_bootstrap5.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=12">
+{% endblock %}
+
+{% block body %}
+
+<div class="container-fluid">
+
+    <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+    <!-- Top Action Buttons -->
+    <div class="d-flex justify-content-end align-items-center gap-2 mb-3">
+
+        <div class="me-auto d-flex align-items-center gap-2">
+            <h1 class="badge bg-primary fs-6 mb-0">Total Count:</h1>
+            <span id="total-count" class="badge bg-primary fs-6">
+                {{ total_count|default:0 }}
+            </span>
+        </div>
+
+        <button type="button" class="btn btn-sm btn-danger" id="generatePdf">
+            <i class="fa fa-file-pdf"></i> PDF
+        </button>
+
+        <button type="button" class="btn btn-sm btn-success" id="generateExcel">
+            <i class="fa fa-file-excel"></i> Excel
+        </button>
+
+    </div>
+
+
+    <!-- Filter Form -->
+    <form id="filterForm" class="row g-2 mb-3 align-items-end">
+
+        {% csrf_token %}
+
+        <!-- From Date -->
+        <div class="col-md-3">
+            <label for="startDate" class="form-label fw-semibold">
+                From Date
+            </label>
+
+            <input type="date" name="start_date" id="startDate" class="form-control">
+        </div>
+
+
+        <!-- To Date -->
+        <div class="col-md-3">
+            <label for="endDate" class="form-label fw-semibold">
+                To Date
+            </label>
+
+            <input type="date" name="end_date" id="endDate" class="form-control">
+        </div>
+
+
+        <!-- Inspection Status -->
+        <div class="col-md-2">
+            <label for="statusFilter" class="form-label fw-semibold">
+                Inspection Status
+            </label>
+
+            <select id="statusFilter" class="form-select">
+                <option value="ALL">All Status</option>
+                <option value="OK">OK</option>
+                <option value="NOT OK">NOT OK</option>
+            </select>
+        </div>
+
+
+        <!-- Shift Filter -->
+        <div class="col-md-2">
+            <label for="shiftFilter" class="form-label fw-semibold">
+                Shift
+            </label>
+
+            <select id="shiftFilter" class="form-select">
+                <option value="ALL">All Shifts</option>
+            </select>
+        </div>
+
+
+        <!-- Filter / Clear -->
+        <div class="col-md-2 d-flex gap-2">
+
+            <button type="button" id="filterBtn" class="btn btn-outline-primary">
+                <i class="fa fa-filter"></i> Filter
+            </button>
+
+            <button type="button" id="clearBtn" class="btn btn-outline-danger">
+                <i class="fa fa-times"></i> Clear
+            </button>
+
+        </div>
+
+    </form>
+
+
+    <!-- Loading Indicator -->
+    <div id="loading" class="wipreport-loading d-none" aria-live="polite" aria-busy="true">
+
+        <div class="wipreport-loading-spinner" role="status" aria-label="Loading"></div>
+
+        <div class="wipreport-loading-text">
+            Report Loading...
+            <span id="loading-seconds">0</span>s
+        </div>
+
+    </div>
+
+
+    <!-- Error Message -->
+    <div id="wipreport-error" class="alert alert-danger d-none" role="alert"></div>
+
+
+    <!-- Report Section -->
+    <div class="mt-4" id="report-section">
+
+        <!-- Report Header -->
+        <div class="d-flex justify-content-between align-items-center mb-3">
+
+            <div class="logo-normal">
+                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="LGB Logo" class="img-fluid report-img-max-h-30">
+            </div>
+
+            <h3 class="font-weight-bolder mb-2">
+                PICKTOLIGHT REPORT
+            </h3>
+
+            <div class="logo-normal">
+                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Rolon Logo" class="img-fluid report-img-max-h-30">
+            </div>
+
+        </div>
+
+
+        <!-- Inspection Report Table -->
+        <div class="wipreport-table-wrap">
+
+            <div id="wipreport" aria-label="PicktoLight inspection report table"></div>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- JavaScript Libraries -->
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+
+<script src="{% static 'assets/plugin/tabulator/js/tabulator.js' %}"></script>
+
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}"></script>
+
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}"></script>
+
+<script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
+
+<script src="{% static 'internal/js/Pick2light/pick2light.js' %}?v=2"></script>
+
+{% endblock body %}

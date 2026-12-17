@@ -1,0 +1,122 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'css/Heattreatment/heattreatment_traceability.css' %}?v=4">
+{% endblock %}
+
+{% block body %}
+<div class="container-fluid heat-traceability">
+    <header class="traceability-page-heading">
+        <div>
+            <p class="traceability-eyebrow">Heat treatment</p>
+            <h1>History Card</h1>
+            <p class="traceability-subtitle">Search a charge to view its process trail and print its history card.</p>
+        </div>
+        <a class="btn btn-outline-primary" href="{% url 'heattreatment_part_master' %}">Part Master</a>
+    </header>
+
+    <div class="card traceability-search-card mb-3">
+        <div class="card-body">
+            <form id="traceabilitySearchForm" class="row g-2 align-items-end">
+                {% csrf_token %}
+                <div class="col-md-4">
+                    <label for="charge_no" class="form-label fw-bold">Charge No</label>
+                    <input type="text" id="charge_no" name="charge_no" class="form-control" placeholder="Enter Charge No" autocomplete="off" required>
+                </div>
+                <div class="col-md-2 col-lg-1">
+                    <button type="submit" class="btn btn-primary w-100" id="searchBtn">Search</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="traceabilityResult" class="d-none" aria-live="polite">
+        <div class="card traceability-summary-card mb-3">
+            <div class="card-header traceability-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span class="fw-bold">Charge Summary</span>
+                <div class="d-flex flex-wrap gap-2 traceability-actions">
+                    <a id="downloadHistoryCard" class="btn btn-sm btn-light" href="#" target="_blank" rel="noopener">Download PDF</a>
+                    <a id="printHistoryCard" class="btn btn-sm btn-outline-light" href="#" target="_blank" rel="noopener">Print</a>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="row g-2">
+                    <div class="col-6 col-lg-3 traceability-summary-item">
+                        <span class="traceability-label">Charge No</span>
+                        <div id="summaryChargeNo" class="traceability-value">-</div>
+                    </div>
+                    <div class="col-6 col-lg-3 traceability-summary-item">
+                        <span class="traceability-label">Work Order</span>
+                        <div id="summaryWorkOrder" class="traceability-value">-</div>
+                    </div>
+                    <div class="col-6 col-lg-2 traceability-summary-item">
+                        <span class="traceability-label">Total Quantity</span>
+                        <div id="summaryTotalQty" class="traceability-value">-</div>
+                    </div>
+                    <div class="col-6 col-lg-2 traceability-summary-item">
+                        <span class="traceability-label">Overall Status</span>
+                        <div id="summaryOverallStatus" class="traceability-value">-</div>
+                    </div>
+                    <div class="col-6 col-lg-2 traceability-summary-item">
+                        <span class="traceability-label">Progress</span>
+                        <div id="summaryProgress" class="traceability-value">-</div>
+                    </div>
+                </div>
+                <div id="missingProcessWarning" class="alert alert-warning mt-2 d-none" role="alert">
+                    <strong>Incomplete Traceability:</strong>
+                    <span id="missingProcessText"></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="card traceability-process-card">
+            <div class="card-header traceability-process-header">
+                <div>
+                    <h2>Process Traceability</h2>
+                    <p>Recorded steps for this charge</p>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive traceability-table-wrap">
+                    <table class="table table-bordered mb-0" id="traceabilityTable">
+                        <thead>
+                            <tr>
+                                <th>Seq</th>
+                                <th>Process</th>
+                                <th>Start Time</th>
+                                <th>End Time</th>
+                                <th>Batch No</th>
+                                <th>Machine/Furnace</th>
+                                <th>Operator</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="noDataMsg" class="alert alert-info text-center d-none" role="alert" aria-live="polite">
+        No data found for the entered Charge No.
+    </div>
+
+    <div id="errorMsg" class="alert alert-danger text-center d-none" role="alert" aria-live="polite">
+        Error loading traceability data.
+    </div>
+
+    <div id="loadingIndicator" class="text-center py-3 d-none">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+</div>
+
+<div id="traceability-meta" hidden data-url-data="{% url 'heat_treatment_traceability_data' %}" data-url-history-card="{% url 'heat_treatment_traceability_history_card' %}"></div>
+{% endblock body %}
+
+{% block page_scripts %}
+<script src="{% static 'js/Heattreatment/heattreatment_traceability.js' %}?v=8"></script>
+{% endblock %}

@@ -1,0 +1,180 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'css/data_logger_report/report.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="container-fluid mt-5 content-inner fdl-page">
+    <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+    <div class="fdl-header mt-5">
+        <div>
+            <h3 class="fdl-title">Furnace Data Logger Report</h3>
+            <p class="fdl-subtitle">Value changes only — skips repeated readings (e.g. 115 at 8:00 &amp; 8:10 → one row; 113 at 8:15 → new row)</p>
+        </div>
+        <div class="fdl-status-pill">
+            <span class="fdl-status-dot"></span>
+            <span id="resultSummary">Ready</span>
+        </div>
+    </div>
+
+    <div class="card fdl-filter-card shadow-sm">
+        <div class="card-body">
+            <form id="filterForm" class="row g-3 align-items-end">
+                {% csrf_token %}
+
+                <div class="col-lg-2 col-md-4 col-sm-6">
+                    <label class="form-label" for="plantSelect">Plant</label>
+                    <select id="plantSelect" name="plant" class="form-select">
+                        {% for plant in plant_options %}
+                        <option value="{{ plant.code }}" '{% if plant.code == default_plant_code %}' selected{% endif %}>
+                            {{ plant.name }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-lg-2 col-md-4 col-sm-6">
+                    <label class="form-label" for="furnaceSelect">SQF</label>
+                    <select id="furnaceSelect" name="furnace" class="form-select">
+                        {% for opt in furnace_options %}
+                        <option value="{{ opt.value }}">{{ opt.label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-lg-2 col-md-4 col-sm-6">
+                    <label class="form-label" for="parameterSelect">Parameter</label>
+                    <select id="parameterSelect" name="parameter" class="form-select">
+                        {% for tag in parameter_options %}
+                        <option value="{{ tag }}">{{ tag }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-lg-2 col-md-4 col-sm-6">
+                    <label class="form-label" for="chargeNumber">Charge Number</label>
+                    <input type="text" id="chargeNumber" name="charge_number" class="form-control" placeholder="e.g. 2096">
+                </div>
+
+                <div class="col-lg-2 col-md-4 col-sm-6">
+                    <label class="form-label" for="datePicker">Date</label>
+                    <input type="date" id="datePicker" name="date" class="form-control" value="{{ default_date }}">
+                </div>
+
+                <div class="col-lg-2 col-md-4 col-sm-6" id="hourField">
+                    <label class="form-label" for="hourSelect">Hour (IST)</label>
+                    <select id="hourSelect" name="hour" class="form-select">
+                        {% for h in hour_options %}
+                        <option value="{{ h }}" '{% if h == default_hour %}' selected{% endif %}>{{ h|stringformat:"02d" }}:00</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-12">
+                    <label class="form-label d-block">Period</label>
+                    <div class="btn-group fdl-period-group" role="group" aria-label="Period selection">
+                        {% for period in period_choices %}
+                        <input type="radio" class="btn-check" name="period" id="period-{{ period }}" value="{{ period }}" '{% if period == ' day' %}' checked{% endif %}>
+                        <label class="btn btn-outline-primary btn-sm text-capitalize" for="period-{{ period }}">{{ period }}</label>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="col-12 d-flex flex-wrap gap-2">
+                    <button type="button" id="searchBtn" class="btn btn-primary">
+                        <i class="fa fa-search"></i> Search
+                    </button>
+                    <button type="button" id="resetBtn" class="btn btn-outline-secondary">Reset</button>
+                    <button type="button" id="exportExcelBtn" class="btn btn-success">
+                        <i class="fa fa-file-excel"></i> Export Excel
+                    </button>
+                    <button type="button" id="exportPdfBtn" class="btn btn-danger">
+                        <i class="fa fa-file-pdf"></i> Export PDF
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="loadingSpinner" class="fdl-loading d-none">
+        <div class="spinner-border text-primary" role="status"></div>
+        <span>Loading records...</span>
+    </div>
+
+    <div class="card fdl-table-card shadow-sm">
+        <div class="fdl-section-head">
+            <h5 class="fdl-section-title">Heat Treatment Charges</h5>
+            <span id="heatTreatmentSummary" class="fdl-section-meta text-muted">Use Search to load charge details</span>
+        </div>
+        <div class="table-responsive fdl-table-wrap fdl-table-wrap--compact">
+            <table class="table table-sm table-hover fdl-table fdl-table--heat mb-0">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Charge No</th>
+                        <th>Batch No</th>
+                        <th>Operator ID</th>
+                        <th>Machine</th>
+                        <th>Process</th>
+                        <th>Start Time</th>
+                        <th>End Time</th>
+                        <th>Duration</th>
+                        <th>Work Orders</th>
+                    </tr>
+                </thead>
+                <tbody id="heatTreatmentTableBody">
+                    <tr>
+                        <td colspan="10" class="text-center text-muted py-4">Use Search to load heat treatment charge details.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card fdl-table-card shadow-sm">
+        <div class="fdl-section-head">
+            <h5 class="fdl-section-title">Telemetry Variations</h5>
+            <span id="telemetrySummary" class="fdl-section-meta text-muted">Value changes only</span>
+        </div>
+        <div class="table-responsive fdl-table-wrap">
+            <table class="table table-sm table-hover fdl-table mb-0">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Plant</th>
+                        <th>SQF</th>
+                        <th>Charge Number</th>
+                        <th>Parameter</th>
+                        <th>Value</th>
+                        <th>Timestamp</th>
+                        <th>Remarks</th>
+                    </tr>
+                </thead>
+                <tbody id="loggerTableBody">
+                    <tr>
+                        <td colspan="8" class="text-center text-muted py-4">Use Search to load data logger records.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="fdl-footer-bar">
+            <div id="emptyState" class="text-muted d-none">No Records Found</div>
+            <nav aria-label="Logger pagination">
+                <ul class="pagination pagination-sm mb-0" id="paginationControls"></ul>
+            </nav>
+        </div>
+    </div>
+</div>
+
+<div id="fdl-meta" hidden data-url-query="{% url 'furnace_data_logger_query' %}" data-url-export-excel="{% url 'furnace_data_logger_export_excel' %}" data-url-export-pdf="{% url 'furnace_data_logger_export_pdf' %}" data-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-date="{{ default_date }}" data-default-hour="{{ default_hour }}" data-default-plant="{{ default_plant_code }}"></div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}"></script>
+<script src="{% static 'js/data_logger_report/report.js' %}"></script>
+{% endblock %}

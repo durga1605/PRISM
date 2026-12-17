@@ -283,7 +283,7 @@
 
 .plc-status-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
     margin-bottom: 18px;
 }
@@ -430,7 +430,7 @@
 
 .plc-kpi-grid {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 9px;
 }
 
@@ -497,18 +497,9 @@
     color: var(--plc-teal);
 }
 
-.plc-kpi-card.accent-orange {
-    border-top-color: var(--plc-orange);
-}
-
-.plc-kpi-card.accent-orange .plc-kpi-icon {
-    background: #fff4e7;
-    color: var(--plc-orange);
-}
-
 .plc-machine-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
 }
 
@@ -657,7 +648,7 @@
 
 .plc-content-grid {
     display: grid;
-    grid-template-columns: minmax(340px, .8fr) minmax(0, 1.5fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     margin: 17px 0;
 }
@@ -679,77 +670,6 @@
 .plc-panel-heading h2 i {
     margin-right: 5px;
     color: var(--plc-blue);
-}
-
-.plc-cobot-metrics {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    padding: 10px 12px;
-}
-
-.plc-cobot-metrics div {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 34px;
-    padding: 6px 8px;
-    border: 1px solid #e4e0f3;
-    background: #faf9ff;
-    font-size: 10px;
-}
-
-.plc-cobot-metrics span {
-    color: #68758a;
-}
-
-.plc-cobot-metrics strong {
-    color: #5e4ca4;
-    font-size: 11px;
-    white-space: nowrap;
-}
-
-.plc-data-note {
-    padding: 0 12px 8px;
-    color: var(--plc-muted);
-    font-size: 9px;
-}
-
-.plc-operation-details {
-    margin: 0 12px 10px;
-    border-top: 1px solid #edf1f5;
-}
-
-.plc-operation-details summary {
-    padding: 8px 0 2px;
-    color: #526b85;
-    font-size: 10px;
-    font-weight: 700;
-    cursor: pointer;
-}
-
-.plc-operation-list {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px 12px;
-    padding-top: 7px;
-}
-
-.plc-operation {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 5px 0;
-    border-bottom: 1px solid #edf1f5;
-    color: #596e84;
-    font-size: 9px;
-}
-
-.plc-operation strong {
-    color: #254765;
-    font-size: 10px;
-    white-space: nowrap;
 }
 
 .plc-chart-wrap {
@@ -1080,11 +1000,11 @@
 }
 
 .plc-skeleton-status-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .plc-skeleton-kpi-grid {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .plc-skeleton-status-grid .plc-status-card {
@@ -1108,7 +1028,7 @@
 
 .plc-skeleton-machine-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
 }
 
@@ -1156,7 +1076,7 @@
 
 .plc-skeleton-content-grid {
     display: grid;
-    grid-template-columns: minmax(340px, .8fr) minmax(0, 1.5fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
 }
 
@@ -1296,15 +1216,12 @@ body.theme-dark .plc-skeleton-layer .plc-panel {
     box-shadow: none;
 }
 
-@media (max-width: 1400px) {
+@media (max-width: 1050px) {
 
     .plc-kpi-grid,
     .plc-skeleton-kpi-grid {
         grid-template-columns: repeat(4, minmax(0, 1fr));
     }
-}
-
-@media (max-width: 1050px) {
 
     .plc-status-grid,
     .plc-skeleton-status-grid {
@@ -1383,6 +1300,11 @@ body.theme-dark .plc-skeleton-layer .plc-panel {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
+    .plc-machine-grid,
+    .plc-skeleton-machine-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
     .plc-status-card {
         min-height: 82px;
         gap: 8px;
@@ -1402,7 +1324,6 @@ body.theme-dark .plc-skeleton-layer .plc-panel {
         min-height: 104px;
     }
 
-    .plc-operation-list,
     .plc-signal-list,
     .plc-oee-summary,
     .plc-production-summary {
@@ -1418,10 +1339,6 @@ body.theme-dark .plc-skeleton-layer .plc-panel {
     .plc-skeleton-kpi-grid,
     .plc-lower-grid,
     .plc-skeleton-lower-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .plc-cobot-metrics {
         grid-template-columns: 1fr;
     }
 

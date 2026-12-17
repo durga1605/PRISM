@@ -1,0 +1,114 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'css/utilization_analysis.css' %}">
+{% endblock %}
+
+{% block body %}
+<div id="utilization-meta" data-api-url="{% url 'furnace_utilization_data' %}" data-plant-code="{{ plant_code }}" data-default-month="{{ default_month }}" data-default-machine="{{ default_machine }}"></div>
+{{ sqf_machines|json_script:"utilization-machines" }}
+
+<div id="utilLoadingOverlay" class="util-loading-overlay d-none" aria-live="polite" aria-busy="true">
+    <div class="util-loading-card">
+        <div class="util-spinner" aria-hidden="true"></div>
+        <p class="util-loading-title">Loading furnace data</p>
+        <p class="util-loading-furnace" id="utilLoadingFurnace">{{ default_machine }}</p>
+        <p class="util-loading-hint" id="utilLoadingHint">Fetching utilization…</p>
+    </div>
+</div>
+
+<div class="container-fluid furnace-page">
+    <div class="furnace-title-row">
+        <div>
+            <h1 class="furnace-title">Utilization Analysis</h1>
+            <p class="furnace-subtitle">Machine calendar view for <span id="subTitleMonth">Loading...</span></p>
+        </div>
+        <div class="legend-wrap">
+            <span>Utilization</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--u0"></span>0%</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--u1"></span>1-20%</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--u2"></span>21-40%</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--u3"></span>41-60%</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--u4"></span>61-80%</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--u5"></span>81-100%</span>
+            <span class="legend-item"><span class="legend-dot legend-dot--nodata"></span>No data</span>
+        </div>
+    </div>
+
+    <div class="content-card">
+        <div class="machine-tab-row" id="machineTabs">
+            {% for machine in sqf_machines %}
+            <button type="button" class="machine-pill{% if machine == default_machine %} active{% endif %}" data-machine="{{ machine }}">{{ machine }}</button>
+            {% empty %}
+            <button type="button" class="machine-pill active" data-machine="SQF-01">SQF-01</button>
+            {% endfor %}
+        </div>
+        <div class="machine-month-row">
+            <div>
+                <h2 class="machine-label" id="activeMachineLabel">{{ default_machine }}</h2>
+                <p class="machine-meta" id="machineMonthMeta">Ready</p>
+            </div>
+            <div>
+                <select class="month-picker" id="monthSelect"></select>
+            </div>
+        </div>
+        <div class="calendar-grid" id="calendarGrid"></div>
+    </div>
+
+    <div class="content-card">
+        <div class="compare-card-header">
+            <h3 class="compare-title">Compare Feature</h3>
+            <p class="compare-subtitle">Select two months and two machines to check differences.</p>
+        </div>
+
+        <div class="compare-filter-row">
+            <div class="filter-block">
+                <label for="firstMonth">First Month</label>
+                <select id="firstMonth"></select>
+            </div>
+            <div class="filter-block">
+                <label for="secondMonth">Second Month</label>
+                <select id="secondMonth"></select>
+            </div>
+            <div class="filter-block">
+                <label for="firstMachine">First Machine</label>
+                <select id="firstMachine">
+                    {% for machine in sqf_machines %}
+                    <option value="{{ machine }}" {% if machine==default_machine %} selected{% endif %}>{{ machine }}</option>
+                    {% empty %}
+                    <option value="SQF-01" selected>SQF-01</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="filter-block">
+                <label for="secondMachine">Second Machine</label>
+                <select id="secondMachine">
+                    {% for machine in sqf_machines %}
+                    <option value="{{ machine }}" {% if machine==default_machine %} selected{% endif %}>{{ machine }}</option>
+                    {% empty %}
+                    <option value="SQF-01" selected>SQF-01</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div class="metric-table-wrap">
+            <table class="metric-table">
+                <thead>
+                    <tr>
+                        <th>Metric</th>
+                        <th id="leftMetricHeader">—</th>
+                        <th id="rightMetricHeader">—</th>
+                        <th>Difference</th>
+                    </tr>
+                </thead>
+                <tbody id="comparisonBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/utilization_analysis.js' %}"></script>
+
+{% endblock body%}

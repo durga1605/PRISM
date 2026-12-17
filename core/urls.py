@@ -21,9 +21,6 @@ from core.views import (
     downtime,
     errors,
     finalassembly,
-    heattreatment,
-    heattreatment_part_master,
-    heattreatment_traceability,
     home,
     hourlyreport,
     machinecost,
@@ -60,20 +57,6 @@ from core.views.Email import (
     email_config_save,
     email_page,
 )
-from core.views.furnace import (
-    charge_report,
-    cmbaf,
-    cmbf,
-    cycle_time_analysis,
-    dashboard,
-    furnace_part_spec,
-    furnace_report,
-    furnace_scada_params,
-    furnace_trend_dashboard,
-    loading_time_analysis,
-    single_report_excel,
-    utilization_analysis,
-)
 from core.views.line_master import (
     line_master_delete_api,
     line_master_list_api,
@@ -102,6 +85,7 @@ from core.views.module_settings import (
     module_settings_page,
     module_settings_toggle,
 )
+from core.views.pick2light import pick2light
 from core.views.plc_montorning import plc_snapshot_dashboard, plc_snapshot_dashboard_api
 from core.views.pressmachine import (
     combined_dashboard as pressmachine_combined_dashboard,
@@ -228,26 +212,6 @@ Dashboard_OEEproject = [
         "machine_dashboard/api/hourly-chart/",
         hourlyreport.hourly_chart_data_api,
         name="hourly_chart_data_api",
-    ),
-    path(
-        "furnace/trend-dashboard/",
-        furnace_trend_dashboard.furnace_trend_dashboard_page,
-        name="furnace_trend_dashboard",
-    ),
-    path(
-        "furnace/trend-dashboard/data/",
-        furnace_trend_dashboard.furnace_trend_dashboard_data,
-        name="furnace_trend_dashboard_data",
-    ),
-    path(
-        "furnace/single-report/excel/",
-        single_report_excel.single_report_excel,
-        name="furnace_single_report_excel",
-    ),
-    path(
-        "furnace/ajax/charge-nos/",
-        furnace_trend_dashboard.furnace_trend_charge_nos,
-        name="furnace_trend_charge_nos",
     ),
     path("project/", project.ProjectCreation, name="project"),
     path("customer_select/", project.customer_select, name="customer_select"),
@@ -394,81 +358,6 @@ Dashboard_OEEproject = [
     path("get_plant_data/", home.get_plant_data, name="get_plant_data"),
     path("set_plant_code/", home.set_plant_code, name="set_plant_code"),
     path(
-        "furnace/utilization/",
-        utilization_analysis.utilization_analysis_view,
-        name="furnace_utilization",
-    ),
-    path(
-        "furnace/energy/",
-        dashboard.energy_monitoring,
-        name="furnace_energy",
-    ),
-    path(
-        "furnace/charge/",
-        dashboard.charge_analysis,
-        name="furnace_charge",
-    ),
-    path(
-        "furnace/charge/<str:machine>/<str:charge_no>/report/",
-        charge_report.charge_report,
-        name="furnace_charge_report",
-    ),
-    path(
-        "furnace/ajax/charge-report/",
-        charge_report.charge_report_data,
-        name="charge_report_data",
-    ),
-    path(
-        "furnace/loading-time/",
-        loading_time_analysis.loading_time_analysis,
-        name="furnace_loading",
-    ),
-    path(
-        "furnace/cycle-time/",
-        cycle_time_analysis.cycle_time_analysis,
-        name="furnace_cycle",
-    ),
-    path(
-        "furnace/ajax/utilization/",
-        utilization_analysis.furnace_utilization_data,
-        name="furnace_utilization_data",
-    ),
-    path(
-        "furnace/ajax/energy/",
-        dashboard.furnace_energy_data,
-        name="furnace_energy_data",
-    ),
-    path(
-        "furnace/ajax/charge/",
-        dashboard.furnace_charge_data,
-        name="furnace_charge_data",
-    ),
-    path(
-        "furnace/ajax/charge-report/excel/",
-        dashboard.furnace_charge_report_excel,
-        name="furnace_charge_report_excel",
-    ),
-    path(
-        "furnace/ajax/loading/",
-        loading_time_analysis.furnace_loading_data,
-        name="furnace_loading_data",
-    ),
-    path(
-        "furnace/ajax/cycle/",
-        cycle_time_analysis.furnace_cycle_data,
-        name="furnace_cycle_data",
-    ),
-    path(
-        "furnace-dashboard/",
-        dashboard.furnace_dashboard,
-        name="furnace_dashboard",
-    ),
-    path(
-        "furnace-dashboard/api/data/",
-        dashboard.furnace_dashboard_data,
-        name="furnace_dashboard_data",
-    ),
-    path(
         "fanuc/dashboard/",
         fanuc_dashboard_page,
         name="fanuc_dashboard",
@@ -482,139 +371,6 @@ Dashboard_OEEproject = [
         "fanuc/api/machines/",
         fanuc_api_machines,
         name="fanuc_api_machines",
-    ),
-    path("cmbaf/", cmbaf.cmbaf_dashboard, name="cmbaf_dashboard"),
-    path("cmbaf/api/data/", cmbaf.cmbaf_data, name="cmbaf_data"),
-    path("cmbf/", cmbf.cmbf_dashboard, name="cmbf_dashboard"),
-    path("cmbf/api/data/", cmbf.cmbf_data, name="cmbf_data"),
-    path(
-        "furnace/data-logger/",
-        furnace_report.data_logger_report_page,
-        name="furnace_data_logger_report",
-    ),
-    path(
-        "furnace/ajax/data-logger/",
-        furnace_report.data_logger_report_query,
-        name="furnace_data_logger_query",
-    ),
-    path(
-        "furnace/data-logger/export/excel/",
-        furnace_report.data_logger_report_export_excel,
-        name="furnace_data_logger_export_excel",
-    ),
-    path(
-        "furnace/data-logger/export/pdf/",
-        furnace_report.data_logger_report_export_pdf,
-        name="furnace_data_logger_export_pdf",
-    ),
-    path(
-        "furnace/part-master/",
-        furnace_part_spec.furnace_part_spec_page,
-        name="furnace_part_spec",
-    ),
-    path(
-        "furnace/ajax/part-master/list/",
-        furnace_part_spec.furnace_part_spec_list,
-        name="furnace_part_spec_list",
-    ),
-    path(
-        "furnace/ajax/part-master/save/",
-        furnace_part_spec.furnace_part_spec_save,
-        name="furnace_part_spec_save",
-    ),
-    path(
-        "furnace/ajax/part-master/delete/",
-        furnace_part_spec.furnace_part_spec_delete,
-        name="furnace_part_spec_delete",
-    ),
-    path(
-        "furnace/scada-params/",
-        furnace_scada_params.furnace_scada_params_page,
-        name="furnace_scada_params",
-    ),
-    path(
-        "furnace/ajax/scada-params/list/",
-        furnace_scada_params.furnace_scada_params_list,
-        name="furnace_scada_params_list",
-    ),
-    path(
-        "furnace/ajax/scada-params/save/",
-        furnace_scada_params.furnace_scada_params_save,
-        name="furnace_scada_params_save",
-    ),
-    path(
-        "furnace/ajax/scada-params/validate/",
-        furnace_scada_params.furnace_scada_params_validate,
-        name="furnace_scada_params_validate",
-    ),
-    path(
-        "furnace/ajax/scada-params/alert-history/",
-        furnace_scada_params.furnace_scada_alert_history,
-        name="furnace_scada_alert_history",
-    ),
-    path("heat_treatment/", heattreatment.heattreatment, name="heat_treatment"),
-    path(
-        "heat_treatment/part-master/",
-        heattreatment_part_master.heattreatment_part_master_page,
-        name="heattreatment_part_master",
-    ),
-    path(
-        "heat_treatment/part-master/list/",
-        heattreatment_part_master.heattreatment_part_master_list,
-        name="heattreatment_part_master_list",
-    ),
-    path(
-        "heat_treatment/part-master/save/",
-        heattreatment_part_master.heattreatment_part_master_save,
-        name="heattreatment_part_master_save",
-    ),
-    path(
-        "heat_treatment/part-master/delete/",
-        heattreatment_part_master.heattreatment_part_master_delete,
-        name="heattreatment_part_master_delete",
-    ),
-    path(
-        "heat_treatment/traceability/",
-        heattreatment_traceability.heat_treatment_traceability_page,
-        name="heat_treatment_traceability",
-    ),
-    path(
-        "heat_treatment/traceability/data/",
-        heattreatment_traceability.heat_treatment_traceability_data,
-        name="heat_treatment_traceability_data",
-    ),
-    path(
-        "heat_treatment/traceability/history-card/",
-        heattreatment_traceability.heat_treatment_traceability_history_card,
-        name="heat_treatment_traceability_history_card",
-    ),
-    path(
-        "heat_treatment/report/filter/",
-        heattreatment.heat_treatment_report_filter,
-        name="heat_treatment_report_filter",
-    ),
-    path(
-        "heat_treatment/report/charge-nos/",
-        heattreatment.heat_treatment_charge_nos,
-        name="heat_treatment_charge_nos",
-    ),
-    path(
-        "heat_treatment/report/pdf/",
-        heattreatment.heat_treatment_report_pdf,
-        name="heat_treatment_report_pdf",
-    ),
-    path(
-        "heat_treatment/add/", heattreatment.add_heattreatment, name="add_heattreatment"
-    ),
-    path(
-        "listheattreatment/",
-        heattreatment.list_heattreatment,
-        name="listheattreatment",
-    ),
-    path(
-        "heat_treatment/process/status/",
-        heattreatment.update_heattreatment_process_status,
-        name="update_heattreatment_process_status",
     ),
     # urls.py
     path(
@@ -644,11 +400,6 @@ Dashboard_OEEproject = [
         "add_unplanned_downtime/",
         add_unplanned_downtime,
         name="add_unplanned_downtime_alt",
-    ),
-    path(
-        "heattreatmentreport/",
-        heattreatment.heat_treatment_report,
-        name="heattreatmentreport",
     ),
     path(
         "get_unplanned_downtime_data/",
@@ -1414,6 +1165,12 @@ Dashboard_OEEproject = [
         "pressmachine/workorder-schedule/<str:workorder_id>/edit/",
         pressmachine_workorder_schedule.workorder_schedule_edit_page,
         name="workorder_schedule_edit",
+    ),
+    path("pic2light/report/", pick2light.pic2light_report, name="pic2light_report"),
+    path(
+        "pic2light/report/api/",
+        pick2light.pic2light_report_api,
+        name="pic2light_report_api",
     ),
 ]
 

@@ -15,9 +15,16 @@
         </div>
         <div class="plc-hero-meta">
             <span class="plc-connection is-unknown" id="plcConnectionState" role="status">
-                <i></i><span id="plcConnectionText">Checking connection</span>
+                <i></i>
+                <span id="plcConnectionText">Checking connection</span>
             </span>
-            <span class="plc-updated">Last updated <strong id="plcUpdatedAt">{{ dashboard.last_update|default:"N/A" }}</strong></span>
+
+            <span class="plc-updated">
+                Last updated
+                <strong id="plcUpdatedAt">
+                    {{ dashboard.last_update|default:"N/A" }}
+                </strong>
+            </span>
         </div>
     </header>
 
@@ -95,7 +102,7 @@
         <section class="plc-skeleton-region">
             <div class="plc-skeleton-layer" aria-hidden="true">
                 <div class="plc-skeleton-status-grid">
-                    {% for item in "1234" %}
+                    {% for item in "123" %}
                     <article class="plc-status-card">
                         <span class="plc-skeleton-block plc-skeleton-circle"></span>
                         <div class="plc-skeleton-stack">
@@ -133,14 +140,6 @@
                             <small id="plcCurrentShiftDetail">Configured shift information</small>
                         </div>
                     </article>
-                    <article class="plc-status-card status-neutral" id="plcCobotCard">
-                        <span class="plc-status-icon"><i class="bi bi-robot"></i></span>
-                        <div class="plc-status-content">
-                            <span class="plc-label">Cobot Status</span>
-                            <strong id="plcCobotStatus">N/A</strong>
-                            <small id="plcCobotDetail">PLC signal not available</small>
-                        </div>
-                    </article>
                 </section>
             </div>
         </section>
@@ -152,7 +151,7 @@
                     <span class="plc-skeleton-block plc-skeleton-title"></span>
                 </div>
                 <div class="plc-skeleton-kpi-grid">
-                    {% for item in "1234567" %}
+                    {% for item in "12345" %}
                     <article class="plc-kpi-card">
                         <span class="plc-skeleton-block plc-skeleton-icon"></span>
                         <span class="plc-skeleton-block plc-skeleton-label"></span>
@@ -175,7 +174,7 @@
                             <span class="plc-kpi-icon"><i class="bi bi-bullseye"></i></span>
                             <span class="plc-label">Production Target</span>
                             <strong id="plcProductionTarget">N/A</strong>
-                            <small>Not supplied by PLC data</small>
+
                         </article>
                         <article class="plc-kpi-card accent-green">
                             <span class="plc-kpi-icon"><i class="bi bi-box-seam"></i></span>
@@ -200,18 +199,6 @@
                             <span class="plc-label">Cycle Time</span>
                             <strong id="plcCycleTime">N/A</strong>
                             <small>From available cycle readings</small>
-                        </article>
-                        <article class="plc-kpi-card accent-orange">
-                            <span class="plc-kpi-icon"><i class="bi bi-box-arrow-in-down"></i></span>
-                            <span class="plc-label">Loading Time</span>
-                            <strong id="plcLoadingTime">N/A</strong>
-                            <small>Separate loading time not reported</small>
-                        </article>
-                        <article class="plc-kpi-card accent-orange">
-                            <span class="plc-kpi-icon"><i class="bi bi-box-arrow-up"></i></span>
-                            <span class="plc-label">Unloading Time</span>
-                            <strong id="plcUnloadingTime">N/A</strong>
-                            <small>Separate unloading time not reported</small>
                         </article>
                     </div>
                 </section>
@@ -269,15 +256,6 @@
                             <span class="plc-skeleton-block plc-skeleton-label"></span>
                             <span class="plc-skeleton-block plc-skeleton-title"></span>
                         </div>
-                        <div class="plc-skeleton-metric-grid">
-                            {% for item in "1234" %}<span class="plc-skeleton-block plc-skeleton-metric"></span>{% endfor %}
-                        </div>
-                    </article>
-                    <article class="plc-panel">
-                        <div class="plc-skeleton-panel-heading">
-                            <span class="plc-skeleton-block plc-skeleton-label"></span>
-                            <span class="plc-skeleton-block plc-skeleton-title"></span>
-                        </div>
                         <div class="plc-skeleton-chart">
                             <span class="plc-skeleton-block plc-skeleton-chart-plot"></span>
                         </div>
@@ -286,26 +264,6 @@
             </div>
             <div class="plc-live-content">
                 <section class="plc-content-grid">
-                    <article class="plc-panel plc-cobot-panel">
-                        <div class="plc-panel-heading">
-                            <div>
-                                <span class="plc-section-kicker">Cobot performance</span>
-                                <h2><i class="bi bi-robot"></i> Cobot Performance</h2>
-                            </div>
-                        </div>
-                        <div class="plc-cobot-metrics">
-                            <div><span>Cobot Running Time</span><strong id="plcCobotRunning">N/A</strong></div>
-                            <div><span>Loading Time</span><strong id="plcCobotLoading">N/A</strong></div>
-                            <div><span>Unloading Time</span><strong id="plcCobotUnloading">N/A</strong></div>
-                            <div><span>Total Cycle Time</span><strong id="plcCobotCycle">N/A</strong></div>
-                        </div>
-                        <p class="plc-data-note" id="plcCombinedLoadingNote">Separate cobot loading/unloading timers are not available.</p>
-                        <details class="plc-operation-details">
-                            <summary>PLC loading / unloading operation readings</summary>
-                            <div class="plc-operation-list" id="plcCobotOperations"></div>
-                        </details>
-                    </article>
-
                     <article class="plc-panel plc-trend-panel">
                         <div class="plc-panel-heading">
                             <div>
@@ -510,25 +468,6 @@
                             <p class="plc-extra-chart-empty" id="plcShiftDonutEmpty" hidden>Shift contribution is unavailable.</p>
                         </div>
                     </article>
-                    <article class="plc-panel">
-                        <div class="plc-panel-heading">
-                            <div>
-                                <span class="plc-section-kicker">Cycle monitoring</span>
-                                <h2><i class="bi bi-stopwatch"></i> Machine Cycle Time</h2>
-                            </div>
-                        </div>
-                        <div class="plc-table-scroll">
-                            <table class="plc-table">
-                                <thead>
-                                    <tr>
-                                        <th>Machine</th>
-                                        <th>Average Cycle Time</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="plcCycleTable"></tbody>
-                            </table>
-                        </div>
-                    </article>
                 </div>
             </div>
         </details>
@@ -539,7 +478,9 @@
 {% endblock body %}
 
 {% block page_scripts %}
-<script src="{% static 'internal/js/LineMonitoring/plc_snapshot_dashboard.js' %}?v=20261212-1518" defer></script>
-<script src="{% static 'assets/plugin/js/highcharts/chart.umd.min.js' %}" defer></script>
+<script src="{% static 'assets/plugin/js/highcharts/chart.umd.min.js%' %}" defer></script>
+<script src="{% static 'internal/js/LineMonitoring/plc_snapshot_dashboard.js' %}?v=20261216-1530" defer></script>
+
+
 
 {% endblock page_scripts %}
