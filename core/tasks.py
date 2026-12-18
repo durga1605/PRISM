@@ -15,7 +15,6 @@ from django.conf import settings
 from django.template.loader import render_to_string
 
 from core.mongo_connection import get_db_connection_machine
-from core.mtlink_collector import collect_mtlink_data  # noqa: F401 — Celery register
 from core.oeetask import get_8am_shift_window_wip
 from core.packing_trace_utils import count_packing_trace_fg
 from core.plant_registry import PLANT_REGISTRY

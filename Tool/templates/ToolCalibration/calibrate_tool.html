@@ -1,0 +1,118 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'css/ToolCalibration/calibrate_tool.css' %}">
+<link rel="stylesheet" href="{% static 'assets/vendor/sweetalert/sweetalert2.css' %}">
+<link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+
+<div class="container-fluid content-inner mt-n5 p-3">
+    <div class="row mt-4 align-items-center">
+        <div class="col text-center">
+            <h4 class="mb-0 text-uppercase fw-bold">
+                Calibrate Tool - {{ tool.tool_number }}
+            </h4>
+        </div>
+        <div class="row justify-content-center">
+            <div class="col-md-12">
+                <div class="card shadow-sm">
+                    <div class="card-body mt-3">
+                        <form method="POST" enctype="multipart/form-data">
+                            {% csrf_token %}
+                            <div class="row component-row">
+                                <div class="col-lg-2 mb-3">
+
+                                    <label class="fw-bold">Service By</label>
+                                    <select name="service_by" class="form-control form-control-sm" required>
+                                        <option value="">Select</option>
+                                        {% for s in service_by_list %}
+                                        <option value="{{ s }}">{{ s }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+
+                                <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Issued Location</label>
+                                    <input type="text" class="form-control form-control-sm" value="{{ tool.issued_to }}" readonly>
+
+                                    <!-- Hidden field for form submit -->
+                                    <input type="hidden" name="issued_location" value="{{ tool.issued_to }}">
+                                </div>
+
+                                <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Calibration Date</label>
+                                    <input type="date" id="calibrationDate" name="calibration_date" class="form-control form-control-sm" required>
+                                </div>
+                                <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Breakdown No</label>
+                                    <input type="text" name="breakdown_no" class="form-control form-control-sm" placeholder="Enter Breakdown No">
+                                </div>
+
+                                <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Breakdown Date</label>
+                                    <input type="date" name="breakdown_date" class="form-control form-control-sm">
+                                </div>
+                                <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Status</label>
+                                    <select name="status" class="form-control form-control-sm" required>
+                                        <option>Pass</option>
+                                        <option>Service</option>
+                                        <option>Rejection</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Comments</label>
+                                    <select name="comments" class="form-control form-control-sm">
+                                        <option value="">Select</option>
+                                        {% for c in comments_master %}
+                                        <option value="{{ c }}">{{ c }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+
+                                {% comment %} <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Approved By</label>
+                                    <input type="text" name="approved_by" class="form-control form-control-sm" required>
+                                </div> {% endcomment %}
+
+                                <div class="col-lg-2">
+                                    <label class="fw-bold">Service Start Date / Time</label>
+                                    <input type="datetime-local" name="service_start" class="form-control form-control-sm" required>
+                                </div>
+
+                                <div class="col-lg-2">
+                                    <label class="fw-bold">Service End Date / Time</label>
+                                    <input type="datetime-local" name="service_end" class="form-control form-control-sm" required>
+                                </div>
+                                <div class="col-lg-2">
+                                    <label class="fw-bold">Duration</label>
+                                    <input type="text" id="duration" class="form-control form-control-sm" readonly>
+                                </div>
+
+                                <div class="col-lg-2">
+                                    <label class="fw-bold">Calibration File</label>
+                                    <input type="file" name="calibration_file" class="form-control form-control-sm" required>
+                                </div>
+                                <div class="col-lg-2 mb-3">
+                                    <label class="fw-bold">Remarks</label>
+                                    <textarea name="remarks" class="form-control form-control-sm" rows="1" placeholder="Enter remarks"></textarea>
+                                </div>
+                            </div>
+                            <div class="text-center mt-4">
+                                <button class="btn btn-success">Save Calibration</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+<script src="{% static 'js/ToolCalibration/calibrate_tool.js' %}"></script>
+
+{% endblock body %}

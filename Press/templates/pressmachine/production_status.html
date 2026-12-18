@@ -2,8 +2,8 @@
 {% load static %}
 
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'internal/css/pressmachine/dashboard.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/pressmachine/production-status.css' %}">
+<link rel="stylesheet" href="{% static 'css/pressmachine/dashboard.css' %}">
+<link rel="stylesheet" href="{% static 'css/pressmachine/production-status.css' %}">
 {% endblock %}
 
 {% block body %}
@@ -135,5 +135,5 @@
 {% block page_scripts %}
 <script src="{% static 'assets/plugin/js/highcharts/highcharts.js' %}"></script>
 <script src="{% static 'assets/plugin/js/highcharts/exporting.js' %}"></script>
-<script src="{% static 'internal/js/pressmachine/production_status.js' %}?v=1"></script>
+<script src="{% static 'js/pressmachine/production_status.js' %}?v=1"></script>
 {% endblock %}

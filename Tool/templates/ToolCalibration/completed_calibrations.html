@@ -1,0 +1,23 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
+
+<div class="container-fluid content-inner py-0">
+    <div class="card">
+        <div class="card-header">
+            <h5 class="fw-bold text-success mb-0">Completed Calibrations</h5>
+        </div>
+        <div class="card-body">
+            <div id="completedTable"></div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
+<div id="tc-completed-meta" class="d-none" data-url-calibration-history-by-tool-tpl="{% url 'calibration_history_by_tool' 'PLACEHOLDER' %}"></div>
+<script src="{% static 'js/ToolCalibration/completed_calibrations.js' %}"></script>
+
+{% endblock %}

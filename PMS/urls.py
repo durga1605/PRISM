@@ -26,6 +26,7 @@ urlpatterns = [
     path("", include("core.urls")),
     path("furnace/", include("Furnace.urls")),
     path("pressmachine/", include("Press.urls")),
+    path("tool/", include("Tool.urls")),
 ]
 
 if settings.DEBUG:
