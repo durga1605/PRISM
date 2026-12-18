@@ -17,7 +17,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine import wo_utils as wu
+
+from . import wo_utils
 
 REPORT_KEYS = (
     "production",
@@ -70,17 +71,17 @@ PRODUCTION_CHART_KEYS = frozenset(
 
 def _get_filters(request) -> dict[str, Any]:
     plant_code = (request.session.get("plant_code") or "").strip()
-    today = wu.production_day(plant_code=plant_code)
+    today = wo_utils.production_day(plant_code=plant_code)
     report = (request.GET.get("report") or "production").strip()
     if report not in REPORT_KEYS:
         report = "production_single_day"
 
     if report == "cycle":
-        day = wu.parse_date(request.GET.get("date")) or today
+        day = wo_utils.parse_date(request.GET.get("date")) or today
         from_date = to_date = day
     else:
-        from_date = wu.parse_date(request.GET.get("from_date")) or today
-        to_date = wu.parse_date(request.GET.get("to_date")) or from_date
+        from_date = wo_utils.parse_date(request.GET.get("from_date")) or today
+        to_date = wo_utils.parse_date(request.GET.get("to_date")) or from_date
 
     shift = (request.GET.get("shift") or "ALL").strip()
     machine = (request.GET.get("machine") or "").strip()
@@ -93,8 +94,10 @@ def _get_filters(request) -> dict[str, Any]:
     handling = (request.GET.get("handling") or "with").strip().lower()
     comparison1 = (request.GET.get("comparison1") or "Operator").strip()
     comparison2 = (request.GET.get("comparison2") or "Loss").strip()
-    start, end = wu.date_range_bounds(from_date, to_date, shift, plant_code=plant_code)
-    start_n, end_n = wu.naive_bounds(start, end)
+    start, end = wo_utils.date_range_bounds(
+        from_date, to_date, shift, plant_code=plant_code
+    )
+    start_n, end_n = wo_utils.naive_bounds(start, end)
     return {
         "from_date": from_date.strftime("%Y-%m-%d"),
         "to_date": to_date.strftime("%Y-%m-%d"),
@@ -119,7 +122,7 @@ def _get_filters(request) -> dict[str, Any]:
 
 
 def _col(db):
-    return db[wu.WO_COL]
+    return db[wo_utils.WO_COL]
 
 
 def _agg(col, pipeline: list[dict]) -> list[dict]:
@@ -128,7 +131,7 @@ def _agg(col, pipeline: list[dict]) -> list[dict]:
             col.aggregate(
                 pipeline,
                 allowDiskUse=True,
-                maxTimeMS=wu.QUERY_MAX_TIME_MS,
+                maxTimeMS=wo_utils.QUERY_MAX_TIME_MS,
             )
         )
     except Exception:
@@ -195,9 +198,9 @@ def _fmt_dt(value: Any) -> str:
     if isinstance(value, datetime):
         dt = value
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=wu.IST)
+            dt = dt.replace(tzinfo=wo_utils.IST)
         else:
-            dt = dt.astimezone(wu.IST)
+            dt = dt.astimezone(wo_utils.IST)
         return dt.strftime("%d-%m-%Y %H:%M:%S")
     text = str(value).strip()
     return text or "-"
@@ -225,7 +228,7 @@ def _status_of(doc: dict) -> str:
 
 def _rows_production_single_day(col, f: dict) -> tuple[list[str], list[list]]:
     pipeline = [
-        {"$match": wu.build_match(f)},
+        {"$match": wo_utils.build_match(f)},
         {
             "$project": {
                 "_id": 1,
@@ -247,7 +250,7 @@ def _rows_production_single_day(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"date": 1, "machine": 1, "_id": 1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
 
     headers = [
@@ -267,9 +270,9 @@ def _rows_production_single_day(col, f: dict) -> tuple[list[str], list[list]]:
     rows = []
 
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
-        planned = wu.num(doc.get("planned"))
-        production = wu.num(doc.get("production"))
-        verified = wu.num(doc.get("verified"))
+        planned = wo_utils.num(doc.get("planned"))
+        production = wo_utils.num(doc.get("production"))
+        verified = wo_utils.num(doc.get("verified"))
 
         rows.append(
             [
@@ -280,8 +283,8 @@ def _rows_production_single_day(col, f: dict) -> tuple[list[str], list[list]]:
                 _emp_display(doc.get("employee")),
                 int(planned),
                 int(production),
-                wu.dash_or_num(doc.get("rejected")),
-                wu.dash_or_num(doc.get("reworked")),
+                wo_utils.dash_or_num(doc.get("rejected")),
+                wo_utils.dash_or_num(doc.get("reworked")),
                 int(verified),
                 int(planned - production),
             ]
@@ -292,7 +295,7 @@ def _rows_production_single_day(col, f: dict) -> tuple[list[str], list[list]]:
 
 def _rows_production_part_stroke(col, f: dict) -> tuple[list[str], list[list]]:
     pipeline = [
-        {"$match": wu.build_wo_match(f)},
+        {"$match": wo_utils.build_wo_match(f)},
         {
             "$group": {
                 "_id": {
@@ -306,7 +309,7 @@ def _rows_production_part_stroke(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"strokes": -1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
     headers = [
         "S.No",
@@ -325,10 +328,10 @@ def _rows_production_part_stroke(col, f: dict) -> tuple[list[str], list[list]]:
                 idx,
                 key.get("work") or "-",
                 key.get("machine") or "-",
-                int(wu.num(doc.get("strokes"))),
-                int(wu.num(doc.get("production"))),
-                wu.dash_or_num(doc.get("rejected")),
-                int(wu.num(doc.get("orders"))),
+                int(wo_utils.num(doc.get("strokes"))),
+                int(wo_utils.num(doc.get("production"))),
+                wo_utils.dash_or_num(doc.get("rejected")),
+                int(wo_utils.num(doc.get("orders"))),
             ]
         )
     return headers, rows
@@ -336,7 +339,7 @@ def _rows_production_part_stroke(col, f: dict) -> tuple[list[str], list[list]]:
 
 def _rows_production_part_date(col, f: dict) -> tuple[list[str], list[list]]:
     pipeline = [
-        {"$match": wu.build_wo_match(f)},
+        {"$match": wo_utils.build_wo_match(f)},
         {
             "$group": {
                 "_id": {
@@ -355,7 +358,7 @@ def _rows_production_part_date(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"_id.date": 1, "_id.work": 1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
     headers = [
         "S.No",
@@ -374,10 +377,10 @@ def _rows_production_part_date(col, f: dict) -> tuple[list[str], list[list]]:
                 idx,
                 key.get("date") or "-",
                 key.get("work") or "-",
-                int(wu.num(doc.get("planned"))),
-                int(wu.num(doc.get("production"))),
-                int(wu.num(doc.get("strokes"))),
-                wu.dash_or_num(doc.get("rejected")),
+                int(wo_utils.num(doc.get("planned"))),
+                int(wo_utils.num(doc.get("production"))),
+                int(wo_utils.num(doc.get("strokes"))),
+                wo_utils.dash_or_num(doc.get("rejected")),
             ]
         )
     return headers, rows
@@ -386,7 +389,7 @@ def _rows_production_part_date(col, f: dict) -> tuple[list[str], list[list]]:
 def _rows_production_machine_part(col, f: dict) -> tuple[list[str], list[list]]:
     # Stroke count comes directly from machine_status using selected date range.
     db = col.database
-    stroke_map = wu.get_ms_stroke_map(
+    stroke_map = wo_utils.get_ms_stroke_map(
         db,
         f.get("start"),
         f.get("end"),
@@ -395,7 +398,7 @@ def _rows_production_machine_part(col, f: dict) -> tuple[list[str], list[list]]:
 
     # Production details continue to come from work_order_entry.
     pipeline = [
-        {"$match": wu.build_wo_match(f)},
+        {"$match": wo_utils.build_wo_match(f)},
         {
             "$group": {
                 "_id": {"$ifNull": ["$machine_name", "$machine_id"]},
@@ -407,7 +410,7 @@ def _rows_production_machine_part(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"_id": 1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
 
     headers = [
@@ -435,12 +438,12 @@ def _rows_production_machine_part(col, f: dict) -> tuple[list[str], list[list]]:
                 idx,
                 machine,
                 ", ".join(work_orders) or "-",
-                int(wu.num(doc.get("planned"))),
-                int(wu.num(doc.get("production"))),
+                int(wo_utils.num(doc.get("planned"))),
+                int(wo_utils.num(doc.get("production"))),
                 # Machine-level stroke total from machine_status.
                 int(stroke_map.get(machine, 0)),
-                wu.dash_or_num(doc.get("rejected")),
-                wu.fmt_duration(wu.to_seconds(doc.get("run_sec"))),
+                wo_utils.dash_or_num(doc.get("rejected")),
+                wo_utils.fmt_duration(wo_utils.to_seconds(doc.get("run_sec"))),
             ]
         )
 
@@ -466,7 +469,7 @@ def _rows_production_part_spm(col, f: dict) -> tuple[list[str], list[list]]:
     # --------------------------------------------------
     # 2. Get stroke count from machine_status
     # --------------------------------------------------
-    stroke_map = wu.get_ms_stroke_map(
+    stroke_map = wo_utils.get_ms_stroke_map(
         db,
         start,
         end,
@@ -481,7 +484,7 @@ def _rows_production_part_spm(col, f: dict) -> tuple[list[str], list[list]]:
     #    from work_order_entry
     # --------------------------------------------------
     pipeline = [
-        {"$match": wu.build_wo_match(f)},
+        {"$match": wo_utils.build_wo_match(f)},
         {
             "$group": {
                 "_id": {
@@ -493,7 +496,7 @@ def _rows_production_part_spm(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"_id.work": 1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
 
     wo_data = _agg(col, pipeline)
@@ -529,14 +532,14 @@ def _rows_production_part_spm(col, f: dict) -> tuple[list[str], list[list]]:
         strokes = int(stroke_map.get(machine, 0))
 
         # Running duration from work_order_entry
-        run_sec = wu.to_seconds(doc.get("run_sec"))
+        run_sec = wo_utils.to_seconds(doc.get("run_sec"))
 
         run_min = run_sec / 60.0 if run_sec > 0 else 0.0
 
         # SPM calculation
         spm = round(strokes / run_min, 2) if run_min > 0 else 0.0
 
-        production = int(wu.num(doc.get("production")))
+        production = int(wo_utils.num(doc.get("production")))
 
         print(
             f"ROW {idx} | "
@@ -555,7 +558,7 @@ def _rows_production_part_spm(col, f: dict) -> tuple[list[str], list[list]]:
                 work,
                 machine,
                 strokes,
-                wu.fmt_duration(run_sec),
+                wo_utils.fmt_duration(run_sec),
                 spm,
                 production,
             ]
@@ -569,7 +572,7 @@ def _rows_production_part_spm(col, f: dict) -> tuple[list[str], list[list]]:
 
 def _rows_production_hour_stroke(col, f: dict) -> tuple[list[str], list[list]]:
     pipeline = [
-        {"$match": wu.build_wo_match(f)},
+        {"$match": wo_utils.build_wo_match(f)},
         {
             "$group": {
                 "_id": {
@@ -592,7 +595,7 @@ def _rows_production_hour_stroke(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"_id.date": 1, "_id.hour": 1, "_id.work": 1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
     headers = [
         "S.No",
@@ -611,15 +614,15 @@ def _rows_production_hour_stroke(col, f: dict) -> tuple[list[str], list[list]]:
                 key.get("date") or "-",
                 key.get("hour") or "-",
                 key.get("work") or "-",
-                int(wu.num(doc.get("strokes"))),
-                int(wu.num(doc.get("production"))),
+                int(wo_utils.num(doc.get("strokes"))),
+                int(wo_utils.num(doc.get("production"))),
             ]
         )
     return headers, rows
 
 
 def _rows_cycle(col, f: dict) -> tuple[list[str], list[list]]:
-    match = wu.build_wo_match(f)
+    match = wo_utils.build_wo_match(f)
     pipeline = [
         {"$match": match},
         {
@@ -636,7 +639,7 @@ def _rows_cycle(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"work_start_time": 1, "timestamp": 1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
     headers = [
         "S.No",
@@ -650,10 +653,10 @@ def _rows_cycle(col, f: dict) -> tuple[list[str], list[list]]:
     rows = []
     with_handling = (f.get("handling") or "with") != "without"
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
-        run_s = wu.to_seconds(doc.get("running_duration"))
-        idle_s = wu.to_seconds(doc.get("idle_duration"))
-        down_s = wu.to_seconds(doc.get("downtime_duration"))
-        work_s = wu.to_seconds(doc.get("work_duration"))
+        run_s = wo_utils.to_seconds(doc.get("running_duration"))
+        idle_s = wo_utils.to_seconds(doc.get("idle_duration"))
+        down_s = wo_utils.to_seconds(doc.get("downtime_duration"))
+        work_s = wo_utils.to_seconds(doc.get("work_duration"))
         cycle_s = run_s if run_s > 0 else work_s
         non_val = idle_s + down_s
         if not with_handling:
@@ -663,7 +666,7 @@ def _rows_cycle(col, f: dict) -> tuple[list[str], list[list]]:
                 idx,
                 _fmt_dt(doc.get("work_start_time") or doc.get("timestamp")),
                 _fmt_dt(doc.get("work_end_time")),
-                int(wu.num(doc.get("strokes"))),
+                int(wo_utils.num(doc.get("strokes"))),
                 _fmt_hms(cycle_s),
                 _fmt_hms(non_val),
                 _emp_display(doc.get("employee"), None),
@@ -673,7 +676,7 @@ def _rows_cycle(col, f: dict) -> tuple[list[str], list[list]]:
 
 
 def _rows_work(col, f: dict) -> tuple[list[str], list[list]]:
-    match = wu.build_wo_match(f)
+    match = wo_utils.build_wo_match(f)
     status = (f.get("work_status") or "").strip().upper()
     pipeline = [
         {"$match": match},
@@ -701,7 +704,7 @@ def _rows_work(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"work_start_time": -1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
     headers = [
         "S.No",
@@ -721,10 +724,10 @@ def _rows_work(col, f: dict) -> tuple[list[str], list[list]]:
         st = _status_of(doc)
         if status and st != status:
             continue
-        break_s = wu.to_seconds(doc.get("break_duration"))
+        break_s = wo_utils.to_seconds(doc.get("break_duration"))
         if break_s <= 0:
-            break_s = wu.to_seconds(doc.get("idle_duration"))
-        prod_s = wu.to_seconds(doc.get("running_duration"))
+            break_s = wo_utils.to_seconds(doc.get("idle_duration"))
+        prod_s = wo_utils.to_seconds(doc.get("running_duration"))
         rows.append(
             [
                 idx,
@@ -748,7 +751,7 @@ def _rows_work(col, f: dict) -> tuple[list[str], list[list]]:
 
 def _rows_workorder_plan(col, f: dict) -> tuple[list[str], list[list]]:
     pipeline = [
-        {"$match": wu.build_wo_match(f)},
+        {"$match": wo_utils.build_wo_match(f)},
         {
             "$group": {
                 "_id": "$work_order",
@@ -762,7 +765,7 @@ def _rows_workorder_plan(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"_id": 1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
     headers = [
         "S.No",
@@ -777,8 +780,8 @@ def _rows_workorder_plan(col, f: dict) -> tuple[list[str], list[list]]:
     ]
     rows = []
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
-        planned = wu.num(doc.get("planned"))
-        prod = wu.num(doc.get("production"))
+        planned = wo_utils.num(doc.get("planned"))
+        prod = wo_utils.num(doc.get("production"))
         bal = planned - prod
         pct = round((prod / planned) * 100, 1) if planned > 0 else 0.0
         machines = ", ".join(str(m) for m in (doc.get("machines") or []) if m)
@@ -791,8 +794,8 @@ def _rows_workorder_plan(col, f: dict) -> tuple[list[str], list[list]]:
                 int(prod),
                 int(bal),
                 pct,
-                wu.dash_or_num(doc.get("rejected")),
-                int(wu.num(doc.get("strokes"))),
+                wo_utils.dash_or_num(doc.get("rejected")),
+                int(wo_utils.num(doc.get("strokes"))),
             ]
         )
     return headers, rows
@@ -835,10 +838,10 @@ def _safe_date_display(value: Any) -> str:
     if _looks_like_hms(value) or _looks_like_status(value):
         return "-"
     if isinstance(value, datetime):
-        return wu.fmt_date_display(value)
+        return wo_utils.fmt_date_display(value)
     text = str(value).strip()
     if len(text) >= 10 and text[4] == "-" and text[7] == "-":
-        return wu.fmt_date_display(value)
+        return wo_utils.fmt_date_display(value)
     # DD-MM-YYYY
     if len(text) >= 10 and text[2] == "-" and text[5] == "-":
         return text[:10]
@@ -855,7 +858,7 @@ def _rows_workflow(col, f: dict) -> tuple[list[str], list[list]]:
     - Expected Complete Date ← date fields only (never work_type)
     - Work Status ← work_type / status
     """
-    match = wu.build_wo_match(f)
+    match = wo_utils.build_wo_match(f)
     docs = list(
         col.find(
             match,
@@ -893,8 +896,8 @@ def _rows_workflow(col, f: dict) -> tuple[list[str], list[list]]:
             },
         )
         .sort([("work_start_time", 1), ("timestamp", 1)])
-        .limit(wu.MAX_ROWS)
-        .max_time_ms(wu.QUERY_MAX_TIME_MS)
+        .limit(wo_utils.MAX_ROWS)
+        .max_time_ms(wo_utils.QUERY_MAX_TIME_MS)
     )
     headers = [
         "S.No",
@@ -918,7 +921,9 @@ def _rows_workflow(col, f: dict) -> tuple[list[str], list[list]]:
             "SETUP" in status or "SETTING" in status or "TOOL" in status
         )
 
-        day = wu.fmt_date_display(doc.get("work_start_time") or doc.get("timestamp"))
+        day = wo_utils.fmt_date_display(
+            doc.get("work_start_time") or doc.get("timestamp")
+        )
         machine = doc.get("machine_name") or doc.get("machine_id") or "-"
         work = _work_display(
             doc.get("work_order"),
@@ -945,22 +950,22 @@ def _rows_workflow(col, f: dict) -> tuple[list[str], list[list]]:
             )
             if setter == "-":
                 setter = emp
-        set_s = wu.to_seconds(set_dur_raw)
+        set_s = wo_utils.to_seconds(set_dur_raw)
 
         # Cycle duration (production run time)
-        cycle_s = wu.to_seconds(doc.get("running_duration"))
+        cycle_s = wo_utils.to_seconds(doc.get("running_duration"))
         if cycle_s <= 0:
-            cycle_s = wu.to_seconds(doc.get("work_duration"))
+            cycle_s = wo_utils.to_seconds(doc.get("work_duration"))
         if cycle_s <= 0 and not is_setup:
-            cycle_s = wu.to_seconds(doc.get("idle_duration"))
+            cycle_s = wo_utils.to_seconds(doc.get("idle_duration"))
 
         # QC columns — reject duration-looking "names"
         qc_name = doc.get("qc_name") or doc.get("qc_operator")
-        qc_s = wu.to_seconds(doc.get("qc_duration"))
+        qc_s = wo_utils.to_seconds(doc.get("qc_duration"))
         if _looks_like_hms(qc_name):
             # Duration wrongly stored under qc_name → treat as cycle time
             if cycle_s <= 0:
-                cycle_s = wu.to_seconds(qc_name)
+                cycle_s = wo_utils.to_seconds(qc_name)
             qc_name = None
         if _looks_like_status(qc_name):
             qc_name = None
@@ -995,7 +1000,7 @@ def _rows_workflow(col, f: dict) -> tuple[list[str], list[list]]:
 
 def _rows_performance(col, f: dict) -> tuple[list[str], list[list]]:
     pipeline = [
-        {"$match": wu.build_wo_match(f)},
+        {"$match": wo_utils.build_wo_match(f)},
         {
             "$group": {
                 "_id": "$work_order",
@@ -1005,7 +1010,7 @@ def _rows_performance(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"_id": 1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
     headers = [
         "S.No",
@@ -1021,9 +1026,9 @@ def _rows_performance(col, f: dict) -> tuple[list[str], list[list]]:
             [
                 idx,
                 doc.get("_id") or "-",
-                _fmt_hms(wu.to_seconds(doc.get("run_sec"))),
-                _fmt_hms(wu.to_seconds(doc.get("idle_sec"))),
-                _fmt_hms(wu.to_seconds(doc.get("down_sec"))),
+                _fmt_hms(wo_utils.to_seconds(doc.get("run_sec"))),
+                _fmt_hms(wo_utils.to_seconds(doc.get("idle_sec"))),
+                _fmt_hms(wo_utils.to_seconds(doc.get("down_sec"))),
                 "View",
             ]
         )
@@ -1032,7 +1037,7 @@ def _rows_performance(col, f: dict) -> tuple[list[str], list[list]]:
 
 def _rows_consumption(col, f: dict) -> tuple[list[str], list[list]]:
     pipeline = [
-        {"$match": wu.build_wo_match(f)},
+        {"$match": wo_utils.build_wo_match(f)},
         {
             "$group": {
                 "_id": {
@@ -1063,7 +1068,7 @@ def _rows_consumption(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"_id.date": 1, "_id.work": 1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
     headers = [
         "S.No",
@@ -1076,8 +1081,8 @@ def _rows_consumption(col, f: dict) -> tuple[list[str], list[list]]:
     rows = []
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
         key = doc.get("_id") or {}
-        energy = wu.num(doc.get("energy"))
-        amount = wu.num(doc.get("amount"))
+        energy = wo_utils.num(doc.get("energy"))
+        amount = wo_utils.num(doc.get("amount"))
         rows.append(
             [
                 idx,
@@ -1093,7 +1098,7 @@ def _rows_consumption(col, f: dict) -> tuple[list[str], list[list]]:
 
 def _rows_insights(col, f: dict) -> tuple[list[str], list[list]]:
     pipeline = [
-        {"$match": wu.build_wo_match(f)},
+        {"$match": wo_utils.build_wo_match(f)},
         {
             "$project": {
                 "work": "$work_order",
@@ -1128,7 +1133,7 @@ def _rows_insights(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"work_start_time": -1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
     headers = [
         "S.No",
@@ -1154,30 +1159,32 @@ def _rows_insights(col, f: dict) -> tuple[list[str], list[list]]:
     ]
     rows = []
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
-        run_s = wu.to_seconds(doc.get("running_duration"))
-        idle_s = wu.to_seconds(doc.get("idle_duration"))
-        down_s = wu.to_seconds(doc.get("downtime_duration"))
-        total_s = wu.to_seconds(doc.get("work_duration")) or (run_s + idle_s + down_s)
-        energy = wu.num(doc.get("energy"))
-        amount = wu.num(doc.get("amount"))
+        run_s = wo_utils.to_seconds(doc.get("running_duration"))
+        idle_s = wo_utils.to_seconds(doc.get("idle_duration"))
+        down_s = wo_utils.to_seconds(doc.get("downtime_duration"))
+        total_s = wo_utils.to_seconds(doc.get("work_duration")) or (
+            run_s + idle_s + down_s
+        )
+        energy = wo_utils.num(doc.get("energy"))
+        amount = wo_utils.num(doc.get("amount"))
         rows.append(
             [
                 idx,
                 doc.get("work") or "-",
                 doc.get("machine") or "-",
                 _emp_display(doc.get("employee"), doc.get("employee_code")),
-                int(wu.num(doc.get("planned"))),
+                int(wo_utils.num(doc.get("planned"))),
                 _fmt_dt(doc.get("work_start_time")),
-                int(wu.num(doc.get("production"))),
+                int(wo_utils.num(doc.get("production"))),
                 _fmt_dt(doc.get("work_end_time")),
-                wu.dash_or_num(doc.get("reworked")),
+                wo_utils.dash_or_num(doc.get("reworked")),
                 _fmt_hhmm(run_s),
                 _fmt_hhmm(idle_s),
                 _fmt_hhmm(down_s),
                 round(amount, 2) if amount else "-",
                 _fmt_hhmm(down_s),
-                wu.dash_or_num(doc.get("rejected")),
-                wu.dash_or_num(doc.get("added")),
+                wo_utils.dash_or_num(doc.get("rejected")),
+                wo_utils.dash_or_num(doc.get("added")),
                 doc.get("work_code") or "-",
                 doc.get("machine_number") or "-",
                 round(energy, 2) if energy else "-",
@@ -1210,7 +1217,7 @@ def _rows_comparative(col, f: dict) -> tuple[list[str], list[list]]:
         metric_as_time = True
 
     pipeline = [
-        {"$match": wu.build_wo_match(f)},
+        {"$match": wo_utils.build_wo_match(f)},
         {
             "$group": {
                 "_id": group_id,
@@ -1219,7 +1226,7 @@ def _rows_comparative(col, f: dict) -> tuple[list[str], list[list]]:
             }
         },
         {"$sort": {"_id.employee": 1}},
-        {"$limit": wu.MAX_ROWS},
+        {"$limit": wo_utils.MAX_ROWS},
     ]
     headers = [
         "S.No",
@@ -1234,9 +1241,9 @@ def _rows_comparative(col, f: dict) -> tuple[list[str], list[list]]:
     rows = []
     for idx, doc in enumerate(_agg(col, pipeline), start=1):
         key = doc.get("_id") or {}
-        metric = wu.num(doc.get("metric"))
+        metric = wo_utils.num(doc.get("metric"))
         if metric_as_time:
-            loss_secs = wu.to_seconds(metric)
+            loss_secs = wo_utils.to_seconds(metric)
             loss = _fmt_hhmm(loss_secs) if loss_secs > 0 else "-"
         else:
             loss = str(int(metric)) if metric else "-"
@@ -1317,7 +1324,7 @@ def _hour_bucket_label(hour: int) -> str:
 def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
     """Chart payload for the six Production Report sub-tabs."""
     report = f["report"]
-    match = wu.build_wo_match(f)
+    match = wo_utils.build_wo_match(f)
 
     chart: dict[str, Any] = {
         "type": "column",
@@ -1353,8 +1360,8 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
         machines.sort(key=str.lower)
         for m in machines:
             row = by_machine.get(m, {})
-            prod = int(wu.num(row.get("production")))
-            plan = int(wu.num(row.get("planned")))
+            prod = int(wo_utils.num(row.get("production")))
+            plan = int(wo_utils.num(row.get("planned")))
             chart["categories"].append(m)
             chart["values"].append(prod)
             chart["planned_values"].append(plan)
@@ -1383,12 +1390,12 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
                 }
             },
             {"$sort": {"strokes": -1}},
-            {"$limit": wu.MAX_ROWS},
+            {"$limit": wo_utils.MAX_ROWS},
         ]
         for row in _agg(col, pipeline):
             key = row.get("_id") or {}
             chart["categories"].append(str(key.get("part") or "default"))
-            chart["values"].append(int(wu.num(row.get("strokes"))))
+            chart["values"].append(int(wo_utils.num(row.get("strokes"))))
         chart["total"] = sum(chart["values"])
         return chart
 
@@ -1409,11 +1416,11 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
                 }
             },
             {"$sort": {"_id": 1}},
-            {"$limit": wu.MAX_ROWS},
+            {"$limit": wo_utils.MAX_ROWS},
         ]
         for row in _agg(col, pipeline):
             day = str(row.get("_id") or "")
-            qty = int(wu.num(row.get("production")))
+            qty = int(wo_utils.num(row.get("production")))
             chart["categories"].append(f"{day} ({qty})")
             chart["values"].append(qty)
         chart["total"] = sum(chart["values"])
@@ -1425,7 +1432,7 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
         chart["x_title"] = "Machine Name"
         chart["y_title"] = "Stroke Count"
 
-        stroke_map = wu.get_ms_stroke_map(
+        stroke_map = wo_utils.get_ms_stroke_map(
             db,
             f.get("start"),
             f.get("end"),
@@ -1574,7 +1581,7 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
         matched_documents = 0
 
         cursor = (
-            db[wu.MS_COL]
+            db[wo_utils.MS_COL]
             .find(
                 ms_match,
                 {
@@ -1585,7 +1592,7 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
                     "stroke_count": 1,
                 },
             )
-            .max_time_ms(wu.QUERY_MAX_TIME_MS)
+            .max_time_ms(wo_utils.QUERY_MAX_TIME_MS)
         )
 
         for doc in cursor:
@@ -1611,7 +1618,7 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
 
             minute_label = ts.strftime("%H:%M")
 
-            strokes = int(wu.num(doc.get("stroke_count")))
+            strokes = int(wo_utils.num(doc.get("stroke_count")))
 
             machine_names.add(machine)
 
@@ -1708,9 +1715,9 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
         chart["x_title"] = "Hours"
         start = f["start"]
         end = f["end"]
-        start_ist = start if start.tzinfo else start.replace(tzinfo=wu.IST)
-        end_ist = end if end.tzinfo else end.replace(tzinfo=wu.IST)
-        now_ist = datetime.now(wu.IST)
+        start_ist = start if start.tzinfo else start.replace(tzinfo=wo_utils.IST)
+        end_ist = end if end.tzinfo else end.replace(tzinfo=wo_utils.IST)
+        now_ist = datetime.now(wo_utils.IST)
         if end_ist > now_ist:
             end_ist = now_ist
         hours: list[int] = []
@@ -1719,7 +1726,9 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
             hours.append(cursor.hour)
             cursor += timedelta(hours=1)
         totals = {h: 0 for h in hours}
-        ms_cats, ms_vals = wu.get_ms_stroke_hourly(db, start, end, f.get("machine", ""))
+        ms_cats, ms_vals = wo_utils.get_ms_stroke_hourly(
+            db, start, end, f.get("machine", "")
+        )
         for cat, val in zip(ms_cats, ms_vals):
             try:
                 h = int(cat.split(":")[0])
@@ -1731,18 +1740,18 @@ def _build_production_chart(db, col, f: dict) -> dict[str, Any]:
             for row in col.find(
                 match,
                 {"timestamp": 1, "work_start_time": 1, "stroke_count": 1},
-            ).max_time_ms(wu.QUERY_MAX_TIME_MS):
+            ).max_time_ms(wo_utils.QUERY_MAX_TIME_MS):
                 ts = row.get("timestamp") or row.get("work_start_time")
                 if not isinstance(ts, datetime):
                     continue
                 if ts.tzinfo is None:
-                    ts = ts.replace(tzinfo=wu.IST)
+                    ts = ts.replace(tzinfo=wo_utils.IST)
                 else:
-                    ts = ts.astimezone(wu.IST)
+                    ts = ts.astimezone(wo_utils.IST)
                 if ts < start_ist or ts >= end_ist:
                     continue
                 totals[ts.hour] = totals.get(ts.hour, 0) + int(
-                    wu.num(row.get("stroke_count"))
+                    wo_utils.num(row.get("stroke_count"))
                 )
         for h in hours:
             qty = totals.get(h, 0)
@@ -1830,7 +1839,7 @@ def press_reports_page(request):
     if not plant_code:
         return redirect("signin")
 
-    today = datetime.now(wu.IST).strftime("%Y-%m-%d")
+    today = datetime.now(wo_utils.IST).strftime("%Y-%m-%d")
 
     return render(
         request,
@@ -1853,7 +1862,7 @@ def press_reports_api_filters(request):
     db = get_db_connection_machine(plant_code)
     col = _col(db)
     f = _get_filters(request)
-    match = wu.build_wo_match(
+    match = wo_utils.build_wo_match(
         {
             **f,
             "machine": "",
@@ -1884,7 +1893,7 @@ def press_reports_api_filters(request):
             if v
         }
     )
-    shift_options = wu.get_shift_options(plant_code)
+    shift_options = wo_utils.get_shift_options(plant_code)
     return JsonResponse(
         {
             "machines": machines,

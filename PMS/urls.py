@@ -25,6 +25,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("", include("core.urls")),
     path("furnace/", include("Furnace.urls")),
+    path("pressmachine/", include("Press.urls")),
 ]
 
 if settings.DEBUG:

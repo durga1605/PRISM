@@ -13,7 +13,8 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (
+
+from .wo_utils import (
     calendar_today,
     get_shift_options,
     mongo_field_bounds,

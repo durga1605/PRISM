@@ -15,7 +15,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine import wo_utils as wu
+
+from . import wo_utils
 
 DT_COL = "PMS_unplanneddowntime"
 QUERY_MAX_TIME_MS = 30000
@@ -48,7 +49,7 @@ REASON_COLORS = [
 
 def _parse_date(value: str | None) -> date | None:
     """Parse date string into date object."""
-    return wu.parse_date(value)
+    return wo_utils.parse_date(value)
 
 
 def _parse_report_datetime(value):
@@ -83,7 +84,7 @@ def _fmt_ts(value: Any) -> str:
     if not value:
         return "-"
     if isinstance(value, datetime):
-        dt = value.replace(tzinfo=wu.IST) if value.tzinfo is None else value
+        dt = value.replace(tzinfo=wo_utils.IST) if value.tzinfo is None else value
         return dt.strftime("%d-%m-%Y %H:%M:%S")
     return str(value)[:19]
 
@@ -104,7 +105,7 @@ def _reason_label(item: dict) -> str:
 def _get_filters(request) -> dict[str, Any]:
     """Get filters from request."""
     plant_code = (request.session.get("plant_code") or "").strip()
-    today = wu.production_day(plant_code=plant_code)
+    today = wo_utils.production_day(plant_code=plant_code)
     report = (request.GET.get("report") or "downtime_statics").strip()
     if report not in REPORT_KEYS:
         report = "downtime_statics"
@@ -122,8 +123,10 @@ def _get_filters(request) -> dict[str, Any]:
     from_time = (request.GET.get("from_time") or "00:00").strip()[:5]
     to_time = (request.GET.get("to_time") or "23:59").strip()[:5]
 
-    start, end = wu.date_range_bounds(from_date, to_date, shift, plant_code=plant_code)
-    start_n, end_n = wu.naive_bounds(start, end)
+    start, end = wo_utils.date_range_bounds(
+        from_date, to_date, shift, plant_code=plant_code
+    )
+    start_n, end_n = wo_utils.naive_bounds(start, end)
 
     return {
         "report": report,
@@ -150,14 +153,14 @@ def _base_dt(doc: dict, date_str: str, plant_code: str = "") -> datetime:
         val = doc.get(key)
         if isinstance(val, datetime):
             return (
-                val.replace(tzinfo=wu.IST)
+                val.replace(tzinfo=wo_utils.IST)
                 if val.tzinfo is None
-                else val.astimezone(wu.IST)
+                else val.astimezone(wo_utils.IST)
             )
     try:
         d = datetime.strptime(date_str, "%Y-%m-%d").date()
     except ValueError:
-        d = wu.production_day(plant_code=plant_code)
+        d = wo_utils.production_day(plant_code=plant_code)
     from core.utility.shift_utils import get_daily_window
 
     start, _, _ = get_daily_window(d, plant_code)
@@ -286,7 +289,7 @@ def _load_events(db, f: dict) -> list[dict[str, Any]]:
             if f.get("reason") and reason != f["reason"]:
                 continue
 
-            mins = wu.num(item.get("minutes"))
+            mins = wo_utils.num(item.get("minutes"))
 
             # Ignore zero/negative duration
             if mins <= 0:
@@ -542,12 +545,14 @@ def downtime_reports_page(request):
     plant_code = request.session.get("plant_code")
     if not plant_code:
         return redirect("signin")
-    today = wu.production_day(plant_code=plant_code).strftime("%Y-%m-%d")
+    today = wo_utils.production_day(plant_code=plant_code).strftime("%Y-%m-%d")
 
     month_start = (
-        wu.production_day(plant_code=plant_code).replace(day=1).strftime("%Y-%m-%d")
+        wo_utils.production_day(plant_code=plant_code)
+        .replace(day=1)
+        .strftime("%Y-%m-%d")
     )
-    shift_options = wu.get_shift_options(plant_code)
+    shift_options = wo_utils.get_shift_options(plant_code)
     return render(
         request,
         "pressmachine/downtime_reports.html",
@@ -577,7 +582,7 @@ def downtime_reports_api_filters(request):
     reasons = sorted({e["reason"] for e in events})
     employees = sorted({e["employee"] for e in events if e["employee"] != "-"})
     work_orders = sorted({e["work_order"] for e in events if e["work_order"] != "-"})
-    shift_options = wu.get_shift_options(plant_code)
+    shift_options = wo_utils.get_shift_options(plant_code)
 
     return JsonResponse(
         {

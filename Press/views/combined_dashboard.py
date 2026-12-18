@@ -7,9 +7,10 @@ import logging
 from django.shortcuts import redirect, render
 
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.daily_dashboard import _parse_date as parse_daily_date
-from core.views.pressmachine.report_dashboard import _default_range
-from core.views.pressmachine.wo_utils import calendar_today, get_shift_options
+
+from .daily_dashboard import _parse_date as parse_daily_date
+from .report_dashboard import _default_range
+from .wo_utils import calendar_today, get_shift_options
 
 logger = logging.getLogger(__name__)
 VALID_TABS = frozenset({"daily", "report", "machine"})

@@ -12,7 +12,8 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (
+
+from .wo_utils import (
     IST,
     WO_COL,
     calendar_today,
@@ -31,7 +32,7 @@ MAX_RANGE_DAYS = 31
 
 def _shift1_start_minutes(plant_code: str) -> int:
     """Minutes from midnight for Shift 1 start (business-day boundary)."""
-    from core.views.pressmachine.wo_utils import _get_shifts
+    from .wo_utils import _get_shifts
 
     shifts = _get_shifts(plant_code)
     if shifts:

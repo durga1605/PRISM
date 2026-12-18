@@ -16,14 +16,15 @@ from django.views.decorators.http import require_GET
 
 from core.mongo_connection import get_db_connection_machine
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.daily_dashboard import (
+
+from .daily_dashboard import (
     _latest_production_events,
     _load_machine_registry,
     _match_machine_key,
     to_seconds,
 )
-from core.views.pressmachine.machine_board import IST, infer_status
-from core.views.pressmachine.wo_utils import (
+from .machine_board import IST, infer_status
+from .wo_utils import (
     QUERY_MAX_TIME_MS,
     WO_COL,
     calendar_today,

@@ -18,7 +18,8 @@ from core.utility.shift_utils import (
 )
 from core.utils import log_event
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.firststage_reconciliation import (
+
+from .firststage_reconciliation import (
     _canonical_material_work_order,
     get_latest_first_stage_reconciliation,
     reconcile_first_stage_sap_work_orders,
@@ -188,6 +189,19 @@ def _qty(value):
     if abs(num - round(num)) < 1e-9:
         return str(int(round(num)))
     return text
+
+
+def _is_zero_work_order_count(doc):
+    value = doc.get("work_order_count")
+    if value is None or _txt(value) == "":
+        value = doc.get("PROD_QTY")
+    text = _txt(value)
+    if not text:
+        return False
+    try:
+        return float(text) == 0
+    except (TypeError, ValueError):
+        return False
 
 
 def _sap_rej_qty(value):
@@ -804,7 +818,11 @@ def first_stage_entry(request):
     sap_plant = _sap_plant_code(db, plant_code)
     master_date = today_str
     master_time = now.strftime("%H:%M:%S")
-    raw_docs = list(collection.find(query).sort("timestamp", 1))
+    raw_docs = [
+        doc
+        for doc in collection.find(query).sort("timestamp", 1)
+        if not _is_zero_work_order_count(doc)
+    ]
     quality_map = _quality_lookup(
         db,
         [d.get("reference_id") for d in raw_docs if d.get("reference_id") is not None],

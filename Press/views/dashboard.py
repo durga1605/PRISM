@@ -16,7 +16,8 @@ from core.csv_safe import write_csv
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import (
+
+from .wo_utils import (
     calendar_today,
     get_ms_stroke_hourly,
     get_ms_stroke_map,
@@ -24,7 +25,7 @@ from core.views.pressmachine.wo_utils import (
     parse_machine,
     production_day,
 )
-from core.views.pressmachine.wo_utils import shift_window as _shared_shift_window
+from .wo_utils import shift_window as _shared_shift_window
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -748,9 +749,7 @@ def _build_detail_payload(
             },
             {"$sort": {"_id": 1}},
         ]
-        stroke_rows = list(
-            db[WO_COL].aggregate(stroke_pipe, allowDiskUse=True)
-        )
+        stroke_rows = list(db[WO_COL].aggregate(stroke_pipe, allowDiskUse=True))
         stroke_trend_cats = [r["_id"] for r in stroke_rows]
         stroke_trend_vals = [int(r.get("strokes") or 0) for r in stroke_rows]
     stroke_rows = [

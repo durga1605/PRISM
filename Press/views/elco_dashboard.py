@@ -14,7 +14,8 @@ from django.views.decorators.http import require_GET
 from core.mongo_connection import get_db_connection_machine
 from core.utility.shift_utils import get_shift_windows_for_business_day
 from core.views.mainviews import mongo_login_required
-from core.views.pressmachine.wo_utils import calendar_today, mongo_field_bounds
+
+from .wo_utils import calendar_today, mongo_field_bounds
 
 COLLECTION = "press_data"
 IST = ZoneInfo("Asia/Kolkata")
