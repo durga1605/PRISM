@@ -6,6 +6,9 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 import requests
+from bson import ObjectId
+from bson.decimal128 import Decimal128
+from bson.int64 import Int64
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
@@ -787,5 +790,166 @@ def operator_buddy_logs(request):
             "start_date": display_start,
             "end_date": display_end,
             "modules": _available_modules(logs_collection),
+        },
+    )
+
+
+def _mqtt_json_value(value):
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=IST)
+        return value.astimezone(IST).isoformat()
+    if isinstance(value, (ObjectId, Decimal128)):
+        return str(value)
+    if isinstance(value, Int64):
+        return int(value)
+    if isinstance(value, dict):
+        return {str(key): _mqtt_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_mqtt_json_value(item) for item in value]
+    return value
+
+
+@mongo_login_required
+def kpm_mqtt_logs(request):
+    """Render or return KPM MQTT command logs from kpm_mqtt_logs."""
+    plant_code = str(request.session.get("plant_code") or "").strip()
+    if not plant_code:
+        messages.error(request, "Your session has expired. Please log in again.")
+        return redirect("signin")
+
+    is_ajax = (
+        request.GET.get("ajax") == "1"
+        or request.headers.get("x-requested-with") == "XMLHttpRequest"
+    )
+    db = get_db_connection_machine(plant_code)
+    logs_collection = db["kpm_mqtt_logs"]
+
+    raw_start = request.POST.get("start_date") or request.GET.get("start_date") or ""
+    raw_end = request.POST.get("end_date") or request.GET.get("end_date") or ""
+    machine = request.POST.get("machine") or request.GET.get("machine") or ""
+    status = request.POST.get("status") or request.GET.get("status") or ""
+    command = request.POST.get("command") or request.GET.get("command") or ""
+    search = request.POST.get("search") or request.GET.get("search") or ""
+
+    now_ist = datetime.now(IST)
+    today_start_ist = now_ist.replace(hour=0, minute=0, second=0, microsecond=0)
+    try:
+        start_dt = _parse_log_datetime(raw_start) if raw_start else today_start_ist
+        end_dt = _parse_log_datetime(raw_end, end=True) if raw_end else now_ist
+    except ValueError:
+        start_dt = today_start_ist
+        end_dt = now_ist
+    if start_dt > end_dt:
+        start_dt, end_dt = end_dt, start_dt
+
+    display_start = start_dt.strftime("%Y-%m-%dT%H:%M")
+    display_end = end_dt.strftime("%Y-%m-%dT%H:%M")
+    start_utc = start_dt.astimezone(timezone.utc)
+    end_utc = end_dt.astimezone(timezone.utc)
+
+    conditions = [{"created_at": {"$gte": start_utc, "$lte": end_utc}}]
+    if machine:
+        conditions.append({"machine_id": machine})
+    if status:
+        conditions.append({"status": status})
+    if command:
+        conditions.append({"command": command})
+    if search:
+        escaped = __import__("re").escape(search)
+        regex = {"$regex": escaped, "$options": "i"}
+        conditions.append(
+            {
+                "$or": [
+                    {"machine_id": regex},
+                    {"command": regex},
+                    {"topic": regex},
+                    {"source": regex},
+                    {"reason": regex},
+                    {"status": regex},
+                    {"broker": regex},
+                ]
+            }
+        )
+
+    if is_ajax:
+        logs = list(logs_collection.find({"$and": conditions}).sort("created_at", -1))
+        normalized_logs = []
+        for log in logs:
+            created_at = log.get("created_at")
+            if isinstance(created_at, datetime):
+                if created_at.tzinfo is None:
+                    parsed_created = created_at.replace(tzinfo=timezone.utc).astimezone(
+                        IST
+                    )
+                else:
+                    parsed_created = created_at.astimezone(IST)
+            else:
+                parsed_created = _parse_log_timestamp(created_at)
+            normalized_logs.append(
+                {
+                    "machine_id": log.get("machine_id") or "-",
+                    "signal": _mqtt_json_value(log.get("signal")),
+                    "command": log.get("command") or "-",
+                    "topic": log.get("topic") or "-",
+                    "request_payload": _mqtt_json_value(log.get("request_payload")),
+                    "source": log.get("source") or "-",
+                    "reason": log.get("reason") or "-",
+                    "status": log.get("status") or "-",
+                    "broker": log.get("broker") or "-",
+                    "created_at": (
+                        parsed_created.strftime("%Y-%m-%d %H:%M:%S")
+                        if parsed_created
+                        else str(created_at or "-")
+                    ),
+                }
+            )
+        return JsonResponse(
+            {
+                "status": "success",
+                "logs": normalized_logs,
+                "machines": sorted(
+                    {
+                        str(value)
+                        for value in logs_collection.distinct("machine_id")
+                        if value
+                    }
+                ),
+                "statuses": sorted(
+                    {
+                        str(value)
+                        for value in logs_collection.distinct("status")
+                        if value
+                    }
+                ),
+                "commands": sorted(
+                    {
+                        str(value)
+                        for value in logs_collection.distinct("command")
+                        if value
+                    }
+                ),
+            }
+        )
+
+    return render(
+        request,
+        "logs/kpm_mqtt_logs.html",
+        {
+            "start_date": display_start,
+            "end_date": display_end,
+            "machines": sorted(
+                {
+                    str(value)
+                    for value in logs_collection.distinct("machine_id")
+                    if value
+                }
+            ),
+            "statuses": sorted(
+                {str(value) for value in logs_collection.distinct("status") if value}
+            ),
+            "commands": sorted(
+                {str(value) for value in logs_collection.distinct("command") if value}
+            ),
         },
     )

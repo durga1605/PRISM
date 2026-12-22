@@ -243,6 +243,11 @@ Dashboard_OEEproject = [
         mainviews.operator_buddy_logs,
         name="operator_buddy_logs",
     ),
+    path(
+        "kpm-mqtt-logs/",
+        mainviews.kpm_mqtt_logs,
+        name="kpm_mqtt_logs",
+    ),
     path("qualityfeeder/", qualityfeeder.quality_feeder, name="qualityfeeder"),
     path(
         "qualityfeeder/filter/",

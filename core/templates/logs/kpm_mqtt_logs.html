@@ -1,0 +1,101 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/logs/logs.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/logs/logs_page.css' %}">
+{% endblock %}
+{% block body %}
+<div class="logs-page-shell" id="mqttLogsPage" data-logs-url="{% url 'kpm_mqtt_logs' %}">
+    <div class="logs-page-header d-flex justify-content-between align-items-start gap-3 mb-3">
+        <div>
+            <h3 class="mb-1">KPM MQTT Logs</h3>
+            <p class="text-muted small mb-0">KPM MQTT command and broker activity</p>
+        </div>
+        <div class="log-summary d-flex flex-wrap justify-content-end gap-2">
+            <span class="badge summary-total">Total <strong id="mqttStatTotal">0</strong></span>
+            <span class="badge summary-success">Sent <strong id="mqttStatSent">0</strong></span>
+            <span class="badge summary-warning">Other <strong id="mqttStatOther">0</strong></span>
+        </div>
+    </div>
+
+    <form id="mqttLogFilterForm" class="log-filter-panel mb-3" novalidate>
+        <div class="filter-field">
+            <label for="mqtt_start_date" class="form-label">From (date &amp; time)</label>
+            <input type="datetime-local" class="form-control" name="start_date" id="mqtt_start_date" value="{{ start_date }}">
+        </div>
+        <div class="filter-field">
+            <label for="mqtt_end_date" class="form-label">To (date &amp; time)</label>
+            <input type="datetime-local" class="form-control" name="end_date" id="mqtt_end_date" value="{{ end_date }}">
+        </div>
+        <div class="filter-field">
+            <label for="mqtt_machine" class="form-label">Machine</label>
+            <select class="form-select" name="machine" id="mqtt_machine">
+                <option value="">All machines</option>
+                {% for machine in machines %}
+                <option value="{{ machine }}">{{ machine }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="mqtt_status" class="form-label">Status</label>
+            <select class="form-select" name="status" id="mqtt_status">
+                <option value="">All statuses</option>
+                {% for status in statuses %}
+                <option value="{{ status }}">{{ status }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="mqtt_command" class="form-label">Command</label>
+            <select class="form-select" name="command" id="mqtt_command">
+                <option value="">All commands</option>
+                {% for command in commands %}
+                <option value="{{ command }}">{{ command }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field filter-search">
+            <label for="mqtt_search" class="form-label">Search</label>
+            <input type="search" class="form-control" name="search" id="mqtt_search" placeholder="Machine, topic, source, status...">
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn btn-primary" id="mqttApplyFilter">Apply filters</button>
+            <button type="button" class="btn btn-outline-secondary" id="mqttResetFilter">Reset</button>
+        </div>
+    </form>
+
+    <div id="mqttLogsTableWrap" class="logs-table-wrap table-responsive">
+        <table class="table table-hover align-middle mb-0" id="kpmMqttLogsTable">
+            <thead>
+                <tr>
+                    <th>Timestamp</th>
+                    <th>Machine</th>
+                    <th>Signal</th>
+                    <th>Command</th>
+                    <th>Status</th>
+                    <th>Topic</th>
+                    <th>Broker</th>
+                    <th>Source</th>
+                    <th>Reason</th>
+                    <th>Payload</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+    <div id="mqttLogsPager" class="logs-pager d-flex justify-content-between align-items-center mt-2">
+        <div id="mqttLogsInfo" class="small text-muted"></div>
+        <div class="btn-group">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="mqttPrevPage">Previous</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="mqttNextPage">Next</button>
+        </div>
+    </div>
+    <div id="mqttEmptyMsg" class="logs-empty-state">
+        <strong>No MQTT logs found</strong>
+        <span>Try changing the date range or filters.</span>
+    </div>
+</div>
+{% endblock %}
+{% block page_scripts %}
+<script src="{% static 'internal/js/Logs/kpm_mqtt_logs.js' %}"></script>
+{% endblock %}

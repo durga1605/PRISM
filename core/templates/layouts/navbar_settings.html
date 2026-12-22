@@ -51,6 +51,12 @@
                 <span class="item-name">Operator Buddy Logs</span>
             </a>
         </li>
+        <li class="nav-item">
+            <a class="nav-link {% if request.resolver_match.url_name == 'kpm_mqtt_logs' %}active{% endif %}" href="{% url 'kpm_mqtt_logs' %}">
+                <i class="fa fa-broadcast-tower text-success"></i>
+                <span class="item-name">MQTT Logs</span>
+            </a>
+        </li>
         {% if is_nav_admin %}
         <li class="nav-item">
             <a class="nav-link" href="{% url 'page_settings' %}">
