@@ -2,13 +2,13 @@
 {% load static %}
 
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'internal/css/Home/home.css' %}?v=4">
+<link rel="stylesheet" href="{% static 'internal/css/Home/home.css' %}?v=6">
 {% endblock %}
 
 {% block body %}
 <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
-<div class="container-fluid content-inner home-card-page py-0">
-    <div class="row justify-content-center">
+<div class="container-fluid content-inner home-card-page customer-select-page py-0">
+    <div class="row justify-content-center align-items-center">
         {% for customer in customer_cards %}
         <div class="col-md-3 mb-4">
             <div class="card plant-card customer-card" data-customer-name="{{ customer }}">

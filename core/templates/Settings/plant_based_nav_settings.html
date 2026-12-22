@@ -1,0 +1,97 @@
+{% extends 'dashboard/layout.html' %}
+
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'internal/css/Settings/plant_based_nav_settings.css' %}">
+{% endblock %}
+
+{% block body %}
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+<div class="container-fluid content-inner mt-2 py-0 page-settings-page" data-api-list="{% url 'page_settings_list' %}" data-api-toggle="{% url 'page_settings_toggle' %}" data-plant-code="{{ plant_code }}" data-current-role-id="{{ role_id }}">
+    <div class="page-settings-heading">
+        <h4 class="mb-0 fw-semibold">Page Settings</h4>
+        {% if plant_code %}
+        <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2">
+            {{ plant_name }} &middot; {{ plant_code }}
+        </span>
+        <span class="badge bg-light text-dark border px-3 py-2">
+            Cell &middot; {{ selected_cell }}
+        </span>
+        {% endif %}
+    </div>
+
+    <div class="alert alert-info py-2 small">
+        Configure which sidebar pages are available for the selected cell, role, and module.
+        The category selector appears only for modules with nested menu categories.
+        Plant and role module settings continue to control whether the module itself is shown.
+        Page settings are stored separately for each selected cell and affect users assigned to the selected role.
+    </div>
+
+    <div class="page-settings-filters">
+        <div>
+            <label class="form-label fw-semibold small mb-1" for="pageSettingsRole">Role</label>
+            <select id="pageSettingsRole" class="form-select">
+                {% for role in roles %}
+                <option value="{{ role.role_id }}" ' {% if role.role_id == selected_role_id %}' selected{% endif %}>
+                    {{ role.role_name }} ({{ role.role_id }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label fw-semibold small mb-1" for="pageSettingsModule">Module</label>
+            <select id="pageSettingsModule" class="form-select">
+                {% for module in modules %}
+                <option value="{{ module.key }}" ' {% if module.key == selected_module_key %}' selected{% endif %}>
+                    {{ module.label }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div id="pageSettingsCategoryField" {% if not categories %} hidden{% endif %}>
+            <label class="form-label fw-semibold small mb-1" for="pageSettingsCategory">Category</label>
+            <select id="pageSettingsCategory" class="form-select">
+                {% for category in categories %}
+                <option value="{{ category }}" ' {% if category == selected_category or not selected_category and forloop.first %}' selected{% endif %}>
+                    {{ category }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <p class="page-settings-summary mb-2 small text-muted">
+            Configuring pages for <strong id="pageSettingsRoleName">{{ selected_role_name }}</strong>.
+        </p>
+    </div>
+
+    <div class="row g-3" id="pageSettingsGrid">
+        {% for page in pages %}
+        <div class="col-sm-6 col-lg-4 col-xl-3 page-settings-column" data-page-key="{{ page.key }}" data-category="{{ page.category }}" ' {% if selected_category and page.category != selected_category %}' hidden ' {% elif not selected_category and categories and page.category != categories.0 %}' hidden{% endif %}>
+            <article class="page-settings-card">
+                <div class="page-settings-card-heading">
+                    <div>
+                        <h6 class="mb-1 fw-semibold">{{ page.label }}</h6>
+                        {% if page.category %}<p class="mb-0 small text-muted">{{ page.category }}</p>{% endif %}
+                    </div>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input page-settings-toggle" type="checkbox" role="switch" id="page-setting-{{ forloop.counter }}" data-page-key="{{ page.key }}" {% if page.enabled %}checked{% endif %}>
+                    </div>
+                </div>
+                <p class="page-settings-status mb-0 small{% if page.enabled %} is-enabled{% endif %}">
+                    {% if page.enabled %}Enabled for this role{% else %}Hidden for this role{% endif %}
+                </p>
+            </article>
+        </div>
+        {% empty %}
+        <div class="col-12 page-settings-empty">
+            <p class="text-muted mb-0">No menu pages are configured for this module.</p>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'internal/js/Settings/plant_based_nav_settings.js' %}"></script>
+{% endblock %}

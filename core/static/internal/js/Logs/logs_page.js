@@ -48,9 +48,25 @@
     var currentPage = 0;
     var totalPages = 1;
 
-    function cell(text) {
+    function cell(text, className) {
       var td = document.createElement("td");
-      td.textContent = text === null || text === undefined ? "-" : String(text);
+      if (className) td.className = className;
+      var str = text === null || text === undefined ? "-" : String(text);
+      td.textContent = str;
+      if (str.length > 80) {
+        td.title = str;
+        td.style.cursor = "help";
+        td.setAttribute("data-full", str);
+        td.addEventListener("click", function () {
+          if (td.classList.contains("expanded")) {
+            td.textContent = str.slice(0, 80) + "…";
+            td.classList.remove("expanded");
+          } else {
+            td.textContent = td.getAttribute("data-full");
+            td.classList.add("expanded");
+          }
+        });
+      }
       return td;
     }
 
@@ -65,8 +81,8 @@
         tr.appendChild(levelTd);
         tr.appendChild(cell(log.plant_code));
         tr.appendChild(cell(log.ip_address));
-        tr.appendChild(cell(log.message));
-        tr.appendChild(cell(log.path));
+        tr.appendChild(cell(log.message, "log-message"));
+        tr.appendChild(cell(log.path, "log-path"));
       } else {
         tr.appendChild(cell(log.timestamp_display));
         tr.appendChild(cell(log.module));
@@ -75,8 +91,8 @@
         tr.appendChild(cell(log.plant_code));
         tr.appendChild(cell(log.ip_address));
         tr.appendChild(cell(log.username));
-        tr.appendChild(cell(log.message));
-        tr.appendChild(cell(log.path));
+        tr.appendChild(cell(log.message, "log-message"));
+        tr.appendChild(cell(log.path, "log-path"));
       }
       return tr;
     }

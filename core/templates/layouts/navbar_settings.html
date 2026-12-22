@@ -53,6 +53,12 @@
         </li>
         {% if is_nav_admin %}
         <li class="nav-item">
+            <a class="nav-link" href="{% url 'page_settings' %}">
+                <i class="fa fa-file-alt text-primary"></i>
+                <span class="item-name">Page Settings</span>
+            </a>
+        </li>
+        <li class="nav-item">
             <a class="nav-link" href="{% url 'module_settings' %}">
                 <i class="fa fa-sliders-h text-primary"></i>
                 <span class="item-name">Module Settings</span>

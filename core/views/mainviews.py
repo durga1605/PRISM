@@ -56,17 +56,57 @@ def _parse_log_datetime(value, end=False):
     return parsed.replace(tzinfo=IST)
 
 
+_LOG_LEVEL_BY_VALUE = {
+    0: "INFO",
+    1: "SUCCESS",
+    2: "WARNING",
+    3: "ERROR",
+    4: "DEBUG",
+}
+
+
+def _parse_log_timestamp(value):
+    """Parse a log timestamp (Date, numeric string, or text) into IST."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=IST)
+        return value.astimezone(IST)
+    text = str(value).strip()
+    if not text:
+        return None
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S.%f",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S.%f%z",
+        "%Y-%m-%dT%H:%M:%S%z",
+        "%Y-%m-%dT%H:%M:%S.%f",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d",
+    ):
+        try:
+            parsed = datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=IST)
+        return parsed.astimezone(IST)
+    return None
+
+
 def _log_level_query(level):
     """Build a MongoDB query matching a log level across int and string forms."""
     level = str(level or "ALL").strip().upper()
     if level == "ALL":
         return None
     mapping = {
-        "INFO": ([0], ["INFO"]),
-        "SUCCESS": ([1], ["SUCCESS"]),
-        "WARNING": ([2], ["WARNING", "WARN"]),
-        "ERROR": ([3], ["ERROR"]),
-        "DEBUG": ([4], ["DEBUG"]),
+        "INFO": ([0], ["INFO", "0"]),
+        "SUCCESS": ([1], ["SUCCESS", "1"]),
+        "WARNING": ([2], ["WARNING", "WARN", "2"]),
+        "ERROR": ([3], ["ERROR", "3"]),
+        "DEBUG": ([4], ["DEBUG", "4"]),
     }
     if level not in mapping:
         raise ValueError("invalid")
@@ -76,10 +116,10 @@ def _log_level_query(level):
 
 def _normalize_log_level(value):
     if isinstance(value, int):
-        return {0: "INFO", 1: "SUCCESS", 2: "WARNING", 3: "ERROR", 4: "DEBUG"}.get(
-            value, "UNKNOWN"
-        )
+        return _LOG_LEVEL_BY_VALUE.get(value, "UNKNOWN")
     text = str(value or "").strip().upper()
+    if text.isdigit() and int(text) in _LOG_LEVEL_BY_VALUE:
+        return _LOG_LEVEL_BY_VALUE[int(text)]
     if text == "WARN":
         text = "WARNING"
     if text not in ("INFO", "SUCCESS", "WARNING", "ERROR", "DEBUG"):
@@ -150,13 +190,16 @@ def _normalize_logs_for_display(logs, plant_code=None):
     normalized = []
     for log in logs:
         timestamp = log.get("timestamp")
+        parsed_timestamp = _parse_log_timestamp(timestamp)
+        if parsed_timestamp is not None:
+            timestamp_display = parsed_timestamp.strftime("%Y-%m-%d %H:%M:%S")
+        elif hasattr(timestamp, "strftime"):
+            timestamp_display = timestamp.strftime("%Y-%m-%d %H:%M:%S")
+        else:
+            timestamp_display = str(timestamp or "-")
         normalized.append(
             {
-                "timestamp_display": (
-                    timestamp.strftime("%Y-%m-%d %H:%M:%S")
-                    if hasattr(timestamp, "strftime")
-                    else str(timestamp or "-")
-                ),
+                "timestamp_display": timestamp_display,
                 "timestamp": str(timestamp or "-"),
                 "module": log.get("module") or "-",
                 "method": log.get("method") or "-",
@@ -691,19 +734,42 @@ def operator_buddy_logs(request):
 
     try:
         conditions = _build_log_conditions(
-            "timestamp", start_dt, end_dt, level, module, search
+            None, start_dt, end_dt, level, module, search
         )
     except ValueError:
         conditions = _build_log_conditions(
-            "timestamp", today_start_ist, now_ist, "ALL", "", ""
+            None, today_start_ist, now_ist, "ALL", "", ""
         )
 
     conditions = [{"plant_code": plant_code}] + conditions
+    conditions.append(
+        {
+            "$or": [
+                {"timestamp": {"$gte": start_dt, "$lte": end_dt}},
+                {
+                    "timestamp": {
+                        "$type": "string",
+                        "$gte": start_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                    }
+                },
+            ]
+        }
+    )
     filter_query = {"$and": conditions}
 
     if is_ajax:
-        logs = list(logs_collection.find(filter_query).sort("timestamp", -1))
-        normalized_logs = _normalize_logs_for_display(logs, plant_code)
+        logs = list(logs_collection.find(filter_query))
+        logs.sort(
+            key=lambda doc: _parse_log_timestamp(doc.get("timestamp"))
+            or datetime.min.replace(tzinfo=IST),
+            reverse=True,
+        )
+        in_range = []
+        for doc in logs:
+            parsed = _parse_log_timestamp(doc.get("timestamp"))
+            if parsed is not None and start_dt <= parsed <= end_dt:
+                in_range.append(doc)
+        normalized_logs = _normalize_logs_for_display(in_range, plant_code)
         return JsonResponse(
             {
                 "status": "success",

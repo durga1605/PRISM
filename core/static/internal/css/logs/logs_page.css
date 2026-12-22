@@ -45,8 +45,8 @@
 }
 
 .log-filter-panel {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(150px, 1fr));
+    display: flex;
+    flex-wrap: wrap;
     gap: 12px;
     align-items: end;
     padding: 16px;
@@ -56,7 +56,8 @@
 }
 
 .filter-field {
-    min-width: 0;
+    flex: 1;
+    min-width: 180px;
 }
 
 .filter-field .form-label {
@@ -73,10 +74,24 @@
     border-color: #ced7e1;
 }
 
+.filter-field.filter-search {
+    flex: 1 1 300px;
+    min-width: 200px;
+}
+
 .filter-actions {
-    grid-column: 1 / -1;
     display: flex;
     gap: 8px;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+    .filter-field {
+        min-width: 100%;
+    }
+    .filter-field.filter-search {
+        min-width: 100%;
+    }
 }
 
 .logs-table-wrap {
@@ -95,6 +110,42 @@
 .logs-table-wrap tbody td {
     max-width: 320px;
     overflow-wrap: anywhere;
+    word-wrap: break-word;
+}
+
+.logs-table-wrap tbody td.log-message,
+.logs-table-wrap tbody td.log-path {
+    white-space: normal;
+    word-break: break-word;
+    max-width: 400px;
+}
+
+.logs-table-wrap tbody td[title] {
+    position: relative;
+}
+
+.logs-table-wrap tbody td[title]:hover::after {
+    content: attr(title);
+    position: absolute;
+    left: 0;
+    top: 100%;
+    z-index: 1000;
+    background: #1e293b;
+    color: #f8fafc;
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    max-width: 600px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    pointer-events: none;
+}
+
+.logs-table-wrap tbody td.expanded {
+    max-width: none !important;
+    white-space: pre-wrap;
+    background: #fffde7;
 }
 
 .logs-pager {

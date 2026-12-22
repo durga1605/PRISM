@@ -1,5 +1,6 @@
 """Custom context processors for Django templates."""
 
+from core.customer_selection import get_selected_customer_for_user
 from core.nav_module_settings import is_nav_admin
 from core.plant_access import (
     ensure_home_plant_session,
@@ -9,6 +10,7 @@ from core.plant_access import (
 )
 from core.role_module_settings import get_nav_modules_for_user
 from core.utils import sync_session_role
+from core.views.settings.nav_page_settings import get_nav_page_enabled_map
 
 
 def custom_context(request):
@@ -57,33 +59,57 @@ def plant_code(request):
 
 
 def show_sidebar(request):
-    """
-    Hide sidebar on plant picker (/home/). Show elsewhere once a plant is in session.
-    """
+    """Hide sidebar while the user is choosing a plant or customer."""
     path = (request.path or "").rstrip("/")
     is_plant_picker = path == "/home" or path.endswith("/home")
+    is_customer_picker = path == "/customer_select" or path.endswith("/customer_select")
     has_plant = bool((request.session.get("plant_code") or "").strip())
     return {
-        "show_sidebar": has_plant and not is_plant_picker,
+        "show_sidebar": has_plant and not is_plant_picker and not is_customer_picker,
         "is_plant_picker": is_plant_picker,
     }
 
 
 def nav_modules(request):
-    """Navbar module toggles for current plant, role, and home/cross-plant context."""
+    """Navbar module toggles for current plant, role, and context."""
 
     plant_code = request.session.get("plant_code", "") or ""
     role_id = sync_session_role(request)
     cross = is_readonly_plant_view(request)
+
+    # Get module visibility
     enabled = get_nav_modules_for_user(
         plant_code,
         role_id,
         is_cross_plant_view=cross,
     )
-    # Belt: never show plant-wide menus on read-only plant switch (non-admin).
+
     if cross and not is_nav_admin(role_id):
         enabled = filter_cross_plant_nav_modules(enabled)
+
+    # Get individual page visibility
+    page_map = get_nav_page_enabled_map(
+        plant_code,
+        role_id,
+        is_cross_plant_view=cross,
+        cell_name=get_selected_customer_for_user(request),
+    )
+
+    # DEBUG
+    print("\n========== CURRENT USER NAV DEBUG ==========")
+    print("EMPLOYEE:", request.session.get("employee_code"))
+    print("SESSION ROLE:", request.session.get("role_id"))
+    print("SYNCED ROLE:", role_id)
+    print("PLANT:", plant_code)
+    print("CELL:", get_selected_customer_for_user(request))
+    print("PROJECT MODULE:", enabled.get("project"))
+    print("PROJECT LIST PAGE:", page_map.get("/projectlist/"))
+    print("CREATE PROJECT PAGE:", page_map.get("/project/"))
+    print("CROSS PLANT:", cross)
+    print("============================================\n")
+
     return {
         "nav_modules_enabled": enabled,
+        "nav_pages_enabled": page_map,
         "is_nav_admin": is_nav_admin(role_id),
     }

@@ -64,6 +64,11 @@ from core.views.role_module_settings import (
     role_module_settings_page,
     role_module_settings_toggle,
 )
+from core.views.settings.plant_based_nav_settings import (
+    page_settings_list,
+    page_settings_page,
+    page_settings_toggle,
+)
 from core.views.shift_settings import (
     shift_settings_delete,
     shift_settings_list,
@@ -510,6 +515,13 @@ Dashboard_OEEproject = [
         "pic2light/report/api/",
         pick2light.pic2light_report_api,
         name="pic2light_report_api",
+    ),
+    path("settings/pages/", page_settings_page, name="page_settings"),
+    path("settings/pages/api/list/", page_settings_list, name="page_settings_list"),
+    path(
+        "settings/pages/api/toggle/",
+        page_settings_toggle,
+        name="page_settings_toggle",
     ),
 ]
 

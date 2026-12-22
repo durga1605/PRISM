@@ -6,6 +6,10 @@ from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
+from core.customer_selection import (
+    get_selected_customer_for_user,
+    set_selected_customer_for_user,
+)
 from core.mongo_connection import get_db_connection_machine
 from core.utils import log_event
 from core.views.mainviews import mongo_login_required
@@ -27,13 +31,7 @@ def Project_list(request):
         return redirect("signin")
     db = get_db_connection_machine(plant_code)
     project_collection = db["PMS_project"]
-    selected_customer = (request.GET.get("customer_name") or "").strip()
-    if selected_customer:
-        request.session["selected_customer_name"] = selected_customer
-    else:
-        selected_customer = (
-            request.session.get("selected_customer_name") or ""
-        ).strip()
+    selected_customer = get_selected_customer_for_user(request)
 
     query = {"cell_name": selected_customer} if selected_customer else {}
     projects = project_collection.find(query)
@@ -77,7 +75,7 @@ def customer_select(request):
 
 @mongo_login_required
 def set_selected_customer(request):
-    """Persist selected customer (cell name) in session."""
+    """Persist selected customer (cell name) in MongoDB."""
     if request.method != "POST":
         return JsonResponse({"error": "Invalid request method"}, status=405)
 
@@ -85,7 +83,8 @@ def set_selected_customer(request):
     if not customer_name:
         return JsonResponse({"error": "No customer selected"}, status=400)
 
-    request.session["selected_customer_name"] = customer_name
+    if not set_selected_customer_for_user(request, customer_name):
+        return JsonResponse({"error": "Could not save selected customer"}, status=400)
     request.session.pop("selected_project", None)
     return JsonResponse({"success": True})
 
