@@ -1,0 +1,73 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+<link rel="stylesheet" href="{% static 'css/Dailyplan/policyapproval.css' %}">
+
+<input type="hidden" id="updateStatus" value="{% url 'update_plan_status' %}">
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+<div class="container-fluid">
+    <h3 class="section-title">Weekly Production Plans</h3>
+
+    <div class="card-grid">
+        {% for plan in plan_list %}
+        <div class="plan" data-part-name="{{ plan.part_name }}" data-planned-qty="{{ plan.planned_quantity }}" data-plan-id="{{ plan.plan_date|date:'Y-m-d' }}" data-process-name="{{ plan.process_name }}" data-machine-description="{{ plan.machine_description }}" data-start-time="{{ plan.start_time }}" data-end-time="{{ plan.end_time }}" data-created-at="{{ plan.created_at }}">
+            <div class="inner">
+                <span class="pricing">
+                    <strong>{{ plan.process_name }}</strong>
+                </span>
+
+                <p class="title mt-3">{{ plan.machine_id }}</p>
+                <p class="info"><strong>{{ plan.part_name }}</strong></p>
+
+                <ul class="features">
+                    <li>
+                        <span class="icon" aria-hidden="true">
+                            <svg height="24" width="24" viewBox="0 0 24 24">
+                                <path d="M0 0h24v24H0z" fill="none" />
+                                <path fill="currentColor" d="M10 15.172l9.192-9.193 1.415 1.414L10 18l-6.364-6.364 1.414-1.414z" />
+                            </svg>
+                        </span>
+                        <span>Planned date: <strong>{{ plan.plan_date|date:"Y-m-d" }}</strong></span>
+                    </li>
+
+                    <li>
+                        <span class="icon" aria-hidden="true">
+                            <svg height="24" width="24" viewBox="0 0 24 24">
+                                <path d="M0 0h24v24H0z" fill="none" />
+                                <path fill="currentColor" d="M10 15.172l9.192-9.193 1.415 1.414L10 18l-6.364-6.364 1.414-1.414z" />
+                            </svg>
+                        </span>
+                        <span>Planned Qty: <strong>{{ plan.planned_quantity }}</strong></span>
+                    </li>
+
+                    {% comment %} <li>
+                        <span class="icon" aria-hidden="true">🕒</span>
+                        <span>Start Time: <strong>{{ plan.start_time }}</strong></span>
+                    </li>
+
+                    <li>
+                        <span class="icon" aria-hidden="true">🕒</span>
+                        <span>End Time: <strong>{{ plan.end_time }}</strong></span>
+                    </li> {% endcomment %}
+
+                    <li>
+                        <span>Description: <strong>{{ plan.machine_description }}</strong></span>
+                    </li>
+                </ul>
+
+
+                <div class="action" style="gap: 10px; display: flex;">
+                    <button type="button" class="btn btn-sm btn-outline-success">Accept</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger">Reject</button>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'js/Dailyplan/policyapproval.js' %}"></script>
+
+{% endblock body %}

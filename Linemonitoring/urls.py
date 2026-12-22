@@ -1,0 +1,132 @@
+from django.urls import path
+
+from Linemonitoring.views.line_master import (
+    line_master_delete_api,
+    line_master_list_api,
+    line_master_page,
+    line_master_save_api,
+    line_master_update_api,
+)
+from Linemonitoring.views.line_monitoring import (
+    line_monitoring,
+    line_monitoring_dashboard,
+    line_monitoring_dashboard_api,
+    line_monitoring_dashboard_full_api,
+    line_monitoring_dashboard_hourly_api,
+    line_monitoring_dashboard_kpis_api,
+    line_monitoring_dashboard_machine_actuals_api,
+    line_monitoring_dashboard_machine_downtime_api,
+    line_monitoring_dashboard_machine_plan_api,
+    line_monitoring_dashboard_machine_runtime_api,
+    line_monitoring_dashboard_machine_wise_api,
+    line_monitoring_dashboard_production_summary_api,
+    line_monitoring_dashboard_work_order_summary_api,
+    line_monitoring_project_select,
+)
+from Linemonitoring.views.plc_montorning import (
+    plc_snapshot_dashboard,
+    plc_snapshot_dashboard_api,
+)
+
+urlpatterns = [
+    # ---------- Line Master ----------
+    path("line-master/", line_master_page, name="line_master"),
+    # ---------- Line Monitoring Dashboard ----------
+    path(
+        "line-monitoring/",
+        line_monitoring_project_select,
+        name="line_monitoring_project_select",
+    ),
+    path(
+        "line-monitoring/dashboard/",
+        line_monitoring,
+        name="line_monitoring",
+    ),
+    path(
+        "line-monitoring/production-dashboard/",
+        line_monitoring_dashboard,
+        name="line_monitoring_dashboard",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/",
+        line_monitoring_dashboard_api,
+        name="line_monitoring_dashboard_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/kpis/",
+        line_monitoring_dashboard_kpis_api,
+        name="line_monitoring_dashboard_kpis_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/machine-plan/",
+        line_monitoring_dashboard_machine_plan_api,
+        name="line_monitoring_dashboard_machine_plan_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/machine-actuals/",
+        line_monitoring_dashboard_machine_actuals_api,
+        name="line_monitoring_dashboard_machine_actuals_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/machine-downtime/",
+        line_monitoring_dashboard_machine_downtime_api,
+        name="line_monitoring_dashboard_machine_downtime_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/machine-runtime/",
+        line_monitoring_dashboard_machine_runtime_api,
+        name="line_monitoring_dashboard_machine_runtime_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/hourly/",
+        line_monitoring_dashboard_hourly_api,
+        name="line_monitoring_dashboard_hourly_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/production-summary/",
+        line_monitoring_dashboard_production_summary_api,
+        name="line_monitoring_dashboard_production_summary_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/work-order-summary/",
+        line_monitoring_dashboard_work_order_summary_api,
+        name="line_monitoring_dashboard_work_order_summary_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/machine-wise/",
+        line_monitoring_dashboard_machine_wise_api,
+        name="line_monitoring_dashboard_machine_wise_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/all/",
+        line_monitoring_dashboard_full_api,
+        name="line_monitoring_dashboard_full_api",
+    ),
+    path(
+        "line-monitoring/production-dashboard/api/<str:section>/",
+        line_monitoring_dashboard_api,
+        name="line_monitoring_dashboard_section_api",
+    ),
+    path("api/line-master/", line_master_list_api, name="line_master_list"),
+    path("api/line-master/save/", line_master_save_api, name="line_master_save"),
+    path(
+        "api/line-master/<str:line_id>/update/",
+        line_master_update_api,
+        name="line_master_update",
+    ),
+    path(
+        "api/line-master/<str:line_id>/delete/",
+        line_master_delete_api,
+        name="line_master_delete",
+    ),
+    path(
+        "line-monitoring/plc-snapshot-dashboard/",
+        plc_snapshot_dashboard,
+        name="plc_snapshot_dashboard",
+    ),
+    path(
+        "line-monitoring/plc-snapshot-dashboard/api/",
+        plc_snapshot_dashboard_api,
+        name="plc_snapshot_dashboard_api",
+    ),
+]

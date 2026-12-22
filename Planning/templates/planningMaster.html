@@ -1,0 +1,535 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'css/planningMaster.css' %}">
+<link rel="stylesheet" href="{% static 'assets/js/DataTables/datatables.min.css' %}">
+
+<div class="planning-container">
+
+    <div class="toast-container" id="toastContainer"></div>
+
+    <form id="uploadForm" method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+
+        <div class="card mb-4">
+            <div class="card-body">
+                <div class="row align-items-end g-3">
+
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Month</label>
+                        <select class="form-select" name="planning_month" id="planningMonthSelect" required>
+                            <option value="">Select Month</option>
+                            <option value="JAN">January</option>
+                            <option value="FEB">February</option>
+                            <option value="MAR">March</option>
+                            <option value="APR">April</option>
+                            <option value="MAY">May</option>
+                            <option value="JUN">June</option>
+                            <option value="JUL">July</option>
+                            <option value="AUG">August</option>
+                            <option value="SEP">September</option>
+                            <option value="OCT">October</option>
+                            <option value="NOV">November</option>
+                            <option value="DEC">December</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">Upload Excel</label>
+                        <input type="file" class="form-control" name="planning_file" id="planningFile" accept=".xlsx">
+                    </div>
+
+                    <div class="col-md-5">
+
+                        <button type="submit" class="btn btn-primary me-2" id="uploadBtn">
+                            <span id="uploadBtnText">
+                                <i class="fa fa-gear"></i> Generate
+                            </span>
+                            <span id="uploadBtnSpinner" class="d-none">
+                                <span class="loading-spinner"></span> Processing
+                            </span>
+                        </button>
+
+                        <a href="{% static 'internal/planning/MACHINE LOADING PLAN-BMW PL MAY 2026 work.xlsx' %}" class="btn btn-outline-primary me-2" download>
+                            <i class="fa fa-download"></i> Download Sample
+                        </a>
+
+                        <button type="reset" class="btn btn-outline-secondary">
+                            Cancel
+                        </button>
+                        <button type="button" class="btn btn-outline-danger ms-2 d-none" id="removeUploadBtn">
+                            <i class="fa fa-trash"></i> Remove Upload
+                        </button>
+
+                        <div id="uploadLockMessage" class="text-danger small mt-2"></div>
+
+                    </div>
+
+                </div>
+
+            </div>
+        </div>
+
+    </form>
+    <!-- Summary Cards for Planned Qty -->
+    <div class="row g-3 mb-3" id="viewDataSummary">
+        <div class="col-md-4">
+            <div class="stat-card stat-card--planned-month">
+                <div class="stat-icon stat-icon--indigo">
+                    <i class="fa fa-calendar-week"></i>
+                </div>
+                <div class="stat-value" id="viewDataMonthlyQty">0</div>
+                <div class="stat-label" id="viewDataMonthlyLabel">Monthly Planned Qty</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="stat-card stat-card--planned-day">
+                <div class="stat-icon stat-icon--emerald">
+                    <i class="fa fa-calendar-day"></i>
+                </div>
+                <div class="stat-value" id="viewDataDailyQty">0</div>
+                <div class="stat-label" id="viewDataDailyLabel">Daily Planned Qty</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="stat-card stat-card--parts">
+                <div class="stat-icon stat-icon--amber">
+                    <i class="fa fa-boxes"></i>
+                </div>
+                <div class="stat-value" id="viewDataTotalParts">0</div>
+                <div class="stat-label">Total Parts</div>
+            </div>
+        </div>
+    </div>
+
+    <ul class="nav nav-tabs" id="planningTabs" role="tablist">
+        <!-- <li class="nav-item">
+            <button class="nav-link active" id="upload-tab" data-bs-toggle="tab" data-bs-target="#uploadPane" type="button">
+                <i class="fa fa-upload me-2"></i>Upload Planning
+            </button>
+        </li> -->
+        <li class="nav-item">
+            <button class="nav-link active" id="data-tab" data-bs-toggle="tab" data-bs-target="#dataPane" type="button">
+                <i class="fa fa-table me-2"></i>View Data
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link" id="dailyplan-tab" data-bs-toggle="tab" data-bs-target="#dailyplanPane" type="button">
+                <i class="fa fa-calendar-day me-2"></i>Daily Plan
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link" id="history-tab" data-bs-toggle="tab" data-bs-target="#historyPane" type="button">
+                <i class="fa fa-clock-history me-2"></i>Upload History
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content">
+        <!-- <div class="tab-pane fade show active" id="uploadPane">
+            <div class="card">
+                <div class="card-header">
+                    <i class="fa fa-cloud-upload me-2"></i>Upload Excel File
+                </div>
+                <div class="card-body">
+                    <form id="uploadForm" enctype="multipart/form-data">
+                        {% csrf_token %}
+                        <div class="upload-zone" id="dropZone">
+                            <input type="file" id="planningFile" name="planning_file" accept=".xlsx,.xls" class="d-none">
+                            <div class="upload-icon">
+                                <i class="fa fa-file-earmark-excel"></i>
+                            </div>
+                            <h5>Drag & Drop your Excel file here</h5>
+                            <p class="text-muted">or click to browse</p>
+                            <p class="text-muted small">Supported formats: .xlsx, .xls</p>
+                        </div>
+
+                        <div class="row mt-4">
+                            <div class="col-md-4">
+                                <label class="form-label">Planning Month</label>
+                                <select class="form-select" name="planning_month" id="planningMonth">
+                                    <option value="">Auto-detect from file</option>
+                                    <option value="JAN">January</option>
+                                    <option value="FEB">February</option>
+                                    <option value="MAR">March</option>
+                                    <option value="APR">April</option>
+                                    <option value="MAY">May</option>
+                                    <option value="JUN">June</option>
+                                    <option value="JUL">July</option>
+                                    <option value="AUG">August</option>
+                                    <option value="SEP">September</option>
+                                    <option value="OCT">October</option>
+                                    <option value="NOV">November</option>
+                                    <option value="DEC">December</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Planning Year</label>
+                                <input type="number" class="form-control" name="planning_year" id="planningYear" placeholder="Auto-detect" value="">
+                            </div>
+                            <div class="col-md-4 d-flex align-items-end">
+                                <button type="submit" class="btn btn-primary w-100" id="uploadBtn">
+                                    <span id="uploadBtnText"><i class="fa fa-upload me-2"></i>Upload & Process</span>
+                                    <span id="uploadBtnSpinner" class="d-none">
+                                        <span class="loading-spinner me-2"></span>Processing...
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+
+                    <div id="filePreview" class="file-info d-none">
+                        <h6><i class="fa fa-file-earmark-check me-2"></i>Selected File</h6>
+                        <div class="file-info-item">
+                            <span>File Name:</span>
+                            <strong id="fileName">-</strong>
+                        </div>
+                        <div class="file-info-item">
+                            <span>File Size:</span>
+                            <strong id="fileSize">-</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div> -->
+
+        <div class="tab-pane fade show active" id="dataPane">
+            <div class="filter-section mb-3">
+
+                <div class="row g-3 align-items-end">
+
+                    <div class="col-md-2">
+                        <label class="form-label fw-semibold">Month</label>
+                        <select class="form-select" id="filterMonth">
+                            <option value="">All Months</option>
+                            <option value="JAN">January</option>
+                            <option value="FEB">February</option>
+                            <option value="MAR">March</option>
+                            <option value="APR">April</option>
+                            <option value="MAY">May</option>
+                            <option value="JUN">June</option>
+                            <option value="JUL">July</option>
+                            <option value="AUG">August</option>
+                            <option value="SEP">September</option>
+                            <option value="OCT">October</option>
+                            <option value="NOV">November</option>
+                            <option value="DEC">December</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-2">
+                        <label class="form-label fw-semibold">Year</label>
+                        <select class="form-select" id="filterYear">
+                            <option value="">All Years</option>
+                            <option value="2026">2026</option>
+                            <option value="2025">2025</option>
+                            <option value="2024">2024</option>
+                            <option value="2023">2023</option>
+                            <option value="2022">2022</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-2">
+                        <label class="form-label fw-semibold">Machine</label>
+                        <select class="form-select" id="filterMachine">
+                            <option value="">All</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-2">
+                        <label class="form-label fw-semibold">Part</label>
+                        <select class="form-select" id="filterPart">
+                            <option value="">All</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-3">
+
+                        <button class="btn btn-primary" id="applyFilters">
+                            <i class="fa fa-funnel"></i> Apply
+                        </button>
+
+                        <button class="btn btn-outline-secondary ms-2" id="resetFilters">
+                            Reset
+                        </button>
+
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Data Table -->
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span><i class="fa fa-bar-chart-line me-2"></i>
+                        Production Planning Data</span>
+                    <div class="action-buttons">
+                        <button class="btn btn-sm btn-success" id="exportData">
+                            <i class="fa fa-download me-1"></i>Export
+                        </button>
+                        <button class="btn btn-sm btn-primary" id="refreshData">
+                            <i class="fa fa-arrow-clockwise me-1"></i>Refresh
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="data-table" id="planningTable">
+                            <thead>
+                                <tr>
+                                    <!-- <th>Date</th> -->
+                                    <th>Machine No</th>
+                                    <th>Planned Part No</th>
+                                    <th>Schedule Qty</th>
+                                    <!-- <th>Planned Qty / Day</th> -->
+                                    <th>Total Qty</th>
+                                </tr>
+                            </thead>
+                            <tbody id="planningTableBody">
+                                <tr>
+                                    <td colspan="6" class="text-center text-muted py-5">
+                                        <i class="fa fa-inbox fs-1 d-block mb-3"></i>
+                                        No data available. Upload a planning file first.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Pagination -->
+                    <div class="d-flex justify-content-between align-items-center mt-3 d-none" id="paginationContainer">
+                        <div class="text-muted">
+                            Showing <span id="showingStart">0</span> to <span id="showingEnd">0</span> of <span id="totalItems">0</span> entries
+                        </div>
+                        <nav>
+                            <ul class="pagination mb-0" id="pagination"></ul>
+                        </nav>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Daily Plan Tab -->
+        <div class="tab-pane fade" id="dailyplanPane">
+            <div class="card">
+                <div class="card-header">
+                    <i class="fa fa-calendar-day me-2"></i>Daily Production Plan
+                </div>
+                <div class="card-body">
+                    <!-- Section 1: Date Filter -->
+                    <div class="filter-section">
+                        <h6 class="fw-bold mb-3"><i class="fa fa-funnel me-2"></i>Date Filter</h6>
+                        <div class="row g-3 align-items-end">
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Date</label>
+                                <input type="date" class="form-control" id="dailyPlanDate">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Daily Plan Summary -->
+                    <div id="dailyPlanSummary">
+                        <div class="filter-section mb-3">
+                            <div class="row g-3">
+                                <div class="col-md-3">
+                                    <label class="form-label fw-semibold">Filter Machine</label>
+                                    <select class="form-select" id="dailyPlanMachineFilter">
+                                        <option value="">All Machines</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label fw-semibold">Filter Part No</label>
+                                    <select class="form-select" id="dailyPlanPartFilter">
+                                        <option value="">All Parts</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- hidden summary fields retained for JS compatibility -->
+                        <div class="d-none">
+                            <span id="summaryPartNo"></span>
+                            <span id="summaryMachine"></span>
+                            <span id="summaryScheduleQty"></span>
+                            <span id="summaryOutputPerDay"></span>
+                            <span id="summaryTotalQty"></span>
+                        </div>
+
+                        <!-- Daily Plan Table -->
+                        <div class="table-responsive">
+                            <table class="data-table" id="dailyPlanTable">
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Machine</th>
+                                        <th>Part No</th>
+                                        <th>Schedule Qty</th>
+                                        <th>Output/Day</th>
+                                        <th>Total Qty</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dailyPlanTableBody">
+                                    <tr>
+                                        <td colspan="6" class="text-center text-muted py-5">
+                                            <i class="fa fa-calendar-range fs-1 d-block mb-3"></i>
+                                            Upload planning file to view daily plan rows
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- History Tab -->
+        <div class="tab-pane fade" id="historyPane">
+            <div class="card">
+                <div class="card-header">
+                    <i class="fa fa-clock-history me-2"></i>Upload History
+                </div>
+                <div class="card-body recent-uploads">
+                    {% if recent_plans %}
+                    {% for plan in recent_plans %}
+                    <div class="upload-item" data-id="{{ plan.id }}">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <h6 class="mb-1">{{ plan.filename }}</h6>
+                                <p class="text-muted mb-1">
+                                    <i class="fa fa-calendar me-1"></i>
+                                    {{ plan.planning_month }} - {{ plan.planning_year }}
+                                </p>
+                                <p class="text-muted small mb-0">
+                                    <i class="fa fa-person me-1"></i>{{ plan.uploaded_by }} |
+                                    <i class="fa fa-clock me-1"></i>{{ plan.uploaded_at }}
+                                </p>
+                            </div>
+                            <div class="text-end">
+                                <span class="badge bg-primary mb-2">{{ plan.total_rows }} rows</span>
+                                <div class="action-buttons">
+                                    <button class="btn btn-sm btn-primary view-data" data-id="{{ plan.id }}">
+                                        <i class="fa fa-eye"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-danger delete-data" data-id="{{ plan.id }}">
+                                        <i class="fa fa-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                    {% else %}
+                    <div class="empty-state">
+                        <i class="fa fa-folder2-open"></i>
+                        <h5>No uploads yet</h5>
+                        <p>Upload your first planning file to get started</p>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="viewDataModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Planning Data Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="modalDataContent">
+                    <div class="text-center py-5">
+                        <span class="loading-spinner"></span>
+                        <p class="mt-2">Loading data...</p>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="editMachineModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Edit Machine</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editMachineEntryId">
+                <div class="mb-2 text-muted small">
+                    Part No: <span id="editMachinePartNo">-</span>
+                </div>
+                <div class="mb-3 text-muted small">
+                    Current Machine: <span id="editMachineCurrent">-</span>
+                </div>
+                <label for="editMachineSelect" class="form-label">Choose replacement machine</label>
+                <select id="editMachineSelect" class="form-select">
+                    <option value="">Select Machine</option>
+                </select>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="saveEditMachineBtn">
+                    <i class="fa fa-save me-1"></i>Save
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="editHistoryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title mb-1">History</h5>
+                    <div class="small text-muted">
+                        Part No: <span id="editHistoryPartNo">-</span> |
+                        Current Machine: <span id="editHistoryCurrentMachine">-</span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>User ID</th>
+                                <th>User Name</th>
+                                <th>Previous Machine</th>
+                                <th>Current Machine</th>
+                            </tr>
+                        </thead>
+                        <tbody id="editHistoryBody">
+                            <tr>
+                                <td colspan="5" class="text-center text-muted py-3">No history</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/js/DataTables/datatables.js' %}"></script>
+<script src="{% static 'assets/js/DataTables/jquery.dataTables.min.js' %}"></script>
+
+<div id="planning-master-meta" class="d-none" data-url-get-machine-names="{% url 'get_machine_names' %}" data-url-get-machine-status-tpl="{% url 'get_machine_status' 'PLACEHOLDER' %}" data-url-check-planning-month-upload="{% url 'check_planning_month_upload' %}" data-url-upload-planning-file="{% url 'upload_planning_file' %}" data-url-get-filter-options="{% url 'get_filter_options' %}" data-url-get-planning-filter="{% url 'get_planning_filter' %}" data-url-get-planning-data-tpl="{% url 'get_planning_data' 'PLACEHOLDER' %}" data-url-update-planning-row="{% url 'update_planning_row' %}" data-url-delete-planning-data="{% url 'delete_planning_data' %}" data-url-get-machines-from-pms="{% url 'get_machines_from_pms' %}" data-url-get-today-planned-parts="{% url 'get_today_planned_parts' %}" data-url-get-daily-plan-entries="{% url 'get_daily_plan_entries' %}" data-url-update-daily-plan-machine="{% url 'update_daily_plan_machine' %}" data-url-daily-plan-machine-edit-history="{% url 'daily_plan_machine_edit_history' %}" data-url-save-daily-plan="{% url 'save_daily_plan' %}" data-url-get-machines-for-part="{% url 'get_machines_for_part' %}"></div>
+<script src="{% static 'js/planningMaster.js' %}"></script>
+
+{% endblock %}

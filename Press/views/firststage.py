@@ -115,9 +115,8 @@ def _html_date_time(value):
     if dt is None:
         dt = datetime.now(ist)
     elif dt.tzinfo is None:
-        dt = dt.replace(tzinfo=ist)
-    else:
-        dt = dt.astimezone(ist)
+        dt = dt.replace(tzinfo=timezone.utc)
+    dt = dt.astimezone(ist)
 
     return (
         dt.strftime("%Y-%m-%d"),
@@ -126,9 +125,13 @@ def _html_date_time(value):
 
 
 def _timestamp_time(value):
-    """Return the stored timestamp's clock time without timezone conversion."""
+    """Return the timestamp's clock time converted to IST."""
     dt = _as_datetime(value)
-    return dt.strftime("%H:%M:%S") if dt is not None else ""
+    if dt is None:
+        return ""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(ist).strftime("%H:%M:%S")
 
 
 def _timestamp_sort_value(value):
@@ -164,9 +167,8 @@ def _sap_date_time(value):
     if dt is None:
         dt = datetime.now(ist)
     elif dt.tzinfo is None:
-        dt = dt.replace(tzinfo=ist)
-    else:
-        dt = dt.astimezone(ist)
+        dt = dt.replace(tzinfo=timezone.utc)
+    dt = dt.astimezone(ist)
     return dt.strftime("%d.%m.%Y"), dt.strftime("%H:%M:%S")
 
 
@@ -382,6 +384,7 @@ def _lookup_work_order_master_by_sap(db, sap_plant, work_order, work_center):
                 "LV_WORKCENTER": wc,
             },
         )
+        print(response, "response")
     except Exception as exc:
         logger.exception("SAP lookup failed for WO=%s WC=%s", wo, wc)
         return {

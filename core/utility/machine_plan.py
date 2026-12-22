@@ -2,11 +2,34 @@
 
 import logging
 
+from django.core.cache import cache
+
 from core.mbd_cycle_utils import parse_hhmmss_to_seconds
 from core.utility.shift_utils import get_active_shifts
 
 logger = logging.getLogger(__name__)
 BREAK_SECONDS_PER_SHIFT = 30 * 60
+
+CYCLE_SETUP_PLAN_CACHE_VERSION_PREFIX = "plc-cycle-plan-version:"
+
+
+def get_cycle_setup_plan_cache_version(plant_code):
+    """Return a cache-busting version for cycle/setup plan lookups per plant."""
+    key = f"{CYCLE_SETUP_PLAN_CACHE_VERSION_PREFIX}{plant_code}"
+    version = cache.get(key)
+    if version is None:
+        version = 0
+        cache.set(key, version, timeout=None)
+    return version
+
+
+def invalidate_cycle_setup_plan_cache(plant_code):
+    """Bump the cycle/setup plan cache version for a plant, invalidating cached plans."""
+    key = f"{CYCLE_SETUP_PLAN_CACHE_VERSION_PREFIX}{plant_code}"
+    version = cache.get(key)
+    if version is None:
+        version = 0
+    cache.set(key, version + 1, timeout=None)
 
 
 def _shift_duration_minutes(shift):

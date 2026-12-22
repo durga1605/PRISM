@@ -289,6 +289,7 @@ def editstation(request, partno_id):
     if not part_doc:
         return JsonResponse({"error": "Part number not found."}, status=404)
     station_data = process_collection.find_one({"partno_id": str(partno_id)})
+    print(station_data, "station_data")
     log_event(request, 1, "Master Process edit page accessed")
     context = {
         "partno_id": str(partno_id),

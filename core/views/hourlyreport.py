@@ -18,7 +18,8 @@ from core.utility.shift_utils import (
     ShiftConfigurationError,
     get_shift_windows_for_report_date,
 )
-from core.views.line_monitoring import (
+from core.views.mainviews import mongo_login_required
+from Linemonitoring.views.line_monitoring import (
     PLANT_TIMEZONE,
     _configured_working_shifts,
     _get_production_data,
@@ -29,7 +30,6 @@ from core.views.line_monitoring import (
     _timestamp_sort_value,
     _trace_collection_name,
 )
-from core.views.mainviews import mongo_login_required
 
 IST = ZoneInfo("Asia/Kolkata")
 logger = logging.getLogger(__name__)

@@ -39,6 +39,18 @@
                 <span class="item-name">Shift</span>
             </a>
         </li>
+        <li class="nav-item">
+            <a class="nav-link {% if request.resolver_match.url_name == 'view_logs' %}active{% endif %}" href="{% url 'view_logs' %}">
+                <i class="fa fa-list-alt text-primary"></i>
+                <span class="item-name">Logs</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {% if request.resolver_match.url_name == 'operator_buddy_logs' %}active{% endif %}" href="{% url 'operator_buddy_logs' %}">
+                <i class="fa fa-list-alt text-info"></i>
+                <span class="item-name">Operator Buddy Logs</span>
+            </a>
+        </li>
         {% if is_nav_admin %}
         <li class="nav-item">
             <a class="nav-link" href="{% url 'module_settings' %}">

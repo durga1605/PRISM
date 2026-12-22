@@ -1,0 +1,156 @@
+.logs-page-shell {
+    width: 100%;
+    margin: 0 auto;
+    padding: 18px;
+    background: #fff;
+    border: 1px solid #e6eaf0;
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(31, 50, 81, 0.08);
+}
+
+.logs-page-header h3 {
+    color: #3d78a8;
+    font-size: 1.35rem;
+    font-weight: 700;
+}
+
+.log-summary .badge {
+    min-width: 72px;
+    padding: 7px 9px;
+    color: #fff;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.summary-total {
+    background: #3b82f6;
+}
+
+.summary-error {
+    background: #dc2626;
+}
+
+.summary-warning {
+    background: #f59e0b;
+    color: #3f2d00 !important;
+}
+
+.summary-info {
+    background: #0ea5e9;
+    color: #fff !important;
+}
+
+.summary-success {
+    background: #16a34a;
+}
+
+.log-filter-panel {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(150px, 1fr));
+    gap: 12px;
+    align-items: end;
+    padding: 16px;
+    background: #f8fafc;
+    border: 1px solid #dfe5ec;
+    border-radius: 10px;
+}
+
+.filter-field {
+    min-width: 0;
+}
+
+.filter-field .form-label {
+    margin-bottom: 5px;
+    color: #64748b;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.filter-field .form-control,
+.filter-field .form-select {
+    min-height: 38px;
+    font-size: 0.85rem;
+    border-color: #ced7e1;
+}
+
+.filter-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 8px;
+}
+
+.logs-table-wrap {
+    border: 1px solid #dfe5ec;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.logs-table-wrap thead th {
+    background: #eef3f8;
+    color: #334155;
+    border-bottom: 1px solid #d7dee8;
+    white-space: nowrap;
+}
+
+.logs-table-wrap tbody td {
+    max-width: 320px;
+    overflow-wrap: anywhere;
+}
+
+.logs-pager {
+    min-height: 42px;
+}
+
+.logs-empty-state {
+    display: none;
+    text-align: center;
+    padding: 3rem 1rem;
+    color: #6c757d;
+}
+
+.logs-empty-state strong,
+.logs-empty-state span {
+    display: block;
+}
+
+.logs-empty-state strong {
+    margin-bottom: 4px;
+    color: #475569;
+    font-size: 1rem;
+}
+
+.logs-empty-state.is-active {
+    display: block;
+}
+
+#logsTableWrap.is-empty {
+    display: none;
+}
+
+#logsPager.is-empty {
+    display: none;
+}
+
+@media (max-width: 992px) {
+    .log-filter-panel {
+        grid-template-columns: repeat(2, minmax(150px, 1fr));
+    }
+}
+
+@media (max-width: 576px) {
+    .logs-page-shell {
+        padding: 12px;
+    }
+
+    .logs-page-header {
+        flex-direction: column;
+    }
+
+    .log-summary {
+        justify-content: flex-start !important;
+    }
+
+    .log-filter-panel {
+        grid-template-columns: 1fr;
+    }
+}

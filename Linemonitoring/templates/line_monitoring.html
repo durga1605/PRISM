@@ -1,0 +1,65 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'internal/css/Dashboard/machinedashboard.css' %}">
+<link rel="stylesheet" href="{% static 'css/line_monitoring.css' %}">
+
+<div class="container-fluid px-3">
+    <div class="dashboard-header text-center mb-3">
+        <h3>{{ line_name }}</h3>
+        <p class="text-muted small mb-0">
+            {{ line_machine_count }} machine{{ line_machine_count|pluralize }} assigned to this line.
+        </p>
+        {% if selected_customer_name %}
+        <p class="small mb-0">Customer: <strong>{{ selected_customer_name }}</strong>
+            <a href="{% url 'customer_select' %}" class="ms-2">change</a>
+        </p>
+        {% endif %}
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <a href="{% url 'line_monitoring_project_select' %}" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-arrow-left me-1"></i>Back to lines
+        </a>
+        <span class="text-muted small">Line monitoring</span>
+    </div>
+
+    <div class="row g-3 mb-3" id="line-machine-cards-container">
+        {% for machine in machines %}
+        <div class="col-12 col-sm-6 col-md-4 col-lg-3">
+            <div class="cell-selector-card line-machine-card">
+                <div class="cell-selector-card-body">
+                    <div class="cell-selector-name line-machine-name">
+                        {{ machine.machine_name }}
+                    </div>
+                    <div class="small text-muted mt-2">
+                        {% if machine.machine_type %}{{ machine.machine_type }}{% endif %}
+                        {% if machine.cell_id %}&middot; {{ machine.cell_id }}{% endif %}
+                    </div>
+                    <div class="mt-2">
+                        {% if machine.status %}
+                        <span class="badge bg-{% if machine.status == 'Active' %}success{% else %}secondary{% endif %}">
+                            {{ machine.status }}
+                        </span>
+                        {% endif %}
+                        <span class="badge bg-{% if machine.enabled %}info{% else %}light text-dark{% endif %}">
+                            {% if machine.enabled %}Enabled{% else %}Disabled{% endif %}
+                        </span>
+                    </div>
+                    <div class="small text-muted mt-2">
+                        Cycle time: {{ machine.cycle_time }} &middot; Parts: {{ machine.part_count }}
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% empty %}
+        <div class="col-12">
+            <p class="text-center text-muted mb-0">No machines assigned to this line yet.</p>
+        </div>
+        {% endfor %}
+    </div>
+
+</div>
+
+{% endblock body %}

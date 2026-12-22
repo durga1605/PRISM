@@ -15,8 +15,6 @@ from core.views import (
     asspack,
     cell,
     cellmaster,
-    dailyplan,
-    demandmaster,
     devicestatus,
     downtime,
     errors,
@@ -31,7 +29,6 @@ from core.views import (
     packing,
     partcost,
     partno,
-    planning,
     powerconsumption,
     prepacking,
     project,
@@ -56,36 +53,12 @@ from core.views.Email import (
     email_config_save,
     email_page,
 )
-from core.views.line_master import (
-    line_master_delete_api,
-    line_master_list_api,
-    line_master_page,
-    line_master_save_api,
-    line_master_update_api,
-)
-from core.views.line_monitoring import (
-    line_monitoring,
-    line_monitoring_dashboard,
-    line_monitoring_dashboard_api,
-    line_monitoring_dashboard_full_api,
-    line_monitoring_dashboard_hourly_api,
-    line_monitoring_dashboard_kpis_api,
-    line_monitoring_dashboard_machine_actuals_api,
-    line_monitoring_dashboard_machine_downtime_api,
-    line_monitoring_dashboard_machine_plan_api,
-    line_monitoring_dashboard_machine_runtime_api,
-    line_monitoring_dashboard_machine_wise_api,
-    line_monitoring_dashboard_production_summary_api,
-    line_monitoring_dashboard_work_order_summary_api,
-    line_monitoring_project_select,
-)
 from core.views.module_settings import (
     module_settings_list,
     module_settings_page,
     module_settings_toggle,
 )
 from core.views.pick2light import pick2light
-from core.views.plc_montorning import plc_snapshot_dashboard, plc_snapshot_dashboard_api
 from core.views.role_module_settings import (
     role_module_settings_list,
     role_module_settings_page,
@@ -237,9 +210,6 @@ Dashboard_OEEproject = [
         machinecost.calculate_running_hours,
         name="calculate_running_hours",
     ),
-    path("dailyplan/", dailyplan.Dailyplanproduction, name="dailyplan"),
-    path("daily_planlist/", dailyplan.daily_planlist, name="daily_planlist"),
-    path("policy/", dailyplan.policy, name="policy"),
     path("add_machine/", addmachine.add_machine, name="add_machine"),
     path("machinelist/", addmachine.Machinelist, name="machinelist"),
     path(
@@ -254,9 +224,6 @@ Dashboard_OEEproject = [
         name="update_machine_line",
     ),
     path("machine-enabled/", addmachine.toggle_machine_status, name="machine_status"),
-    path(
-        "update-plan-status/", dailyplan.update_plan_status, name="update_plan_status"
-    ),
     path("addpartcost/", partcost.add_part_cost, name="addpartcost"),
     path("partcostreport/", partcost.partcost_report, name="partcostreport"),
     path("createrole/", role.createrole, name="createrole"),
@@ -266,8 +233,11 @@ Dashboard_OEEproject = [
     path("wip_report/", wip_report.wip_report, name="wip_report"),
     path("wip_report_detail/", wip_report.wip_report_detail, name="wip_report_detail"),
     path("logs/", mainviews.view_logs, name="view_logs"),
-    path("get-processes/", dailyplan.get_processes_by_part, name="get_processes"),
-    path("get-machines/", dailyplan.get_machines_by_process, name="get_machines"),
+    path(
+        "operator-buddy-logs/",
+        mainviews.operator_buddy_logs,
+        name="operator_buddy_logs",
+    ),
     path("qualityfeeder/", qualityfeeder.quality_feeder, name="qualityfeeder"),
     path(
         "qualityfeeder/filter/",
@@ -323,11 +293,6 @@ Dashboard_OEEproject = [
         wipreport.firststage_report_filter,
         name="firststage_report_filter",
     ),
-    path(
-        "get_machines_by_partname/",
-        dailyplan.get_machines_by_partname,
-        name="get_machines_by_partname",
-    ),
     path("home/", home.plant_data_screen, name="plant_data_screen"),
     path("get_plant_data/", home.get_plant_data, name="get_plant_data"),
     path("set_plant_code/", home.set_plant_code, name="set_plant_code"),
@@ -353,7 +318,7 @@ Dashboard_OEEproject = [
         name="getProcessMachineDataURL",
     ),
     path("oeereport/", oeereport.oeereport, name="oeereport"),
-    path("/", oeedailyreport.oeedailyreport, name="oeedailyreport"),
+    path("", oeedailyreport.oeedailyreport, name="oeedailyreport"),
     path(
         "oee_report_source/",
         oee_report_source_view,
@@ -436,28 +401,12 @@ Dashboard_OEEproject = [
         asspack.packing_report_excel,
         name="packing_report_excel",
     ),
-    path("demandmaster/", demandmaster.demand_master, name="demandmaster"),
     path(
         "packing_report_page/", asspack.packing_report_page, name="packing_report_page"
     ),
-    path(
-        "get_demand_master_data/",
-        demandmaster.get_demand_master_data,
-        name="get_demand_master_data",
-    ),
     path("devices/", devicestatus.DeviceList, name="devices"),
     path("devices/add/", devicestatus.add_device, name="add_device"),
-    path(
-        "save_demand_master_data/",
-        demandmaster.save_demand_master_data,
-        name="save_demand_master_data",
-    ),
     path("revtrace/", revtracereport.reverse_traceability_view, name="revtrace"),
-    path("ppcdemand/", demandmaster.ppcdemand, name="ppcdemand"),
-    path("rmdemand/", demandmaster.rmdemand, name="rmdemand"),
-    path(
-        "ppc-blankreq/<str:record_id>/", demandmaster.ppc_blankreq, name="ppc_blankreq"
-    ),
     path("packing", packing.packing, name="packing"),
     path("add_packing/", packing.add_packing, name="add_packing"),
     path("prepacking_list/", prepacking.prepacking_list, name="prepackinglist"),
@@ -516,90 +465,6 @@ Dashboard_OEEproject = [
         finalassembly.get_sap_data_subprocess,
         name="get_sap_data_subprocess",
     ),
-    # Planning Module URLs
-    path("planning/", planning.planning_view, name="planning_view"),
-    path(
-        "upload-planning-file/",
-        planning.upload_planning_file,
-        name="upload_planning_file",
-    ),
-    path(
-        "check-planning-month-upload/",
-        planning.check_planning_month_upload,
-        name="check_planning_month_upload",
-    ),
-    path(
-        "remove-planning-month-upload/",
-        planning.remove_planning_month_upload,
-        name="remove_planning_month_upload",
-    ),
-    path(
-        "get-planning-data/<str:planning_id>/",
-        planning.get_planning_data,
-        name="get_planning_data",
-    ),
-    path(
-        "get-planning-summary/",
-        planning.get_planning_summary,
-        name="get_planning_summary",
-    ),
-    path(
-        "delete-planning-data/",
-        planning.delete_planning_data,
-        name="delete_planning_data",
-    ),
-    path(
-        "update-planning-row/", planning.update_planning_row, name="update_planning_row"
-    ),
-    path(
-        "get-planning-filter/", planning.get_planning_filter, name="get_planning_filter"
-    ),
-    path("get-filter-options/", planning.get_filter_options, name="get_filter_options"),
-    path(
-        "download-planning-template/",
-        planning.download_planning_template,
-        name="download_planning_template",
-    ),
-    path(
-        "get-planned-part-nos/",
-        planning.get_planned_part_nos,
-        name="get_planned_part_nos",
-    ),
-    path(
-        "get-machines-for-part/",
-        planning.get_machines_for_part,
-        name="get_machines_for_part",
-    ),
-    path(
-        "get-today-planned-parts/",
-        planning.get_today_planned_parts,
-        name="get_today_planned_parts",
-    ),
-    path(
-        "get-machines-from-pms/",
-        planning.get_machines_from_pms,
-        name="get_machines_from_pms",
-    ),
-    path(
-        "save-daily-plan/",
-        planning.save_daily_plan,
-        name="save_daily_plan",
-    ),
-    path(
-        "get-daily-plan-entries/",
-        planning.get_daily_plan_entries,
-        name="get_daily_plan_entries",
-    ),
-    path(
-        "update-daily-plan-machine/",
-        planning.update_daily_plan_machine,
-        name="update_daily_plan_machine",
-    ),
-    path(
-        "daily-plan-machine-edit-history/",
-        planning.get_daily_plan_machine_edit_history,
-        name="daily_plan_machine_edit_history",
-    ),
     path("email/", email_page, name="email"),
     path("email/api/rows/", email_config_rows, name="email_config_rows"),
     path("email/api/detail/", email_config_detail, name="email_config_detail"),
@@ -638,106 +503,6 @@ Dashboard_OEEproject = [
         "settings/role-module/api/toggle/",
         role_module_settings_toggle,
         name="role_module_settings_toggle",
-    ),
-    # ---------- Line Master ----------
-    path("line-master/", line_master_page, name="line_master"),
-    # ---------- Line Monitoring Dashboard ----------
-    path(
-        "line-monitoring/",
-        line_monitoring_project_select,
-        name="line_monitoring_project_select",
-    ),
-    path(
-        "line-monitoring/dashboard/",
-        line_monitoring,
-        name="line_monitoring",
-    ),
-    path(
-        "line-monitoring/production-dashboard/",
-        line_monitoring_dashboard,
-        name="line_monitoring_dashboard",
-    ),
-    path(
-        "line-monitoring/plc-snapshot-dashboard/",
-        plc_snapshot_dashboard,
-        name="plc_snapshot_dashboard",
-    ),
-    path(
-        "line-monitoring/plc-snapshot-dashboard/api/",
-        plc_snapshot_dashboard_api,
-        name="plc_snapshot_dashboard_api",
-    ),
-    path(
-        "line-monitoring/production-dashboard/api/",
-        line_monitoring_dashboard_api,
-        name="line_monitoring_dashboard_api",
-    ),
-    path(
-        "line-monitoring/production-dashboard/api/kpis/",
-        line_monitoring_dashboard_kpis_api,
-        name="line_monitoring_dashboard_kpis_api",
-    ),
-    path(
-        "line-monitoring/production-dashboard/api/machine-plan/",
-        line_monitoring_dashboard_machine_plan_api,
-        name="line_monitoring_dashboard_machine_plan_api",
-    ),
-    path(
-        "line-monitoring/production-dashboard/api/machine-actuals/",
-        line_monitoring_dashboard_machine_actuals_api,
-        name="line_monitoring_dashboard_machine_actuals_api",
-    ),
-    path(
-        "line-monitoring/production-dashboard/api/machine-downtime/",
-        line_monitoring_dashboard_machine_downtime_api,
-        name="line_monitoring_dashboard_machine_downtime_api",
-    ),
-    path(
-        "line-monitoring/production-dashboard/api/machine-runtime/",
-        line_monitoring_dashboard_machine_runtime_api,
-        name="line_monitoring_dashboard_machine_runtime_api",
-    ),
-    path(
-        "line-monitoring/production-dashboard/api/hourly/",
-        line_monitoring_dashboard_hourly_api,
-        name="line_monitoring_dashboard_hourly_api",
-    ),
-    path(
-        "line-monitoring/production-dashboard/api/production-summary/",
-        line_monitoring_dashboard_production_summary_api,
-        name="line_monitoring_dashboard_production_summary_api",
-    ),
-    path(
-        "line-monitoring/production-dashboard/api/work-order-summary/",
-        line_monitoring_dashboard_work_order_summary_api,
-        name="line_monitoring_dashboard_work_order_summary_api",
-    ),
-    path(
-        "line-monitoring/production-dashboard/api/machine-wise/",
-        line_monitoring_dashboard_machine_wise_api,
-        name="line_monitoring_dashboard_machine_wise_api",
-    ),
-    path(
-        "line-monitoring/production-dashboard/api/all/",
-        line_monitoring_dashboard_full_api,
-        name="line_monitoring_dashboard_full_api",
-    ),
-    path(
-        "line-monitoring/production-dashboard/api/<str:section>/",
-        line_monitoring_dashboard_api,
-        name="line_monitoring_dashboard_section_api",
-    ),
-    path("api/line-master/", line_master_list_api, name="line_master_list"),
-    path("api/line-master/save/", line_master_save_api, name="line_master_save"),
-    path(
-        "api/line-master/<str:line_id>/update/",
-        line_master_update_api,
-        name="line_master_update",
-    ),
-    path(
-        "api/line-master/<str:line_id>/delete/",
-        line_master_delete_api,
-        name="line_master_delete",
     ),
     # ---------- Press Machine ----------
     path("pic2light/report/", pick2light.pic2light_report, name="pic2light_report"),

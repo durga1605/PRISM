@@ -12,6 +12,20 @@ from core.mongo_connection import get_db_connection_machine
 IST = ZoneInfo("Asia/Kolkata")
 SHIFT_COLLECTION = "PMS_shift_config"
 
+PLC_DASHBOARD_SHIFT_CACHE_PREFIX = "plc-dashboard-shift-config:"
+
+
+def plc_dashboard_shift_cache_key(plant_code):
+    """Cache key for configured working shifts, scoped per plant."""
+    return f"{PLC_DASHBOARD_SHIFT_CACHE_PREFIX}{plant_code}"
+
+
+def invalidate_plc_dashboard_shift_cache(plant_code):
+    """Invalidate the per-plant shift configuration cache."""
+    from django.core.cache import cache
+
+    cache.delete(plc_dashboard_shift_cache_key(plant_code))
+
 
 class ShiftConfigurationError(ValueError):
     """Raised when the database does not contain usable shift configuration."""

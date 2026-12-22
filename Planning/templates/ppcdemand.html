@@ -1,0 +1,58 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+<link rel="stylesheet" href="{% static 'css/Dailyplan/addtodayplan.css' %}">
+<div class="card-header">
+    <h3 class="page-title text-center">PPC REPORT</h3>
+</div>
+<div class="table-responsive mt-4">
+    <table class="table border" id="demandmaster">
+        <thead class="table-primary">
+            <tr>
+                <th>SAP Plant</th>
+                <th>SAP Plan No</th>
+                <th>Material</th>
+                <th>Old Material</th>
+                <th>Material Description</th>
+                <th>Customer</th>
+                <th>Planned Qty</th>
+                <th>Safety Stock</th>
+                <th>Planning Month</th>
+                <th>SAP Creation Date</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for demand in ppcdemand %}
+            <tr>
+                <td>{{ demand.sap_plant }}</td>
+                <td>{{ demand.sap_plan_no }}</td>
+                <td>{{ demand.material }}</td>
+                <td>{{ demand.old_material }}</td>
+                <td>{{ demand.material_desc }}</td>
+                <td>{{ demand.customer }}</td>
+                <td>{{ demand.planned_qty }}</td>
+                <td>{{ demand.safety_stock }}</td>
+                <td>{{ demand.planning_month }}</td>
+                <td>
+                    {{ demand.sap_creation_date|date:"Y-m-d" }}
+                </td>
+                <td>
+                    {% if demand.status == "OPEN" %}
+                    <a href="{% url 'ppc_blankreq' demand.id %}" class="badge bg-warning text-dark">
+                        OPEN
+                    </a>
+                    {% else %}
+                    <span class="badge bg-success">CLOSED</span>
+                    {% endif %}
+                </td>
+
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+
+
+{% endblock %}

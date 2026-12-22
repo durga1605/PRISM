@@ -55,10 +55,9 @@ def call_bapi(bapi, params):
             json={"apitype": "login", "client": settings.BAPI_CLIENT},
             timeout=10,
         )
-        print(settings.BAPI_CLIENT, "client")
+        print("client", settings.BAPI_CLIENT)
         login_response.raise_for_status()
         response = login_response.json()
-
         # Extract connection parameters
         conn_params = {
             "ashost": response["ip"],
@@ -67,7 +66,6 @@ def call_bapi(bapi, params):
             "user": response["user_name"],
             "passwd": response["password"],
         }
-
         # Connect and call BAPI
         conn = Connection(**conn_params)
         result = conn.call(bapi, **params)

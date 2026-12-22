@@ -24,6 +24,8 @@ INSTALLED_APPS = [
     "Furnace",
     "Press",
     "Tool",
+    "Planning",
+    "Linemonitoring",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -122,6 +124,15 @@ SFQA_API = config("SFQA_API")
 BAPI_CLIENT = config("BAPI_CLIENT")
 LOGIN_REDIRECT_URL = "/"
 LOGIN_URL = "/"
+
+MONGO_POOL_CONFIG = {
+    "maxPoolSize": 4,
+    "minPoolSize": 0,
+    "waitQueueTimeoutMS": 10000,
+    "maxIdleTimeMS": 60000,
+    "serverSelectionTimeoutMS": 10000,
+    "connectTimeoutMS": 10000,
+}
 
 fernet = Fernet(SECRET_KEY.encode())
 MONGO_PASSWORD = fernet.decrypt(PASSWORD_ENCRYPTED.encode()).decode()

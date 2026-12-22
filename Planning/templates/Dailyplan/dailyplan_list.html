@@ -1,0 +1,74 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+{% block body %}
+
+<link rel="stylesheet" href="{% static 'css/Dailyplan/dailyplanlist.css' %}" />
+
+<div class="container">
+    <div class="d-flex justify-content-between align-items-center">
+        <h3 class="text-center w-100 mb-0">Daily Plan List</h3>
+    </div>
+    <form method="get" class="row mb-3 mt-3">
+        <div class="col-md-6">
+            <label for="start_date" class="form-label">Start Date:</label>
+            <input type="date" name="start_date" class="form-control" value="{{ start_date }}" />
+        </div>
+        <div class="col-md-6">
+            <label for="end_date" class="form-label">End Date:</label>
+            <input type="date" name="end_date" class="form-control" value="{{ end_date }}" />
+        </div>
+        <div class="col-md-12 d-flex justify-content-center align-items-end mt-3">
+            <button type="submit" class="btn btn-primary">Filter</button>
+            <a href="{% url 'daily_planlist' %}" class="btn btn-secondary ms-2">Clear</a>
+        </div>
+    </form>
+
+    <div class="table-responsive mt-2">
+        <table class="table border" id="DailyPlanTable">
+            <thead class="table-primary">
+                <tr>
+                    <th>S.NO</th>
+                    <th>Plan date</th>
+                    <th>PartName</th>
+                    <th>Machine Name</th>
+                    <th>Machine Description</th>
+                    <th>Planned Quantity</th>
+                    <th>Start Time</th>
+                    <th>End Time</th>
+                    <th>Status</th>
+                    <th>Approved Date</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for plan in plan_list %}
+                <tr>
+                    <td>{{ forloop.counter }}</td>
+                    <td>{{ plan.plan_id }}</td>
+                    <td>{{ plan.part_name }}</td>
+                    <td>{{ plan.process_name }}</td>
+                    <td>{{ plan.machine_description }}</td>
+                    <td>{{ plan.planned_quantity }}</td>
+                    <td>{{ plan.start_time }}</td>
+                    <td>{{ plan.end_time }}</td>
+                    <td>
+                        {% if plan.status|lower == 'accepted' %}
+                        <span class="badge bg-success p-2">Accepted</span>
+                        {% elif plan.status|lower == 'rejected' %}
+                        <span class="badge bg-danger p-2">Rejected</span>
+                        {% else %}
+                        <span class="badge bg-secondary">{{ plan.status }}</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ plan.updated_date }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'js/Dailyplan/dailyplanlist.js' %}"></script>
+
+{% endblock body %}

@@ -57,7 +57,7 @@
                 <td>
                     {% if wo.flag == 1 or wo.approved %}
                     <span class="badge bg-success">Approved</span>
-                    {% elif wo.entry_date == master_date %}
+                    {% else %}
                     <button type="button" class="btn btn-sm btn-primary wo-approve-btn" data-reference-id="{{ wo.reference_id }}" data-work-order="{{ wo.sap.WO_ORDER }}" data-work-center="{{ wo.sap.WORK_CENTER }}">Approve</button>
                     {% endif %}
                 </td>

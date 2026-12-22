@@ -2,7 +2,7 @@
 
 import logging
 import traceback
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 import requests
@@ -25,6 +25,166 @@ PLANT_CODE_ALIASES = {
     "001": "002",
 }
 COE_ROLE_ID = "11"
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+LOG_DATETIME_FORMATS = (
+    "%Y-%m-%dT%H:%M:%S.%f",
+    "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%dT%H:%M",
+    "%Y-%m-%d",
+)
+
+
+def _parse_log_datetime(value, end=False):
+    """Parse a date or datetime-local value into an IST-aware datetime."""
+    value = str(value or "").strip()
+    if not value:
+        return None
+    has_time = "T" in value or " " in value
+    parsed = None
+    for fmt in LOG_DATETIME_FORMATS:
+        try:
+            parsed = datetime.strptime(value, fmt)
+            break
+        except ValueError:
+            continue
+    if parsed is None:
+        raise ValueError("invalid")
+    if end and not has_time:
+        parsed = parsed.replace(hour=23, minute=59, second=59)
+    return parsed.replace(tzinfo=IST)
+
+
+def _log_level_query(level):
+    """Build a MongoDB query matching a log level across int and string forms."""
+    level = str(level or "ALL").strip().upper()
+    if level == "ALL":
+        return None
+    mapping = {
+        "INFO": ([0], ["INFO"]),
+        "SUCCESS": ([1], ["SUCCESS"]),
+        "WARNING": ([2], ["WARNING", "WARN"]),
+        "ERROR": ([3], ["ERROR"]),
+        "DEBUG": ([4], ["DEBUG"]),
+    }
+    if level not in mapping:
+        raise ValueError("invalid")
+    int_values, str_values = mapping[level]
+    return {"level": {"$in": int_values + str_values}}
+
+
+def _normalize_log_level(value):
+    if isinstance(value, int):
+        return {0: "INFO", 1: "SUCCESS", 2: "WARNING", 3: "ERROR", 4: "DEBUG"}.get(
+            value, "UNKNOWN"
+        )
+    text = str(value or "").strip().upper()
+    if text == "WARN":
+        text = "WARNING"
+    if text not in ("INFO", "SUCCESS", "WARNING", "ERROR", "DEBUG"):
+        return "UNKNOWN"
+    return text
+
+
+def _build_log_conditions(timestamp_field, start_dt, end_dt, level, module, search):
+    conditions = []
+    if timestamp_field:
+        conditions.append({timestamp_field: {"$gte": start_dt, "$lte": end_dt}})
+    level_query = _log_level_query(level)
+    if level_query:
+        conditions.append(level_query)
+    if module:
+        conditions.append(
+            {
+                "$or": [
+                    {"module": module},
+                    {"component": module},
+                    {"logger": module},
+                    {"service": module},
+                ]
+            }
+        )
+    if search:
+        import re
+
+        pattern = re.escape(str(search).strip())
+        conditions.append(
+            {
+                "$or": [
+                    {field: {"$regex": pattern, "$options": "i"}}
+                    for field in (
+                        "message",
+                        "msg",
+                        "description",
+                        "error",
+                        "exception",
+                        "module",
+                        "component",
+                        "logger",
+                        "service",
+                        "username",
+                        "user",
+                        "name",
+                        "employee_code",
+                        "ip",
+                        "ip_address",
+                    )
+                ]
+            }
+        )
+    return conditions
+
+
+def _summarize_logs(normalized_logs):
+    return {
+        "total": len(normalized_logs),
+        "error": sum(1 for l in normalized_logs if l["level_name"] == "ERROR"),
+        "warning": sum(1 for l in normalized_logs if l["level_name"] == "WARNING"),
+        "info": sum(1 for l in normalized_logs if l["level_name"] == "INFO"),
+        "success": sum(1 for l in normalized_logs if l["level_name"] == "SUCCESS"),
+    }
+
+
+def _normalize_logs_for_display(logs, plant_code=None):
+    normalized = []
+    for log in logs:
+        timestamp = log.get("timestamp")
+        normalized.append(
+            {
+                "timestamp_display": (
+                    timestamp.strftime("%Y-%m-%d %H:%M:%S")
+                    if hasattr(timestamp, "strftime")
+                    else str(timestamp or "-")
+                ),
+                "timestamp": str(timestamp or "-"),
+                "module": log.get("module") or "-",
+                "method": log.get("method") or "-",
+                "level_name": _normalize_log_level(log.get("level")),
+                "level": _normalize_log_level(log.get("level")),
+                "plant_code": log.get("plant_code") or plant_code or "-",
+                "ip_address": log.get("ip_address") or log.get("ip") or "-",
+                "username": log.get("username")
+                or log.get("user")
+                or log.get("name")
+                or "-",
+                "message": log.get("message") or "-",
+                "path": log.get("path") or log.get("url") or "-",
+            }
+        )
+    return normalized
+
+
+def _available_modules(collection):
+    modules = set()
+    for field in ("module", "component", "logger", "service"):
+        try:
+            for value in collection.distinct(field):
+                if value is not None and str(value).strip():
+                    modules.add(str(value).strip())
+        except Exception:
+            continue
+    return sorted(modules)
 
 
 def resolve_plant_code(plant_code):
@@ -419,50 +579,147 @@ def SignIn(request):
 @mongo_login_required
 def view_logs(request):
     """
-    Renders the logs page with optional date filtering.
+    Renders the logs page with optional date/time filtering.
+    Supports AJAX (JSON) responses for interactive filtering.
+    Defaults to today's logs when no filter is provided.
     """
-    plant_code = ""
+    plant_code = str(request.session.get("plant_code") or "").strip()
     if not plant_code:
-        plant_code = request.session.get("plant_code")
-
-    if not plant_code:
-        # Cannot log without knowing which DB to use
         messages.error(request, "Your session has expired. Please log in again.")
         return redirect("signin")
     db = get_db_connection_machine(plant_code)
     logs_collection = db["PMS_logs"]
 
-    start_date = None
-    end_date = None
-    filter_query = {}
+    is_ajax = (
+        request.GET.get("ajax") == "1"
+        or request.headers.get("x-requested-with") == "XMLHttpRequest"
+    )
 
-    if request.method == "POST":
-        start_date = request.POST.get("start_date")
-        end_date = request.POST.get("end_date")
+    raw_start = request.POST.get("start_date") or request.GET.get("start_date") or ""
+    raw_end = request.POST.get("end_date") or request.GET.get("end_date") or ""
+    level = request.POST.get("level") or request.GET.get("level") or "ALL"
+    module = request.POST.get("module") or request.GET.get("module") or ""
+    search = request.POST.get("search") or request.GET.get("search") or ""
 
-        if start_date and end_date:
-            try:
-                start_dt = datetime.strptime(start_date, "%Y-%m-%d")
-                end_dt = datetime.strptime(end_date, "%Y-%m-%d")
-                # Include whole day till 23:59:59
-                end_dt = end_dt.replace(hour=23, minute=59, second=59)
-                filter_query["timestamp"] = {"$gte": start_dt, "$lte": end_dt}
-            except ValueError:
-                # Invalid date format - ignore filter or handle error
-                log_traceability(
-                    request=None,
-                    level=2,
-                    message=f"Invalid date format for logs filter: {start_date}, {end_date}",
-                )
+    now_ist = datetime.now(IST)
+    today_start_ist = now_ist.replace(hour=0, minute=0, second=0, microsecond=0)
 
-    logs = list(logs_collection.find(filter_query).sort("timestamp", -1))
+    try:
+        start_dt = _parse_log_datetime(raw_start) if raw_start else today_start_ist
+        end_dt = _parse_log_datetime(raw_end, end=True) if raw_end else now_ist
+    except ValueError:
+        start_dt = today_start_ist
+        end_dt = now_ist
+
+    if start_dt > end_dt:
+        start_dt, end_dt = end_dt, start_dt
+
+    display_start = start_dt.strftime("%Y-%m-%dT%H:%M")
+    display_end = end_dt.strftime("%Y-%m-%dT%H:%M")
+
+    try:
+        conditions = _build_log_conditions(
+            "timestamp", start_dt, end_dt, level, module, search
+        )
+    except ValueError:
+        conditions = _build_log_conditions(
+            "timestamp", today_start_ist, now_ist, "ALL", "", ""
+        )
+    filter_query = {"$and": conditions}
+
+    if is_ajax:
+        logs = list(logs_collection.find(filter_query).sort("timestamp", -1))
+        normalized_logs = _normalize_logs_for_display(logs, plant_code)
+        return JsonResponse(
+            {
+                "status": "success",
+                "logs": normalized_logs,
+                "modules": _available_modules(logs_collection),
+                "start_date": display_start,
+                "end_date": display_end,
+            }
+        )
 
     return render(
         request,
-        "logs/logs.html",
+        "logs/prism_logs.html",
         {
-            "logs": logs,
-            "start_date": start_date,
-            "end_date": end_date,
+            "start_date": display_start,
+            "end_date": display_end,
+            "modules": _available_modules(logs_collection),
+        },
+    )
+
+
+@mongo_login_required
+def operator_buddy_logs(request):
+    """Render or (AJAX) return Operator Buddy logs (app_logs) with filters."""
+    plant_code = str(request.session.get("plant_code") or "").strip()
+    if not plant_code:
+        messages.error(request, "Your session has expired. Please log in again.")
+        return redirect("signin")
+
+    is_ajax = (
+        request.GET.get("ajax") == "1"
+        or request.headers.get("x-requested-with") == "XMLHttpRequest"
+    )
+
+    db = get_db_connection_machine(plant_code)
+    logs_collection = db["app_logs"]
+
+    raw_start = request.POST.get("start_date") or request.GET.get("start_date") or ""
+    raw_end = request.POST.get("end_date") or request.GET.get("end_date") or ""
+    level = request.POST.get("level") or request.GET.get("level") or "ALL"
+    module = request.POST.get("module") or request.GET.get("module") or ""
+    search = request.POST.get("search") or request.GET.get("search") or ""
+
+    now_ist = datetime.now(IST)
+    today_start_ist = now_ist.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    try:
+        start_dt = _parse_log_datetime(raw_start) if raw_start else today_start_ist
+        end_dt = _parse_log_datetime(raw_end, end=True) if raw_end else now_ist
+    except ValueError:
+        start_dt = today_start_ist
+        end_dt = now_ist
+
+    if start_dt > end_dt:
+        start_dt, end_dt = end_dt, start_dt
+
+    display_start = start_dt.strftime("%Y-%m-%dT%H:%M")
+    display_end = end_dt.strftime("%Y-%m-%dT%H:%M")
+
+    try:
+        conditions = _build_log_conditions(
+            "timestamp", start_dt, end_dt, level, module, search
+        )
+    except ValueError:
+        conditions = _build_log_conditions(
+            "timestamp", today_start_ist, now_ist, "ALL", "", ""
+        )
+
+    conditions = [{"plant_code": plant_code}] + conditions
+    filter_query = {"$and": conditions}
+
+    if is_ajax:
+        logs = list(logs_collection.find(filter_query).sort("timestamp", -1))
+        normalized_logs = _normalize_logs_for_display(logs, plant_code)
+        return JsonResponse(
+            {
+                "status": "success",
+                "logs": normalized_logs,
+                "modules": _available_modules(logs_collection),
+                "start_date": display_start,
+                "end_date": display_end,
+            }
+        )
+
+    return render(
+        request,
+        "logs/operator_buddy_logs.html",
+        {
+            "start_date": display_start,
+            "end_date": display_end,
+            "modules": _available_modules(logs_collection),
         },
     )
