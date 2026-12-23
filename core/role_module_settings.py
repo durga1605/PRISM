@@ -145,9 +145,6 @@ def list_modules_for_role_admin(plant_code, role_id):
     db = get_db_connection_machine(plant_code)
     ensure_role_modules_seeded(db, normalized_role)
     col = db[COLLECTION]
-    print("\n========== MODULE SETTINGS DEBUG ==========")
-    print("PLANT CODE:", plant_code)
-    print("ROLE ID:", role_id)
 
     db = get_db_connection_machine(plant_code)
 
@@ -155,11 +152,6 @@ def list_modules_for_role_admin(plant_code, role_id):
         db["PMS_nav_role_module_settings"].find({"role_id": normalize_role_id(role_id)})
     )
 
-    print("MODULE RECORDS:")
-    for record in records:
-        print(record)
-
-    print("===========================================\n")
     rows = {
         r["module_key"]: r for r in col.find({"role_id": normalized_role}, {"_id": 0})
     }

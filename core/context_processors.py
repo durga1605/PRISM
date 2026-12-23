@@ -95,19 +95,6 @@ def nav_modules(request):
         cell_name=get_selected_customer_for_user(request),
     )
 
-    # DEBUG
-    print("\n========== CURRENT USER NAV DEBUG ==========")
-    print("EMPLOYEE:", request.session.get("employee_code"))
-    print("SESSION ROLE:", request.session.get("role_id"))
-    print("SYNCED ROLE:", role_id)
-    print("PLANT:", plant_code)
-    print("CELL:", get_selected_customer_for_user(request))
-    print("PROJECT MODULE:", enabled.get("project"))
-    print("PROJECT LIST PAGE:", page_map.get("/projectlist/"))
-    print("CREATE PROJECT PAGE:", page_map.get("/project/"))
-    print("CROSS PLANT:", cross)
-    print("============================================\n")
-
     return {
         "nav_modules_enabled": enabled,
         "nav_pages_enabled": page_map,

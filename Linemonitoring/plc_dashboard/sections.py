@@ -14,6 +14,7 @@ from time import perf_counter
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 
+from core.customer_selection import get_selected_customer_for_user
 from core.views.mainviews import mongo_login_required
 from Linemonitoring.views.line_monitoring import PLANT_TIMEZONE, _plant_code_or_signin
 
@@ -30,8 +31,12 @@ SECTION_KEYS = {
         "connection_status",
         "fresh_machines_count",
         "configured_machines_total",
-        "daimler_status",
+        "line_machine_status",
+        "selected_line_status",
+        "selected_customer_name",
+        "cobo_total",
         "cobo_active_count",
+        "cobo_configured_active_count",
         "cobo_offline_count",
         "plc_signals",
         "snapshot_age_seconds",
@@ -99,6 +104,7 @@ def section_payload(payload, section, started_at, cache_hit):
     keys = SECTION_KEYS.get(section, ())
     result = {key: payload.get(key) for key in keys}
     result["selected_line_name"] = payload.get("selected_line_name", "")
+    result["selected_customer_name"] = payload.get("selected_customer_name", "")
     result["performance"] = {
         "cache_hit": bool(cache_hit),
         "section": section,
@@ -248,6 +254,11 @@ def make_section_view(get_payload, section):
 
         selected_machine = request.GET.get("machine") or "__all__"
         try:
+            selected_line = (
+                str(request.GET.get("line") or "").strip()
+                or str(request.session.get("selected_line_name") or "").strip()
+            )
+            selected_customer = get_selected_customer_for_user(request)
             payload = get_payload(
                 plant_code,
                 production_date,
@@ -256,6 +267,8 @@ def make_section_view(get_payload, section):
                 shift_filter,
                 period,
                 section=section,
+                selected_line=selected_line,
+                selected_customer=selected_customer,
             )
         except PayloadLockTimeout:
             logger.warning(

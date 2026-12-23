@@ -12,16 +12,20 @@ from django.conf import settings
 from django.core.cache import cache
 from requests.auth import HTTPBasicAuth
 
-from core.mbd_cycle_utils import (finalize_mbd_cycle_time,
-                                  mbd_aggregate_cycle_time_seconds,
-                                  mbd_station_index_from_tag,
-                                  mbd_value_to_seconds)
+from core.mbd_cycle_utils import (
+    finalize_mbd_cycle_time,
+    mbd_aggregate_cycle_time_seconds,
+    mbd_station_index_from_tag,
+    mbd_value_to_seconds,
+)
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
-from core.views.machinedashboard import (calculate_bulk_oee_metrics_day,
-                                         get_daily_planned_qty_map,
-                                         get_machine_data_map,
-                                         get_planned_actual_qty_map)
+from core.views.machinedashboard import (
+    calculate_bulk_oee_metrics_day,
+    get_daily_planned_qty_map,
+    get_machine_data_map,
+    get_planned_actual_qty_map,
+)
 
 
 def get_8am_shift_window_wip(selected_date):
@@ -259,19 +263,15 @@ def calculate_bulk_oee_metrics(
             total_part_count = machine_doc["part_count"]
             if "rejected_count" in machine_doc:
                 rejected_count = machine_doc["rejected_count"]
-            print(f"📊 Using machine_data part count for {machine}: {total_part_count}")
         elif "part_count" in mbd_machine_data:
             total_part_count = mbd_machine_data["part_count"]
-            print(f"📊 Using MBD part count for {machine}: {total_part_count}")
 
         if machine_doc.get("cycle_time", 0) > 0:
             ct_seconds = machine_doc["cycle_time"]
             ct_minutes = round(ct_seconds / 60, 2)
-            print(f"⏱ Using machine_data cycle time for {machine}: {ct_seconds}s")
         elif "cycle_time" in mbd_machine_data:
             ct_seconds = mbd_machine_data["cycle_time"]
             ct_minutes = round(ct_seconds / 60, 2)
-            print(f"⏱ Using MBD cycle time for {machine}: {ct_seconds} seconds")
 
         if (
             local_now - start_date_obj.astimezone(IST)
@@ -296,14 +296,11 @@ def calculate_bulk_oee_metrics(
 
                     logs_json = response.json()
                     temp_logs = logs_json if isinstance(logs_json, list) else []
-                    print(f"{machine} -> API Logs Count: {len(temp_logs)}")
                     if temp_logs:
                         logs = temp_logs
-                        print(f"✅ {machine} using {api_url}")
                         break
 
                 except Exception as e:
-                    print(f"⚠️ API error for {machine}: {e}")
                     log_traceability(
                         request=None,
                         plant_code=plant_code,
@@ -385,9 +382,6 @@ def calculate_bulk_oee_metrics(
 
                     total_part_count = total_count
                     api_data_used = True
-                    print(
-                        f"📊 Calculated API part count for {machine}: {total_part_count}"
-                    )
 
             # Calculate cycle time from API logs if needed
             if not ct_seconds and logs:
@@ -445,9 +439,6 @@ def calculate_bulk_oee_metrics(
                     ct_seconds = int(avg_cycle_time)
                     ct_minutes = round(ct_seconds / 60, 2)
                     api_data_used = True
-                    print(
-                        f"⏱ Calculated API cycle time for {machine}: {ct_seconds} seconds"
-                    )
 
         # **END NEW API FETCH BLOCK**
         if not total_part_count:
@@ -563,9 +554,6 @@ def save_shiftwise_oee(self, shift=None):
 
     # Business date at midnight IST (matches report filters)
     business_date = datetime.combine(today_date, dtime(0, 0), tzinfo=ist)
-    print(
-        f"DEBUG: Saving shiftwise OEE for {current_shift} on business date: {business_date.date()}"
-    )
 
     # Loop through plant codes from settings
     for plant_code in settings.PLANT_CODES:
@@ -670,9 +658,6 @@ def save_shiftwise_oee(self, shift=None):
                     },
                     {"$set": shift_doc},
                     upsert=True,
-                )
-                print(
-                    f"✅ Saved OEE for {machine} on {business_date.date()} ({current_shift})"
                 )
 
                 # Reset part count and cycle time at shift end for all machines
@@ -795,8 +780,6 @@ def save_daywise_oee_old(self):
                     upsert=True,
                 )
 
-            print(f"✔ Daywise OEE saved for plant {plant_code}")
-
         except Exception as e:
             print(f"❌ Failed Daywise save for plant {plant_code}: {e}")
 
@@ -817,8 +800,6 @@ def save_wip_daily(self):
         business_day = kolkata_now.date()
     else:
         business_day = (kolkata_now - timedelta(days=1)).date()
-
-    print(f"📊 WIP Dashboard: Saving data for business day: {business_day}")
 
     for plant_code in settings.PLANT_CODES:
         try:
@@ -1146,8 +1127,6 @@ def save_wip_daily(self):
                 {"$set": wip_doc},
                 upsert=True,
             )
-
-            print(f"✔ WIP daily saved for plant {plant_code}, date: {business_day}")
 
         except Exception as e:
             print(f"❌ Failed WIP daily save for plant {plant_code}: {e}")

@@ -32,7 +32,7 @@ def Project_list(request):
     db = get_db_connection_machine(plant_code)
     project_collection = db["PMS_project"]
     selected_customer = get_selected_customer_for_user(request)
-
+    print(f"Selected customer for user: {selected_customer}")  # Debugging line
     query = {"cell_name": selected_customer} if selected_customer else {}
     projects = project_collection.find(query)
 
@@ -80,6 +80,7 @@ def set_selected_customer(request):
         return JsonResponse({"error": "Invalid request method"}, status=405)
 
     customer_name = (request.POST.get("customer_name") or "").strip()
+    print(f"Received customer_name: {customer_name}")  # Debugging line
     if not customer_name:
         return JsonResponse({"error": "No customer selected"}, status=400)
 
