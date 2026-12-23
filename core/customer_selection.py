@@ -30,6 +30,7 @@ def set_selected_customer_for_user(request, customer_name):
         },
         upsert=True,
     )
+    request.session["selected_customer_name"] = customer_name
     return True
 
 

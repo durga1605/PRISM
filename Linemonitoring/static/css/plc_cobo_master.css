@@ -1,0 +1,84 @@
+.plc-cobo-master-page .card-header-custom {
+    padding: 10px 15px;
+    border-radius: 6px 6px 0 0;
+    font-weight: 600;
+    background: #f8f9fa;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.pcm-section-title {
+    font-weight: 600;
+    color: #495057;
+    margin-bottom: 0.75rem;
+}
+
+.pcm-cobo-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 1.25rem 0 0.75rem;
+}
+
+.pcm-cobo-table-wrap {
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+}
+
+.pcm-cobo-table-wrap table {
+    min-width: 800px;
+    margin-bottom: 0;
+}
+
+.pcm-cobo-table-wrap th,
+.pcm-cobo-table-wrap td {
+    padding: 0.55rem;
+    vertical-align: middle;
+}
+
+.pcm-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.pcm-save-status {
+    min-height: 1.25rem;
+    font-size: 0.875rem;
+}
+
+.pcm-action-buttons {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+}
+
+.pcm-machine-list {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 170px;
+    margin-top: 0.35rem;
+}
+
+.pcm-machine-select-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.pcm-saved-header {
+    margin: 1.25rem 0 0.75rem;
+}
+
+.pcm-saved-table-wrap {
+    border: 1px solid #dee2e6;
+    border-radius: 4px;
+}
+
+.pcm-saved-table-wrap table {
+    min-width: 1100px;
+    margin-bottom: 0;
+}

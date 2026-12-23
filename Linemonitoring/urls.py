@@ -23,14 +23,45 @@ from Linemonitoring.views.line_monitoring import (
     line_monitoring_dashboard_work_order_summary_api,
     line_monitoring_project_select,
 )
+from Linemonitoring.views.plc_cobo_master import (
+    plc_cobo_master_lines_api,
+    plc_cobo_master_list_api,
+    plc_cobo_master_page,
+    plc_cobo_master_save_api,
+)
 from Linemonitoring.views.plc_montorning import (
     plc_snapshot_dashboard,
     plc_snapshot_dashboard_api,
+    plc_snapshot_dashboard_extra_api,
+    plc_snapshot_dashboard_hourly_api,
+    plc_snapshot_dashboard_kpis_api,
+    plc_snapshot_dashboard_shift_api,
+    plc_snapshot_dashboard_status_api,
 )
 
 urlpatterns = [
     # ---------- Line Master ----------
     path("line-master/", line_master_page, name="line_master"),
+    path(
+        "plc-cobo-master/",
+        plc_cobo_master_page,
+        name="plc_cobo_master",
+    ),
+    path(
+        "api/plc-cobo-master/lines/",
+        plc_cobo_master_lines_api,
+        name="plc_cobo_master_lines",
+    ),
+    path(
+        "api/plc-cobo-master/save/",
+        plc_cobo_master_save_api,
+        name="plc_cobo_master_save",
+    ),
+    path(
+        "api/plc-cobo-master/list/",
+        plc_cobo_master_list_api,
+        name="plc_cobo_master_list",
+    ),
     # ---------- Line Monitoring Dashboard ----------
     path(
         "line-monitoring/",
@@ -128,5 +159,30 @@ urlpatterns = [
         "line-monitoring/plc-snapshot-dashboard/api/",
         plc_snapshot_dashboard_api,
         name="plc_snapshot_dashboard_api",
+    ),
+    path(
+        "line-monitoring/plc-snapshot-dashboard/api/status/",
+        plc_snapshot_dashboard_status_api,
+        name="plc_snapshot_dashboard_status_api",
+    ),
+    path(
+        "line-monitoring/plc-snapshot-dashboard/api/kpis/",
+        plc_snapshot_dashboard_kpis_api,
+        name="plc_snapshot_dashboard_kpis_api",
+    ),
+    path(
+        "line-monitoring/plc-snapshot-dashboard/api/hourly/",
+        plc_snapshot_dashboard_hourly_api,
+        name="plc_snapshot_dashboard_hourly_api",
+    ),
+    path(
+        "line-monitoring/plc-snapshot-dashboard/api/shift/",
+        plc_snapshot_dashboard_shift_api,
+        name="plc_snapshot_dashboard_shift_api",
+    ),
+    path(
+        "line-monitoring/plc-snapshot-dashboard/api/extra/",
+        plc_snapshot_dashboard_extra_api,
+        name="plc_snapshot_dashboard_extra_api",
     ),
 ]

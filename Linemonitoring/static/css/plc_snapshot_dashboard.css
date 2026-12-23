@@ -27,6 +27,30 @@
     box-sizing: border-box;
 }
 
+.plc-selected-line {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    margin: 0 auto 8px;
+    text-align: center;
+}
+
+.plc-selected-line-label {
+    color: #718198;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.plc-selected-line-name {
+    color: #173c70;
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: .04em;
+}
+
 .plc-dashboard h1,
 .plc-dashboard h2,
 .plc-dashboard h3,
@@ -648,9 +672,21 @@
 
 .plc-content-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
     margin: 17px 0;
+}
+
+.plc-table-panel-inline {
+    margin-bottom: 0;
+}
+
+.plc-trend-panel .plc-chart-wrap {
+    min-height: 220px;
+}
+
+.plc-trend-panel .plc-chart-wrap canvas {
+    height: 200px;
 }
 
 .plc-panel {
@@ -1174,6 +1210,77 @@
     align-content: start;
 }
 
+.plc-section-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 18px;
+    margin: 0 0 6px;
+    color: var(--plc-muted);
+    font-size: 9px;
+    font-weight: 700;
+}
+
+.plc-section-status[hidden] {
+    display: none !important;
+}
+
+.plc-section-status.is-loading::before {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    content: "";
+    animation: plc-section-pulse 1s ease-in-out infinite;
+}
+
+.plc-section-status.is-error {
+    color: var(--plc-red);
+}
+
+.plc-section-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0 0 8px;
+    padding: 7px 9px;
+    border: 1px solid #f2cbd0;
+    background: #fff1f2;
+    color: #b63843;
+    font-size: 10px;
+}
+
+.plc-section-error button {
+    flex: 0 0 auto;
+    padding: 4px 9px;
+    border: 1px solid #b63843;
+    border-radius: 3px;
+    background: #fff;
+    color: #b63843;
+    font: inherit;
+    font-size: 10px;
+    font-weight: 750;
+    cursor: pointer;
+}
+
+.plc-section-error button:hover {
+    background: #b63843;
+    color: #fff;
+}
+
+@keyframes plc-section-pulse {
+
+    0%,
+    100% {
+        opacity: 0.25;
+    }
+
+    50% {
+        opacity: 1;
+    }
+}
+
 .plc-oee-summary .plc-skeleton-block,
 .plc-production-summary .plc-skeleton-block {
     height: 34px;
@@ -1354,5 +1461,215 @@ body.theme-dark .plc-skeleton-layer .plc-panel {
         animation-duration: .01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: .01ms !important;
+    }
+}
+
+/* Compact monitoring layout */
+.plc-dashboard {
+    padding: 8px 12px 20px;
+}
+
+.plc-hero {
+    display: none;
+}
+
+.plc-feedback {
+    min-height: 22px;
+    padding: 5px 2px 4px;
+    font-size: 9px;
+}
+
+.plc-toolbar {
+    box-shadow: none;
+}
+
+.plc-periods button {
+    min-height: 36px;
+    font-size: 10px;
+}
+
+.plc-filter-fields {
+    min-height: 58px;
+    padding: 7px 10px;
+}
+
+.plc-status-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin: 8px 0 10px;
+}
+
+.plc-status-card {
+    min-height: 68px;
+    padding: 9px 10px;
+    border: 1px solid var(--plc-border);
+    border-top: 2px solid var(--plc-blue);
+    border-left: 1px solid var(--plc-border);
+    box-shadow: none;
+}
+
+.plc-status-card.status-green {
+    border-top-color: var(--plc-green);
+}
+
+.plc-status-card.status-purple {
+    border-top-color: var(--plc-purple);
+}
+
+.plc-status-icon {
+    width: 28px;
+    height: 28px;
+    font-size: 14px;
+}
+
+.plc-status-content strong {
+    font-size: 14px;
+}
+
+.plc-status-content small {
+    font-size: 9px;
+}
+
+.plc-section {
+    margin-bottom: 9px;
+}
+
+.plc-kpi-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.plc-kpi-card {
+    min-height: 78px;
+    gap: 3px;
+    padding: 8px 9px;
+    box-shadow: none;
+}
+
+.plc-kpi-icon {
+    display: none;
+}
+
+.plc-kpi-card strong {
+    font-size: 17px;
+}
+
+.plc-kpi-card small {
+    min-height: 12px;
+    font-size: 8px;
+}
+
+.plc-running-kpi {
+    display: none;
+}
+
+.plc-section-heading {
+    display: none;
+}
+
+.plc-oee-strip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-self: stretch;
+    min-height: 220px;
+    margin: 0;
+    border: 1px solid var(--plc-border);
+    border-top: 2px solid #17a2a4;
+    background: #fff;
+}
+
+.plc-oee-strip article {
+    display: grid;
+    gap: 3px;
+    min-height: 100px;
+    align-content: center;
+    padding: 7px 10px;
+    border-right: 1px solid var(--plc-border);
+    border-bottom: 1px solid var(--plc-border);
+}
+
+.plc-oee-strip article:nth-child(2) {
+    border-right: 0;
+}
+
+.plc-oee-strip article:nth-child(3),
+.plc-oee-strip article:nth-child(4) {
+    border-bottom: 0;
+}
+
+.plc-oee-strip article:nth-child(4) {
+    border-right: 0;
+}
+
+.plc-oee-strip span {
+    color: #718198;
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.plc-oee-strip strong {
+    color: #1c5f7a;
+    font-size: 16px;
+}
+
+.plc-cobot-time-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 8px 0 10px;
+    border: 1px solid var(--plc-border);
+    border-top: 2px solid #6b5ed6;
+    background: #fff;
+}
+
+.plc-cobot-time-strip article {
+    display: grid;
+    gap: 3px;
+    min-height: 53px;
+    align-content: center;
+    padding: 7px 10px;
+    border-right: 1px solid var(--plc-border);
+}
+
+.plc-cobot-time-strip article:last-child {
+    border-right: 0;
+}
+
+.plc-cobot-time-strip span {
+    color: #718198;
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.plc-cobot-time-strip strong {
+    color: #1c5f7a;
+    font-size: 16px;
+}
+
+.plc-skeleton-status-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1050px) {
+
+    .plc-status-grid,
+    .plc-skeleton-status-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .plc-kpi-grid,
+    .plc-skeleton-kpi-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .plc-oee-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .plc-oee-strip {
+        min-height: 180px;
     }
 }

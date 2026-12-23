@@ -2,11 +2,17 @@
 {% load static %}
 
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'internal/css/LineMonitoring/plc_snapshot_dashboard.css' %}?v=20261212-1518">
+<link rel="stylesheet" href="{% static 'css/plc_snapshot_dashboard.css' %}?v=20261222-1010">
 {% endblock page_css %}
 
 {% block body %}
-<div class="plc-dashboard" id="plcDashboard" data-api-url="{% url 'plc_snapshot_dashboard_api' %}" data-refresh-ms="15000" data-period="{{ dashboard.period|default:'current' }}">
+<div class="plc-dashboard" id="plcDashboard" data-api-url="{% url 'plc_snapshot_dashboard_api' %}" data-status-api-url="{% url 'plc_snapshot_dashboard_status_api' %}" data-kpis-api-url="{% url 'plc_snapshot_dashboard_kpis_api' %}" data-hourly-api-url="{% url 'plc_snapshot_dashboard_hourly_api' %}" data-shift-api-url="{% url 'plc_snapshot_dashboard_shift_api' %}" data-extra-api-url="{% url 'plc_snapshot_dashboard_extra_api' %}" data-refresh-ms="15000" data-period="{{ dashboard.period|default:'current' }}">
+    {% if selected_line_name %}
+    <div class="plc-selected-line" aria-label="Selected line">
+        <span class="plc-selected-line-label">Selected Line</span>
+        <strong class="plc-selected-line-name">{{ selected_line_name|upper }}</strong>
+    </div>
+    {% endif %}
     <header class="plc-hero">
         <div class="plc-hero-copy">
             <span class="plc-kicker"><i class="bi bi-cpu"></i> Production Intelligence</span>
@@ -24,7 +30,7 @@
                 <strong id="plcUpdatedAt">
                     {{ dashboard.last_update|default:"N/A" }}
                 </strong>
-            </span>
+            </span>plc
         </div>
     </header>
 
@@ -98,7 +104,7 @@
         {% else %}No snapshot data is available for this period.{% endif %}
     </p>
 
-    <div class="plc-dashboard-data" id="plcDashboardContent" aria-busy="false">
+    <div class="plc-dashboard-data is-loading" id="plcDashboardContent" aria-busy="true">
         <section class="plc-skeleton-region">
             <div class="plc-skeleton-layer" aria-hidden="true">
                 <div class="plc-skeleton-status-grid">
@@ -114,12 +120,12 @@
                     {% endfor %}
                 </div>
             </div>
-            <div class="plc-live-content">
+            <div class="plc-live-content" data-plc-section="status">
                 <section class="plc-status-grid" aria-label="Live machine status">
                     <article class="plc-status-card status-green" id="plcOperatingCard">
                         <span class="plc-status-icon"><i class="bi bi-gear-wide-connected"></i></span>
                         <div class="plc-status-content">
-                            <span class="plc-label">Machine Operating Status</span>
+                            <span class="plc-label">Total Machine Running Status</span>
                             <strong id="plcOperatingStatus">N/A</strong>
                             <small id="plcOperatingDetail">No machine status available</small>
                         </div>
@@ -138,6 +144,14 @@
                             <span class="plc-label">Current Shift</span>
                             <strong id="plcCurrentShift">N/A</strong>
                             <small id="plcCurrentShiftDetail">Configured shift information</small>
+                        </div>
+                    </article>
+                    <article class="plc-status-card status-green" id="plcCobotCard">
+                        <span class="plc-status-icon"><i class="bi bi-diagram-3"></i></span>
+                        <div class="plc-status-content">
+                            <span class="plc-label">Cobot Status</span>
+                            <strong id="plcCobotStatus">N/A</strong>
+                            <small id="plcCobotDetail">Waiting for cobot data</small>
                         </div>
                     </article>
                 </section>
@@ -161,7 +175,7 @@
                     {% endfor %}
                 </div>
             </div>
-            <div class="plc-live-content">
+            <div class="plc-live-content" data-plc-section="kpis">
                 <section class="plc-section" aria-labelledby="plcKpiHeading">
                     <div class="plc-section-heading">
                         <div>
@@ -188,7 +202,7 @@
                             <strong id="plcRemainingQuantity">N/A</strong>
                             <small>Requires a production target</small>
                         </article>
-                        <article class="plc-kpi-card accent-teal">
+                        <article class="plc-kpi-card accent-teal plc-running-kpi">
                             <span class="plc-kpi-icon"><i class="bi bi-play-circle"></i></span>
                             <span class="plc-label">Running Time</span>
                             <strong id="plcRunningTime">N/A</strong>
@@ -199,7 +213,7 @@
                                 <i class="bi bi-stopwatch"></i>
                             </span>
 
-                            <span class="plc-label">Live Cycle Time</span>
+                            <span class="plc-label">Actual Cycle Time</span>
 
                             <strong id="plcCycleTime">00:00:00</strong>
 
@@ -213,7 +227,7 @@
                                 <i class="bi bi-hourglass-split"></i>
                             </span>
 
-                            <span class="plc-label">Shift Cycle Time</span>
+                            <span class="plc-label">Planned Cycle Time</span>
 
                             <strong id="plcShiftCycleTime">00:00:00</strong>
 
@@ -226,7 +240,22 @@
             </div>
         </section>
 
-        <section class="plc-skeleton-region">
+        <section class="plc-cobot-time-strip" aria-label="Cobot time summary">
+            <article>
+                <span>Cobot Running Time</span>
+                <strong id="plcCobotRunningTime">N/A</strong>
+            </article>
+            <article>
+                <span>Cobot Idle Time</span>
+                <strong id="plcCobotIdleTime">N/A</strong>
+            </article>
+            <article>
+                <span>Loading / Unloading Time</span>
+                <strong id="plcCobotLoadingTime">N/A</strong>
+            </article>
+        </section>
+
+        <!-- <section class="plc-skeleton-region">
             <div class="plc-skeleton-layer" aria-hidden="true">
                 <div class="plc-skeleton-section-heading">
                     <span class="plc-skeleton-block plc-skeleton-label"></span>
@@ -267,7 +296,7 @@
                     <div class="plc-machine-grid" id="plcMachineGrid"></div>
                 </section>
             </div>
-        </section>
+        </section> -->
 
         <section class="plc-skeleton-region">
             <div class="plc-skeleton-layer" aria-hidden="true">
@@ -283,7 +312,7 @@
                     </article>
                 </div>
             </div>
-            <div class="plc-live-content">
+            <div class="plc-live-content" data-plc-section="hourly">
                 <section class="plc-content-grid">
                     <article class="plc-panel plc-trend-panel">
                         <div class="plc-panel-heading">
@@ -297,49 +326,12 @@
                             <p class="plc-chart-empty" id="plcChartEmpty" hidden>No time-series production deltas are available for this selection.</p>
                         </div>
                     </article>
-                </section>
-            </div>
-        </section>
-
-        <section class="plc-skeleton-region">
-            <div class="plc-skeleton-layer" aria-hidden="true">
-                <article class="plc-panel plc-table-panel">
-                    <div class="plc-skeleton-panel-heading">
-                        <span class="plc-skeleton-block plc-skeleton-label"></span>
-                        <span class="plc-skeleton-block plc-skeleton-title"></span>
-                    </div>
-                    <div class="plc-skeleton-table">
-                        <div class="plc-skeleton-table-row plc-skeleton-table-head">
-                            {% for item in "12345" %}<span class="plc-skeleton-block plc-skeleton-cell"></span>{% endfor %}
-                        </div>
-                        {% for row in "123" %}
-                        <div class="plc-skeleton-table-row">
-                            {% for item in "12345" %}<span class="plc-skeleton-block plc-skeleton-cell"></span>{% endfor %}
-                        </div>
-                        {% endfor %}
-                    </div>
-                </article>
-            </div>
-            <div class="plc-live-content">
-                <section class="plc-panel plc-table-panel" aria-labelledby="plcSummaryHeading">
-                    <div class="plc-panel-heading">
-                        <div>
-                            <span class="plc-section-kicker">Machine output</span>
-                            <h2 id="plcSummaryHeading"><i class="bi bi-list-check"></i> Machine Production Summary</h2>
-                        </div>
-                    </div>
-                    <div class="plc-table-scroll">
-                        <table class="plc-table">
-                            <thead>
-                                <tr>
-                                    <th>CNC Machine</th>
-                                    <th>Production Quantity</th>
-                                    <th>Running Status</th>
-                                </tr>
-                            </thead>
-                            <tbody id="plcMachineSummary"></tbody>
-                        </table>
-                    </div>
+                    <section class="plc-oee-strip" aria-label="Overall equipment effectiveness">
+                        <article><span>OEE</span><strong id="plcOeeValue">N/A</strong></article>
+                        <article><span>Availability</span><strong id="plcAvailability">N/A</strong></article>
+                        <article><span>Performance</span><strong id="plcPerformance">N/A</strong></article>
+                        <article><span>Quality</span><strong id="plcQuality">N/A</strong></article>
+                    </section>
                 </section>
             </div>
         </section>
@@ -364,7 +356,7 @@
                     {% endfor %}
                 </div>
             </div>
-            <div class="plc-live-content">
+            <div class="plc-live-content" data-plc-section="shift">
                 <section class="plc-lower-grid">
                     <article class="plc-panel">
                         <div class="plc-panel-heading">
@@ -436,22 +428,8 @@
                     {% endfor %}
                 </div>
             </div>
-            <div class="plc-live-content">
+            <div class="plc-live-content" data-plc-section="extra">
                 <div class="plc-extra-grid">
-                    <article class="plc-panel">
-                        <div class="plc-panel-heading">
-                            <div>
-                                <span class="plc-section-kicker">Efficiency indicators</span>
-                                <h2><i class="bi bi-speedometer2"></i> OEE Snapshot</h2>
-                            </div>
-                        </div>
-                        <div class="plc-oee-summary">
-                            <div><span>OEE</span><strong id="plcOeeValue">N/A</strong></div>
-                            <div><span>Availability</span><strong id="plcAvailability">N/A</strong></div>
-                            <div><span>Performance</span><strong id="plcPerformance">N/A</strong></div>
-                            <div><span>Quality</span><strong id="plcQuality">N/A</strong></div>
-                        </div>
-                    </article>
                     <article class="plc-panel">
                         <div class="plc-panel-heading">
                             <div>
@@ -499,8 +477,8 @@
 {% endblock body %}
 
 {% block page_scripts %}
-<script src="{% static 'assets/plugin/js/highcharts/chart.umd.min.js%' %}" defer></script>
-<script src="{% static 'internal/js/LineMonitoring/plc_snapshot_dashboard.js' %}?v=20261216-1530" defer></script>
+<script src="{% static 'assets/plugin/js/highcharts/chart.umd.min.js' %}" defer></script>
+<script src="{% static 'js/plc_snapshot_dashboard.js' %}?v=20261222-1130" defer></script>
 
 
 

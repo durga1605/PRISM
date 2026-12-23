@@ -17,18 +17,17 @@
     const chartEmpty = document.getElementById("plcChartEmpty");
     const extraDetails = document.querySelector(".plc-extra-details");
 
-    let dashboard = readDashboard();
+    const shellDashboard = readDashboard();
+    let dashboard = JSON.parse(JSON.stringify(shellDashboard || {}));
     let productionChart = null;
     let shiftBarChart = null;
     let shiftDonutChart = null;
-    let activeController = null;
-    let skeletonTimer = null;
     let activePeriod = root.dataset.period || dashboard.period || "current";
 
     function readDashboard() {
         const node = document.getElementById("plc-dashboard-data");
         if (!node) {
-            throw new Error("PLC dashboard data is missing from the page.");
+            return {};
         }
         return JSON.parse(node.textContent || "{}");
     }
@@ -181,9 +180,10 @@
             .trim()
             .toLowerCase();
 
-        const isConnected = ["online", "connected", "true", "1"].includes(
-            normalizedStatus,
-        );
+        const statusRatio = normalizedStatus.match(/^(\d+)\/(\d+)$/);
+        const isConnected = statusRatio
+            ? Number(statusRatio[1]) > 0
+            : ["online", "connected", "true", "1"].includes(normalizedStatus);
 
         if (node) {
             node.classList.remove(
@@ -203,7 +203,7 @@
 
         setText(
             "plcConnectionValue",
-            isConnected ? "DisConnected" : "Connected",
+            isConnected ? "Connected" : "Disconnected",
         );
 
         setText("plcConnectionDetail", detail || "");
@@ -244,7 +244,15 @@
     }
 
     function machineStateClass(statusClass) {
-        const allowed = ["busy", "running", "error", "estop", "completed"];
+        const allowed = [
+            "busy",
+            "running",
+            "idle",
+            "offline",
+            "error",
+            "estop",
+            "completed",
+        ];
         return allowed.indexOf(statusClass) >= 0 ? "is-" + statusClass : "";
     }
 
@@ -253,6 +261,7 @@
         const cards = Array.isArray(dashboard.machine_cards)
             ? dashboard.machine_cards
             : [];
+        if (!grid) return;
         grid.replaceChildren();
         setText(
             "plcMachineCount",
@@ -301,7 +310,7 @@
             const empty = document.createElement("p");
             empty.className = "plc-empty";
             empty.textContent = "No CNC machine status is available.";
-            grid.appendChild(empty);
+            // grid.appendChild(empty);
         }
     }
 
@@ -310,6 +319,7 @@
         const cards = Array.isArray(dashboard.machine_cards)
             ? dashboard.machine_cards
             : [];
+        if (!body) return;
         body.replaceChildren();
 
         cards.forEach(function (machine) {
@@ -326,6 +336,8 @@
                 "<td>" +
                 escapeHtml(machine.machine_name || "N/A") +
                 "</td><td>" +
+                escapeHtml(machine.work_order || "N/A") +
+                "</td><td>" +
                 escapeHtml(formatCount(machine.production_count)) +
                 '</td><td><span class="plc-running-state ' +
                 stateClass +
@@ -338,7 +350,7 @@
         if (!cards.length) {
             const row = document.createElement("tr");
             row.innerHTML =
-                '<td class="plc-empty-row" colspan="5">No machine data available.</td>';
+                '<td class="plc-empty-row" colspan="4">No machine data available.</td>';
             body.appendChild(row);
         }
     }
@@ -348,25 +360,53 @@
         const machineCards = Array.isArray(dashboard.machine_cards)
             ? dashboard.machine_cards
             : [];
-        const errorCount = machineCards.filter(function (card) {
-            return card.error === true || card.estop === true;
-        }).length;
-        const reportingCount = machineCards.filter(function (card) {
-            return card.status_class !== "unknown";
-        }).length;
+        const daimlerStatus = dashboard.daimler_status || {};
+        const daimlerTotal = Number(daimlerStatus.total || 0);
+        const daimlerOffline = Number(daimlerStatus.offline || 0);
+        const daimlerRunning = Number(daimlerStatus.running || 0);
+        const selectedLine = String(dashboard.selected_line_name || "")
+            .trim()
+            .replace(/[^a-z0-9]+/gi, " ")
+            .trim()
+            .toLowerCase();
+        const isDaimler = selectedLine === "daimler";
 
-        setText("plcOperatingStatus", machine.status, "N/A");
-        setText(
-            "plcOperatingDetail",
-            reportingCount
-                ? errorCount
-                    ? errorCount + " alarm / emergency-stop signal(s)"
-                    : reportingCount +
-                      " of " +
-                      machineCards.length +
-                      " CNC machines reporting"
-                : "No machine status available",
-        );
+        let totalStatus = "0/0";
+        let detailStatus = "No machine status available";
+        if (isDaimler) {
+            totalStatus = daimlerRunning + "/" + daimlerTotal;
+            detailStatus = daimlerTotal
+                ? "Active: " + daimlerRunning + " | Offline: " + daimlerOffline
+                : "No Daimler machines configured";
+        } else {
+            const reportingCount = machineCards.filter(function (card) {
+                return (
+                    card.online === true ||
+                    (card.online == null &&
+                        card.status_class !== "unknown" &&
+                        card.status_class !== "offline")
+                );
+            }).length;
+            const runningCount = machineCards.filter(function (card) {
+                return (
+                    card.busy === true ||
+                    card.status_class === "running" ||
+                    card.status_class === "busy"
+                );
+            }).length;
+            totalStatus = machineCards.length
+                ? runningCount + "/" + machineCards.length
+                : "0/0";
+            detailStatus = reportingCount
+                ? reportingCount +
+                  "/" +
+                  machineCards.length +
+                  " machines reporting"
+                : "No machine status available";
+        }
+
+        setText("plcOperatingStatus", totalStatus, "N/A");
+        setText("plcOperatingDetail", detailStatus);
         setStatusTone(
             "plcOperatingCard",
             machine.status_class === "alarm"
@@ -385,6 +425,35 @@
         setConnectionState(
             dashboard.connection_status || "Unavailable",
             ageDetail,
+        );
+        setText("plcConnectionValue", dashboard.connection_status || "0/0");
+        setText(
+            "plcConnectionDetail",
+            Number(dashboard.fresh_machines_count || 0) ===
+                Number(dashboard.configured_machines_total || 0) &&
+                Number(dashboard.configured_machines_total || 0) > 0
+                ? "All configured PLC connections reporting"
+                : Number(dashboard.fresh_machines_count || 0) +
+                      " of " +
+                      Number(dashboard.configured_machines_total || 0) +
+                      " configured PLC connections reporting",
+        );
+
+        const cobotSignals = dashboard.plc_signals || {};
+        const cobotTotal = Number(dashboard.configured_machines_total || 0);
+        const cobotReady = Number(dashboard.cobo_active_count || 0);
+        setText(
+            "plcCobotStatus",
+            cobotTotal ? cobotReady + "/" + cobotTotal : "0/0",
+        );
+        setText(
+            "plcCobotDetail",
+            cobotTotal
+                ? Number(dashboard.cobo_offline_count || 0) +
+                      " offline | " +
+                      cobotReady +
+                      " active"
+                : "No configured cobot machines",
         );
 
         const currentShift = dashboard.current_shift || {};
@@ -420,7 +489,43 @@
                   : "Selected-period output",
         );
         setText("plcRunningTime", formatDuration(dashboard.total_runtime));
-        setText("plcCycleTime", formatDuration(dashboard.average_cycle_time));
+        setText("plcCobotRunningTime", formatDuration(dashboard.total_runtime));
+        setText(
+            "plcCobotIdleTime",
+            dashboard.total_idle === 0
+                ? "0 sec"
+                : formatDuration(dashboard.total_idle),
+        );
+        setText(
+            "plcCobotLoadingTime",
+            formatDuration(dashboard.cobot_cycle?.loading_unloading_seconds),
+        );
+        setText(
+            "plcCycleTime",
+            dashboard.actual_cycle_time != null
+                ? formatDuration(dashboard.actual_cycle_time)
+                : null,
+        );
+        setText(
+            "plcCycleTimeDetail",
+            dashboard.actual_cycle_time != null
+                ? "Latest PLC cycle time"
+                : "Waiting for machine cycle",
+        );
+        const machine = dashboard.machine || {};
+        setText(
+            "plcShiftCycleTime",
+            dashboard.planned_cycle_time != null
+                ? formatDuration(dashboard.planned_cycle_time)
+                : null,
+        );
+        setText(
+            "plcShiftCycleDetail",
+            machine.completed_cycle_count != null
+                ? "Completed cycles: " +
+                      formatCount(machine.completed_cycle_count)
+                : "Reported planned cycle",
+        );
     }
 
     function renderTable(id, rows, columns) {
@@ -586,19 +691,22 @@
         });
     }
 
-    function renderAdditionalAnalytics() {
+    function renderOee() {
         const oee = dashboard.oee || {};
         ["oee", "availability", "performance", "quality"].forEach(
             function (key) {
-                const value = oee[key];
-                setText(
+                const id =
                     key === "oee"
                         ? "plcOeeValue"
-                        : "plc" + key.charAt(0).toUpperCase() + key.slice(1),
-                    value == null ? null : formatCount(value) + "%",
-                );
+                        : "plc" + key.charAt(0).toUpperCase() + key.slice(1);
+                const value = oee[key];
+                setText(id, value == null ? null : formatCount(value) + "%");
             },
         );
+    }
+
+    function renderAdditionalAnalytics() {
+        renderOee();
 
         const production = dashboard.production_summary || {};
         setText("plcSummaryOutput", formatCount(production.total_output));
@@ -791,187 +899,649 @@
             : "all";
     }
 
-    function renderAll() {
-        updateSelectOptions();
-        setPeriod(dashboard.period || activePeriod);
-        renderStatusCards();
-        renderKpis();
-        renderMachines();
-        renderMachineSummary();
-        renderTable("plcCurrentTable", dashboard.current_shift_table, [
-            "shift",
-            "tray",
-            "output",
-        ]);
-        renderTable("plcPreviousTable", dashboard.previous_shift_table, [
-            "shift",
-            "tray",
-            "output",
-        ]);
-        renderSignals();
-        renderProductionChart();
-        renderAdditionalAnalytics();
-        setText("plcUpdatedAt", dashboard.last_update);
+    const SECTION_DEFS = {
+        status: {
+            url: root.dataset.statusApiUrl,
+            label: "status",
+            timeout: 45000,
+            critical: true,
+        },
+        kpis: {
+            url: root.dataset.kpisApiUrl,
+            label: "KPIs",
+            timeout: 35000,
+            critical: false,
+        },
+        hourly: {
+            url: root.dataset.hourlyApiUrl,
+            label: "hourly trend",
+            timeout: 35000,
+            critical: false,
+        },
+        shift: {
+            url: root.dataset.shiftApiUrl,
+            label: "shift totals",
+            timeout: 35000,
+            critical: false,
+        },
+        extra: {
+            url: root.dataset.extraApiUrl,
+            label: "additional analytics",
+            timeout: 35000,
+            critical: false,
+        },
+    };
+
+    const SECTION_ORDER = ["status", "kpis", "hourly", "shift", "extra"];
+    const sectionStates = {};
+    const busyRetries = {};
+    const inFlight = new Map();
+    let generation = 0;
+    let dateDebounceTimer = null;
+
+    function sectionHost(section) {
+        const node = document.querySelector(
+            '[data-plc-section="' + section + '"]',
+        );
+        return node && node.classList.contains("plc-live-content")
+            ? node
+            : null;
     }
 
-    async function loadDashboard(options) {
-        const range = periodRange(activePeriod);
-        if (!range.start || !range.end) {
-            if (activeController) {
-                activeController.abort();
-                activeController = null;
-            }
-            if (skeletonTimer) {
-                window.clearTimeout(skeletonTimer);
-                skeletonTimer = null;
-            }
-            dashboardContent.classList.remove("is-loading");
-            dashboardContent.setAttribute("aria-busy", "false");
-            statusNode.textContent = "Select both dates for the custom range.";
-            statusNode.classList.add("is-error");
-            return;
+    function setSectionStatus(section, state, message) {
+        const host = sectionHost(section);
+        if (!host) return;
+        let badge = host.querySelector(".plc-section-status");
+        if (!badge) {
+            badge = document.createElement("span");
+            badge.className = "plc-section-status";
+            badge.setAttribute("role", "status");
+            host.prepend(badge);
         }
-        if (range.start > range.end) {
-            if (activeController) {
-                activeController.abort();
-                activeController = null;
-            }
-            if (skeletonTimer) {
-                window.clearTimeout(skeletonTimer);
-                skeletonTimer = null;
-            }
-            dashboardContent.classList.remove("is-loading");
-            dashboardContent.setAttribute("aria-busy", "false");
-            statusNode.textContent =
-                "End date cannot be earlier than start date.";
-            statusNode.classList.add("is-error");
-            return;
-        }
-
-        if (activeController) activeController.abort();
-        const controller = new AbortController();
-        activeController = controller;
-        const showSkeleton = !options || options.showSkeleton !== false;
-        if (skeletonTimer) {
-            window.clearTimeout(skeletonTimer);
-            skeletonTimer = null;
-        }
-        if (showSkeleton) {
-            skeletonTimer = window.setTimeout(function () {
-                if (activeController === controller) {
-                    dashboardContent.classList.add("is-loading");
-                    dashboardContent.setAttribute("aria-busy", "true");
-                }
-            }, 120);
+        badge.classList.remove("is-loading", "is-error", "is-ready");
+        if (state === "loading") {
+            badge.classList.add("is-loading");
+            badge.textContent = "Loading…";
+        } else if (state === "error") {
+            badge.classList.add("is-error");
+            badge.textContent = message || "Could not load";
         } else {
-            dashboardContent.classList.remove("is-loading");
-            dashboardContent.setAttribute("aria-busy", "false");
+            badge.hidden = true;
+            badge.textContent = "";
         }
-        const params = new URLSearchParams({
+        sectionStates[section] = state;
+    }
+
+    function showSectionError(section, message) {
+        const host = sectionHost(section);
+        if (!host) return;
+        let banner = host.querySelector(".plc-section-error");
+        if (!banner) {
+            banner = document.createElement("div");
+            banner.className = "plc-section-error";
+            const text = document.createElement("span");
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.textContent = "Retry";
+            retry.addEventListener("click", function () {
+                clearSectionError(section);
+                setSectionStatus(section, "loading");
+                loadSection(section);
+            });
+            banner.append(text, retry);
+            host.prepend(banner);
+        }
+        const text = banner.querySelector("span");
+        if (text) text.textContent = message || "Could not load this section.";
+    }
+
+    function clearSectionError(section) {
+        const host = sectionHost(section);
+        const banner = host && host.querySelector(".plc-section-error");
+        if (banner) banner.remove();
+    }
+
+    function resetSectionState(section) {
+        sectionStates[section] = "idle";
+        clearSectionError(section);
+        const badge = sectionHost(section);
+        if (badge) {
+            const existing = badge.querySelector(".plc-section-status");
+            if (existing) existing.remove();
+        }
+    }
+
+    function buildParams() {
+        const range = periodRange(activePeriod);
+        if (!range.start || !range.end) return null;
+        if (range.start > range.end) return null;
+        return new URLSearchParams({
             date: range.start,
             end_date: range.end,
             machine: machineSelect.value || "__all__",
+            line: dashboard.selected_line_name || "",
             shift:
                 activePeriod === "current"
                     ? "current"
                     : shiftSelect.value || "all",
             period: activePeriod,
         });
-        const apiUrl = new URL(root.dataset.apiUrl, window.location.href);
-        apiUrl.search = params.toString();
+    }
+
+    function applyPayload(section, payload) {
+        if (!payload || typeof payload !== "object") return;
+        if (payload.selected_line_name) {
+            dashboard.selected_line_name = payload.selected_line_name;
+        }
+        if (payload.period) activePeriod = payload.period;
+        if (payload.machine_options)
+            dashboard.machine_options = payload.machine_options;
+        if (payload.shift_options)
+            dashboard.shift_options = payload.shift_options;
+        if (payload.selected_machine)
+            dashboard.selected_machine = payload.selected_machine;
+        if (payload.selected_shift)
+            dashboard.selected_shift = payload.selected_shift;
+        Object.assign(dashboard, payload);
+        root.dataset.period = activePeriod;
+    }
+
+    function renderSection(section, payload) {
+        switch (section) {
+            case "status":
+                updateSelectOptions();
+                renderStatusCards();
+                renderSignals();
+                setText("plcUpdatedAt", payload.last_update);
+                break;
+            case "kpis":
+                renderKpis();
+                break;
+            case "hourly":
+                renderProductionChart();
+                renderOee();
+                break;
+            case "shift":
+                renderTable("plcCurrentTable", payload.current_shift_table, [
+                    "shift",
+                    "tray",
+                    "output",
+                ]);
+                renderTable("plcPreviousTable", payload.previous_shift_table, [
+                    "shift",
+                    "tray",
+                    "output",
+                ]);
+                if (extraDetails && extraDetails.open) renderShiftAnalytics();
+                break;
+            case "extra":
+                renderAdditionalAnalytics();
+                break;
+            default:
+                break;
+        }
+    }
+
+    function fetchSection(section) {
+        const def = SECTION_DEFS[section];
+        if (!def) return Promise.resolve(null);
+        const params = buildParams();
+        if (!params) {
+            setSectionStatus(section, "error", "Invalid date range.");
+            showSectionError(
+                section,
+                "Select both dates for the custom range.",
+            );
+            return Promise.resolve(null);
+        }
+        const requestKey = params.toString();
+        const existing = inFlight.get(section);
+        if (
+            existing &&
+            existing.requestKey === requestKey &&
+            !existing.cancelled
+        ) {
+            return existing.promise;
+        }
+        if (existing) {
+            existing.cancelled = true;
+            existing.controller.__plcSuperseded = true;
+            existing.controller.abort();
+            inFlight.delete(section);
+        }
+
+        const controller = new AbortController();
+        const currentGeneration = generation;
+        let timedOut = false;
+        const timeoutId = window.setTimeout(function () {
+            timedOut = true;
+            controller.abort();
+        }, def.timeout);
+
+        setSectionStatus(section, "loading");
         const csrfInput = form.querySelector(
             'input[name="csrfmiddlewaretoken"]',
         );
+        const apiUrl = new URL(def.url, window.location.href);
+        apiUrl.search = params.toString();
+        const fetchStartedAt = performance.now();
 
-        statusNode.classList.remove("is-error");
-        statusNode.textContent = "Refreshing PLC data...";
-
-        try {
-            const response = await fetch(apiUrl.toString(), {
-                method: "GET",
-                credentials: "same-origin",
-                cache: "no-store",
-                signal: controller.signal,
-                headers: {
-                    Accept: "application/json",
-                    ...(csrfInput ? { "X-CSRFToken": csrfInput.value } : {}),
-                },
-            });
-            const result = await response.json();
-            if (!response.ok || !result.success || !result.dashboard) {
-                throw new Error(
-                    result.error || "Could not load PLC snapshot data.",
-                );
-            }
-
-            dashboard = result.dashboard;
-
-            activePeriod = dashboard.period || activePeriod;
-            root.dataset.period = activePeriod;
-
-            renderAll();
-            statusNode.classList.remove("is-error");
-            statusNode.textContent =
-                "Dashboard refreshed. Automatic updates every 15 seconds.";
-        } catch (error) {
-            if (error.name !== "AbortError") {
-                statusNode.classList.add("is-error");
-                statusNode.textContent =
-                    error.message || "Could not load PLC snapshot data.";
-                setConnectionState("Error", "The latest refresh failed.");
-            }
-        } finally {
-            if (activeController === controller) {
-                if (skeletonTimer) {
-                    window.clearTimeout(skeletonTimer);
-                    skeletonTimer = null;
+        const promise = fetch(apiUrl.toString(), {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+            headers: {
+                Accept: "application/json",
+                ...(csrfInput ? { "X-CSRFToken": csrfInput.value } : {}),
+            },
+        })
+            .then(function (response) {
+                if (response.status === 401) {
+                    window.location.reload();
+                    throw new Error("Session expired. Reloading...");
                 }
+                return response
+                    .json()
+                    .catch(function () {
+                        throw new Error("Invalid server response.");
+                    })
+                    .then(function (result) {
+                        if (
+                            !response.ok ||
+                            !result.success ||
+                            !result.dashboard
+                        ) {
+                            throw new Error(
+                                (result && result.error) ||
+                                    "Could not load " + def.label + ".",
+                            );
+                        }
+                        if (result.busy) {
+                            var busyError = new Error(
+                                "Dashboard is still loading.",
+                            );
+                            busyError.busy = true;
+                            throw busyError;
+                        }
+                        return result.dashboard;
+                    });
+            })
+            .then(function (payload) {
+                if (currentGeneration !== generation) return null;
+                applyPayload(section, payload);
+                renderSection(section, payload);
+                clearSectionError(section);
+                busyRetries[section] = 0;
+                setSectionStatus(section, "ready");
+                if (window.console && window.console.debug) {
+                    window.console.debug(
+                        "[PLC performance]",
+                        JSON.stringify({
+                            section: section,
+                            client_seconds: (
+                                (performance.now() - fetchStartedAt) /
+                                1000
+                            ).toFixed(3),
+                            server: payload.performance || null,
+                        }),
+                    );
+                }
+                return payload;
+            })
+            .catch(function (error) {
+                if (
+                    currentGeneration !== generation ||
+                    (error && (error.cancelled || controller.__plcSuperseded))
+                ) {
+                    return null;
+                }
+                if (error && error.busy && (busyRetries[section] || 0) < 15) {
+                    busyRetries[section] = (busyRetries[section] || 0) + 1;
+                    setSectionStatus(section, "loading");
+                    window.setTimeout(function () {
+                        if (currentGeneration === generation) {
+                            loadSection(section);
+                        }
+                    }, 2000);
+                    return null;
+                }
+                busyRetries[section] = 0;
+                if (error && error.name === "AbortError") {
+                    if (timedOut) {
+                        const message =
+                            "The " + def.label + " request timed out.";
+                        setSectionStatus(section, "error", message);
+                        showSectionError(section, message);
+                    }
+                    return null;
+                }
+                const message =
+                    (error && error.message) ||
+                    "Could not load " + def.label + ".";
+                setSectionStatus(section, "error", message);
+                showSectionError(section, message);
+                return null;
+            })
+            .finally(function () {
+                if (
+                    inFlight.get(section) &&
+                    inFlight.get(section).promise === promise
+                ) {
+                    inFlight.delete(section);
+                }
+                window.clearTimeout(timeoutId);
+            });
+
+        inFlight.set(section, {
+            controller: controller,
+            promise: promise,
+            requestKey: requestKey,
+            generation: currentGeneration,
+        });
+        return promise;
+    }
+
+    function loadSection(section) {
+        return fetchSection(section);
+    }
+
+    function isAnyRequestInFlight() {
+        return inFlight.size > 0;
+    }
+
+    function abortAllSections() {
+        inFlight.forEach(function (entry) {
+            entry.cancelled = true;
+            entry.controller.__plcSuperseded = true;
+            entry.controller.abort();
+        });
+        inFlight.clear();
+    }
+
+    function failedSections() {
+        return SECTION_ORDER.filter(function (section) {
+            return sectionStates[section] === "error";
+        });
+    }
+
+    function setGlobalStatus(message, isError) {
+        statusNode.classList.toggle("is-error", Boolean(isError));
+        statusNode.textContent = message;
+    }
+
+    function loadSectionsParallel() {
+        return Promise.all(
+            SECTION_ORDER.filter(function (section) {
+                return section !== "status";
+            }).map(function (section) {
+                return loadSection(section);
+            }),
+        );
+    }
+
+    function finishLoad() {
+        const failed = failedSections();
+        if (failed.length) {
+            setGlobalStatus(
+                "Some sections could not be loaded: " +
+                    failed.join(", ") +
+                    ". Use Retry in the affected section.",
+                true,
+            );
+        } else {
+            setGlobalStatus(
+                "Dashboard loaded. Automatic updates every 15 seconds.",
+                false,
+            );
+        }
+    }
+
+    function loadViaAggregate() {
+        const params = buildParams();
+        if (!params) {
+            setGlobalStatus("Invalid date range.", true);
+            return Promise.resolve(null);
+        }
+        const csrfInput = form.querySelector(
+            'input[name="csrfmiddlewaretoken"]',
+        );
+        const apiUrl = new URL(root.dataset.apiUrl, window.location.href);
+        apiUrl.search = params.toString();
+        setGlobalStatus("Loading dashboard data...", false);
+        return fetch(apiUrl.toString(), {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+            headers: {
+                Accept: "application/json",
+                ...(csrfInput ? { "X-CSRFToken": csrfInput.value } : {}),
+            },
+        })
+            .then(function (response) {
+                return response
+                    .json()
+                    .catch(function () {
+                        throw new Error("Invalid server response.");
+                    })
+                    .then(function (result) {
+                        if (
+                            !response.ok ||
+                            !result.success ||
+                            !result.dashboard
+                        ) {
+                            throw new Error(
+                                (result && result.error) ||
+                                    "Could not load PLC snapshot data.",
+                            );
+                        }
+                        if (result.busy) {
+                            var busyError = new Error(
+                                "Dashboard is still loading.",
+                            );
+                            busyError.busy = true;
+                            throw busyError;
+                        }
+                        return result.dashboard;
+                    });
+            })
+            .then(function (payload) {
+                generation += 1;
+                loadViaAggregate.attempts = 0;
+                dashboard = JSON.parse(JSON.stringify(payload));
+                SECTION_ORDER.forEach(function (section) {
+                    resetSectionState(section);
+                    renderSection(section, payload);
+                    setSectionStatus(section, "ready");
+                });
+                setGlobalStatus(
+                    "Dashboard loaded. Automatic updates every 15 seconds.",
+                    false,
+                );
+                return payload;
+            })
+            .catch(function (error) {
+                if (error && error.busy && loadViaAggregate.attempts < 15) {
+                    loadViaAggregate.attempts += 1;
+                    setGlobalStatus("Dashboard is still loading...", false);
+                    window.setTimeout(function () {
+                        loadViaAggregate();
+                    }, 2000);
+                    return null;
+                }
+                loadViaAggregate.attempts = 0;
+                const message =
+                    (error && error.message) ||
+                    "Could not load PLC snapshot data.";
+                setGlobalStatus(message, true);
+                SECTION_ORDER.forEach(function (section) {
+                    setSectionStatus(section, "error", message);
+                    showSectionError(section, message);
+                });
+                return null;
+            });
+    }
+    loadViaAggregate.attempts = 0;
+
+    function startInitialLoad() {
+        dashboardContent.classList.add("is-loading");
+        dashboardContent.setAttribute("aria-busy", "true");
+        SECTION_ORDER.forEach(function (section) {
+            resetSectionState(section);
+            setSectionStatus(section, "loading");
+        });
+        const statusUrl = root.dataset.statusApiUrl;
+        if (!statusUrl) {
+            loadViaAggregate().then(function () {
                 dashboardContent.classList.remove("is-loading");
                 dashboardContent.setAttribute("aria-busy", "false");
-                activeController = null;
-            }
+            });
+            return;
         }
+        loadSection("status")
+            .then(function () {
+                dashboardContent.classList.remove("is-loading");
+                dashboardContent.setAttribute("aria-busy", "false");
+                if (sectionStates.status === "error" && !dashboard.machine) {
+                    return loadViaAggregate().then(function () {
+                        if (!dashboard.machine) {
+                            loadSectionsParallel();
+                        }
+                    });
+                }
+                return loadSectionsParallel();
+            })
+            .then(finishLoad)
+            .catch(function () {
+                dashboardContent.classList.remove("is-loading");
+                dashboardContent.setAttribute("aria-busy", "false");
+                setGlobalStatus(
+                    "Could not load dashboard data. Please try refreshing.",
+                    true,
+                );
+            });
+    }
+
+    function resetAndLoad() {
+        generation += 1;
+        abortAllSections();
+        dashboard = JSON.parse(JSON.stringify(shellDashboard || {}));
+        SECTION_ORDER.forEach(function (section) {
+            resetSectionState(section);
+            setSectionStatus(section, "loading");
+        });
+        loadSection("status")
+            .then(function () {
+                dashboardContent.classList.remove("is-loading");
+                dashboardContent.setAttribute("aria-busy", "false");
+                if (sectionStates.status === "error" && !dashboard.machine) {
+                    return loadViaAggregate();
+                }
+                return loadSectionsParallel();
+            })
+            .then(finishLoad)
+            .catch(function () {
+                setGlobalStatus(
+                    "Could not load dashboard data. Please try refreshing.",
+                    true,
+                );
+            });
+    }
+
+    function refreshAll() {
+        if (isAnyRequestInFlight()) return;
+        setGlobalStatus("Refreshing PLC data...", false);
+        loadSection("status")
+            .then(function () {
+                if (sectionStates.status === "error" && !dashboard.machine) {
+                    return loadViaAggregate();
+                }
+                return loadSectionsParallel();
+            })
+            .then(finishLoad)
+            .catch(function () {
+                setGlobalStatus(
+                    "Could not refresh dashboard data. Please try again.",
+                    true,
+                );
+            });
     }
 
     document.querySelectorAll(".plc-periods button").forEach(function (button) {
         button.addEventListener("click", function () {
             setPeriod(button.dataset.period);
-            if (activePeriod !== "custom") loadDashboard();
+            resetAndLoad();
         });
     });
 
-    machineSelect.addEventListener("change", loadDashboard);
-    shiftSelect.addEventListener("change", loadDashboard);
-    startDate.addEventListener("change", function () {
+    machineSelect.addEventListener("change", resetAndLoad);
+    shiftSelect.addEventListener("change", resetAndLoad);
+
+    function handleDateChange() {
         endDate.min = startDate.value;
         if (endDate.value && endDate.value < startDate.value) {
             endDate.value = startDate.value;
         }
-        if (activePeriod === "custom" && endDate.value) loadDashboard();
-    });
-    endDate.addEventListener("change", function () {
-        if (startDate.value && endDate.value < startDate.value) {
-            endDate.value = startDate.value;
-        }
-        if (activePeriod === "custom" && startDate.value) loadDashboard();
-    });
+        if (activePeriod !== "custom") return;
+        if (dateDebounceTimer) window.clearTimeout(dateDebounceTimer);
+        dateDebounceTimer = window.setTimeout(function () {
+            dateDebounceTimer = null;
+            if (!startDate.value || !endDate.value) return;
+            resetAndLoad();
+        }, 300);
+    }
+
+    startDate.addEventListener("change", handleDateChange);
+    endDate.addEventListener("change", handleDateChange);
     form.addEventListener("submit", function (event) {
         event.preventDefault();
-        loadDashboard();
+        if (dateDebounceTimer) {
+            window.clearTimeout(dateDebounceTimer);
+            dateDebounceTimer = null;
+        }
+        resetAndLoad();
     });
-    extraDetails.addEventListener("toggle", renderShiftAnalytics);
+    extraDetails.addEventListener("toggle", function () {
+        if (extraDetails.open) renderShiftAnalytics();
+    });
+
+    window.addEventListener("error", function (event) {
+        if (window.console) {
+            console.error(
+                "[PLC dashboard] global error",
+                event.message,
+                event.error,
+            );
+        }
+        if (statusNode && !statusNode.textContent) {
+            statusNode.textContent =
+                "Dashboard script error: " + (event.message || "unknown");
+            statusNode.classList.add("is-error");
+        }
+    });
 
     setPeriod(activePeriod);
-    renderAll();
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", startInitialLoad, {
+            once: true,
+        });
+    } else {
+        startInitialLoad();
+    }
     window.setInterval(
         function () {
             if (
                 document.visibilityState === "visible" &&
-                activeController === null
+                !isAnyRequestInFlight()
             ) {
-                loadDashboard({ showSkeleton: false });
+                refreshAll();
             }
         },
         Math.max(5000, Number(root.dataset.refreshMs) || 15000),
     );
+    document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible" && !isAnyRequestInFlight()) {
+            refreshAll();
+        }
+    });
 })();

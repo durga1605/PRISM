@@ -1,0 +1,103 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'css/plc_cobo_master.css' %}?v=1">
+{% endblock page_css %}
+
+{% block body %}
+<div class="container-fluid content-inner mt-n5 p-3 plc-cobo-master-page">
+    <div class="card shadow-sm">
+        <div class="card-header-custom">
+            <span><i class="fa fa-network-wired me-1"></i>PLC Cobo Master</span>
+        </div>
+        <div class="card-body">
+            <form id="plcCoboMasterForm" novalidate>
+                {% csrf_token %}
+
+                <h6 class="pcm-section-title">PLC Details</h6>
+                <div class="row g-3">
+                    <div class="col-md-6 col-lg-3">
+                        <label for="pcmLineName" class="form-label">Line Name <span class="text-danger">*</span></label>
+                        <select id="pcmLineName" class="form-select">
+                            <option value="">Select Line Name</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6 col-lg-3">
+                        <label for="pcmPlcId" class="form-label">PLC ID <span class="text-danger">*</span></label>
+                        <input type="text" id="pcmPlcId" class="form-control" placeholder="Enter PLC ID">
+                    </div>
+                    <div class="col-md-6 col-lg-3">
+                        <label for="pcmPlcModel" class="form-label">PLC Model <span class="text-danger">*</span></label>
+                        <input type="text" id="pcmPlcModel" class="form-control" placeholder="Enter PLC model">
+                    </div>
+                    <div class="col-md-6 col-lg-3">
+                        <label for="pcmPlcIp" class="form-label">PLC IP <span class="text-danger">*</span></label>
+                        <input type="text" id="pcmPlcIp" class="form-control" placeholder="Enter PLC IP">
+                    </div>
+                </div>
+
+                <div class="pcm-cobo-header">
+                    <h6 class="pcm-section-title mb-0">Cobo Details</h6>
+                    <button type="button" id="addCoboBtn" class="btn btn-outline-primary">
+                        <i class="fa fa-plus me-1"></i>+ Add Cobo
+                    </button>
+                </div>
+
+                <div class="table-responsive pcm-cobo-table-wrap">
+                    <table class="table table-bordered align-middle mb-0" id="pcmCoboTable">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Cobot ID</th>
+                                <th>Cobo Name</th>
+                                <th>Cobo IP</th>
+                                <th>Planned Cobo Cycle</th>
+                                <th>Status</th>
+                                <th class="text-center">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pcmCoboTableBody"></tbody>
+                    </table>
+                </div>
+
+                <div class="pcm-actions">
+                    <div id="pcmSaveStatus" class="pcm-save-status"></div>
+                    <button type="submit" id="saveCoboMasterBtn" class="btn btn-primary">
+                        <i class="fa fa-save me-1"></i>Save
+                    </button>
+                </div>
+
+                <div class="pcm-saved-header">
+                    <h6 class="pcm-section-title mb-0">Saved Cobo Details</h6>
+                </div>
+                <div class="table-responsive pcm-saved-table-wrap">
+                    <table class="table table-bordered table-hover align-middle mb-0" id="pcmSavedCoboTable">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Line Name</th>
+                                <th>PLC ID</th>
+                                <th>PLC Model</th>
+                                <th>PLC IP</th>
+                                <th>Cobot ID</th>
+                                <th>Cobo Name</th>
+                                <th>Cobo IP</th>
+                                <th>Planned Cobo Cycle</th>
+                                <th>Machine Name</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pcmSavedCoboTableBody"></tbody>
+                    </table>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div id="plc-cobo-master-meta" class="d-none" data-csrf-token="{{ csrf_token }}" data-url-lines="{% url 'plc_cobo_master_lines' %}" data-url-list="{% url 'plc_cobo_master_list' %}" data-url-save="{% url 'plc_cobo_master_save' %}">
+</div>
+{% endblock body %}
+
+{% block page_scripts %}
+<script src="{% static 'js/plc_cobo_master.js' %}?v=20261219-1458"></script>
+{% endblock page_scripts %}
