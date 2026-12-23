@@ -5,6 +5,7 @@ import logging
 import math
 import re
 import subprocess
+import sys
 from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -27,6 +28,10 @@ from core.utility.shift_utils import (
     ShiftConfigurationError,
     plc_dashboard_shift_cache_key,
 )
+from core.views.machinedashboard import (
+    _compute_overall_summary,
+    calculate_bulk_oee_metrics_day,
+)
 from core.views.mainviews import mongo_login_required
 from Linemonitoring.plc_dashboard import sections as plc_dashboard_sections
 from Linemonitoring.plc_dashboard.sections import PayloadLockTimeout
@@ -47,7 +52,7 @@ logger = logging.getLogger(__name__)
 PLC_COMMUNICATION_TIMEOUT_SECONDS = 45
 COBO_MASTER_COLLECTION = "PMS_cobo_master"
 
-PLC_PAYLOAD_CACHE_VERSION = "v19"
+PLC_PAYLOAD_CACHE_VERSION = "v23"
 PLC_PAYLOAD_LIVE_TTL_SECONDS = 45
 PLC_PAYLOAD_HISTORICAL_TTL_SECONDS = 300
 PLC_PAYLOAD_LOCK_TIMEOUT_SECONDS = 45
@@ -724,6 +729,29 @@ def _plc_document_group_name(document):
     return ""
 
 
+def _plc_document_matches_machines(document, machine_names, member_cache=None):
+    """Check whether snapshot represents any machine in selected cell scope."""
+    wanted = {
+        str(name).strip().casefold()
+        for name in (machine_names or [])
+        if str(name).strip()
+    }
+    if not wanted or not isinstance(document, dict):
+        return False
+    raw = document.get("_nested_plc") or document
+    raw_name = str(raw.get("machine_name") or "").strip()
+    if raw_name.upper().startswith("OPC-"):
+        status = (raw.get("data") or {}).get("CNC STATUS SINGAL") or {}
+        members = _plc_opc_members_from_status(status, member_cache)
+        if not members:
+            members = _plc_opc_group_members(raw_name)
+    else:
+        members = _plc_nested_machine_names(raw)
+        if raw_name:
+            members.append(raw_name)
+    return any(str(name).strip().casefold() in wanted for name in members)
+
+
 def _plc_latest_by_group(timed_documents):
     """Latest snapshot per document group, keyed by case-folded group name."""
     latest = {}
@@ -897,6 +925,13 @@ def _plc_snapshot_dashboard_payload(
     # Request-scoped cache for OPC member resolution:
     # the same OPC group document's status is queried 4-5x during payload build.
     opc_member_cache: dict = {}
+    selected_scope = str(shift_config.get("selected_customer_scope") or "").strip()
+    selected_scope_machines = {
+        str(name).strip().casefold()
+        for name in shift_config.get("selected_customer_machine_names") or []
+        if str(name).strip()
+    }
+    selected_counter_group_names = set()
     machine_status_config = shift_config.get("machine_status_config") or {}
     configured_machines = machine_status_config.get("configured_machines") or {}
     fresh_machines = machine_status_config.get("fresh_machines") or {}
@@ -910,6 +945,7 @@ def _plc_snapshot_dashboard_payload(
     planned_cycles_by_machine = (
         machine_status_config.get("planned_cycles_by_machine") or {}
     )
+    planned_cycles_by_cobo = machine_status_config.get("planned_cycles_by_cobo") or []
 
     normalized_documents = []
 
@@ -1149,6 +1185,13 @@ def _plc_snapshot_dashboard_payload(
         selected_machine,
         opc_member_cache,
     )
+    if selected_machine == "__all__" and selected_scope:
+        machine_rows = [
+            row
+            for row in machine_rows
+            if _plc_document_group_name(row[3]).casefold()
+            in selected_counter_group_names
+        ]
 
     _plc_add_hourly_production(
         hourly_counts,
@@ -1160,6 +1203,14 @@ def _plc_snapshot_dashboard_payload(
         machine_rows,
         business_windows,
     )
+    hourly_production_total = sum(_safe_int(value) for value in hourly_counts)
+    if period_production is not None and hourly_production_total != period_production:
+        logger.warning(
+            "PLC hourly output differs from latest total | hourly=%s latest=%s groups=%s",
+            hourly_production_total,
+            period_production,
+            len(selected_counter_group_names),
+        )
 
     cycle_trend, latest_by_machine = _plc_machine_history(machine_rows)
 
@@ -1374,6 +1425,17 @@ def _plc_snapshot_dashboard_payload(
             for k, v in _plc_latest_by_group(timed_documents).items()
             if k in opc_group_members
         }
+        if selected_machine == "__all__" and selected_scope:
+            latest_groups = {
+                key: value
+                for key, value in latest_groups.items()
+                if _plc_document_matches_machines(
+                    value[1],
+                    selected_scope_machines,
+                    opc_member_cache,
+                )
+            }
+            selected_counter_group_names = set(latest_groups)
 
         if selected_machine == "__all__":
             selected_counter_documents = [entry[1] for entry in latest_groups.values()]
@@ -1908,9 +1970,10 @@ def _plc_snapshot_dashboard_payload(
         if latest_source_timestamp:
             nested_last_update = latest_source_timestamp.strftime("%d-%b-%Y %H:%M:%S")
 
-    production_summary["total_output"] = (
-        None if selected_machine_is_group_member else period_production
-    )
+    if selected_machine_is_group_member:
+        production_summary["total_output"] = None
+    elif production_summary["total_output"] is None:
+        production_summary["total_output"] = period_production
 
     production_summary["target"] = selected_planned_target
 
@@ -1983,20 +2046,38 @@ def _plc_snapshot_dashboard_payload(
 
     planned_cycle_time = None
     if selected_machine == "__all__":
-        machine_planned_averages = []
-        for machine_cycles in planned_cycles_by_machine.values():
-            valid_cycles = [
-                float(value)
-                for value in machine_cycles
-                if value is not None and str(value).strip() != "" and float(value) > 0
-            ]
-            if valid_cycles:
-                machine_planned_averages.append(sum(valid_cycles) / len(valid_cycles))
-        if machine_planned_averages:
+        cobo_cycles = [
+            _plc_display_number(cobo.get("seconds"))
+            for cobo in planned_cycles_by_cobo
+            if isinstance(cobo, dict)
+        ]
+        cobo_cycles = [
+            value for value in cobo_cycles if value is not None and value > 0
+        ]
+        if cobo_cycles:
             planned_cycle_time = round(
-                sum(machine_planned_averages) / len(machine_planned_averages),
+                sum(cobo_cycles) / len(cobo_cycles),
                 2,
             )
+        else:
+            machine_planned_averages = []
+            for machine_cycles in planned_cycles_by_machine.values():
+                valid_cycles = [
+                    float(value)
+                    for value in machine_cycles
+                    if value is not None
+                    and str(value).strip() != ""
+                    and float(value) > 0
+                ]
+                if valid_cycles:
+                    machine_planned_averages.append(
+                        sum(valid_cycles) / len(valid_cycles)
+                    )
+            if machine_planned_averages:
+                planned_cycle_time = round(
+                    sum(machine_planned_averages) / len(machine_planned_averages),
+                    2,
+                )
     else:
         machine_planned_cycles = planned_cycles_by_machine.get(
             str(selected_machine).strip().casefold(),
@@ -2044,6 +2125,7 @@ def _plc_snapshot_dashboard_payload(
         "average_cycle_time": average_cycle_time,
         "actual_cycle_time": actual_cycle_time,
         "planned_cycle_time": planned_cycle_time,
+        "planned_cycles_by_cobo": planned_cycles_by_cobo,
         "total_runtime": (machine["run_time_seconds"] if machine else None),
         "total_idle": (machine["idle_time_seconds"] if machine else None),
         "cycle_trend": cycle_trend,
@@ -2220,10 +2302,6 @@ def _ensure_plc_dashboard_indexes(db, plant_code):
 
 def _plc_calculate_oee(db, plant_code, machines, start, end):
     """Reuse the existing OEE Dashboard calculation for Cobot Dashboard cards."""
-    from core.views.machinedashboard import (
-        _compute_overall_summary,
-        calculate_bulk_oee_metrics_day,
-    )
 
     machines = sorted(
         {str(name).strip() for name in (machines or []) if str(name).strip()},
@@ -2401,14 +2479,34 @@ def _plc_cobo_machine_status_config(
     fresh_machines = {}
     cycle_configs = {}
     planned_cycles_by_machine = {}
+    planned_cycles_by_cobo = {}
+    selected_line_key = re.sub(
+        r"[^a-z0-9]+", " ", str(selected_line or "").strip().casefold()
+    ).strip()
     try:
         master_query = {"cobo_details": {"$exists": True, "$ne": []}}
         if plant_code:
             master_query["plant_code"] = plant_code
         for doc in db[COBO_MASTER_COLLECTION].find(
             master_query,
-            {"cobo_details": 1, "line_name": 1, "plc_id": 1, "plc_ip": 1, "_id": 0},
+            {
+                "cobo_details": 1,
+                "line_name": 1,
+                "line_name_norm": 1,
+                "plc_id": 1,
+                "plc_ip": 1,
+                "_id": 0,
+            },
         ):
+            doc_line_key = re.sub(
+                r"[^a-z0-9]+",
+                " ",
+                str(doc.get("line_name_norm") or doc.get("line_name") or "")
+                .strip()
+                .casefold(),
+            ).strip()
+            if selected_line_key and doc_line_key != selected_line_key:
+                continue
             for cobo in doc.get("cobo_details") or []:
                 if not isinstance(cobo, dict):
                     continue
@@ -2418,6 +2516,14 @@ def _plc_cobo_machine_status_config(
                     planned_cycle = float(cobo.get("planned_cycle") or 0)
                 except (TypeError, ValueError):
                     planned_cycle = 0
+                cobo_name = str(
+                    cobo.get("cobo_name") or cobo.get("cobo_id") or ""
+                ).strip()
+                if cobo_name and planned_cycle > 0:
+                    planned_cycles_by_cobo[cobo_name.casefold()] = {
+                        "name": cobo_name,
+                        "seconds": planned_cycle,
+                    }
                 for machine_name in cobo.get("machine_names") or []:
                     name = str(machine_name or "").strip()
                     if name:
@@ -2503,6 +2609,7 @@ def _plc_cobo_machine_status_config(
         "actual_cycle_by_machine": actual_cycle_by_machine,
         "latest_actual_cycle": latest_actual_cycle,
         "planned_cycles_by_machine": planned_cycles_by_machine,
+        "planned_cycles_by_cobo": list(planned_cycles_by_cobo.values()),
         "selected_line_status": selected_line_status,
     }
 
@@ -2512,15 +2619,22 @@ def _plc_ip_reachable(ip_address):
     if not ip_address:
         return False
     try:
+        if sys.platform.startswith("win"):
+            command = ["ping", "-n", "1", "-w", "1000", ip_address]
+        else:
+            command = ["ping", "-c", "1", "-W", "1", ip_address]
         result = subprocess.run(
-            ["ping", "-n", "1", "-w", "1000", ip_address],
+            command,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=3,
             check=False,
         )
-        return result.returncode == 0
+        reachable = result.returncode == 0
+        print("[PLC ping]", ip_address, "online" if reachable else "offline")
+        return reachable
     except (OSError, subprocess.TimeoutExpired):
+        print("[PLC ping]", ip_address, "offline (ping execution failed)")
         return False
 
 
@@ -2535,17 +2649,7 @@ def _plc_selected_machine_status(
     wanted = re.sub(
         r"[^a-z0-9]+", " ", str(selected_scope or "").strip().casefold()
     ).strip()
-    print(
-        "[PLC machine KPI]",
-        "plant=",
-        plant_code,
-        "customer=",
-        selected_customer or "",
-        "line/cell=",
-        selected_line_name or "",
-        "scope=",
-        selected_scope,
-    )
+
     machines = {}
     machine_documents = []
     if wanted:
@@ -2604,6 +2708,51 @@ def _plc_selected_machine_status(
         "offline": max(0, total - online),
         "running": online,
     }
+
+
+def _plc_selected_plan_machine_names(db, selected_scope):
+    """Get enabled machine names assigned to selected line/cell/customer."""
+    wanted = re.sub(
+        r"[^a-z0-9]+", " ", str(selected_scope or "").strip().casefold()
+    ).strip()
+    if not wanted:
+        return []
+
+    names = {}
+    for doc in db["PMS_machine_info"].find(
+        {},
+        {
+            "_id": 0,
+            "line": 1,
+            "cell_id": 1,
+            "cell_name": 1,
+            "line_name": 1,
+            "machine_name": 1,
+            "machine_id": 1,
+            "status": 1,
+            "enabled": 1,
+        },
+    ):
+        assigned_values = (
+            doc.get("line"),
+            doc.get("cell_id"),
+            doc.get("cell_name"),
+            doc.get("line_name"),
+        )
+        matches_scope = any(
+            re.sub(r"[^a-z0-9]+", " ", str(value or "").strip().casefold()).strip()
+            == wanted
+            for value in assigned_values
+        )
+        if not matches_scope or doc.get("enabled") is False:
+            continue
+        status = str(doc.get("status") or "").strip().casefold()
+        if status in ("inactive", "disabled", "offline"):
+            continue
+        name = str(doc.get("machine_name") or doc.get("machine_id") or "").strip()
+        if name:
+            names.setdefault(name.casefold(), name)
+    return list(names.values())
 
 
 def _plc_master_status_summary(db, plant_code, selected_line=None):
@@ -3147,7 +3296,7 @@ def _plc_compute_plc_snapshot_dashboard(
         snapshots,
         PLC_COMMUNICATION_TIMEOUT_SECONDS,
         plant_code,
-        selected_line,
+        selected_customer or selected_line,
     )
 
     # --------------------------------------------------
@@ -3196,9 +3345,17 @@ def _plc_compute_plc_snapshot_dashboard(
     # PLANNED PRODUCTION TARGET
     # --------------------------------------------------
 
+    selected_customer_scope = selected_customer or selected_line
+    selected_customer_machine_names = _plc_selected_plan_machine_names(
+        db,
+        selected_customer_scope,
+    )
+
     if selected_group and selected_group != "__all__":
         # Selected OPC group or individual machine
         plan_machine_names = selected_machine_names or []
+    elif selected_customer_scope:
+        plan_machine_names = selected_customer_machine_names
     else:
         # All CNC machines: collect members from every OPC group
         # and standalone machines from the PLC snapshots.
@@ -3245,7 +3402,7 @@ def _plc_compute_plc_snapshot_dashboard(
         ]
     )
     plan_cache_key = (
-        "plc-cycle-plan:v1:"
+        "plc-cycle-plan:v2:"
         + hashlib.sha256(plan_cache_data.encode("utf-8")).hexdigest()
     )
     plan_start = perf_counter()
@@ -3313,6 +3470,8 @@ def _plc_compute_plc_snapshot_dashboard(
         "planned_qty_by_machine": normalized_planned_qty_by_machine,
         "counter_shift_letter": counter_shift_letter,
         "machine_status_config": machine_status_config,
+        "selected_customer_scope": selected_customer_scope,
+        "selected_customer_machine_names": selected_customer_machine_names,
         "oee": oee_values,
     }
 

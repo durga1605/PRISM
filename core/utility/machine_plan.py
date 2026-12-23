@@ -93,10 +93,10 @@ def _duration_seconds(value):
 
 
 def _machine_cycle_setup_seconds(db, machines):
-    wanted = set(machines)
+    wanted = {str(machine).strip().casefold() for machine in machines if machine}
     found = {}
     documents = db["PMS_oee_cell"].find(
-        {"processes.process.machines.machineName": {"$in": machines}},
+        {},
         {
             "processes.process.machines.machineName": 1,
             "processes.process.machines.processStatus": 1,
@@ -107,9 +107,9 @@ def _machine_cycle_setup_seconds(db, machines):
     )
     for document in documents:
         for entry in _machine_entries(document):
-            name = _entry_machine_name(entry)
+            name = str(_entry_machine_name(entry) or "").strip()
             if (
-                name not in wanted
+                name.casefold() not in wanted
                 or str(entry.get("processStatus") or "").strip().casefold() != "active"
             ):
                 continue
@@ -124,7 +124,7 @@ def _machine_cycle_setup_seconds(db, machines):
                     created_order,
                     cycle_seconds + setup_seconds,
                 )
-    return {name: values[1] for name, values in found.items()}
+    return {name.casefold(): values[1] for name, values in found.items()}
 
 
 def get_cycle_setup_plan_qty_map(
@@ -147,7 +147,9 @@ def get_cycle_setup_plan_qty_map(
         else _net_production_seconds(shifts)
     )
     cycle_setup_seconds = _machine_cycle_setup_seconds(db, machines)
-    missing = sorted(set(machines) - set(cycle_setup_seconds))
+    missing = sorted(
+        machine for machine in machines if machine.casefold() not in cycle_setup_seconds
+    )
     if missing:
         logger.warning(
             "No valid cycle/setup time for %d machine(s): %s",
@@ -157,8 +159,8 @@ def get_cycle_setup_plan_qty_map(
 
     return {
         machine: (
-            int(net_seconds // cycle_setup_seconds[machine])
-            if net_seconds and machine in cycle_setup_seconds
+            int(net_seconds // cycle_setup_seconds[machine.casefold()])
+            if net_seconds and machine.casefold() in cycle_setup_seconds
             else 0
         )
         for machine in machines

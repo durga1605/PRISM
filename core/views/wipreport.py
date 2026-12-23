@@ -258,6 +258,24 @@ def wipreport(request):
 
     print("data", data)
 
+    work_orders = sorted(
+        {
+            str(value).strip()
+            for field in ("work_order", "Wo")
+            for value in db["PCB_Trace"].distinct(field)
+            if value is not None and str(value).strip() and str(value).strip() != "-"
+        },
+        key=str.casefold,
+    )
+    machines = sorted(
+        {
+            str(value).strip()
+            for value in db["PCB_Trace"].distinct("machine_id")
+            if value is not None and str(value).strip() and str(value).strip() != "-"
+        },
+        key=str.casefold,
+    )
+
     for item in data:
         item.setdefault(
             "work_order",
@@ -363,6 +381,8 @@ def wipreport(request):
         {
             "wipreport": data,
             "total_count": total_count,
+            "work_orders": work_orders,
+            "machines": machines,
         },
     )
 

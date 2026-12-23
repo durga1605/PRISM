@@ -462,7 +462,7 @@
     setText(
       "plcCycleTimeDetail",
       dashboard.actual_cycle_time != null
-        ? "Latest PLC cycle time"
+        ? "Latest PLC CYCLE TIME tag"
         : "Waiting for machine cycle",
     );
     const machine = dashboard.machine || {};
@@ -472,11 +472,22 @@
         ? formatDuration(dashboard.planned_cycle_time)
         : null,
     );
+    const plannedCoboCycles = Array.isArray(dashboard.planned_cycles_by_cobo)
+      ? dashboard.planned_cycles_by_cobo
+      : [];
     setText(
       "plcShiftCycleDetail",
-      machine.completed_cycle_count != null
-        ? "Completed cycles: " + formatCount(machine.completed_cycle_count)
-        : "Reported planned cycle",
+      plannedCoboCycles.length
+        ? plannedCoboCycles
+            .map(function (cobo) {
+              return (
+                (cobo.name || "Cobot") + ": " + formatDuration(cobo.seconds)
+              );
+            })
+            .join(" | ")
+        : machine.completed_cycle_count != null
+          ? "Completed cycles: " + formatCount(machine.completed_cycle_count)
+          : "Reported planned cycle",
     );
   }
 

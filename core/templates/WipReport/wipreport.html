@@ -2,8 +2,7 @@
 {% load static %}
 
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=6">
-<link rel="stylesheet" href="{% static 'internal/css/Report/pdf_report_template.css' %}">
+<link rel="stylesheet" href="{% static 'internal/css/wipreport/wipreport.css' %}?v=7">
 {% endblock %}
 
 {% block body %}
@@ -11,19 +10,18 @@
 <div class="container-fluid">
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
-    <div class="d-flex justify-content-end mb-2">
-        <div class="me-auto d-flex align-items-center">
+    <div class="wipreport-toolbar d-flex justify-content-between align-items-center mb-2">
+        <div class="d-flex align-items-center">
             <span id="total-count" class="badge bg-primary fs-6 me-2">Total Count: {{ total_count|default:0 }}</span>
         </div>
-        <a href="#" class="btn-download" id="generatePdf">
-            <span>Download</span>
-            <span>PDF</span>
-        </a>
-        <a href="#" class="btn-download" id="generateExcel">
-            <span>Download</span>
-            <span>Excel</span>
-        </a>
-
+        <div class="wipreport-export-actions d-flex gap-2">
+            <button type="button" class="btn btn-outline-danger wipreport-export-btn" id="generatePdf">
+                PDF
+            </button>
+            <button type="button" class="btn btn-outline-success wipreport-export-btn" id="generateExcel">
+                Excel
+            </button>
+        </div>
     </div>
 
     <!-- Filter Form -->
@@ -44,10 +42,20 @@
             </select>
         </div>
         <div class="col-md-2">
-            <input type="text" name="machine_id" class="form-control" placeholder="Machine ID" oninput="this.value = this.value.replace(/\s+/g, '')">
+            <input type="text" name="machine_id" class="form-control" placeholder="Search or select Machine" list="machineOptions" autocomplete="off" oninput="this.value = this.value.replace(/\s+/g, '')">
+            <datalist id="machineOptions">
+                {% for machine in machines %}
+                <option value="{{ machine }}">
+                    {% endfor %}
+            </datalist>
         </div>
         <div class="col-md-2">
-            <input type="text" name="work_order" class="form-control" placeholder="Work Order" oninput="this.value = this.value.replace(/\s+/g, '')">
+            <input type="text" name="work_order" class="form-control" placeholder="Search or select Work Order" list="workOrderOptions" autocomplete="off" oninput="this.value = this.value.replace(/\s+/g, '')">
+            <datalist id="workOrderOptions">
+                {% for work_order in work_orders %}
+                <option value="{{ work_order }}">
+                    {% endfor %}
+            </datalist>
         </div>
         <div class="col-md-2 d-flex flex-wrap justify-content-end align-items-center gap-2">
             <button type="button" id="filterBtn" class="btn btn-outline-primary">Filter</button>
@@ -114,13 +122,14 @@
     </div>
 </div>
 
-<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
-<script src="{% static 'internal/js/csrf.js' %}"></script>
-<script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
-<script src="{% static 'internal/js/Report/pdf_report_template.js' %}"></script>
-<script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
-
-<div id="wipreport-meta" data-url-filter="{% url 'wipreport_filter' %}" hidden></div>
-<script src="{% static 'internal/js/WipReport/wipreport.js' %}"></script>
+<div id="wipreport-meta" data-url-filter="{% url 'wipreport_filter' %}" data-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-logo-right="{% static 'assets/images/Rolon Logo.png' %}" hidden></div>
 
 {% endblock body %}
+
+{% block page_scripts %}
+<script src="{% static 'internal/js/csrf.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}"></script>
+<script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
+<script src="{% static 'internal/js/WipReport/wipreport.js' %}?v=2"></script>
+{% endblock page_scripts %}

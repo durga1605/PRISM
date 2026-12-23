@@ -51,6 +51,7 @@ SECTION_KEYS = {
         "production_summary",
         "actual_cycle_time",
         "planned_cycle_time",
+        "planned_cycles_by_cobo",
         "total_runtime",
         "total_idle",
         "cobot_performance",
