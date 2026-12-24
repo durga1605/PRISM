@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'css/plc_snapshot_dashboard.css' %}?v=20261222-1010">
+<link rel="stylesheet" href="{% static 'css/plc_snapshot_dashboard.css' %}?v=20261224-1135">
 {% endblock page_css %}
 
 {% block body %}
@@ -62,11 +62,10 @@
 
         <div class="plc-filter-fields">
             <label class="plc-filter-control">
-                <span>CNC Machine</span>
+                <span>OPC Machine</span>
                 <select id="plcMachine" name="machine">
-                    <option value="__all__" '{% if dashboard.selected_machine == "__all__" %}selected{% endif %}'>All CNC Machines</option>
                     {% for machine_name in dashboard.machine_options %}
-                    <option value="{{ machine_name }}" '{% if dashboard.selected_machine == machine_name %}selected{% endif %}'>{{ machine_name }}</option>
+                    <option value="{{ machine_name }}" '{% if dashboard.selected_machine == machine_name or dashboard.selected_machine == "__all__" and forloop.first %}selected{% endif %}'>{{ machine_name }}</option>
                     {% endfor %}
                 </select>
             </label>
@@ -104,7 +103,7 @@
         {% else %}No snapshot data is available for this period.{% endif %}
     </p>
 
-    <div class="plc-dashboard-data is-loading" id="plcDashboardContent" aria-busy="true">
+    <div class="plc-dashboard-data" id="plcDashboardContent" aria-busy="true">
         <section class="plc-skeleton-region">
             <div class="plc-skeleton-layer" aria-hidden="true">
                 <div class="plc-skeleton-status-grid">
@@ -478,7 +477,7 @@
 
 {% block page_scripts %}
 <script src="{% static 'assets/plugin/js/highcharts/chart.umd.min.js' %}" defer></script>
-<script src="{% static 'js/plc_snapshot_dashboard.js' %}?v=20261223-1249" defer></script>
+<script src="{% static 'js/plc_snapshot_dashboard.js' %}?v=20261224-1135" defer></script>
 
 
 

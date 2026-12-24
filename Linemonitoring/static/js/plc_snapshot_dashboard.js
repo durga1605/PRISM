@@ -442,12 +442,15 @@
           : "Selected-period output",
     );
     setText("plcRunningTime", formatDuration(dashboard.total_runtime));
-    setText("plcCobotRunningTime", formatDuration(dashboard.total_runtime));
+    setText(
+      "plcCobotRunningTime",
+      formatDuration(dashboard.cobot_running_seconds),
+    );
     setText(
       "plcCobotIdleTime",
-      dashboard.total_idle === 0
+      dashboard.cobot_idle_seconds === 0
         ? "0 sec"
-        : formatDuration(dashboard.total_idle),
+        : formatDuration(dashboard.cobot_idle_seconds),
     );
     setText(
       "plcCobotLoadingTime",
@@ -815,10 +818,6 @@
     const selectedMachine = machineSelect.value || dashboard.selected_machine;
     machineSelect.replaceChildren();
 
-    const allOption = document.createElement("option");
-    allOption.value = "__all__";
-    allOption.textContent = "All CNC Machines";
-    machineSelect.appendChild(allOption);
     options.forEach(function (machineName) {
       const option = document.createElement("option");
       option.value = machineName;
@@ -826,7 +825,9 @@
       machineSelect.appendChild(option);
     });
     machineSelect.value =
-      options.indexOf(selectedMachine) >= 0 ? selectedMachine : "__all__";
+      options.indexOf(selectedMachine) >= 0
+        ? selectedMachine
+        : options[0] || "";
 
     const shifts = Array.isArray(dashboard.shift_options)
       ? dashboard.shift_options
@@ -903,9 +904,11 @@
     }
     badge.classList.remove("is-loading", "is-error", "is-ready");
     if (state === "loading") {
+      badge.hidden = false;
       badge.classList.add("is-loading");
       badge.textContent = "Loading…";
     } else if (state === "error") {
+      badge.hidden = false;
       badge.classList.add("is-error");
       badge.textContent = message || "Could not load";
     } else {
@@ -1192,14 +1195,14 @@
     statusNode.textContent = message;
   }
 
-  function loadSectionsParallel() {
-    return Promise.all(
-      SECTION_ORDER.filter(function (section) {
-        return section !== "status";
-      }).map(function (section) {
+  function loadSectionsSequential() {
+    return SECTION_ORDER.filter(function (section) {
+      return section !== "status";
+    }).reduce(function (chain, section) {
+      return chain.then(function () {
         return loadSection(section);
-      }),
-    );
+      });
+    }, Promise.resolve());
   }
 
   function finishLoad() {
@@ -1296,36 +1299,34 @@
   loadViaAggregate.attempts = 0;
 
   function startInitialLoad() {
-    dashboardContent.classList.add("is-loading");
+    dashboardContent.classList.remove("is-loading");
     dashboardContent.setAttribute("aria-busy", "true");
     SECTION_ORDER.forEach(function (section) {
       resetSectionState(section);
-      setSectionStatus(section, "loading");
     });
     const statusUrl = root.dataset.statusApiUrl;
     if (!statusUrl) {
       loadViaAggregate().then(function () {
-        dashboardContent.classList.remove("is-loading");
         dashboardContent.setAttribute("aria-busy", "false");
       });
       return;
     }
     loadSection("status")
       .then(function () {
-        dashboardContent.classList.remove("is-loading");
-        dashboardContent.setAttribute("aria-busy", "false");
         if (sectionStates.status === "error" && !dashboard.machine) {
           return loadViaAggregate().then(function () {
             if (!dashboard.machine) {
-              loadSectionsParallel();
+              return loadSectionsSequential();
             }
           });
         }
-        return loadSectionsParallel();
+        return loadSectionsSequential();
       })
-      .then(finishLoad)
+      .then(function () {
+        dashboardContent.setAttribute("aria-busy", "false");
+        finishLoad();
+      })
       .catch(function () {
-        dashboardContent.classList.remove("is-loading");
         dashboardContent.setAttribute("aria-busy", "false");
         setGlobalStatus(
           "Could not load dashboard data. Please try refreshing.",
@@ -1340,19 +1341,21 @@
     dashboard = JSON.parse(JSON.stringify(shellDashboard || {}));
     SECTION_ORDER.forEach(function (section) {
       resetSectionState(section);
-      setSectionStatus(section, "loading");
     });
+    dashboardContent.setAttribute("aria-busy", "true");
     loadSection("status")
       .then(function () {
-        dashboardContent.classList.remove("is-loading");
-        dashboardContent.setAttribute("aria-busy", "false");
         if (sectionStates.status === "error" && !dashboard.machine) {
           return loadViaAggregate();
         }
-        return loadSectionsParallel();
+        return loadSectionsSequential();
       })
-      .then(finishLoad)
+      .then(function () {
+        dashboardContent.setAttribute("aria-busy", "false");
+        finishLoad();
+      })
       .catch(function () {
+        dashboardContent.setAttribute("aria-busy", "false");
         setGlobalStatus(
           "Could not load dashboard data. Please try refreshing.",
           true,
@@ -1362,16 +1365,21 @@
 
   function refreshAll() {
     if (isAnyRequestInFlight()) return;
+    dashboardContent.setAttribute("aria-busy", "true");
     setGlobalStatus("Refreshing PLC data...", false);
     loadSection("status")
       .then(function () {
         if (sectionStates.status === "error" && !dashboard.machine) {
           return loadViaAggregate();
         }
-        return loadSectionsParallel();
+        return loadSectionsSequential();
       })
-      .then(finishLoad)
+      .then(function () {
+        dashboardContent.setAttribute("aria-busy", "false");
+        finishLoad();
+      })
       .catch(function () {
+        dashboardContent.setAttribute("aria-busy", "false");
         setGlobalStatus(
           "Could not refresh dashboard data. Please try again.",
           true,

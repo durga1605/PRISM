@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 from bisect import bisect_right
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from time import perf_counter, sleep
@@ -52,8 +53,8 @@ logger = logging.getLogger(__name__)
 PLC_COMMUNICATION_TIMEOUT_SECONDS = 45
 COBO_MASTER_COLLECTION = "PMS_cobo_master"
 
-PLC_PAYLOAD_CACHE_VERSION = "v23"
-PLC_PAYLOAD_LIVE_TTL_SECONDS = 45
+PLC_PAYLOAD_CACHE_VERSION = "v30"
+PLC_PAYLOAD_LIVE_TTL_SECONDS = 15
 PLC_PAYLOAD_HISTORICAL_TTL_SECONDS = 300
 PLC_PAYLOAD_LOCK_TIMEOUT_SECONDS = 45
 PLC_PAYLOAD_WAIT_TIMEOUT_SECONDS = 25
@@ -715,6 +716,73 @@ def _plc_cycle_time_seconds(document):
     return value if value is not None and value > 0 else None
 
 
+def _plc_shift_cycle_runtime_seconds(machine_rows, windows, shift_letter):
+    """Count cycle time only for output increments inside selected shift windows."""
+    if not shift_letter or not windows:
+        return None
+
+    total_seconds = 0.0
+    has_cycle_data = False
+
+    for window in windows:
+        samples_by_machine = {}
+        counter_key = f"SHIFT - {shift_letter} - TOTAL OUTPUT QTY"
+
+        for timestamp, machine_name, _, document in machine_rows:
+            raw_document = document.get("_nested_plc") or document
+            data = raw_document.get("data") or {}
+            counters = data.get("CURRENT DAY SHIFT COUNTERS") or {}
+            output_count = _plc_int_value(counters, counter_key)
+            if output_count is None or timestamp >= window["end"]:
+                continue
+            samples_by_machine.setdefault(machine_name.casefold(), []).append(
+                (
+                    timestamp,
+                    output_count,
+                    _plc_cycle_time_seconds(raw_document),
+                    timestamp >= window["start"],
+                )
+            )
+
+        for samples in samples_by_machine.values():
+            samples.sort(key=lambda item: item[0])
+            previous_count = None
+            for timestamp, output_count, cycle_seconds, in_window in samples:
+                if not in_window:
+                    previous_count = output_count
+                    continue
+                if previous_count is None:
+                    previous_count = 0
+                output_delta = (
+                    output_count - previous_count
+                    if output_count >= previous_count
+                    else output_count
+                )
+                previous_count = output_count
+                if output_delta and cycle_seconds is not None:
+                    total_seconds += output_delta * cycle_seconds
+                    has_cycle_data = True
+
+    return total_seconds if has_cycle_data else None
+
+
+def _plc_available_shift_seconds(windows, period, now=None):
+    """Return net shift time; live periods stop at now instead of shift end."""
+    now = now or datetime.now(PLANT_TIMEZONE)
+    available_seconds = 0
+    for window in windows:
+        start = window["start"]
+        end = window["end"]
+        if period == "current":
+            end = min(end, now)
+        elapsed_seconds = max(0, int((end - start).total_seconds()))
+        available_seconds += max(
+            0,
+            elapsed_seconds - min(BREAK_SECONDS_PER_SHIFT, elapsed_seconds),
+        )
+    return available_seconds
+
+
 def _plc_document_group_name(document):
     """Group identity for a snapshot document: OPC group or standalone name."""
     raw = (
@@ -840,9 +908,11 @@ def _plc_aggregate_group_counters(documents, counter_shift_letter):
             letter: sum_letter("prev_output_by_shift", letter)
             for letter in ("A", "B", "C")
         },
-        "prev_tray_total": applicable("prev_tray_day_total", "prev_tray_by_shift"),
-        "prev_output_total": applicable(
-            "prev_output_day_total", "prev_output_by_shift"
+        "prev_tray_total": _plc_sum_values(
+            group["prev_tray_day_total"] for group in per_group
+        ),
+        "prev_output_total": _plc_sum_values(
+            group["prev_output_day_total"] for group in per_group
         ),
     }
 
@@ -942,6 +1012,7 @@ def _plc_snapshot_dashboard_payload(
         "running": 0,
     }
     actual_cycle_by_machine = machine_status_config.get("actual_cycle_by_machine") or {}
+    actual_cycle_by_group = machine_status_config.get("actual_cycle_by_group") or {}
     planned_cycles_by_machine = (
         machine_status_config.get("planned_cycles_by_machine") or {}
     )
@@ -1096,7 +1167,7 @@ def _plc_snapshot_dashboard_payload(
             members = members or _plc_opc_group_members(raw_name)
 
             opc_group_members[raw_name.casefold()] = (raw_name, members)
-            grouped_member_keys.update(name.casefold() for name in members)
+            grouped_member_keys.update(member.casefold() for member in members)
             machines_by_key.setdefault(raw_name.casefold(), raw_name)
 
         else:
@@ -1111,15 +1182,20 @@ def _plc_snapshot_dashboard_payload(
                     standalone_names.setdefault(name.casefold(), name)
                     machines_by_key.setdefault(name.casefold(), name)
 
-    machine_options = sorted(
-        machines_by_key.values(),
+    snapshot_opc_options = sorted(
+        (name for name in machines_by_key.values() if name.upper().startswith("OPC-")),
         key=str.casefold,
     )
+    machine_options = shift_config.get("machine_options") or snapshot_opc_options
 
     requested_machine = str(selected_machine or "").strip()
 
     if requested_machine.casefold() == "__all__":
-        selected_machine = "__all__"
+        selected_machine = (
+            snapshot_opc_options[0]
+            if snapshot_opc_options
+            else machine_options[0] if machine_options else "__all__"
+        )
     else:
         selected_machine = next(
             (
@@ -1127,7 +1203,11 @@ def _plc_snapshot_dashboard_payload(
                 for name in machine_options
                 if name.casefold() == requested_machine.casefold()
             ),
-            "__all__",
+            (
+                snapshot_opc_options[0]
+                if snapshot_opc_options
+                else machine_options[0] if machine_options else "__all__"
+            ),
         )
 
     selected_machine_is_group_member = (
@@ -1202,6 +1282,34 @@ def _plc_snapshot_dashboard_payload(
     period_production = _plc_production_total(
         machine_rows,
         business_windows,
+    )
+    selected_windows = shift_config.get("selected_windows") or []
+    available_shift_seconds = _plc_available_shift_seconds(
+        selected_windows,
+        shift_config.get("period"),
+    )
+    if shift_config.get("period") == "current":
+        cobot_running_seconds = _plc_shift_cycle_runtime_seconds(
+            machine_rows,
+            selected_windows,
+            counter_shift_letter,
+        )
+    else:
+        cycle_time_records = [
+            cycle_seconds
+            for timestamp, _, _, document in machine_rows
+            if any(
+                window["start"] <= timestamp < window["end"]
+                for window in selected_windows
+            )
+            for cycle_seconds in [_plc_cycle_time_seconds(document)]
+            if cycle_seconds is not None
+        ]
+        cobot_running_seconds = sum(cycle_time_records) if cycle_time_records else None
+    cobot_idle_seconds = (
+        max(0, available_shift_seconds - cobot_running_seconds)
+        if cobot_running_seconds is not None
+        else None
     )
     hourly_production_total = sum(_safe_int(value) for value in hourly_counts)
     if period_production is not None and hourly_production_total != period_production:
@@ -2033,7 +2141,10 @@ def _plc_snapshot_dashboard_payload(
             machine["status_class"] = "offline"
 
     actual_cycle_time = None
-    if selected_machine == "__all__":
+    if str(selected_machine).casefold() in actual_cycle_by_group:
+        selected_cycle = actual_cycle_by_group[str(selected_machine).casefold()]
+        actual_cycle_time = _snapshot_number(selected_cycle[1])
+    elif selected_machine == "__all__":
         latest_actual_cycle = machine_status_config.get("latest_actual_cycle")
         if latest_actual_cycle:
             actual_cycle_time = _snapshot_number(latest_actual_cycle[1])
@@ -2079,10 +2190,20 @@ def _plc_snapshot_dashboard_payload(
                     2,
                 )
     else:
-        machine_planned_cycles = planned_cycles_by_machine.get(
-            str(selected_machine).strip().casefold(),
-            [],
-        )
+        if str(selected_machine).casefold() in opc_group_members:
+            _, selected_group_members = opc_group_members[
+                str(selected_machine).casefold()
+            ]
+            machine_planned_cycles = [
+                value
+                for member in selected_group_members
+                for value in planned_cycles_by_machine.get(member.casefold(), [])
+            ]
+        else:
+            machine_planned_cycles = planned_cycles_by_machine.get(
+                str(selected_machine).strip().casefold(),
+                [],
+            )
         valid_machine_cycles = [
             float(value)
             for value in machine_planned_cycles
@@ -2122,6 +2243,8 @@ def _plc_snapshot_dashboard_payload(
         "machine_cycle_rows": machine_cycle_rows,
         "plc_signals": plc_signals,
         "total_production": (machine["production_count"] if machine else None),
+        "cobot_running_seconds": cobot_running_seconds,
+        "cobot_idle_seconds": cobot_idle_seconds,
         "average_cycle_time": average_cycle_time,
         "actual_cycle_time": actual_cycle_time,
         "planned_cycle_time": planned_cycle_time,
@@ -2282,13 +2405,17 @@ def _plc_nested_machine_names(document):
 
 
 def _ensure_plc_dashboard_indexes(db, plant_code):
-    cache_key = f"plc-dashboard-indexes:v1:{plant_code}"
+    cache_key = f"plc-dashboard-indexes:v2:{plant_code}"
     if cache.get(cache_key):
         return
     try:
         db["plc_monitoring"].create_index(
             [("timestamp_ist", 1), ("machine_name", 1)],
             name="plc_snapshot_ts_machine",
+        )
+        db["plc_monitoring"].create_index(
+            [("machine_name", 1)],
+            name="plc_snapshot_machine_name",
         )
         db["machine_data"].create_index(
             [("cycle_stop", 1), ("machine_name", 1), ("timestamp", -1)],
@@ -2361,7 +2488,7 @@ def _plc_calculate_oee(db, plant_code, machines, start, end):
                 "performance": overall_summary.get("performance"),
                 "quality": overall_summary.get("quality"),
             }
-        cache.set(oee_cache_key, result, timeout=5 if is_today else 60)
+        cache.set(oee_cache_key, result, timeout=15 if is_today else 60)
         return result
     except Exception:
         logger.exception("PLC Cobot OEE calculation failed | Plant=%s", plant_code)
@@ -2379,6 +2506,7 @@ def _plc_selected_line_status_summary(
     timeout_seconds,
     plant_code,
     selected_line=None,
+    machine_info_documents=None,
 ):
     """Build active/total machine counts for selected plant and line/cell."""
 
@@ -2403,51 +2531,39 @@ def _plc_selected_line_status_summary(
 
     line_machines = {}
 
-    try:
-        machine_docs = list(
-            db["PMS_machine_info"].find(
-                {},
-                {
-                    "_id": 0,
-                    "machine_name": 1,
-                    "machine_id": 1,
-                    "serial_number": 1,
-                    "line": 1,
-                    "cell_id": 1,
-                    "cell_name": 1,
-                    "status": 1,
-                    "enabled": 1,
-                    "ip_address": 1,
-                    "plc_ip": 1,
-                    "line_name": 1,
-                },
-            )
-        )
-        for doc in machine_docs:
-            if not matches_selected_line(doc):
-                continue
+    machine_docs = (
+        machine_info_documents
+        if machine_info_documents is not None
+        else _plc_machine_info_documents(db)
+    )
+    for doc in machine_docs:
+        if not matches_selected_line(doc):
+            continue
 
-            if doc.get("enabled") is False:
-                continue
-            configured_status = str(doc.get("status") or "").strip().casefold()
-            if configured_status in ("inactive", "disabled", "offline"):
-                continue
+        if doc.get("enabled") is False:
+            continue
+        configured_status = str(doc.get("status") or "").strip().casefold()
+        if configured_status in ("inactive", "disabled", "offline"):
+            continue
 
-            name = str(doc.get("machine_name") or doc.get("machine_id") or "").strip()
-            if not name:
-                continue
-            line_machines[name.casefold()] = {
-                "name": name,
-                "plc_ip": str(doc.get("ip_address") or "").strip(),
-            }
-    except Exception:
-        logger.exception("PLC selected-line PMS_machine_info lookup failed")
+        name = str(doc.get("machine_name") or doc.get("machine_id") or "").strip()
+        if not name:
+            continue
+        line_machines[name.casefold()] = {
+            "name": name,
+            "plc_ip": str(doc.get("ip_address") or "").strip(),
+        }
 
     if not line_machines:
         return {"total": 0, "online": 0, "offline": 0, "running": 0}
 
+    reachability = _plc_ip_reachability_map(
+        mapping["plc_ip"] for mapping in line_machines.values()
+    )
     online = sum(
-        1 for mapping in line_machines.values() if _plc_ip_reachable(mapping["plc_ip"])
+        1
+        for mapping in line_machines.values()
+        if reachability.get(mapping["plc_ip"], False)
     )
     running = online
     total = len(line_machines)
@@ -2466,6 +2582,8 @@ def _plc_cobo_machine_status_config(
     timeout_seconds=None,
     plant_code=None,
     selected_line=None,
+    machine_info_documents=None,
+    master_documents=None,
 ):
     """Map Cobo Master machine names to Active/Inactive status."""
     timeout_seconds = (
@@ -2483,70 +2601,60 @@ def _plc_cobo_machine_status_config(
     selected_line_key = re.sub(
         r"[^a-z0-9]+", " ", str(selected_line or "").strip().casefold()
     ).strip()
-    try:
-        master_query = {"cobo_details": {"$exists": True, "$ne": []}}
-        if plant_code:
-            master_query["plant_code"] = plant_code
-        for doc in db[COBO_MASTER_COLLECTION].find(
-            master_query,
-            {
-                "cobo_details": 1,
-                "line_name": 1,
-                "line_name_norm": 1,
-                "plc_id": 1,
-                "plc_ip": 1,
-                "_id": 0,
-            },
-        ):
-            doc_line_key = re.sub(
-                r"[^a-z0-9]+",
-                " ",
-                str(doc.get("line_name_norm") or doc.get("line_name") or "")
-                .strip()
-                .casefold(),
-            ).strip()
-            if selected_line_key and doc_line_key != selected_line_key:
+    masters = (
+        master_documents
+        if master_documents is not None
+        else _plc_cobo_master_documents(db, plant_code)
+    )
+    for doc in masters:
+        cobos = doc.get("cobo_details") or []
+        if not cobos:
+            continue
+        doc_line_key = re.sub(
+            r"[^a-z0-9]+",
+            " ",
+            str(doc.get("line_name_norm") or doc.get("line_name") or "")
+            .strip()
+            .casefold(),
+        ).strip()
+        if selected_line_key and doc_line_key != selected_line_key:
+            continue
+        for cobo in cobos:
+            if not isinstance(cobo, dict):
                 continue
-            for cobo in doc.get("cobo_details") or []:
-                if not isinstance(cobo, dict):
-                    continue
-                cobo_status = str(cobo.get("status") or "").strip().casefold()
-                is_active = cobo_status == "active"
-                try:
-                    planned_cycle = float(cobo.get("planned_cycle") or 0)
-                except (TypeError, ValueError):
-                    planned_cycle = 0
-                cobo_name = str(
-                    cobo.get("cobo_name") or cobo.get("cobo_id") or ""
-                ).strip()
-                if cobo_name and planned_cycle > 0:
-                    planned_cycles_by_cobo[cobo_name.casefold()] = {
-                        "name": cobo_name,
-                        "seconds": planned_cycle,
+            cobo_status = str(cobo.get("status") or "").strip().casefold()
+            is_active = cobo_status == "active"
+            try:
+                planned_cycle = float(cobo.get("planned_cycle") or 0)
+            except (TypeError, ValueError):
+                planned_cycle = 0
+            cobo_name = str(cobo.get("cobo_name") or cobo.get("cobo_id") or "").strip()
+            if cobo_name and planned_cycle > 0:
+                planned_cycles_by_cobo[cobo_name.casefold()] = {
+                    "name": cobo_name,
+                    "seconds": planned_cycle,
+                }
+            for machine_name in cobo.get("machine_names") or []:
+                name = str(machine_name or "").strip()
+                if name:
+                    key = name.casefold()
+                    previous = configured_machines.get(key)
+                    if previous is None or planned_cycle > previous:
+                        configured_machines[key] = planned_cycle
+                    configured_names[key] = name
+                    if planned_cycle > 0:
+                        planned_cycles_by_machine.setdefault(key, []).append(
+                            planned_cycle
+                        )
+                    if is_active:
+                        fresh_machines[key] = True
+                    else:
+                        fresh_machines.setdefault(key, False)
+                    cycle_configs[key] = {
+                        "line_name": str(doc.get("line_name") or "").strip(),
+                        "plc_id": str(doc.get("plc_id") or "").strip(),
+                        "plc_ip": str(doc.get("plc_ip") or "").strip(),
                     }
-                for machine_name in cobo.get("machine_names") or []:
-                    name = str(machine_name or "").strip()
-                    if name:
-                        key = name.casefold()
-                        previous = configured_machines.get(key)
-                        if previous is None or planned_cycle > previous:
-                            configured_machines[key] = planned_cycle
-                        configured_names[key] = name
-                        if planned_cycle > 0:
-                            planned_cycles_by_machine.setdefault(key, []).append(
-                                planned_cycle
-                            )
-                        if is_active:
-                            fresh_machines[key] = True
-                        else:
-                            fresh_machines.setdefault(key, False)
-                        cycle_configs[key] = {
-                            "line_name": str(doc.get("line_name") or "").strip(),
-                            "plc_id": str(doc.get("plc_id") or "").strip(),
-                            "plc_ip": str(doc.get("plc_ip") or "").strip(),
-                        }
-    except Exception:
-        logger.exception("PLC Cobo master machine lookup failed")
 
     selected_line_status = _plc_selected_line_status_summary(
         db,
@@ -2554,9 +2662,11 @@ def _plc_cobo_machine_status_config(
         timeout_seconds,
         plant_code,
         selected_line,
+        machine_info_documents,
     )
 
     actual_cycle_by_machine = {}
+    actual_cycle_by_group = {}
     latest_actual_cycle = None
     member_cache = {}
     for document in snapshots:
@@ -2569,14 +2679,18 @@ def _plc_cobo_machine_status_config(
             continue
 
         document_name = str(document.get("machine_name") or "").strip()
+        if document_name.upper().startswith("OPC-"):
+            previous_group_cycle = actual_cycle_by_group.get(document_name.casefold())
+            if previous_group_cycle is None or timestamp > previous_group_cycle[0]:
+                actual_cycle_by_group[document_name.casefold()] = (
+                    timestamp,
+                    cycle_seconds,
+                )
         snapshot_names = set()
         if document_name.upper().startswith("OPC-"):
             status = (document.get("data") or {}).get("CNC STATUS SINGAL") or {}
-            snapshot_names.update(
-                name
-                for name in _plc_opc_members_from_status(status, member_cache)
-                if name
-            )
+            members = _plc_opc_members_from_status(status, member_cache)
+            snapshot_names.update(members or _plc_opc_group_members(document_name))
         else:
             snapshot_names.update(_plc_nested_machine_names(document))
 
@@ -2607,6 +2721,7 @@ def _plc_cobo_machine_status_config(
         "latest_by_machine": {},
         "fresh_machines": fresh_machines,
         "actual_cycle_by_machine": actual_cycle_by_machine,
+        "actual_cycle_by_group": actual_cycle_by_group,
         "latest_actual_cycle": latest_actual_cycle,
         "planned_cycles_by_machine": planned_cycles_by_machine,
         "planned_cycles_by_cobo": list(planned_cycles_by_cobo.values()),
@@ -2618,6 +2733,13 @@ def _plc_ip_reachable(ip_address):
     ip_address = str(ip_address or "").strip()
     if not ip_address:
         return False
+    cache_key = (
+        "plc-ip-status:v1:"
+        + hashlib.sha256(ip_address.casefold().encode("utf-8")).hexdigest()
+    )
+    cached = _plc_cache_get(cache_key)
+    if isinstance(cached, bool):
+        return cached
     try:
         if sys.platform.startswith("win"):
             command = ["ping", "-n", "1", "-w", "1000", ip_address]
@@ -2631,11 +2753,74 @@ def _plc_ip_reachable(ip_address):
             check=False,
         )
         reachable = result.returncode == 0
-        print("[PLC ping]", ip_address, "online" if reachable else "offline")
+        _plc_cache_set(cache_key, reachable, timeout=15)
         return reachable
     except (OSError, subprocess.TimeoutExpired):
-        print("[PLC ping]", ip_address, "offline (ping execution failed)")
+        _plc_cache_set(cache_key, False, timeout=15)
         return False
+
+
+def _plc_ip_reachability_map(ip_addresses):
+    unique_ips = sorted(
+        {str(ip or "").strip() for ip in ip_addresses if str(ip or "").strip()},
+        key=str.casefold,
+    )
+    if not unique_ips:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(16, len(unique_ips))) as executor:
+        results = list(executor.map(_plc_ip_reachable, unique_ips))
+    return dict(zip(unique_ips, results))
+
+
+def _plc_machine_info_documents(db):
+    try:
+        return list(
+            db["PMS_machine_info"].find(
+                {},
+                {
+                    "_id": 0,
+                    "machine_name": 1,
+                    "machine_id": 1,
+                    "serial_number": 1,
+                    "line": 1,
+                    "cell_id": 1,
+                    "cell_name": 1,
+                    "status": 1,
+                    "enabled": 1,
+                    "ip_address": 1,
+                    "plc_ip": 1,
+                    "line_name": 1,
+                },
+            )
+        )
+    except Exception:
+        logger.exception("PLC PMS_machine_info lookup failed")
+        return []
+
+
+def _plc_cobo_master_documents(db, plant_code):
+    query = {"cobo_details": {"$exists": True}}
+    if plant_code:
+        query["plant_code"] = plant_code
+    try:
+        return list(
+            db[COBO_MASTER_COLLECTION].find(
+                query,
+                {
+                    "cobo_details": 1,
+                    "line_name": 1,
+                    "line_name_norm": 1,
+                    "plc_id": 1,
+                    "plc_id_norm": 1,
+                    "plc_ip": 1,
+                    "plant_code": 1,
+                    "_id": 0,
+                },
+            )
+        )
+    except Exception:
+        logger.exception("PLC Cobo master lookup failed | Plant=%s", plant_code)
+        return []
 
 
 def _plc_selected_machine_status(
@@ -2644,6 +2829,7 @@ def _plc_selected_machine_status(
     plant_code=None,
     selected_customer=None,
     selected_line_name=None,
+    machine_info_documents=None,
 ):
     """Count machines for exact selected line/cell from PMS_machine_info."""
     wanted = re.sub(
@@ -2651,23 +2837,13 @@ def _plc_selected_machine_status(
     ).strip()
 
     machines = {}
-    machine_documents = []
     if wanted:
-        for doc in db["PMS_machine_info"].find(
-            {},
-            {
-                "_id": 0,
-                "line": 1,
-                "cell_id": 1,
-                "cell_name": 1,
-                "line_name": 1,
-                "machine_name": 1,
-                "machine_id": 1,
-                "status": 1,
-                "enabled": 1,
-                "ip_address": 1,
-            },
-        ):
+        docs = (
+            machine_info_documents
+            if machine_info_documents is not None
+            else _plc_machine_info_documents(db)
+        )
+        for doc in docs:
             values = (
                 doc.get("line"),
                 doc.get("cell_id"),
@@ -2680,7 +2856,6 @@ def _plc_selected_machine_status(
                 for value in values
             ):
                 continue
-            machine_documents.append(doc)
             if doc.get("enabled") is False:
                 continue
             status = str(doc.get("status") or "").strip().casefold()
@@ -2690,17 +2865,18 @@ def _plc_selected_machine_status(
             if name:
                 machines[name.casefold()] = str(doc.get("ip_address") or "").strip()
 
-    print("[PLC machine KPI] PMS_machine_info documents=", machine_documents)
-    print("[PLC machine KPI] PMS_machine_info machines=", machines)
     logger.info(
-        "PLC machine KPI lookup | plant=%s customer=%s line/cell=%s machines=%s",
+        "PLC machine KPI lookup | plant=%s customer=%s line/cell=%s machine_count=%s",
         plant_code,
         selected_customer or "",
         selected_line_name or "",
-        machine_documents,
+        len(machines),
     )
 
-    online = sum(1 for ip_address in machines.values() if _plc_ip_reachable(ip_address))
+    reachability = _plc_ip_reachability_map(machines.values())
+    online = sum(
+        1 for ip_address in machines.values() if reachability.get(ip_address, False)
+    )
     total = len(machines)
     return {
         "total": total,
@@ -2710,7 +2886,11 @@ def _plc_selected_machine_status(
     }
 
 
-def _plc_selected_plan_machine_names(db, selected_scope):
+def _plc_selected_plan_machine_names(
+    db,
+    selected_scope,
+    machine_info_documents=None,
+):
     """Get enabled machine names assigned to selected line/cell/customer."""
     wanted = re.sub(
         r"[^a-z0-9]+", " ", str(selected_scope or "").strip().casefold()
@@ -2719,20 +2899,12 @@ def _plc_selected_plan_machine_names(db, selected_scope):
         return []
 
     names = {}
-    for doc in db["PMS_machine_info"].find(
-        {},
-        {
-            "_id": 0,
-            "line": 1,
-            "cell_id": 1,
-            "cell_name": 1,
-            "line_name": 1,
-            "machine_name": 1,
-            "machine_id": 1,
-            "status": 1,
-            "enabled": 1,
-        },
-    ):
+    docs = (
+        machine_info_documents
+        if machine_info_documents is not None
+        else _plc_machine_info_documents(db)
+    )
+    for doc in docs:
         assigned_values = (
             doc.get("line"),
             doc.get("cell_id"),
@@ -2755,48 +2927,35 @@ def _plc_selected_plan_machine_names(db, selected_scope):
     return list(names.values())
 
 
-def _plc_master_status_summary(db, plant_code, selected_line=None):
+def _plc_master_status_summary(
+    db,
+    plant_code,
+    selected_line=None,
+    master_documents=None,
+):
     """Get PLC and cobo counts from PMS_cobo_master for selected plant/cell."""
 
     def normalized(value):
         return re.sub(r"[^a-z0-9]+", " ", str(value or "").strip().casefold()).strip()
 
     wanted_line = normalized(selected_line)
+    source_docs = (
+        master_documents
+        if master_documents is not None
+        else _plc_cobo_master_documents(db, plant_code)
+    )
     docs = []
-    try:
-        for doc in db[COBO_MASTER_COLLECTION].find(
-            {"cobo_details": {"$exists": True}},
-            {
-                "_id": 0,
-                "plant_code": 1,
-                "line_name": 1,
-                "line_name_norm": 1,
-                "plc_id": 1,
-                "plc_id_norm": 1,
-                "plc_ip": 1,
-                "cobo_details": 1,
-            },
+    for doc in source_docs:
+        if (
+            plant_code
+            and str(doc.get("plant_code") or "").strip() != str(plant_code).strip()
         ):
-            if (
-                plant_code
-                and str(doc.get("plant_code") or "").strip() != str(plant_code).strip()
-            ):
+            continue
+        if wanted_line:
+            doc_line = normalized(doc.get("line_name_norm") or doc.get("line_name"))
+            if doc_line != wanted_line:
                 continue
-            if wanted_line:
-                doc_line = normalized(doc.get("line_name_norm") or doc.get("line_name"))
-                if doc_line != wanted_line:
-                    continue
-            docs.append(doc)
-    except Exception:
-        logger.exception("PLC master status lookup failed")
-        return {
-            "plc_total": 0,
-            "plc_online": 0,
-            "cobo_total": 0,
-            "cobo_online": 0,
-            "cobo_offline": 0,
-            "cobo_active": 0,
-        }
+        docs.append(doc)
 
     plc_by_key = {}
     for doc in docs:
@@ -2806,16 +2965,23 @@ def _plc_master_status_summary(db, plant_code, selected_line=None):
         if key:
             plc_by_key[key] = str(doc.get("plc_ip") or "").strip()
 
-    plc_online = sum(
-        1 for ip_address in plc_by_key.values() if _plc_ip_reachable(ip_address)
-    )
     cobos = []
     for doc in docs:
         for cobo in doc.get("cobo_details") or []:
             if isinstance(cobo, dict):
                 cobos.append(cobo)
 
-    cobo_online = sum(1 for cobo in cobos if _plc_ip_reachable(cobo.get("cobo_ip")))
+    reachability = _plc_ip_reachability_map(
+        list(plc_by_key.values()) + [cobo.get("cobo_ip") for cobo in cobos]
+    )
+    plc_online = sum(
+        1 for ip_address in plc_by_key.values() if reachability.get(ip_address, False)
+    )
+    cobo_online = sum(
+        1
+        for cobo in cobos
+        if reachability.get(str(cobo.get("cobo_ip") or "").strip(), False)
+    )
     cobo_active = sum(
         1
         for cobo in cobos
@@ -2902,6 +3068,25 @@ def _plc_cache_delete(key):
         logger.debug("PLC dashboard cache delete failed", exc_info=True)
 
 
+def _plc_opc_machine_options(db, plant_code):
+    cache_key = f"plc-opc-machine-options:v1:{plant_code}"
+    cached = _plc_cache_get(cache_key)
+    if isinstance(cached, list):
+        return cached
+
+    names = {
+        str(name).strip()
+        for name in db["plc_monitoring"].distinct(
+            "machine_name",
+            {"machine_name": {"$regex": r"^OPC-", "$options": "i"}},
+        )
+        if str(name or "").strip() and str(name).strip().upper().startswith("OPC-")
+    }
+    options = sorted(names, key=str.casefold)
+    _plc_cache_set(cache_key, options, timeout=60)
+    return options
+
+
 _PLC_PAYLOAD_REQUIRED_KEYS = (
     "hourly_counts",
     "hourly_labels",
@@ -2940,6 +3125,16 @@ def _plc_get_plc_payload(
     holder instead of each running the expensive aggregation.
     """
     started_at = perf_counter()
+    if (
+        section == "status"
+        and str(selected_machine or "__all__").casefold() == "__all__"
+    ):
+        db = get_db_connection_machine(plant_code)
+        _ensure_plc_dashboard_indexes(db, plant_code)
+        machine_options = _plc_opc_machine_options(db, plant_code)
+        if machine_options:
+            selected_machine = machine_options[0]
+
     cache_key = _plc_payload_cache_key(
         plant_code,
         production_date,
@@ -3061,6 +3256,8 @@ def _plc_compute_plc_snapshot_dashboard(
     db = get_db_connection_machine(plant_code)
     db_start = perf_counter()
     _ensure_plc_dashboard_indexes(db, plant_code)
+    machine_info_documents = _plc_machine_info_documents(db)
+    master_documents = _plc_cobo_master_documents(db, plant_code)
     db_connect_seconds = perf_counter() - db_start
 
     # --------------------------------------------------
@@ -3276,14 +3473,10 @@ def _plc_compute_plc_snapshot_dashboard(
 
     mongo_start = perf_counter()
 
-    snapshots = list(
-        db["plc_monitoring"]
-        .find(query, projection)
-        .sort("timestamp_ist", -1)
-        .batch_size(2000)
-    )
+    snapshots = list(db["plc_monitoring"].find(query, projection).batch_size(2000))
 
     mongo_seconds = perf_counter() - mongo_start
+    opc_machine_options = _plc_opc_machine_options(db, plant_code)
 
     logger.info(
         "PLC snapshot query completed | documents=%s time=%.3fs",
@@ -3297,6 +3490,8 @@ def _plc_compute_plc_snapshot_dashboard(
         PLC_COMMUNICATION_TIMEOUT_SECONDS,
         plant_code,
         selected_customer or selected_line,
+        machine_info_documents,
+        master_documents,
     )
 
     # --------------------------------------------------
@@ -3349,6 +3544,7 @@ def _plc_compute_plc_snapshot_dashboard(
     selected_customer_machine_names = _plc_selected_plan_machine_names(
         db,
         selected_customer_scope,
+        machine_info_documents,
     )
 
     if selected_group and selected_group != "__all__":
@@ -3466,6 +3662,7 @@ def _plc_compute_plc_snapshot_dashboard(
         "current_shift": current_shift,
         "period": period,
         "machine_data_counts": normalized_machine_data_counts,
+        "machine_options": opc_machine_options,
         "selected_windows": selected_windows,
         "planned_qty_by_machine": normalized_planned_qty_by_machine,
         "counter_shift_letter": counter_shift_letter,
@@ -3488,13 +3685,19 @@ def _plc_compute_plc_snapshot_dashboard(
         selected_end_day.strftime("%Y-%m-%d"),
         shift_config,
     )
-    master_status = _plc_master_status_summary(db, plant_code, selected_line)
+    master_status = _plc_master_status_summary(
+        db,
+        plant_code,
+        selected_line,
+        master_documents,
+    )
     payload["line_machine_status"] = _plc_selected_machine_status(
         db,
         selected_customer or selected_line,
         plant_code,
         selected_customer,
         selected_line,
+        machine_info_documents,
     )
     payload["selected_customer_name"] = selected_customer or ""
     payload["connection_status"] = (

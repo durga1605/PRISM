@@ -1226,12 +1226,14 @@
 }
 
 .plc-section-status.is-loading::before {
-    width: 7px;
-    height: 7px;
+    width: 11px;
+    height: 11px;
+    flex: 0 0 11px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
     border-radius: 50%;
-    background: currentColor;
     content: "";
-    animation: plc-section-pulse 1s ease-in-out infinite;
+    animation: plc-section-spin .7s linear infinite;
 }
 
 .plc-section-status.is-error {
@@ -1269,15 +1271,9 @@
     color: #fff;
 }
 
-@keyframes plc-section-pulse {
-
-    0%,
-    100% {
-        opacity: 0.25;
-    }
-
-    50% {
-        opacity: 1;
+@keyframes plc-section-spin {
+    to {
+        transform: rotate(360deg);
     }
 }
 
@@ -1672,4 +1668,39 @@ body.theme-dark .plc-skeleton-layer .plc-panel {
     .plc-oee-strip {
         min-height: 180px;
     }
+}
+
+.plc-dashboard .plc-periods button,
+.plc-dashboard .plc-filter-control,
+.plc-dashboard .plc-label,
+.plc-dashboard .plc-status-content small,
+.plc-dashboard .plc-kpi-card small,
+.plc-dashboard .plc-table,
+.plc-dashboard .plc-signal-row,
+.plc-dashboard .plc-extra-details>summary,
+.plc-dashboard .plc-feedback,
+.plc-dashboard .plc-section-status,
+.plc-dashboard .plc-machine-state,
+.plc-dashboard .plc-pill,
+.plc-dashboard .plc-machine-timer span,
+.plc-dashboard .plc-machine-timer strong {
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.plc-dashboard .plc-label,
+.plc-dashboard .plc-table th,
+.plc-dashboard .plc-oee-strip span,
+.plc-dashboard .plc-cobot-time-strip span,
+.plc-dashboard .plc-section-heading .plc-section-kicker,
+.plc-dashboard .plc-panel-heading .plc-section-kicker {
+    font-size: 11px;
+    font-weight: 800;
+}
+
+.plc-dashboard .plc-status-content strong,
+.plc-dashboard .plc-kpi-card strong,
+.plc-dashboard .plc-oee-strip strong,
+.plc-dashboard .plc-cobot-time-strip strong {
+    font-weight: 800;
 }

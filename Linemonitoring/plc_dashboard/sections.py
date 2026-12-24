@@ -54,6 +54,8 @@ SECTION_KEYS = {
         "planned_cycles_by_cobo",
         "total_runtime",
         "total_idle",
+        "cobot_running_seconds",
+        "cobot_idle_seconds",
         "cobot_performance",
         "cobot_cycle",
         "machine_cards",
