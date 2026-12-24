@@ -964,6 +964,19 @@ def _clamp_oee_pct(value, lo=0.0, hi=100.0):
     return min(max(lo, v), hi)
 
 
+def _oee_planned_runtime_seconds(runtime_windows, now_utc, break_seconds):
+    """Sum elapsed selected-window time, capped at now and net of each break."""
+    total_seconds = 0.0
+    break_seconds = max(0, break_seconds)
+    for window in runtime_windows:
+        elapsed_seconds = max(
+            0,
+            (min(window["end"], now_utc) - window["start"]).total_seconds(),
+        )
+        total_seconds += max(0, elapsed_seconds - min(break_seconds, elapsed_seconds))
+    return total_seconds
+
+
 def calculate_bulk_oee_metrics_day(
     db,
     machines,
@@ -974,6 +987,8 @@ def calculate_bulk_oee_metrics_day(
     allow_api_fallback=True,
     use_window_runtime=False,
     plant_code=None,
+    runtime_windows=None,
+    runtime_break_seconds=0,
 ):
     """Compute daywise OEE metrics for many machines."""
 
@@ -983,8 +998,11 @@ def calculate_bulk_oee_metrics_day(
 
     start_day_ist = start_date_obj.astimezone(IST).date()
     end_day_ist = end_date_obj.astimezone(IST).date()
-    is_today = start_day_ist == now_ist.date() or (
-        end_day_ist == now_ist.date() and now_ist.time() < time(8, 0)
+    is_today = (
+        start_day_ist <= now_ist.date() <= end_day_ist
+        if use_window_runtime
+        else start_day_ist == now_ist.date()
+        or (end_day_ist == now_ist.date() and now_ist.time() < time(8, 0))
     )
 
     shift_start = start_date_obj
@@ -1007,11 +1025,14 @@ def calculate_bulk_oee_metrics_day(
         60,
     )
 
-    shift_start_ist = now_ist.replace(hour=8, minute=0, second=0, microsecond=0)
-    if now_ist.hour < 8:
-        shift_start_ist -= timedelta(days=1)
-
-    actual_runtime_seconds_today = max(0, (now_ist - shift_start_ist).total_seconds())
+    actual_runtime_seconds_today = 0
+    if not use_window_runtime:
+        shift_start_ist = now_ist.replace(hour=8, minute=0, second=0, microsecond=0)
+        if now_ist.hour < 8:
+            shift_start_ist -= timedelta(days=1)
+        actual_runtime_seconds_today = max(
+            0, (now_ist - shift_start_ist).total_seconds()
+        )
 
     unplanned_total = get_unplanned_downtime_map(
         db, machines, shift_start, shift_end  # ✅ FIXED
@@ -1172,8 +1193,13 @@ def calculate_bulk_oee_metrics_day(
         good_count = max(0, total_part_count - rejected_count)
 
         if use_window_runtime:
-            planned_runtime_seconds = max(
-                0, (min(end_date_obj, now_utc) - start_date_obj).total_seconds()
+            windows = runtime_windows or [
+                {"start": start_date_obj, "end": end_date_obj}
+            ]
+            planned_runtime_seconds = _oee_planned_runtime_seconds(
+                windows,
+                now_utc,
+                runtime_break_seconds,
             )
         elif is_today:
             planned_runtime_seconds = actual_runtime_seconds_today

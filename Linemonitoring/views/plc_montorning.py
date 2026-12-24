@@ -2427,7 +2427,7 @@ def _ensure_plc_dashboard_indexes(db, plant_code):
     cache.set(cache_key, True, timeout=86400)
 
 
-def _plc_calculate_oee(db, plant_code, machines, start, end):
+def _plc_calculate_oee(db, plant_code, machines, start, end, runtime_windows=None):
     """Reuse the existing OEE Dashboard calculation for Cobot Dashboard cards."""
 
     machines = sorted(
@@ -2445,18 +2445,29 @@ def _plc_calculate_oee(db, plant_code, machines, start, end):
     trace_collection = "work_order_entry" if plant_code == "034" else "PCB_Trace"
     try:
         today = datetime.now(PLANT_TIMEZONE).date()
-        is_today = start.astimezone(PLANT_TIMEZONE).date() == today
+        is_today = (
+            start.astimezone(PLANT_TIMEZONE).date()
+            <= today
+            <= end.astimezone(PLANT_TIMEZONE).date()
+        )
+        windows = runtime_windows or [{"start": start, "end": end}]
         oee_cache_data = "\0".join(
             [
                 str(plant_code),
                 trace_collection,
                 start.astimezone(PLANT_TIMEZONE).isoformat(),
                 end.astimezone(PLANT_TIMEZONE).isoformat(),
+                *(
+                    window["start"].astimezone(PLANT_TIMEZONE).isoformat()
+                    + "/"
+                    + window["end"].astimezone(PLANT_TIMEZONE).isoformat()
+                    for window in windows
+                ),
                 *machines,
             ]
         )
         oee_cache_key = (
-            "plc-cobot-oee:v1:"
+            "plc-cobot-oee:v2:"
             + hashlib.sha256(oee_cache_data.encode("utf-8")).hexdigest()
         )
         cached_oee = cache.get(oee_cache_key)
@@ -2468,10 +2479,21 @@ def _plc_calculate_oee(db, plant_code, machines, start, end):
             machines,
             start,
             end,
-            22.5 * 60,
+            sum(
+                max(
+                    0,
+                    (window["end"] - window["start"]).total_seconds()
+                    - BREAK_SECONDS_PER_SHIFT,
+                )
+                for window in windows
+            )
+            / 60,
             trace_collection=trace_collection,
             allow_api_fallback=is_today,
+            use_window_runtime=True,
             plant_code=plant_code,
+            runtime_windows=windows,
+            runtime_break_seconds=BREAK_SECONDS_PER_SHIFT,
         )
         overall_summary = _compute_overall_summary(oee_results)
         if not overall_summary:
@@ -3635,6 +3657,7 @@ def _plc_compute_plc_snapshot_dashboard(
         oee_machines,
         oee_start,
         oee_end,
+        selected_windows,
     )
     oee_seconds = perf_counter() - oee_timing_start
 
