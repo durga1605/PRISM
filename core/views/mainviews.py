@@ -724,18 +724,20 @@ def operator_buddy_logs(request):
 
     try:
         conditions = _build_log_conditions(
-            "timestamp", start_dt, end_dt, level, module, search
+            None, start_dt, end_dt, level, module, search
         )
     except ValueError:
         conditions = _build_log_conditions(
-            "timestamp", today_start_ist, now_ist, "ALL", "", ""
+            None, today_start_ist, now_ist, "ALL", "", ""
         )
 
     conditions = [{"plant_code": plant_code}] + conditions
 
-    # Add timestamp range that handles both datetime and string formats
+    # Keep datetime and string timestamps in the same range-filter branch.
     start_str = start_dt.strftime("%Y-%m-%d %H:%M:%S")
     end_str = end_dt.strftime("%Y-%m-%d %H:%M:%S")
+    start_iso = start_dt.strftime("%Y-%m-%dT%H:%M:%S")
+    end_iso = end_dt.strftime("%Y-%m-%dT%H:%M:%S")
     conditions.append(
         {
             "$or": [
@@ -747,45 +749,21 @@ def operator_buddy_logs(request):
                         "$lte": end_str,
                     },
                 },
+                {
+                    "timestamp": {
+                        "$type": "string",
+                        "$gte": start_iso,
+                        "$lte": end_iso,
+                    },
+                },
             ]
         }
     )
     filter_query = {"$and": conditions}
 
     if is_ajax:
-        print(
-            f"[DEBUG operator_buddy_logs] plant_code={plant_code}, filter_query={filter_query}"
-        )
-        # Debug: check total docs and sample timestamps
-        total_count = logs_collection.count_documents({"plant_code": plant_code})
-        print(f"[DEBUG operator_buddy_logs] Total docs for plant_code: {total_count}")
-        sample = logs_collection.find_one(
-            {"plant_code": plant_code}, {"timestamp": 1, "_id": 0}
-        )
-        print(f"[DEBUG operator_buddy_logs] Sample timestamp: {sample}")
-
-        # Try with the full filter first
         logs = list(logs_collection.find(filter_query).sort("timestamp", -1))
-        print(f"[DEBUG operator_buddy_logs] Found {len(logs)} raw logs with filter")
-
-        # Fallback: if no results, try just plant_code (no timestamp filter)
-        if not logs:
-            print(
-                "[DEBUG operator_buddy_logs] Fallback: querying without timestamp filter"
-            )
-            logs = list(
-                logs_collection.find({"plant_code": plant_code})
-                .sort("timestamp", -1)
-                .limit(100)
-            )
-            print(f"[DEBUG operator_buddy_logs] Fallback found {len(logs)} logs")
-
-        if logs:
-            print(f"[DEBUG operator_buddy_logs] First log sample: {logs[0]}")
         normalized_logs = _normalize_logs_for_display(logs, plant_code)
-        print(f"[DEBUG operator_buddy_logs] Normalized {len(normalized_logs)} logs")
-        if normalized_logs:
-            print(f"[DEBUG operator_buddy_logs] First normalized: {normalized_logs[0]}")
         return JsonResponse(
             {
                 "status": "success",
