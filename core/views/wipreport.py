@@ -357,21 +357,7 @@ def wipreport(request):
                 "%Y-%m-%d %H:%M:%S"
             )
 
-        start = _coerce_trace_datetime(item.get("start_time"))
-        completed = _coerce_trace_datetime(item.get("completed_time"))
-
-        if start and completed:
-            diff = completed - start
-
-            total_seconds = int(diff.total_seconds())
-
-            hours = total_seconds // 3600
-            minutes = (total_seconds % 3600) // 60
-            seconds = total_seconds % 60
-
-            item["time_difference"] = f"{hours:02}:{minutes:02}:{seconds:02}"
-        else:
-            item["time_difference"] = "-"
+        _set_trace_report_duration(item)
 
     total_count = sum(int(item.get("ok_qty") or 0) for item in data)
 
@@ -673,24 +659,7 @@ def _report_filter(request, collection_name):
                 "%Y-%m-%d %H:%M:%S"
             )
 
-        start = _coerce_trace_datetime(item.get("start_time"))
-
-        completed = _coerce_trace_datetime(item.get("completed_time"))
-
-        if start and completed:
-
-            diff = completed - start
-
-            total_seconds = int(diff.total_seconds())
-
-            hours = total_seconds // 3600
-            minutes = (total_seconds % 3600) // 60
-            seconds = total_seconds % 60
-
-            item["time_difference"] = f"{hours:02}:{minutes:02}:{seconds:02}"
-
-        else:
-            item["time_difference"] = "-"
+        _set_trace_report_duration(item)
 
     # Calculate total count.
     total_count = len(data)
@@ -762,6 +731,27 @@ def _coerce_trace_datetime(value):
                     continue
 
     return None
+
+
+def _set_trace_report_duration(item):
+    """Only show a completion time when it follows the recorded start."""
+
+    start = _coerce_trace_datetime(item.get("start_time"))
+    completed = _coerce_trace_datetime(item.get("completed_time"))
+
+    if not completed or (start and completed < start):
+        item["completed_time"] = "-"
+        item["time_difference"] = "-"
+        return
+
+    if start:
+        total_seconds = int((completed - start).total_seconds())
+        hours = total_seconds // 3600
+        minutes = (total_seconds % 3600) // 60
+        seconds = total_seconds % 60
+        item["time_difference"] = f"{hours:02}:{minutes:02}:{seconds:02}"
+    else:
+        item["time_difference"] = "-"
 
 
 def _parttrace_status(item, start_time, completed_time):
