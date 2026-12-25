@@ -54,6 +54,9 @@
             <input type="search" class="form-control" name="search" id="search" placeholder="Message, user, IP...">
         </div>
         <div class="filter-actions">
+            <button type="button" class="btn btn-success" id="exportCSV">Export CSV</button>
+            <button type="button" class="btn btn-success" id="exportExcel">Export Excel</button>
+            <button type="button" class="btn btn-danger" id="exportPDF">Export PDF</button>
             <button type="submit" class="btn btn-primary" id="applyFilter">Apply filters</button>
             <button type="button" class="btn btn-outline-secondary" id="resetFilter">Reset</button>
         </div>
@@ -77,13 +80,6 @@
             <tbody></tbody>
         </table>
     </div>
-    <div id="logsPager" class="logs-pager d-flex justify-content-between align-items-center mt-2">
-        <div id="logsInfo" class="small text-muted"></div>
-        <div class="btn-group">
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="prevPage">Previous</button>
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="nextPage">Next</button>
-        </div>
-    </div>
     <div id="emptyMsg" class="logs-empty-state">
         <strong>No logs found</strong>
         <span>Try changing the date range or filters.</span>
@@ -91,5 +87,9 @@
 </div>
 {% endblock %}
 {% block page_scripts %}
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}"></script>
+<script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
+<script src="{% static 'assets/excel/xlsx.bundle.js' %}"></script>
 <script src="{% static 'internal/js/Logs/logs_page.js' %}"></script>
 {% endblock %}

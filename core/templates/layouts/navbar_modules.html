@@ -662,6 +662,18 @@
         </li>
         {% endif %}
 
+        {% url 'pic2light_report' as sidebar_page_url %}
+        {% nav_page_show sidebar_page_url as sidebar_page_enabled %}
+
+        {% if sidebar_page_enabled %}
+        <li class="nav-item">
+            <a class="nav-link" href="{% url 'pic2light_report' %}">
+                <i class="fa fa-receipt text-info"></i>
+                <span class="item-name">PicktoLight Report</span>
+            </a>
+        </li>
+        {% endif %}
+
         {% url 'wipreport' as sidebar_page_url %}
         {% nav_page_show sidebar_page_url as sidebar_page_enabled %}
         {% if sidebar_page_enabled %}

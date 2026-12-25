@@ -19,7 +19,6 @@ from pymongo import errors as pymongo_errors
 
 from core.mongo_connection import get_db_connection_machine
 from core.plant_access import set_login_plants
-from core.utility.log import log_traceability
 from core.utils import normalize_role_id, resolve_login_role_id
 
 PLANT_CODE_ALIASES = {
@@ -655,8 +654,15 @@ def view_logs(request):
     filter_query = {"$and": conditions}
 
     if is_ajax:
+        print(f"[DEBUG view_logs] plant_code={plant_code}, filter_query={filter_query}")
         logs = list(logs_collection.find(filter_query).sort("timestamp", -1))
+        print(f"[DEBUG view_logs] Found {len(logs)} raw logs")
+        if logs:
+            print(f"[DEBUG view_logs] First log sample: {logs[0]}")
         normalized_logs = _normalize_logs_for_display(logs, plant_code)
+        print(f"[DEBUG view_logs] Normalized {len(normalized_logs)} logs")
+        if normalized_logs:
+            print(f"[DEBUG view_logs] First normalized: {normalized_logs[0]}")
         return JsonResponse(
             {
                 "status": "success",
@@ -718,14 +724,18 @@ def operator_buddy_logs(request):
 
     try:
         conditions = _build_log_conditions(
-            None, start_dt, end_dt, level, module, search
+            "timestamp", start_dt, end_dt, level, module, search
         )
     except ValueError:
         conditions = _build_log_conditions(
-            None, today_start_ist, now_ist, "ALL", "", ""
+            "timestamp", today_start_ist, now_ist, "ALL", "", ""
         )
 
     conditions = [{"plant_code": plant_code}] + conditions
+
+    # Add timestamp range that handles both datetime and string formats
+    start_str = start_dt.strftime("%Y-%m-%d %H:%M:%S")
+    end_str = end_dt.strftime("%Y-%m-%d %H:%M:%S")
     conditions.append(
         {
             "$or": [
@@ -733,8 +743,9 @@ def operator_buddy_logs(request):
                 {
                     "timestamp": {
                         "$type": "string",
-                        "$gte": start_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                    }
+                        "$gte": start_str,
+                        "$lte": end_str,
+                    },
                 },
             ]
         }
@@ -742,18 +753,39 @@ def operator_buddy_logs(request):
     filter_query = {"$and": conditions}
 
     if is_ajax:
-        logs = list(logs_collection.find(filter_query))
-        logs.sort(
-            key=lambda doc: _parse_log_timestamp(doc.get("timestamp"))
-            or datetime.min.replace(tzinfo=IST),
-            reverse=True,
+        print(
+            f"[DEBUG operator_buddy_logs] plant_code={plant_code}, filter_query={filter_query}"
         )
-        in_range = []
-        for doc in logs:
-            parsed = _parse_log_timestamp(doc.get("timestamp"))
-            if parsed is not None and start_dt <= parsed <= end_dt:
-                in_range.append(doc)
-        normalized_logs = _normalize_logs_for_display(in_range, plant_code)
+        # Debug: check total docs and sample timestamps
+        total_count = logs_collection.count_documents({"plant_code": plant_code})
+        print(f"[DEBUG operator_buddy_logs] Total docs for plant_code: {total_count}")
+        sample = logs_collection.find_one(
+            {"plant_code": plant_code}, {"timestamp": 1, "_id": 0}
+        )
+        print(f"[DEBUG operator_buddy_logs] Sample timestamp: {sample}")
+
+        # Try with the full filter first
+        logs = list(logs_collection.find(filter_query).sort("timestamp", -1))
+        print(f"[DEBUG operator_buddy_logs] Found {len(logs)} raw logs with filter")
+
+        # Fallback: if no results, try just plant_code (no timestamp filter)
+        if not logs:
+            print(
+                "[DEBUG operator_buddy_logs] Fallback: querying without timestamp filter"
+            )
+            logs = list(
+                logs_collection.find({"plant_code": plant_code})
+                .sort("timestamp", -1)
+                .limit(100)
+            )
+            print(f"[DEBUG operator_buddy_logs] Fallback found {len(logs)} logs")
+
+        if logs:
+            print(f"[DEBUG operator_buddy_logs] First log sample: {logs[0]}")
+        normalized_logs = _normalize_logs_for_display(logs, plant_code)
+        print(f"[DEBUG operator_buddy_logs] Normalized {len(normalized_logs)} logs")
+        if normalized_logs:
+            print(f"[DEBUG operator_buddy_logs] First normalized: {normalized_logs[0]}")
         return JsonResponse(
             {
                 "status": "success",
