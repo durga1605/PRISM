@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 PLC_COMMUNICATION_TIMEOUT_SECONDS = 45
 COBO_MASTER_COLLECTION = "PMS_cobo_master"
 
-PLC_PAYLOAD_CACHE_VERSION = "v30"
+PLC_PAYLOAD_CACHE_VERSION = "v31"
 PLC_PAYLOAD_LIVE_TTL_SECONDS = 15
 PLC_PAYLOAD_HISTORICAL_TTL_SECONDS = 300
 PLC_PAYLOAD_LOCK_TIMEOUT_SECONDS = 45
@@ -718,15 +718,20 @@ def _plc_cycle_time_seconds(document):
 
 def _plc_shift_cycle_runtime_seconds(machine_rows, windows, shift_letter):
     """Count cycle time only for output increments inside selected shift windows."""
-    if not shift_letter or not windows:
+    if not windows:
         return None
 
     total_seconds = 0.0
     has_cycle_data = False
 
     for window in windows:
+        window_shift_letter = (
+            str(window.get("shift_letter") or shift_letter or "").strip().upper()
+        )
+        if window_shift_letter not in ("A", "B", "C"):
+            continue
         samples_by_machine = {}
-        counter_key = f"SHIFT - {shift_letter} - TOTAL OUTPUT QTY"
+        counter_key = f"SHIFT - {window_shift_letter} - TOTAL OUTPUT QTY"
 
         for timestamp, machine_name, _, document in machine_rows:
             raw_document = document.get("_nested_plc") or document
@@ -1288,24 +1293,11 @@ def _plc_snapshot_dashboard_payload(
         selected_windows,
         shift_config.get("period"),
     )
-    if shift_config.get("period") == "current":
-        cobot_running_seconds = _plc_shift_cycle_runtime_seconds(
-            machine_rows,
-            selected_windows,
-            counter_shift_letter,
-        )
-    else:
-        cycle_time_records = [
-            cycle_seconds
-            for timestamp, _, _, document in machine_rows
-            if any(
-                window["start"] <= timestamp < window["end"]
-                for window in selected_windows
-            )
-            for cycle_seconds in [_plc_cycle_time_seconds(document)]
-            if cycle_seconds is not None
-        ]
-        cobot_running_seconds = sum(cycle_time_records) if cycle_time_records else None
+    cobot_running_seconds = _plc_shift_cycle_runtime_seconds(
+        machine_rows,
+        selected_windows,
+        counter_shift_letter,
+    )
     cobot_idle_seconds = (
         max(0, available_shift_seconds - cobot_running_seconds)
         if cobot_running_seconds is not None
@@ -2080,6 +2072,8 @@ def _plc_snapshot_dashboard_payload(
 
     if selected_machine_is_group_member:
         production_summary["total_output"] = None
+    elif hourly_production_total > (production_summary["total_output"] or 0):
+        production_summary["total_output"] = hourly_production_total
     elif production_summary["total_output"] is None:
         production_summary["total_output"] = period_production
 
@@ -2257,6 +2251,10 @@ def _plc_snapshot_dashboard_payload(
         "shift_options": shift_options or [],
         "selected_shift": str(shift_filter or "all"),
         "current_shift": shift_config.get("current_shift"),
+        "shift_schedule": shift_config.get("shift_schedule") or [],
+        "production_day_start_time": shift_config.get("production_day_start_time"),
+        "production_day_end_time": shift_config.get("production_day_end_time"),
+        "production_day_seconds": shift_config.get("production_day_seconds"),
         "connection_status": connection_status,
         "fresh_machines_count": fresh_machine_count,
         "configured_machines_total": configured_machine_count,
@@ -3295,6 +3293,19 @@ def _plc_compute_plc_snapshot_dashboard(
     shift_seconds = perf_counter() - shift_start
 
     current_shift = _plc_current_shift(shifts)
+    production_day_start, production_day_end = _shift_window_bounds(
+        "all",
+        selected_day.strftime("%Y-%m-%d"),
+        shifts,
+    )
+    shift_schedule = [
+        {
+            "name": str(shift["name"]),
+            "start_time": str(shift["start_time"]),
+            "end_time": str(shift["end_time"]),
+        }
+        for shift in shifts
+    ]
 
     shift_options = [{"value": "all", "label": "All Shifts"}]
 
@@ -3430,6 +3441,7 @@ def _plc_compute_plc_snapshot_dashboard(
                 {
                     "start": shift_start_naive.replace(tzinfo=PLANT_TIMEZONE),
                     "end": shift_end_naive.replace(tzinfo=PLANT_TIMEZONE),
+                    "shift_letter": "ABC"[index],
                 }
             )
 
@@ -3683,6 +3695,12 @@ def _plc_compute_plc_snapshot_dashboard(
         "business_windows": business_windows,
         "options": shift_options,
         "current_shift": current_shift,
+        "shift_schedule": shift_schedule,
+        "production_day_start_time": production_day_start.strftime("%H:%M"),
+        "production_day_end_time": production_day_end.strftime("%H:%M"),
+        "production_day_seconds": int(
+            (production_day_end - production_day_start).total_seconds()
+        ),
         "period": period,
         "machine_data_counts": normalized_machine_data_counts,
         "machine_options": opc_machine_options,

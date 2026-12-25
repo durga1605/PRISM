@@ -372,6 +372,12 @@
     white-space: nowrap;
 }
 
+.plc-status-content small#plcPlantShiftSchedule {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
 .plc-status-card.status-green {
     border-left-color: var(--plc-green);
 }

@@ -81,6 +81,15 @@
     return minutes + "m " + remainder + "s";
   }
 
+  function formatHours(seconds) {
+    if (seconds == null || seconds === "") return "";
+
+    const value = Number(seconds);
+    if (!Number.isFinite(value) || value < 0) return "";
+
+    return (value / 3600).toFixed(2) + " hrs";
+  }
+
   function formatTimer(seconds, raw) {
     if (seconds != null) return formatDuration(seconds);
     if (raw != null && String(raw).trim() !== "") {
@@ -425,6 +434,40 @@
           ? selectedShiftOption.text
           : "Selected shift unavailable",
     );
+    const shiftSchedule = Array.isArray(dashboard.shift_schedule)
+      ? dashboard.shift_schedule
+      : [];
+    const shiftScheduleText = shiftSchedule
+      .map(function (shift, index) {
+        return (
+          (shift.name || "Shift " + (index + 1)) +
+          " " +
+          (shift.start_time || "N/A") +
+          "–" +
+          (shift.end_time || "N/A")
+        );
+      })
+      .join(" | ");
+    const productionDayLength = formatDuration(
+      dashboard.production_day_seconds,
+    );
+    const productionDayStart = dashboard.production_day_start_time;
+    const productionDayEnd = dashboard.production_day_end_time;
+    const productionDayText =
+      productionDayLength && productionDayStart && productionDayEnd
+        ? "Production day " +
+          productionDayStart +
+          "–" +
+          productionDayEnd +
+          " (" +
+          productionDayLength +
+          ")"
+        : "";
+    setText(
+      "plcPlantShiftSchedule",
+      [productionDayText, shiftScheduleText].filter(Boolean).join(" · "),
+      "Plant shift timing unavailable",
+    );
   }
 
   function renderKpis() {
@@ -444,7 +487,7 @@
     setText("plcRunningTime", formatDuration(dashboard.total_runtime));
     setText(
       "plcCobotRunningTime",
-      formatDuration(dashboard.cobot_running_seconds),
+      formatHours(dashboard.cobot_running_seconds),
     );
     setText(
       "plcCobotIdleTime",

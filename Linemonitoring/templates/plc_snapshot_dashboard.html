@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'css/plc_snapshot_dashboard.css' %}?v=20261224-1135">
+<link rel="stylesheet" href="{% static 'css/plc_snapshot_dashboard.css' %}?v=20261224-1200">
 {% endblock page_css %}
 
 {% block body %}
@@ -143,6 +143,7 @@
                             <span class="plc-label">Current Shift</span>
                             <strong id="plcCurrentShift">N/A</strong>
                             <small id="plcCurrentShiftDetail">Configured shift information</small>
+                            <small id="plcPlantShiftSchedule">Plant shift timing unavailable</small>
                         </div>
                     </article>
                     <article class="plc-status-card status-green" id="plcCobotCard">
@@ -477,5 +478,5 @@
 
 {% block page_scripts %}
 <script src="{% static 'assets/plugin/js/highcharts/chart.umd.min.js' %}" defer></script>
-<script src="{% static 'js/plc_snapshot_dashboard.js' %}?v=20261224-1135" defer></script>
+<script src="{% static 'js/plc_snapshot_dashboard.js' %}?v=20261224-1200" defer></script>
 {% endblock page_scripts %}

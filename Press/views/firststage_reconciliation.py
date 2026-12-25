@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 SAP_WORKCENTER_LOOKUP_FM = "ZPP_FM_MATWORKCENTER_DET"
 SAP_RECONCILIATION_FLAG = "W"
+SAP_FIRST_STAGE_WORK_ORDER = "O"
 RECONCILIATION_COLLECTION = "first_stage_sap_reconciliation"
 
 WORK_ORDER_KEYS = (
@@ -142,6 +143,7 @@ def reconcile_first_stage_sap_work_orders(plant_code, now=None, db=None):
                     "PLANT": sap_plant,
                     "OLD_MATERIAL": old_material,
                     "LV_FLAG": SAP_RECONCILIATION_FLAG,
+                    "FIRST_STAGE_WO": SAP_FIRST_STAGE_WORK_ORDER,
                 },
             )
             print(f"SAP response for old_material={old_material}: {response}")

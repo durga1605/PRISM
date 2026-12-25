@@ -875,14 +875,16 @@ def first_stage_entry(request):
     pending = []
     for row in records:
         is_local_approved = row.get("flag") == 1 or row.get("approved")
-        is_sap_approved = (
+        is_sap_match = (
             _canonical_material_work_order(
                 row.get("old_material") or row.get("OLD_MATERIAL"),
                 row.get("work_order") or row.get("WO_ORDER"),
             )
             in sap_material_work_orders
         )
-        if is_local_approved or is_sap_approved:
+        if reconciliation_matches_window and is_sap_match:
+            pending.append(row)
+        elif is_local_approved or reconciliation_matches_window:
             row["approved"] = True
             approved.append(row)
         else:
