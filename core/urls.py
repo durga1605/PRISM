@@ -528,11 +528,6 @@ Dashboard_OEEproject = [
         page_settings_toggle,
         name="page_settings_toggle",
     ),
-    path(
-        "pic2light/camera-image/",
-        pick2light.pic2light_camera_image,
-        name="pic2light_camera_image",
-    ),
 ]
 
 urlpatterns = [

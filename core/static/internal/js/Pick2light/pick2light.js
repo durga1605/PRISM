@@ -44,13 +44,20 @@ document.addEventListener("DOMContentLoaded", function () {
     if (startDate) startDate.value = startDateValue;
     if (endDate) endDate.value = endDateValue;
 
-    // ---------------------------------
-    // STATUS FORMATTER
-    // ONLY OK / NOT OK
-    // ---------------------------------
-
     function showInspectionImage(imageUrl, camera) {
         const image = document.getElementById("inspectionPreviewImage");
+
+        // image.onload = function () {
+        //     console.log(
+        //         "Image loaded:",
+        //         image.naturalWidth,
+        //         image.naturalHeight,
+        //     );
+        // };
+
+        image.onerror = function () {
+            console.error("Image failed:", imageUrl);
+        };
 
         image.src = imageUrl;
 
@@ -61,7 +68,6 @@ document.addEventListener("DOMContentLoaded", function () {
             document.getElementById("inspectionImageModal"),
         ).show();
     }
-
     function statusFormatter(cell) {
         const value = String(cell.getValue() || "")
             .trim()
@@ -168,110 +174,78 @@ document.addEventListener("DOMContentLoaded", function () {
             },
 
             {
-                title: "Camera 1",
+                title: "CAM1",
                 field: "cam1_status",
                 hozAlign: "center",
-                headerHozAlign: "center",
-                minWidth: 150,
-
                 formatter: function (cell) {
-                    console.log("cell", cell);
                     const row = cell.getRow().getData();
-                    console.log("row", row);
-                    const value = String(cell.getValue() || "")
-                        .trim()
-                        .toUpperCase();
-
-                    let status = "";
-                    if (["OK", "PASS"].includes(value)) {
-                        status = '<span class="badge bg-success">OK</span>';
-                    } else if (["NOT OK", "FAIL", "NG"].includes(value)) {
-                        status = '<span class="badge bg-danger">NOT OK</span>';
-                    }
+                    const status = row.cam1_status || "-";
 
                     return `
-            <div class="d-flex align-items-center justify-content-center"
-                 style="gap:20px;">
-                ${status}
-
-                <button type="button"
-                        class="btn btn-sm btn-outline-primary"
-                        data-camera="CAM1"
-                        title="View Camera 1 Image"
-                        ${!row.cam1_image_filename ? "disabled" : ""}>
-                    <i class="fa fa-eye"></i>
-                </button>
+            <div class="d-flex align-items-center justify-content-center gap-2">
+                <span class="badge ${status === "OK" ? "bg-success" : "bg-danger"}">
+                    ${status}
+                </span>
+                ${
+                    row.cam1_image_url
+                        ? `
+                    <button type="button"
+                            class="btn btn-sm btn-outline-primary"
+                            title="View CAM1 Image">
+                        <i class="fa fa-eye"></i>
+                    </button>
+                `
+                        : ""
+                }
             </div>
         `;
                 },
-
                 cellClick: function (e, cell) {
-                    const button = e.target.closest("button[data-camera]");
-                    if (!button) return;
+                    if (!e.target.closest("button")) return;
 
                     const row = cell.getRow().getData();
 
-                    if (!row.cycle_id || !row.business_date) return;
-
-                    const imageUrl =
-                        `/pic2light/camera-image/?camera=CAM1` +
-                        `&cycle_id=${encodeURIComponent(row.cycle_id)}` +
-                        `&business_date=${encodeURIComponent(row.business_date)}`;
-
-                    showInspectionImage(imageUrl, "CAM1");
+                    if (row.cam1_image_url) {
+                        showInspectionImage(row.cam1_image_url, "CAM1");
+                    }
                 },
             },
 
             {
-                title: "Camera 2",
+                title: "CAM2",
                 field: "cam2_status",
                 hozAlign: "center",
-                headerHozAlign: "center",
-                minWidth: 150,
-
                 formatter: function (cell) {
                     const row = cell.getRow().getData();
-                    const value = String(cell.getValue() || "")
-                        .trim()
-                        .toUpperCase();
-
-                    let status = "";
-                    if (["OK", "PASS"].includes(value)) {
-                        status = '<span class="badge bg-success">OK</span>';
-                    } else if (["NOT OK", "FAIL", "NG"].includes(value)) {
-                        status = '<span class="badge bg-danger">NOT OK</span>';
-                    }
+                    const status = row.cam2_status || "-";
 
                     return `
-            <div class="d-flex align-items-center justify-content-center"
-                 style="gap:20px;">
-                ${status}
-
-                <button type="button"
-                        class="btn btn-sm btn-outline-success"
-                        data-camera="CAM2"
-                        title="View Camera 2 Image"
-                        ${!row.cam2_image_filename ? "disabled" : ""}>
-                    <i class="fa fa-eye"></i>
-                </button>
+            <div class="d-flex align-items-center justify-content-center gap-2">
+                <span class="badge ${status === "OK" ? "bg-success" : "bg-danger"}">
+                    ${status}
+                </span>
+                ${
+                    row.cam2_image_url
+                        ? `
+                    <button type="button"
+                            class="btn btn-sm btn-outline-primary"
+                            title="View CAM2 Image">
+                        <i class="fa fa-eye"></i>
+                    </button>
+                `
+                        : ""
+                }
             </div>
         `;
                 },
-
                 cellClick: function (e, cell) {
-                    const button = e.target.closest("button[data-camera]");
-                    if (!button) return;
+                    if (!e.target.closest("button")) return;
 
                     const row = cell.getRow().getData();
 
-                    if (!row.cycle_id || !row.business_date) return;
-
-                    const imageUrl =
-                        `/pic2light/camera-image/?camera=CAM2` +
-                        `&cycle_id=${encodeURIComponent(row.cycle_id)}` +
-                        `&business_date=${encodeURIComponent(row.business_date)}`;
-
-                    showInspectionImage(imageUrl, "CAM2");
+                    if (row.cam2_image_url) {
+                        showInspectionImage(row.cam2_image_url, "CAM2");
+                    }
                 },
             },
 

@@ -34,6 +34,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
 ]
 
+
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -56,6 +57,12 @@ CONTENT_SECURITY_POLICY = {
         "object-src": ["'none'"],
         "script-src": ["'self'"],
         "style-src": ["'self'"],
+        "default-src": ["'self'"],
+        "img-src": [
+            "'self'",
+            "http://10.100.6.142:8080",
+            "data:",
+        ],
     },
     "REPORT_ONLY": True,
 }
