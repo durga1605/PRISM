@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import toolmanagement
+from .views import tool_lifecycle, toolmanagement
 from .views.tool_calibration import calibration_views
 from .views.tool_calibration import dashboard as tool_calib_dashboard
 from .views.tool_calibration import fixture_master, masters, tool_pages
@@ -204,8 +204,62 @@ ToolUrls = [
     ),
 ]
 
+ToolLifeCycleUrls = [
+    path(
+        "tool-lifecycle/dashboard/",
+        tool_lifecycle.tool_lifecycle_dashboard,
+        name="tool_lifecycle_dashboard",
+    ),
+    path(
+        "tool-lifecycle/",
+        tool_lifecycle.tool_lifecycle_main,
+        name="tool_lifecycle_main",
+    ),
+    path(
+        "tool-lifecycle/masters/",
+        tool_lifecycle.master_management,
+        name="tool_lifecycle_masters",
+    ),
+    path(
+        "tool-lifecycle/masters/update/",
+        tool_lifecycle.tool_lifecycle_master_update,
+        name="tool_lifecycle_master_update",
+    ),
+    path(
+        "tool-lifecycle/masters/delete/",
+        tool_lifecycle.tool_lifecycle_master_delete,
+        name="tool_lifecycle_master_delete",
+    ),
+    path(
+        "tool-lifecycle/entry/",
+        tool_lifecycle.tool_lifecycle_entry,
+        name="tool_lifecycle_entry",
+    ),
+    path(
+        "tool-lifecycle/entry/update/<str:record_id>/",
+        tool_lifecycle.tool_lifecycle_entry_update,
+        name="tool_lifecycle_entry_update",
+    ),
+    path(
+        "tool-lifecycle/entries/",
+        tool_lifecycle.tool_lifecycle_entry_list,
+        name="tool_lifecycle_entry_list",
+    ),
+    path(
+        "tool-lifecycle/entries/data/",
+        tool_lifecycle.tool_lifecycle_entry_data,
+        name="tool_lifecycle_entry_data",
+    ),
+    path(
+        "tool-lifecycle/entry/delete/<str:record_id>/",
+        tool_lifecycle.tool_lifecycle_entry_delete,
+        name="tool_lifecycle_entry_delete",
+    ),
+]
+
 
 urlpatterns = [
     *CalibrationUrls,
     *ToolUrls,
+    *ToolLifeCycleUrls,
 ]

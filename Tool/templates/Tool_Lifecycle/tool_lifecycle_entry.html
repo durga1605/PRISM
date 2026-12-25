@@ -1,0 +1,194 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+<div class="container-fluid content-inner tool-lifecycle-page mt-4 p-4">
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4 class="mb-0 fw-bold">
+            {% if form.id %}Update Tool Life Cycle Entry{% else %}Tool Life Cycle Entry{% endif %}
+        </h4>
+        <div>
+            <a href="{% url 'tool_lifecycle_entry_list' %}" class="btn btn-outline-primary btn-sm">View Records</a>
+            <a href="{% url 'tool_lifecycle_main' %}" class="btn btn-secondary btn-sm">Back</a>
+        </div>
+    </div>
+
+    <form id="entryForm" novalidate>
+        <div class="card shadow-sm">
+            <div class="card-header-custom d-flex justify-content-between align-items-center">
+                <span>Entry Details</span>
+                <span class="badge bg-secondary">S.No: {{ form.sno|default:"-" }}</span>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Team Leader <span class="text-danger">*</span></label>
+                        <select name="team_leader" id="team_leader" class="form-select form-control-sm master-select" required>
+                            <option value="">-- Select Team Leader --</option>
+                            {% for m in masters.team_leader %}
+                            <option value="{{ m.id }}" '{% if form.team_leader == m.id %}' selected{% endif %}>{{ m.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">MFG Responsible <span class="text-danger">*</span></label>
+                        <select name="mfg_responsible" id="mfg_responsible" class="form-select form-control-sm master-select" required>
+                            <option value="">-- Select MFG Responsible --</option>
+                            {% for m in masters.mfg_responsible %}
+                            <option value="{{ m.id }}" '{% if form.mfg_responsible == m.id %}' selected{% endif %}>{{ m.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Monthly Blanking Schedule Qty <span class="text-danger">*</span></label>
+                        <input type="number" min="0" step="1" name="monthly_blank_qty" id="monthly_blank_qty" class="form-control form-control-sm" value="{{ form.monthly_blank_qty|default:'' }}" required>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Week (I / II / III / IV / V) <span class="text-danger">*</span></label>
+                        <select name="week" id="week" class="form-select form-control-sm master-select" required>
+                            <option value="">-- Select Week --</option>
+                            {% for m in masters.week %}
+                            <option value="{{ m.id }}" '{% if form.week == m.id %}' selected{% endif %}>{{ m.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Week Qty</label>
+                        <input type="number" min="0" step="1" name="week_qty" id="week_qty" class="form-control form-control-sm" value="{{ form.week_qty|default:'' }}">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">No. of Cavities <span class="text-danger">*</span></label>
+                        <input type="number" min="1" step="1" name="no_of_cavities" id="no_of_cavities" class="form-control form-control-sm" value="{{ form.no_of_cavities|default:'' }}" required>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Monthly Blanking Schedule Strokes Qty (Auto)</label>
+                        <input type="number" id="monthly_blank_strokes" class="form-control form-control-sm calc-field" value="{{ form.monthly_blank_strokes|default:'' }}" readonly tabindex="-1">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Main Cutting Element Name <span class="text-danger">*</span></label>
+                        <select name="cutting_element" id="cutting_element" class="form-select form-control-sm master-select" required>
+                            <option value="">-- Select Cutting Element --</option>
+                            {% for m in masters.cutting_element %}
+                            <option value="{{ m.id }}" '{% if form.cutting_element == m.id %}' selected{% endif %}>{{ m.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Average Element Life (Stroke Qty) <span class="text-danger">*</span></label>
+                        <input type="number" min="0" step="1" name="avg_element_life" id="avg_element_life" class="form-control form-control-sm" value="{{ form.avg_element_life|default:'' }}" required>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Running Spare – Available Life Qty</label>
+                        <input type="number" min="0" step="1" name="running_spare_available_life" id="running_spare_available_life" class="form-control form-control-sm" value="{{ form.running_spare_available_life|default:'' }}">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Spare Required for This Month (Auto)</label>
+                        <input type="number" id="spare_required_this_month" class="form-control form-control-sm calc-field" value="{{ form.spare_required_this_month|default:'' }}" readonly tabindex="-1">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Additional 20% Spare Required for Next Month Opening (Auto)</label>
+                        <input type="number" id="additional_20_spare" class="form-control form-control-sm calc-field" value="{{ form.additional_20_spare|default:'' }}" readonly tabindex="-1">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Net Spare Required in This Month (Auto)</label>
+                        <input type="number" id="net_spare_required" class="form-control form-control-sm calc-field" value="{{ form.net_spare_required|default:'' }}" readonly tabindex="-1">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Finished Stock Available</label>
+                        <input type="number" min="0" step="1" name="finished_stock" id="finished_stock" class="form-control form-control-sm" value="{{ form.finished_stock|default:'' }}">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Balance to be Manufactured (Auto)</label>
+                        <input type="number" id="balance_to_manufacture" class="form-control form-control-sm calc-field" value="{{ form.balance_to_manufacture|default:'' }}" readonly tabindex="-1">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Team Leader Confirmation Qty to Manufacture</label>
+                        <input type="number" min="0" step="1" name="team_leader_confirmation_qty" id="team_leader_confirmation_qty" class="form-control form-control-sm" value="{{ form.team_leader_confirmation_qty|default:'' }}">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Request Date</label>
+                        <input type="date" name="request_date" id="request_date" class="form-control form-control-sm" value="{{ form.request_date|default:'' }}">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Requested By</label>
+                        <input type="text" name="requested_by" id="requested_by" class="form-control form-control-sm" value="{{ form.requested_by|default:'' }}" readonly>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Starting Stage <span class="text-danger">*</span></label>
+                        <select name="starting_stage" id="starting_stage" class="form-select form-control-sm master-select" required>
+                            <option value="">-- Select Starting Stage --</option>
+                            {% for m in masters.starting_stage %}
+                            <option value="{{ m.id }}" '{% if form.starting_stage == m.id %}' selected{% endif %}>{{ m.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Starting Date</label>
+                        <input type="date" name="starting_date" id="starting_date" class="form-control form-control-sm" value="{{ form.starting_date|default:'' }}">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Target Completion Date</label>
+                        <input type="date" name="target_completion_date" id="target_completion_date" class="form-control form-control-sm" value="{{ form.target_completion_date|default:'' }}">
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Completion Date</label>
+                        <input type="date" name="completion_date" id="completion_date" class="form-control form-control-sm" value="{{ form.completion_date|default:'' }}">
+                    </div>
+
+                    <div class="col-12">
+                        <label class="form-label fw-bold">Remarks</label>
+                        <textarea name="remarks" id="remarks" class="form-control form-control-sm" rows="3" placeholder="Enter remarks">{{ form.remarks|default:'' }}</textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="card-footer bg-white d-flex flex-wrap gap-2 justify-content-end">
+                {% if form.readonly %}
+                <a href="{% url 'tool_lifecycle_entry_list' %}" class="btn btn-outline-secondary btn-sm px-4">Back</a>
+                {% else %}
+                <button type="button" id="saveEntryBtn" class="btn btn-success btn-sm px-4">Save</button>
+                <button type="button" id="updateEntryBtn" class="btn btn-primary btn-sm px-4" {% if not form.id %}disabled{% endif %}>Update</button>
+                <button type="button" id="clearEntryBtn" class="btn btn-secondary btn-sm px-4">Clear</button>
+                <button type="button" id="cancelEntryBtn" class="btn btn-outline-danger btn-sm px-4">Cancel</button>
+                <a href="{% url 'tool_lifecycle_entry_list' %}" class="btn btn-outline-secondary btn-sm px-4">Back</a>
+                {% endif %}
+            </div>
+        </div>
+    </form>
+</div>
+
+<div id="entry-meta" class="d-none" data-csrf-token="{{ csrf_token }}" data-save-url="{% url 'tool_lifecycle_entry' %}" data-update-url="{% url 'tool_lifecycle_entry_update' '__ID__' %}" data-record-id="{{ form.id|default:'' }}" data-readonly="{{ form.readonly|yesno:'true,false' }}" data-user="{{ request.session.employee_name|default:'' }}"></div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+<script src="{% static 'js/Tool_Lifecycle/tool_lifecycle_entry.js' %}"></script>
+{% endblock %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'css/Tool_Lifecycle/tool_lifecycle_entry.css' %}">
+<link rel="stylesheet" href="{% static 'assets/vendor/sweetalert/sweetalert2.css' %}">
+{% endblock %}

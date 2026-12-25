@@ -1,0 +1,177 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'css/ToolCalibration/tool_lifecycle_dashboard.css' %}">
+{% endblock %}
+
+{% block body %}
+<div class="container-fluid content-inner tool-lifecycle-page mt-4 p-4">
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4 class="mb-0 fw-bold">Tool Life Cycle Dashboard</h4>
+        <div>
+            <a href="{% url 'tool_lifecycle_entry_list' %}" class="btn btn-primary btn-sm">View Entries</a>
+            <a href="{% url 'tool_lifecycle_masters' %}" class="btn btn-success btn-sm">Manage Masters</a>
+            <a href="{% url 'tool_lifecycle_main' %}" class="btn btn-secondary btn-sm">Home</a>
+        </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <div class="row mb-4">
+        <div class="col-6 col-lg-3 mb-3">
+            <div class="card shadow-sm h-100 border-0">
+                <div class="card-body d-flex align-items-center">
+                    <div class="flex-grow-1">
+                        <div class="text-muted small">Total Entries</div>
+                        <h3 class="mb-0 fw-bold">{{ total_entries }}</h3>
+                    </div>
+                    <i class="fa fa-file-alt fa-2x text-primary"></i>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3 mb-3">
+            <div class="card shadow-sm h-100 border-0">
+                <div class="card-body d-flex align-items-center">
+                    <div class="flex-grow-1">
+                        <div class="text-muted small">Open / In-progress</div>
+                        <h3 class="mb-0 fw-bold">{{ open_entries }}</h3>
+                    </div>
+                    <i class="fa fa-spinner fa-2x text-info"></i>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3 mb-3">
+            <div class="card shadow-sm h-100 border-0">
+                <div class="card-body d-flex align-items-center">
+                    <div class="flex-grow-1">
+                        <div class="text-muted small">Approved</div>
+                        <h3 class="mb-0 fw-bold">{{ approved_entries }}</h3>
+                    </div>
+                    <i class="fa fa-check-circle fa-2x text-success"></i>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3 mb-3">
+            <div class="card shadow-sm h-100 border-0">
+                <div class="card-body d-flex align-items-center">
+                    <div class="flex-grow-1">
+                        <div class="text-muted small">Completed</div>
+                        <h3 class="mb-0 fw-bold">{{ completed_entries }}</h3>
+                    </div>
+                    <i class="fa fa-check-double fa-2x text-secondary"></i>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3 mb-3">
+            <div class="card shadow-sm h-100 border-0">
+                <div class="card-body d-flex align-items-center">
+                    <div class="flex-grow-1">
+                        <div class="text-muted small">Draft</div>
+                        <h3 class="mb-0 fw-bold">{{ draft_entries }}</h3>
+                    </div>
+                    <i class="fa fa-edit fa-2x text-warning"></i>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3 mb-3">
+            <div class="card shadow-sm h-100 border-0">
+                <div class="card-body d-flex align-items-center">
+                    <div class="flex-grow-1">
+                        <div class="text-muted small">Rejected</div>
+                        <h3 class="mb-0 fw-bold">{{ rejected_entries }}</h3>
+                    </div>
+                    <i class="fa fa-times-circle fa-2x text-danger"></i>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3 mb-3">
+            <div class="card shadow-sm h-100 border-0">
+                <div class="card-body d-flex align-items-center">
+                    <div class="flex-grow-1">
+                        <div class="text-muted small">Total Masters</div>
+                        <h3 class="mb-0 fw-bold">{{ total_masters }}</h3>
+                    </div>
+                    <i class="fa fa-database fa-2x text-info"></i>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3 mb-3">
+            <div class="card shadow-sm h-100 border-0">
+                <div class="card-body d-flex align-items-center">
+                    <div class="flex-grow-1">
+                        <div class="text-muted small">Masters per Category</div>
+                        <h3 class="mb-0 fw-bold">{{ category_counts|length }}</h3>
+                    </div>
+                    <i class="fa fa-tags fa-2x text-warning"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <!-- Master Category Summary -->
+        <div class="col-lg-6 mb-4">
+            <div class="card shadow-sm h-100">
+                <div class="card-header-custom">Master Records by Category</div>
+                <div class="card-body">
+                    <table class="table table-sm table-bordered mb-0 align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Category</th>
+                                <th class="text-end">Records</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in category_counts %}
+                            <tr>
+                                <td>{{ row.category_name }}</td>
+                                <td class="text-end"><span class="badge bg-primary">{{ row.count }}</span></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Recent Entries -->
+        <div class="col-lg-6 mb-4">
+            <div class="card shadow-sm h-100">
+                <div class="card-header-custom d-flex justify-content-between align-items-center">
+                    <span>Recent Entries</span>
+                    <a href="{% url 'tool_lifecycle_entry_list' %}" class="btn btn-sm btn-outline-primary">See All</a>
+                </div>
+                <div class="card-body">
+                    <table class="table table-sm table-bordered mb-0 align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Team Leader</th>
+                                <th>Element</th>
+                                <th>Net Spare</th>
+                                <th>Balance</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in recent_entries %}
+                            <tr>
+                                <td>{{ item.team_leader_name }}</td>
+                                <td>{{ item.cutting_element_name }}</td>
+                                <td class="text-end">{{ item.net_spare_required }}</td>
+                                <td class="text-end">{{ item.balance_to_manufacture }}</td>
+                                <td><span class="badge bg-secondary">{{ item.status }}</span></td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="5" class="text-center text-muted py-3">No entries recorded yet.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

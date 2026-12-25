@@ -1,0 +1,78 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+<div class="container-fluid content-inner tool-lifecycle-page mt-4 p-4">
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h4 class="mb-0 fw-bold">Tool Life Cycle Entries</h4>
+        <div>
+            <a href="{% url 'tool_lifecycle_entry' %}" class="btn btn-primary btn-sm">Add New Entry</a>
+            <a href="{% url 'tool_lifecycle_masters' %}" class="btn btn-success btn-sm">Add Master</a>
+            <a href="{% url 'tool_lifecycle_main' %}" class="btn btn-secondary btn-sm">Back</a>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-header-custom">Search &amp; Filters</div>
+        <div class="card-body">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-2">
+                    <label class="form-label fw-bold mb-1" for="filterMonth">Month</label>
+                    <select id="filterMonth" class="form-select form-select-sm">
+                        <option value="">All Months</option>
+                        {% for m in months %}<option value="{{ m.value }}">{{ m.label }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-bold mb-1" for="filterYear">Year</label>
+                    <select id="filterYear" class="form-select form-select-sm">
+                        <option value="">All Years</option>
+                        {% for y in years %}<option value="{{ y }}">{{ y }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-bold mb-1" for="filterLeader">Team Leader</label>
+                    <select id="filterLeader" class="form-select form-select-sm">
+                        <option value="">All Team Leaders</option>
+                        {% for m in team_leaders %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-bold mb-1" for="filterElement">Element Name</label>
+                    <select id="filterElement" class="form-select form-select-sm">
+                        <option value="">All Elements</option>
+                        {% for m in elements %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2 d-flex gap-2">
+                    <button id="applyFilterBtn" class="btn btn-primary btn-sm flex-fill">Filter</button>
+                    <button id="clearFilterBtn" class="btn btn-secondary btn-sm flex-fill">Clear</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-header-custom">Entry Records</div>
+        <div class="card-body">
+            <div id="entryTable"></div>
+        </div>
+    </div>
+</div>
+
+<div id="entry-list-meta" class="d-none" data-csrf-token="{{ csrf_token }}" data-url-data="{% url 'tool_lifecycle_entry_data' %}" data-url-delete="{% url 'tool_lifecycle_entry_delete' '__ID__' %}" data-url-edit="{% url 'tool_lifecycle_entry' %}"></div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/js/tabulator.min.js' %}"></script>
+<script src="{% static 'assets/vendor/sweetalert/sweetalert2.js' %}"></script>
+<script src="{% static 'js/Tool_Lifecycle/tool_lifecycle_list.js' %}"></script>
+{% endblock %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'css/Tool_Lifecycle/tool_lifecycle_list.css' %}">
+<link rel="stylesheet" href="{% static 'assets/vendor/sweetalert/sweetalert2.css' %}">
+<link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
+{% endblock %}

@@ -573,6 +573,70 @@
                 {% endif %}
             </ul>
         </li>
+        <li class="nav-item">
+            <a class="nav-link collapsed" data-bs-toggle="collapse" href="#tool_life_cycle" role="button" aria-expanded="false" aria-controls="tool_life_cycle">
+                <i class="fa fa-rotate me-2"></i>
+                <span class="item-name">Tool Life Cycle</span>
+                <i class="fa fa-chevron-down right-icon ms-auto"></i>
+            </a>
+
+            <ul class="sub-nav collapse" id="tool_life_cycle" data-bs-parent="#menu-Tool_COnfig">
+                {% url 'tool_lifecycle_dashboard' as sidebar_page_url %}
+                {% nav_page_show sidebar_page_url as sidebar_page_enabled %}
+                {% if sidebar_page_enabled %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'tool_lifecycle_dashboard' %}">
+                        <i class="fa fa-chart-pie text-success me-2"></i>
+                        <span class="item-name">Life Cycle Dashboard</span>
+                    </a>
+                </li>
+                {% endif %}
+
+                {% url 'tool_lifecycle_main' as sidebar_page_url %}
+                {% nav_page_show sidebar_page_url as sidebar_page_enabled %}
+                {% if sidebar_page_enabled %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'tool_lifecycle_main' %}">
+                        <i class="fa fa-home text-info me-2"></i>
+                        <span class="item-name">Life Cycle Home</span>
+                    </a>
+                </li>
+                {% endif %}
+
+                {% url 'tool_lifecycle_entry_list' as sidebar_page_url %}
+                {% nav_page_show sidebar_page_url as sidebar_page_enabled %}
+                {% if sidebar_page_enabled %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'tool_lifecycle_entry_list' %}">
+                        <i class="fa fa-list text-primary me-2"></i>
+                        <span class="item-name">Life Cycle Entries</span>
+                    </a>
+                </li>
+                {% endif %}
+
+                {% url 'tool_lifecycle_entry' as sidebar_page_url %}
+                {% nav_page_show sidebar_page_url as sidebar_page_enabled %}
+                {% if sidebar_page_enabled and not is_readonly_view %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'tool_lifecycle_entry' %}">
+                        <i class="fa fa-plus-circle text-success me-2"></i>
+                        <span class="item-name">Add New Entry</span>
+                    </a>
+                </li>
+                {% endif %}
+
+                {% url 'tool_lifecycle_masters' as sidebar_page_url %}
+                {% nav_page_show sidebar_page_url as sidebar_page_enabled %}
+                {% if sidebar_page_enabled and not is_readonly_view %}
+                <li class="nav-item">
+                    <a class="nav-link" href="{% url 'tool_lifecycle_masters' %}">
+                        <i class="fa fa-database text-warning me-2"></i>
+                        <span class="item-name">Master Management</span>
+                    </a>
+                </li>
+                {% endif %}
+            </ul>
+        </li>
     </ul>
 </li>
 {% endif %}

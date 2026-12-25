@@ -1,0 +1,58 @@
+{% extends 'dashboard/layout.html' %}
+{% load static %}
+
+{% block body %}
+<div class="container-fluid content-inner tool-lifecycle-page mt-4 p-4">
+    <div class="row mt-4">
+        <div class="col text-center">
+            <h3 class="mb-0 text-uppercase fw-bold">Tool Life Cycle Management</h3>
+        </div>
+    </div>
+
+    <div class="row mt-4 justify-content-center">
+        <div class="col-md-4 col-lg-3 mb-3">
+            <div class="card shadow-sm text-center h-100">
+                <div class="card-body d-flex flex-column align-items-center justify-content-center">
+                    <i class="fa fa-plus-circle fa-3x text-primary mb-3"></i>
+                    <h5 class="fw-bold">Add New Entry</h5>
+                    <p class="text-muted mb-3">Create a Tool Life Cycle entry with automatic spare calculations.</p>
+                    <a href="{% url 'tool_lifecycle_entry' %}" class="btn btn-primary">Add New Entry</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4 col-lg-3 mb-3">
+            <div class="card shadow-sm text-center h-100">
+                <div class="card-body d-flex flex-column align-items-center justify-content-center">
+                    <i class="fa fa-database fa-3x text-success mb-3"></i>
+                    <h5 class="fw-bold">Add Master</h5>
+                    <p class="text-muted mb-3">Manage Team Leader, MFG Responsible, Week, Cutting Element and Starting Stage masters.</p>
+                    <a href="{% url 'tool_lifecycle_masters' %}" class="btn btn-success">Add Master</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4 col-lg-3 mb-3">
+            <div class="card shadow-sm text-center h-100">
+                <div class="card-body d-flex flex-column align-items-center justify-content-center">
+                    <i class="fa fa-chart-pie fa-3x text-info mb-3"></i>
+                    <h5 class="fw-bold">Dashboard</h5>
+                    <p class="text-muted mb-3">KPIs, master category summary and recent entries.</p>
+                    <a href="{% url 'tool_lifecycle_dashboard' %}" class="btn btn-info text-white">Dashboard</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4 col-lg-3 mb-3">
+            <div class="card shadow-sm text-center h-100">
+                <div class="card-body d-flex flex-column align-items-center justify-content-center">
+                    <i class="fa fa-list fa-3x text-secondary mb-3"></i>
+                    <h5 class="fw-bold">Entries</h5>
+                    <p class="text-muted mb-3">Search, filter and manage saved life cycle records.</p>
+                    <a href="{% url 'tool_lifecycle_entry_list' %}" class="btn btn-secondary">View Entries</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
