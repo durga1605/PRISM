@@ -20,7 +20,7 @@ from pymongo import errors as pymongo_errors
 from core.mongo_connection import get_db_connection_machine
 from core.plant_access import set_login_plants
 from core.utility.log import log_traceability
-from core.utils import log_event, normalize_role_id, resolve_login_role_id
+from core.utils import normalize_role_id, resolve_login_role_id
 
 PLANT_CODE_ALIASES = {
     "002": "002",
@@ -446,13 +446,7 @@ def SignIn(request):
                         resolved_role = resolve_login_role_id(db, employee_code)
                         if resolved_role:
                             request.session["role_id"] = resolved_role
-                            log_event(
-                                request,
-                                0,
-                                f"Retrieved role_id {resolved_role} for {employee_code}",
-                                username=employee_code,
-                                name=auth_status.get("employeename", "---"),
-                            )
+
                         else:
                             request.session.pop("role_id", None)
 
@@ -512,13 +506,6 @@ def SignIn(request):
                         request.session["employee_code"] = str(employee_code).strip()
                         request.session["employee_name"] = user_data["employee_name"]
                         request.session["role_id"] = normalize_role_id(new_role_id)
-                        log_event(
-                            request,
-                            1,
-                            f"New user {employee_code} created and logged in",
-                            username=employee_code,
-                            name=auth_status.get("employeename", "---"),
-                        )
 
                 except (
                     pymongo_errors.ServerSelectionTimeoutError,
@@ -528,11 +515,7 @@ def SignIn(request):
                     messages.error(
                         request, f"MongoDB Connection Failed in plant - {plant_code}"
                     )
-                    log_event(
-                        request,
-                        3,
-                        f"MongoDB Connection Error for plant {plant_code}",
-                    )
+
                     return render(request, "Authpage/dbnotconnected.html")
 
                 except Exception:
@@ -560,7 +543,6 @@ def SignIn(request):
 
             # Authentication failed
             if auth_status.get("message") == "Access Denied":
-                log_event(request, 2, f"Access denied for user {employee_code}")
                 messages.error(request, "Too Many Attempts. Try Again Later")
                 return render(
                     request,
@@ -579,7 +561,6 @@ def SignIn(request):
             try:
                 if plant_code:
                     db = get_db_connection_machine(plant_code)
-                    log_event(request, 3, traceback.format_exc())
                 else:
                     logging.error(traceback.format_exc())
             except Exception:

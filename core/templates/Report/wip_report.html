@@ -124,12 +124,12 @@
                 return;
             }
 
-            const fromDate = selectedDates[0] || null;
+            const fromDate = selectedDates[ 0 ] || null;
             toPicker.set("minDate", fromDate);
             if (
                 fromDate &&
-                toPicker.selectedDates[0] &&
-                toPicker.selectedDates[0] < fromDate
+                toPicker.selectedDates[ 0 ] &&
+                toPicker.selectedDates[ 0 ] < fromDate
             ) {
                 toPicker.clear();
             }
@@ -153,11 +153,11 @@
             disableMobile: true,
         });
 
-        if (fromPicker.selectedDates[0]) {
-            toPicker.set("minDate", fromPicker.selectedDates[0]);
+        if (fromPicker.selectedDates[ 0 ]) {
+            toPicker.set("minDate", fromPicker.selectedDates[ 0 ]);
             if (
-                toPicker.selectedDates[0] &&
-                toPicker.selectedDates[0] < fromPicker.selectedDates[0]
+                toPicker.selectedDates[ 0 ] &&
+                toPicker.selectedDates[ 0 ] < fromPicker.selectedDates[ 0 ]
             ) {
                 toPicker.clear();
             }

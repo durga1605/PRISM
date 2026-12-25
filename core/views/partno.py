@@ -9,7 +9,6 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
-from core.utils import log_event
 from core.views.logs import PMS_logs
 from core.views.mainviews import mongo_login_required
 
@@ -71,7 +70,6 @@ def partno_list(request, project_id):
             request=request,
             extra_data={"project_id": project_id},
         )
-        log_event(request, 3, traceback.format_exc())
         return JsonResponse({"error": "Internal server error"}, status=500)
 
 
@@ -135,11 +133,7 @@ def add_partno(request, project_id):
                         "project_name": project_name,
                     },
                 )
-                log_event(
-                    request,
-                    2,
-                    f"Duplicate part '{part_number} - {part_name}' in project '{project_name}'.",
-                )
+
                 return JsonResponse(
                     {"success": False, "message": "Part number already exist"}
                 )
@@ -168,12 +162,7 @@ def add_partno(request, project_id):
                     "cell_name": cell_name,
                 },
             )
-            log_event(
-                request,
-                1,
-                f"Added part '{part_number} - {part_name}' to project '{project_name}' "
-                f"(cell: {cell_name or 'n/a'}).",
-            )
+
             return JsonResponse(
                 {"success": True, "message": "Part number added successfully!"}
             )
@@ -188,5 +177,4 @@ def add_partno(request, project_id):
             request=request,
             extra_data={"project_id": project_id},
         )
-        log_event(request, 3, traceback.format_exc())
         return JsonResponse({"success": False, "message": str(e)}, status=500)

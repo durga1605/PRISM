@@ -11,7 +11,6 @@ from django.shortcuts import redirect, render
 from django.utils.dateparse import parse_date
 
 from core.mongo_connection import get_db_connection_machine
-from core.utils import log_event
 from core.views.logs import PMS_logs
 
 
@@ -179,11 +178,7 @@ def add_cost(request):
 
         if machine_name and cost:
             if costing.find_one({"machine_name": machine_name}):
-                log_event(
-                    request,
-                    2,
-                    f"Duplicate cost entry attempt for machine: {machine_name}",
-                )
+
                 PMS_logs(
                     module="Machine Cost",
                     level="WARNING",
@@ -201,9 +196,7 @@ def add_cost(request):
                             "updated_date": datetime.now(),
                         }
                     )
-                    log_event(
-                        request, 1, f"Added cost ₹{cost} for machine: {machine_name}"
-                    )
+
                     PMS_logs(
                         module="Machine Cost",
                         level="INFO",

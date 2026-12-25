@@ -77,7 +77,7 @@
                 </div>
                 <label for="lineSelect" class="form-label mt-2">Line</label>
                 <select id="lineSelect" class="form-select">
-                    <option value="">Select Line</option>
+                    <option value="">Blank</option>
                 </select>
                 <label for="cellIdSelect" class="form-label mt-2">Cell Name</label>
                 <select id="cellIdSelect" class="form-select">
@@ -115,6 +115,6 @@
     window.machineEditCsrf = "{{ csrf_token }}";
 </script>
 
-<script src="{% static 'internal/js/Machine/machinelist.js' %}?v=2"></script>
+<script src="{% static 'internal/js/Machine/machinelist.js' %}?v=4"></script>
 <script src="{% static 'internal/js/Machine/machinelist_edit.js' %}?v=8"></script>
 {% endblock page_scripts %}

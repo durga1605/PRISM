@@ -5,7 +5,10 @@
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator_bootstrap5.css' %}">
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
 <link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
-<link rel="stylesheet" href="{% static 'internal/css/Dashboard/hourlyreport.css' %}?v=20261106-4">
+<link rel="stylesheet" href="{% static 'internal/css/Dashboard/hourlyreport.css' %}?v=20261202-3">
+<link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=7">
+<link rel="stylesheet" href="{% static 'internal/css/Report/wip_report_detail.css' %}?v=5">
+<link rel="stylesheet" href="{% static 'internal/css/Report/pdf_report_template.css' %}">
 {% endblock %}
 
 {% block body %}
@@ -23,6 +26,11 @@
             <li class="nav-item">
                 <button class="nav-link" id="hourly-chart-tab" data-bs-toggle="tab" data-bs-target="#hourly-chart-view" type="button" role="tab" aria-controls="hourly-chart-view" aria-selected="false">
                     Hourly Chart
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link" id="wip-detail-tab" data-bs-toggle="tab" data-bs-target="#wip-detail-view" type="button" role="tab" aria-controls="wip-detail-view" aria-selected="false">
+                    WIP Detail Report
                 </button>
             </li>
         </ul>
@@ -49,6 +57,9 @@
                         {% endfor %}
                     </select>
                 </div>
+
+                {{parts}}
+
                 <div class="col-12 col-md-6 col-xl-2">
                     <label for="part_number_sel" class="form-label mb-0">Part Number</label>
                     <select id="part_number_sel" class="form-select form-select-sm" name="part_number">
@@ -105,7 +116,7 @@
                             <label for="hourlyChartMachine" class="form-label">Machine Name</label>
                             <select id="hourlyChartMachine" multiple>
                                 {% for machine in machines %}
-                                <option value="{{ machine }}">
+                                <option value="{{ machine }}" '{% if machine == chart_machine %}' selected{% endif %}>
                                     {{ machine }}
                                 </option>
                                 {% empty %}
@@ -147,6 +158,10 @@
             </div>
         </section>
 
+        <section class="tab-pane fade" id="wip-detail-view" role="tabpanel" aria-labelledby="wip-detail-tab" tabindex="0">
+            {% include "Report/wip_report_detail_content.html" %}
+        </section>
+
     </div>
 </div>
 
@@ -163,7 +178,10 @@
 <script src="{% static 'assets/plugin/js/highcharts/exporting.js' %}"></script>
 <script src="{% static 'assets/js/flatpickr.js' %}"></script>
 <script src="{% static 'assets/vendor/slimselect/slimselect.min2.js' %}"></script>
+<script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
+<script src="{% static 'internal/js/Report/pdf_report_template.js' %}"></script>
+<script src="{% static 'internal/js/Report/wip_report_detail.js' %}?v=11"></script>
 <script src="{% static 'internal/js/Dashboard/hourlyreport_chart.js' %}"></script>
-<script src="{% static 'internal/js/Dashboard/hourlyreport.js' %}?v=20261106-4"></script>
+<script src="{% static 'internal/js/Dashboard/hourlyreport.js' %}?v=20261202-3"></script>
 
 {% endblock %}

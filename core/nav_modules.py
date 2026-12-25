@@ -36,6 +36,8 @@ NAV_MODULES = [
     {"key": "email", "label": "Email", "code": "017", "order": 17},
     {"key": "press", "label": "press", "code": "018", "order": 18},
     {"key": "line_master", "label": "Line Master", "code": "019", "order": 19},
+    {"key": "MasterConfig", "label": "MasterConfig", "code": "020", "order": 20},
+    {"key": "Tool_COnfig", "label": "Tool_COnfig ", "code": "021", "order": 21},
 ]
 
 NAV_MODULE_KEYS = {m["key"] for m in NAV_MODULES}

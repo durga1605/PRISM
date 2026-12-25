@@ -9,7 +9,6 @@ from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine  # local application imports
 from core.utility.log import log_traceability
-from core.utils import log_event
 from core.views.mainviews import mongo_login_required
 
 
@@ -48,9 +47,7 @@ def createrole(request):
                         {"role_id": role_id}, {"$set": {"role_name": role_name}}
                     )
                     messages.success(request, "Role updated successfully.")
-                    log_event(
-                        request, 1, f"Role with ID {role_id} updated to '{role_name}'"
-                    )
+
                     return redirect("createrole")
 
             role_id = request.POST.get("role_id")
@@ -59,27 +56,17 @@ def createrole(request):
                     role_id = int(role_id)
                     if role_collection.find_one({"role_id": role_id}):
                         messages.error(request, "Role ID already exists.")
-                        log_event(
-                            request,
-                            2,
-                            f"Role creation failed: Duplicate role ID {role_id}",
-                        )
+
                     else:
                         role_collection.insert_one(
                             {"role_id": role_id, "role_name": role_name}
                         )
-                        log_event(
-                            request,
-                            1,
-                            f"New role created: ID {role_id}, Name '{role_name}'",
-                        )
+
                         messages.success(request, "Role created successfully.")
                         return redirect("createrole")
                 except ValueError:
                     messages.error(request, "Invalid Role ID.")
-                    log_event(request, 2, "Role creation failed: non-integer Role ID")
         except Exception:  # noqa: W0718
-            log_event(request, 3, traceback.format_exc())
             messages.error(request, "Something went wrong.")
 
     if "edit" in request.GET:
@@ -88,8 +75,7 @@ def createrole(request):
                 {"role_id": int(request.GET.get("edit"))}, {"_id": 0}
             )
         except Exception:  # noqa: W0718
-            log_event(request, 2, "Error while fetching role for edit")
-
+            messages.error(request, "Invalid role ID for editing.")
     roles = list(role_collection.find({}, {"_id": 0}))
     return render(
         request, "Role/createrole.html", {"roles": roles, "edit_role": edit_role}
@@ -174,17 +160,11 @@ def assignrole(request):
                     {"$set": {"role_id": str(role_id)}},
                 )
 
-                log_event(
-                    request,
-                    1,
-                    f"Assigned role '{role_name}' (ID: {role_id}) to employee {employee_code}",
-                )
                 messages.success(
                     request, "Role assigned and user updated successfully!"
                 )
                 return redirect("assignrole")
 
-            log_event(request, 2, f"Role not found for role name: {role_name}")
             messages.error(request, "Role not found.")
 
     employee_list = list(

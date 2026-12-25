@@ -16,7 +16,6 @@ from core.utility.shift_utils import (
     get_business_day,
     get_shift_windows_for_report_date,
 )
-from core.utils import log_event
 from core.views.mainviews import mongo_login_required
 
 from .firststage_reconciliation import (
@@ -1039,11 +1038,9 @@ def work_order_master_save(request):
             )
             if result.matched_count != 1:
                 return JsonResponse({"error": "Work order not found."}, status=404)
-            log_event(request, 1, f"Manual work order updated: id={entry_id}")
             return JsonResponse({"success": True, "message": "Work order updated."})
 
         result = db[WORK_ORDER_ENTRY].insert_one(doc)
-        log_event(request, 1, f"Manual work order saved: id={result.inserted_id}")
     except Exception:
         logger.exception("Manual work order master save failed")
         return JsonResponse({"error": "Database save failed."}, status=400)
@@ -1129,11 +1126,7 @@ def first_stage_approve(request):
         )
 
     if not sap_result.get("status"):
-        log_event(
-            request,
-            0,
-            f"First stage SAP post failed: reference_id={ref_id} {sap_result.get('message')}",
-        )
+
         return JsonResponse(
             {
                 "error": sap_result.get("message")
@@ -1169,11 +1162,6 @@ def first_stage_approve(request):
         {"$set": {"flag": 1, "approved": True, "sap_flag": SAP_FLAG}},
     )
 
-    log_event(
-        request,
-        1,
-        f"First stage entry approved: WO={doc.get('work_order')} ref={ref_id}",
-    )
     return JsonResponse(
         {
             "success": True,

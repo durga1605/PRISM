@@ -1,0 +1,96 @@
+{% load static %}
+<div id="wip-detail-report" class="container-fluid content-inner oeedaily-page wip-detail-report">
+    <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+    <div class="oeedaily-toolbar">
+        <form id="filterForm" class="oeedaily-filter-form wip-detail-filter-form">
+            {% csrf_token %}
+            <div class="wip-detail-filter-card">
+                <div class="row g-3 align-items-end">
+                    <div class="col-12 col-sm-6 col-lg-2 wip-detail-filter-field">
+                        <label for="start-date">From Date</label>
+                        <input type="text" name="start_date" id="start-date" class="form-control" value="{{ start_date }}" placeholder="From Date" autocomplete="off">
+                    </div>
+                    <div class="col-12 col-sm-6 col-lg-2 wip-detail-filter-field">
+                        <label for="end-date">To Date</label>
+                        <input type="text" name="end_date" id="end-date" class="form-control" value="{{ end_date }}" placeholder="To Date" autocomplete="off">
+                    </div>
+                    <div class="col-12 col-sm-6 col-lg-4 wip-detail-filter-field">
+                        <label for="part-filter">Part No</label>
+                        <select name="part" id="part-filter" class="form-control">
+                            <option value="">All Parts</option>
+                            {% for part in part_options %}
+                            <option value="{{ part }}">{{ part }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 col-sm-6 col-lg-4 wip-detail-filter-actions">
+                        <button type="button" id="filterBtn" class="btn btn-outline-primary">Filter</button>
+                        <button type="button" id="clearBtn" class="btn btn-outline-danger">Clear</button>
+                    </div>
+                </div>
+            </div>
+        </form>
+        <div class="oeedaily-export-btns">
+            <button class="btn btn-sm btn-danger" id="generatePdf" type="button">
+                <i class="bi bi-file-earmark-pdf"></i> PDF
+            </button>
+            <button class="btn btn-sm btn-success" id="generateExcel" type="button">
+                <i class="bi bi-file-earmark-excel"></i> Excel
+            </button>
+        </div>
+    </div>
+
+    <div id="loading" class="text-center fw-bold mb-3 d-none" role="status">Loading process and production data...</div>
+
+    <div id="report-section">
+        <div class="oeedaily-report-header">
+            <div class="logo-normal">
+                <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="PMS Logo" class="img-fluid report-img-max-h-30">
+            </div>
+            <h3 class="oeedaily-table-title mb-0">WIP DETAIL REPORT</h3>
+            <div class="logo-normal">
+                <img src="{% static 'assets/images/Rolon Logo.png' %}" alt="Right Logo" class="img-fluid report-img-max-h-30">
+            </div>
+        </div>
+        <div id="process-initial" class="text-center text-muted py-3">
+            Select a Part Number and click Filter to load process mapping.
+        </div>
+        <div id="process-status" class="text-center text-muted py-3 d-none" role="status"></div>
+        <div id="process-error" class="alert alert-danger d-none" role="alert"></div>
+        <div id="production-count-card" class="card shadow-sm mb-3 d-none">
+            <div class="card-body py-3">
+                <div class="text-muted">Production Count</div>
+                <div id="total-production-count" class="fs-4 fw-bold text-primary">0</div>
+            </div>
+        </div>
+        <div id="process-table-wrap" class="table-responsive d-none">
+            <table id="process-table" class="table table-bordered mb-0 wip-detail-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Sl. No.</th>
+                        <th scope="col">Material Code</th>
+                        <th scope="col">Process Description</th>
+                        <th scope="col">Qty</th>
+                        <th scope="col">Inspection</th>
+                        <th scope="col">Work Order</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+                <tfoot class="table-light fw-bold">
+                    <tr>
+                        <td colspan="3" class="text-end">Total Production Count</td>
+                        <td id="table-total-production-count">0</td>
+                        <td></td>
+                        <td></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        <nav id="process-pagination-wrap" class="wip-detail-pagination d-none" aria-label="WIP detail table pagination">
+            <ul id="process-pagination" class="pagination pagination-sm mb-0"></ul>
+        </nav>
+    </div>
+
+    <div id="wip-detail-meta" data-url-process-machine="{% url 'getProcessMachineDataURL' %}" data-url-trace-count="{% url 'wip_report_detail' %}" data-url-part-options="{% url 'wip_report_detail' %}?part_options=1" data-sap-plant-code="{{ sap_plant_code }}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" hidden></div>
+</div>

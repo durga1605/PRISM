@@ -15,15 +15,31 @@ from core.mongo_connection import get_db_connection_machine
 
 logger = logging.getLogger(__name__)
 FI_COUNT_API_URL = f"{settings.SFQA_API}/api/v1/fi_count/"
+_WIP_DETAIL_PART_FIELDS = ("part_no", "part_number")
 
 
 def _get_wip_detail_part_options(db):
     parts_by_key = {}
-    for value in db["PCB_Trace"].distinct("part_name"):
-        part = str(value or "").strip()
-        if part:
-            parts_by_key.setdefault(part.casefold(), part)
+    trace_collection = db["PCB_Trace"]
+    for field in _WIP_DETAIL_PART_FIELDS:
+        for value in trace_collection.distinct(field):
+            part = str(value or "").strip()
+            if part:
+                parts_by_key.setdefault(part.casefold(), part)
     return sorted(parts_by_key.values(), key=str.casefold)
+
+
+def _wip_detail_page_context(db, plant_code):
+    today = datetime.now().date()
+    sap_plant_data = db["sapplant"].find_one({}) or {}
+    return {
+        "start_date": (today - timedelta(days=7)).strftime("%Y-%m-%d"),
+        "end_date": today.strftime("%Y-%m-%d"),
+        "part_options": _get_wip_detail_part_options(db),
+        "sap_plant_code": str(
+            sap_plant_data.get("sap_plant_code") or plant_code
+        ).strip(),
+    }
 
 
 def _trace_input_rows(document):
@@ -44,8 +60,10 @@ def _json_count(value):
 
 
 def _is_final_inspection(process):
-    description = str(process.get("description") or "").strip()
-    return description.upper().endswith("FINAL INSPECTION")
+    return any(
+        str(process.get(field) or "").strip().upper().endswith("FINAL INSPECTION")
+        for field in ("description", "process_name")
+    )
 
 
 def _get_wip_detail_trace_counts(
@@ -62,11 +80,7 @@ def _get_wip_detail_trace_counts(
     end_datetime = datetime.combine(end_date + timedelta(days=1), datetime.min.time())
     trace_filter = {
         "plant_code": str(plant_code).strip(),
-        "$or": [
-            {"part_name": part_number},
-            {"part_no": part_number},
-            {"material_code": part_number},
-        ],
+        "$or": [{field: part_number} for field in _WIP_DETAIL_PART_FIELDS],
         "timestamp": {"$gte": start_datetime, "$lt": end_datetime},
     }
     projection = {
@@ -231,9 +245,12 @@ def wip_report_detail(request):
         return redirect("signin")
 
     db = get_db_connection_machine(plant_code)
-    part_options = _get_wip_detail_part_options(db)
-    sap_plant_data = db["sapplant"].find_one({}) or {}
-    sap_plant_code = str(sap_plant_data.get("sap_plant_code") or plant_code).strip()
+    page_context = _wip_detail_page_context(db, plant_code)
+    part_options = page_context["part_options"]
+    sap_plant_code = page_context["sap_plant_code"]
+    if request.method == "GET" and request.GET.get("part_options") == "1":
+        return JsonResponse({"part_options": part_options})
+
     if request.method == "POST":
         try:
             filters = json.loads(request.body)
@@ -376,6 +393,7 @@ def wip_report_detail(request):
                         status=502,
                     )
             result = dict(process)
+            print("hiiiii")
             result.update(
                 {
                     "count": _json_count(count),
@@ -392,17 +410,8 @@ def wip_report_detail(request):
             }
         )
 
-    today = datetime.now().date()
-    default_start = (today - timedelta(days=7)).strftime("%Y-%m-%d")
-    default_end = today.strftime("%Y-%m-%d")
-
     return render(
         request,
         "Report/wip_report_detail.html",
-        {
-            "start_date": default_start,
-            "end_date": default_end,
-            "part_options": part_options,
-            "sap_plant_code": sap_plant_code,
-        },
+        page_context,
     )

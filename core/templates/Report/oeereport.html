@@ -3,15 +3,23 @@
 
 {% block page_css %}
 <link rel="stylesheet" href="{% static 'assets/plugin/tabulator/css/tabulator.min.css' %}">
+
 <link rel="stylesheet" href="{% static 'internal/css/Report/oeedailyreport.css' %}?v=11">
+
 <link rel="stylesheet" href="{% static 'assets/vendor/slimselect/slimselect.min1.css' %}">
+
 <link rel="stylesheet" href="{% static 'assets/css/flatpickr.min.css' %}">
+
 <link rel="stylesheet" href="{% static 'internal/css/Report/oeereport.css' %}?v=9">
 {% endblock %}
 
+
 {% block body %}
+
 <div class="container-fluid content-inner oeedaily-page oee-production-report-page">
+
     <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
     <div class="oee-report-tabs" role="tablist" aria-label="OEE report type">
         <button type="button" class="btn btn-outline-primary report-tab{% if report_type == 'partcount' %} active{% endif %}" data-report-type="partcount" role="tab" aria-controls="report-section" aria-selected="{% if report_type == 'partcount' %}true{% else %}false{% endif %}" tabindex="{% if report_type == 'partcount' %}0{% else %}-1{% endif %}">
             Production Part Qty
@@ -24,16 +32,25 @@
         </button>
     </div>
 
+
     <!-- FILTER TOOLBAR -->
     <div class="oeedaily-toolbar">
+
         <form id="filterForm" class="row g-2 oeedaily-filter-form">
+
             {% csrf_token %}
+
+
             <input type="hidden" name="report_type" id="report-type" value="{{ report_type }}">
+
+
             <!-- FROM DATE -->
             <div class="col-md-2">
+
                 <label class="form-label fw-semibold mb-1">
                     From Date
                 </label>
+
                 <div class="oee-date-picker">
                     <input type="text" name="start_date" id="start-date" class="form-control" value="{{ start_date }}">
                 </div>
@@ -219,6 +236,13 @@
 
         </div>
 
+        <div class="d-flex justify-content-end mb-2">
+            <label for="oeeTableSearch" class="d-flex align-items-center gap-2 mb-0">
+                Search:
+                <input type="search" id="oeeTableSearch" class="form-control form-control-sm" autocomplete="off" style="width: 220px;">
+            </label>
+        </div>
+
         <div id="OeeShiftTable"></div>
 
     </div>
@@ -255,13 +279,13 @@
 
 
 <!-- REPORT METADATA -->
-<div id="oeeshift-meta" data-url-oeereport="{% url 'oeereport' %}" data-url-oeereport-machines="{% url 'oeereport_machines' %}" data-url-oeedaily="{% url 'oeedailyreport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" data-selected-project="{{ selected_project }}" hidden>
+<div id="oeeshift-meta" data-url-oeereport="{% url 'oeereport' %}" data-url-oeedaily="{% url 'oeedailyreport' %}" data-url-logo-left="{% static 'assets/images/LGB_Logo.png' %}" data-url-logo-right="{% static 'assets/images/Rolon Logo.png' %}" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" data-selected-project="{{ selected_project }}" hidden>
 
 </div>
 
 
 <!-- REPORT JS -->
-<script src="{% static 'internal/js/Report/oeereport.js' %}?v=33">
+<script src="{% static 'internal/js/Report/oeereport.js' %}?v=35">
 </script>
 
 {% endblock %}

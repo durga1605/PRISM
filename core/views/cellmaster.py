@@ -7,7 +7,6 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
-from core.utils import log_event
 from core.views.logs import PMS_logs
 
 
@@ -41,7 +40,6 @@ def cellmaster(request):
                     extra_data={"cell_id": cell_id, "cell_name": cell_name},
                 )
                 messages.success(request, "Cell updated successfully.")
-                log_event(request, 1, f"Cell updated: ID {cell_id}")
                 return redirect("cellmaster")
 
             # CREATE MODE
@@ -58,7 +56,6 @@ def cellmaster(request):
                         extra_data={"cell_id": cell_id, "cell_name": cell_name},
                     )
                     messages.error(request, "Cell ID already exists.")
-                    log_event(request, 2, f"Duplicate cell ID {cell_id}")
                 else:
                     cell_collection.insert_one(
                         {"cell_id": cell_id, "cell_name": cell_name}
@@ -71,7 +68,6 @@ def cellmaster(request):
                         extra_data={"cell_id": cell_id, "cell_name": cell_name},
                     )
                     messages.success(request, "Cell created successfully.")
-                    log_event(request, 1, f"Created cell ID {cell_id}")
                     return redirect("cellmaster")
 
         except Exception:

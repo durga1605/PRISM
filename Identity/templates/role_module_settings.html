@@ -1,0 +1,86 @@
+{% extends 'dashboard/layout.html' %}
+
+{% load static %}
+
+{% block page_css %}
+<link rel="stylesheet" href="{% static 'css/module_settings.css' %}">
+<link rel="stylesheet" href="{% static 'css/role_module_settings.css' %}">
+{% endblock %}
+
+{% block body %}
+<input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+<div class="container-fluid content-inner mt-2 py-0 role-module-settings-page" data-api-list="{% url 'role_module_settings_list' %}" data-api-toggle="{% url 'role_module_settings_toggle' %}" data-plant-code="{{ plant_code }}" data-selected-role-id="{{ selected_role_id }}">
+
+  <div class="row mb-3">
+    <div class="col-12 d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <h4 class="mb-0 fw-semibold">Role Module Settings</h4>
+      {% if plant_code %}
+      <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2">
+        {{ plant_name }} &middot; {{ plant_code }}
+      </span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="row mb-3">
+    <div class="col-12">
+      <div class="alert alert-info mb-0 py-2 small">
+        Toggles below apply to the selected role for <strong>{{ plant_name }}</strong>.
+        A module shows in the navbar only when it is enabled for both the plant and the user role.
+        Plant-wide toggles are on
+        <a href="{% url 'module_settings' %}" class="alert-link">Module Settings</a>.
+      </div>
+    </div>
+  </div>
+
+  <div class="row mb-3">
+    <div class="col-md-4 col-lg-3">
+      <label class="form-label fw-semibold small mb-1" for="roleModuleSelect">Role</label>
+      <select id="roleModuleSelect" class="form-select">
+        {% for role in roles %}
+        <option value="{{ role.role_id }}" '{% if role.role_id == selected_role_id %}' selected{% endif %}>
+          {{ role.role_name }} ({{ role.role_id }})
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-8 col-lg-9 d-flex align-items-end">
+      <p class="mb-2 small text-muted role-module-settings-summary">
+        Configuring access for <strong id="roleModuleName">{{ selected_role_name }}</strong>.
+      </p>
+    </div>
+  </div>
+
+  <div class="row g-3" id="roleModuleSettingsGrid">
+    {% for mod in modules %}
+    <div class="col-sm-6 col-md-4 col-lg-3">
+      <div class="card module-settings-card h-100 shadow-sm border-0" data-module-key="{{ mod.key }}">
+        <div class="card-body d-flex flex-column">
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+            <div>
+              <h6 class="mb-1 fw-semibold module-settings-label">{{ mod.label }}</h6>
+              <p class="mb-0 text-muted small">Code : {{ mod.code }}</p>
+            </div>
+            <div class="form-check form-switch module-settings-switch">
+              <input class="form-check-input role-module-toggle" type="checkbox" role="switch" id="role-mod-{{ mod.key }}" data-module-key="{{ mod.key }}" {% if mod.enabled %}checked{% endif %}>
+            </div>
+          </div>
+          <p class="mt-auto mb-0 small module-settings-status {% if mod.enabled %}text-success{% else %}text-secondary{% endif %}">
+            {% if mod.enabled %}Enabled for this role{% else %}Hidden for this role{% endif %}
+          </p>
+        </div>
+      </div>
+    </div>
+    {% empty %}
+    <div class="col-12">
+      <p class="text-muted">No modules configured.</p>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script src="{% static 'js/role_module_settings.js' %}"></script>
+{% endblock %}

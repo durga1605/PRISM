@@ -1,7 +1,9 @@
 // Function to update serial numbers
 function updateSerialNumbers() {
-    $(".machine-row").each(function(index) {
-        $(this).find('.sno-field').val(index + 1);
+    $(".machine-row").each(function (index) {
+        $(this)
+            .find(".sno-field")
+            .val(index + 1);
     });
 }
 
@@ -9,59 +11,75 @@ function updateSerialNumbers() {
 function validateCycleTime() {
     let isValid = true;
     let errorMessage = "";
-    
+
     // Clear previous error highlights
-    $('.cycle-time-input').css('border-color', '');
-    
+    $(".cycle-time-input").css("border-color", "");
+
     // Check each machine row for cycle time, but only if the process is NOT checked
-    $('.machine-row').each(function() {
-        const isChecked = $(this).find('.process-checkbox').is(':checked');
-        
-        if (!isChecked) { // Changed from isChecked to !isChecked
-            $(this).find('.machines-row').each(function(index) {
-                const cycleTimeInput = $(this).find('.cycle-time-input');
-                const cycleTime = cycleTimeInput.val().trim();
-                
-                if (!cycleTime) {
-                    isValid = false;
-                    const machineName = $(this).find('input[name="process_name[]"]').val().trim() || 'this machine';
-                    const processName = $(this).closest('.machine-row').find('input[name="machine_description[]"]').val().trim() || 'this process';
-                    errorMessage = `Please enter the cycle time for ${machineName} in process "${processName}"`;
-                    
-                    // Highlight the problematic field
-                    cycleTimeInput.css('border-color', 'red');
-                    
-                    // Scroll to the first error
-                    if ($('.cycle-time-input:invalid').length === 1) {
-                        $('html, body').animate({
-                            scrollTop: cycleTimeInput.offset().top - 100
-                        }, 500);
+    $(".machine-row").each(function () {
+        const isChecked = $(this).find(".process-checkbox").is(":checked");
+
+        if (!isChecked) {
+            // Changed from isChecked to !isChecked
+            $(this)
+                .find(".machines-row")
+                .each(function (index) {
+                    const cycleTimeInput = $(this).find(".cycle-time-input");
+                    const cycleTime = cycleTimeInput.val().trim();
+
+                    if (!cycleTime) {
+                        isValid = false;
+                        const machineName =
+                            $(this)
+                                .find('input[name="process_name[]"]')
+                                .val()
+                                .trim() || "this machine";
+                        const processName =
+                            $(this)
+                                .closest(".machine-row")
+                                .find('input[name="machine_description[]"]')
+                                .val()
+                                .trim() || "this process";
+                        errorMessage = `Please enter the cycle time for ${machineName} in process "${processName}"`;
+
+                        // Highlight the problematic field
+                        cycleTimeInput.css("border-color", "red");
+
+                        // Scroll to the first error
+                        if ($(".cycle-time-input:invalid").length === 1) {
+                            $("html, body").animate(
+                                {
+                                    scrollTop:
+                                        cycleTimeInput.offset().top - 100,
+                                },
+                                500,
+                            );
+                        }
+
+                        return false; // Break out of the loop
                     }
-                    
-                    return false; // Break out of the loop
-                }
-            });
-            
+                });
+
             if (!isValid) return false; // Break out of the outer loop if we found an error
         }
     });
-    
-    return {isValid, errorMessage};
+
+    return { isValid, errorMessage };
 }
 
 // Toggle cycle time requirement based on checkbox
 function toggleCycleTimeRequirement(checkbox) {
-    const machineRow = $(checkbox).closest('.machine-row');
-    const cycleTimeInputs = machineRow.find('.cycle-time-input');
-    
-    if ($(checkbox).is(':checked')) {
+    const machineRow = $(checkbox).closest(".machine-row");
+    const cycleTimeInputs = machineRow.find(".cycle-time-input");
+
+    if ($(checkbox).is(":checked")) {
         // When checked, cycle time is NOT required
-        cycleTimeInputs.prop('required', false);
-        cycleTimeInputs.css('border-color', '#ccc');
+        cycleTimeInputs.prop("required", false);
+        cycleTimeInputs.css("border-color", "#ccc");
     } else {
         // When NOT checked, cycle time IS required
-        cycleTimeInputs.prop('required', true);
-        cycleTimeInputs.css('border-color', '');
+        cycleTimeInputs.prop("required", true);
+        cycleTimeInputs.css("border-color", "");
     }
 }
 
@@ -72,7 +90,11 @@ $("#search-process").on("click", function () {
     const material = $('input[name="material"]').val();
 
     if (!sapPlantCode || !material) {
-        Swal.fire("Error", "Please provide both SAP Plant Code and Material.", "error");
+        Swal.fire(
+            "Error",
+            "Please provide both SAP Plant Code and Material.",
+            "error",
+        );
         return;
     }
 
@@ -80,7 +102,7 @@ $("#search-process").on("click", function () {
         title: "Fetching Machine Data...",
         html: "Please wait while we retrieve the process details.",
         allowOutsideClick: false,
-        didOpen: () => Swal.showLoading()
+        didOpen: () => Swal.showLoading(),
     });
 
     $.ajax({
@@ -91,18 +113,27 @@ $("#search-process").on("click", function () {
         success: function (response) {
             Swal.close();
             if (!response.machine_data || response.machine_data.length === 0) {
-                Swal.fire("Error", "No machine data found for given input.", "error");
+                Swal.fire(
+                    "Error",
+                    "No machine data found for given input.",
+                    "error",
+                );
                 return;
             }
 
             let changesDetected = false;
 
-            const sapDescriptions = response.machine_data.map(d => d.description?.trim() || "");
+            const sapDescriptions = response.machine_data.map(
+                (d) => d.description?.trim() || "",
+            );
             const uiRows = $(".machine-row");
 
             // 🔄 Remove UI rows not in SAP
             uiRows.each(function () {
-                const uiDesc = $(this).find('input[name="machine_description[]"]').val().trim();
+                const uiDesc = $(this)
+                    .find('input[name="machine_description[]"]')
+                    .val()
+                    .trim();
                 if (!sapDescriptions.includes(uiDesc)) {
                     $(this).remove();
                     changesDetected = true;
@@ -112,11 +143,15 @@ $("#search-process").on("click", function () {
             // 🔁 Sync existing rows and append new ones
             response.machine_data.forEach((descData, index) => {
                 const newDesc = descData.description?.trim() || "";
-                const newMachines = descData.machine_nos?.map(name => name.trim()) || [];
+                const newMachines =
+                    descData.machine_nos?.map((name) => name.trim()) || [];
 
                 let matchedRow = null;
                 $(".machine-row").each(function () {
-                    const uiDesc = $(this).find('input[name="machine_description[]"]').val().trim();
+                    const uiDesc = $(this)
+                        .find('input[name="machine_description[]"]')
+                        .val()
+                        .trim();
                     if (uiDesc === newDesc) {
                         matchedRow = $(this);
                         return false;
@@ -126,13 +161,19 @@ $("#search-process").on("click", function () {
                 if (matchedRow) {
                     // ✅ Update existing row
                     const machineContainer = matchedRow.find(".machine-fields");
-                    const currentMachineNames = machineContainer.find('input[name="process_name[]"]').map(function () {
-                        return $(this).val().trim();
-                    }).get();
+                    const currentMachineNames = machineContainer
+                        .find('input[name="process_name[]"]')
+                        .map(function () {
+                            return $(this).val().trim();
+                        })
+                        .get();
 
                     // 🔄 Remove machines not in SAP
                     machineContainer.find(".machines-row").each(function () {
-                        const name = $(this).find('input[name="process_name[]"]').val().trim();
+                        const name = $(this)
+                            .find('input[name="process_name[]"]')
+                            .val()
+                            .trim();
                         if (!newMachines.includes(name)) {
                             $(this).remove();
                             changesDetected = true;
@@ -141,9 +182,11 @@ $("#search-process").on("click", function () {
 
                     // 🔁 Update or add machines
                     newMachines.forEach((machineName, i) => {
-                        const existingInput = machineContainer.find('input[name="process_name[]"]').filter(function () {
-                            return $(this).val().trim() === machineName;
-                        });
+                        const existingInput = machineContainer
+                            .find('input[name="process_name[]"]')
+                            .filter(function () {
+                                return $(this).val().trim() === machineName;
+                            });
 
                         if (existingInput.length === 0) {
                             machineContainer.append(`
@@ -188,7 +231,7 @@ $("#search-process").on("click", function () {
                         </div>`);
 
                     const machineContainer = newRow.find(".machine-fields");
-                    newMachines.forEach(machineName => {
+                    newMachines.forEach((machineName) => {
                         machineContainer.append(`
                             <div class="row g-2 mt-1 machines-row border-bottom-primary align-items-end">
                                 <div class="col-md-3">
@@ -210,7 +253,9 @@ $("#search-process").on("click", function () {
                             </div>`);
                     });
 
-                    $("#input-fields-container .card:first .description-fields").append(newRow);
+                    $(
+                        "#input-fields-container .card:first .description-fields",
+                    ).append(newRow);
                     changesDetected = true;
                 }
             });
@@ -219,24 +264,36 @@ $("#search-process").on("click", function () {
             updateSerialNumbers();
 
             if (changesDetected) {
-                Swal.fire("Success", "Machine data synced with SAP successfully!", "success");
+                Swal.fire(
+                    "Success",
+                    "Machine data synced with SAP successfully!",
+                    "success",
+                );
             } else {
-                Swal.fire("No Changes", "No changes found in SAP data.", "info");
+                Swal.fire(
+                    "No Changes",
+                    "No changes found in SAP data.",
+                    "info",
+                );
             }
         },
         error: function (xhr) {
             Swal.close();
-            Swal.fire("Error", xhr.responseJSON?.error || "Something went wrong.", "error");
+            Swal.fire(
+                "Error",
+                xhr.responseJSON?.error || "Something went wrong.",
+                "error",
+            );
         },
     });
 });
 
 $(document).ready(function () {
     // Initialize checkbox states
-    $('.process-checkbox').each(function() {
+    $(".process-checkbox").each(function () {
         toggleCycleTimeRequirement(this);
     });
-    
+
     // Update button event
     $("#submit-update").on("click", function (event) {
         event.preventDefault();
@@ -269,8 +326,14 @@ $(document).ready(function () {
 
         // Process all cells (including any dynamically added)
         $("#input-fields-container .card").each(function (i, card) {
-            const cell_id = $(card).find('input[name="cell_id[]"]').val().trim();
-            const cell_name = $(card).find('input[name="cell_name[]"]').val().trim();
+            const cell_id = $(card)
+                .find('input[name="cell_id[]"]')
+                .val()
+                .trim();
+            const cell_name = $(card)
+                .find('input[name="cell_name[]"]')
+                .val()
+                .trim();
 
             if (!cell_id || !cell_name) {
                 isValid = false;
@@ -290,7 +353,13 @@ $(document).ready(function () {
 
                     const isChecked = $(row)
                         .find('input[type="checkbox"][name="isChecked[]"]')
-                        .is(":checked") ? 1 : 0;
+                        .is(":checked")
+                        ? 1
+                        : 0;
+
+                    const downtimeConfig =
+                        $(row).find('input[name="downtime"]').val()?.trim() ||
+                        0;
 
                     if (!description) {
                         isValid = false;
@@ -302,10 +371,19 @@ $(document).ready(function () {
                     $(row)
                         .find(".machines-row")
                         .each(function (k, machineRow) {
-                            const processName = $(machineRow).find('input[name="process_name[]"]').val()?.trim();
-                            const processStatus = $(machineRow).find('input[name="process_status[]"]').val();
-                            const cycleTime = $(machineRow).find('input[name="cycle_time[]"]').val();
-                            const setupTime = $(machineRow).find('input[name="setup_time[]"]').val();
+                            const processName = $(machineRow)
+                                .find('input[name="process_name[]"]')
+                                .val()
+                                ?.trim();
+                            const processStatus = $(machineRow)
+                                .find('input[name="process_status[]"]')
+                                .val();
+                            const cycleTime = $(machineRow)
+                                .find('input[name="cycle_time[]"]')
+                                .val();
+                            const setupTime = $(machineRow)
+                                .find('input[name="setup_time[]"]')
+                                .val();
 
                             machines.push({
                                 machineName: processName,
@@ -319,6 +397,7 @@ $(document).ready(function () {
                         sno: $(row).find('input[name="sno[]"]').val(),
                         description: description,
                         isChecked: isChecked,
+                        downtime: downtimeConfig,
                         machines: machines,
                     });
                 });
@@ -355,7 +434,8 @@ $(document).ready(function () {
         }).then((result) => {
             if (result.isConfirmed) {
                 $.ajax({
-                    url: document.getElementById('edit-station-meta').dataset.urlUpdateProcess,
+                    url: document.getElementById("edit-station-meta").dataset
+                        .urlUpdateProcess,
                     method: "POST",
                     headers: { "X-CSRFToken": getCSRFToken() },
                     data: JSON.stringify(payload),
@@ -375,30 +455,32 @@ $(document).ready(function () {
                         Swal.fire({
                             icon: "error",
                             title: "Error",
-                            text: xhr.responseJSON?.message || "An error occurred",
+                            text:
+                                xhr.responseJSON?.message ||
+                                "An error occurred",
                         });
                     },
                 });
             }
         });
     });
-    
+
     // Toggle cycle time requirement when checkbox changes
-    $(document).on('change', '.process-checkbox', function() {
+    $(document).on("change", ".process-checkbox", function () {
         toggleCycleTimeRequirement(this);
     });
-    
+
     // Real-time validation for cycle time - validate when NOT checked
-    $(document).on('blur', '.cycle-time-input', function () {
-        const machineRow = $(this).closest('.machine-row');
-        const isChecked = machineRow.find('.process-checkbox').is(':checked');
+    $(document).on("blur", ".cycle-time-input", function () {
+        const machineRow = $(this).closest(".machine-row");
+        const isChecked = machineRow.find(".process-checkbox").is(":checked");
         const cycleTime = $(this).val().trim();
 
         // Validate when NOT checked
         if (!isChecked && !cycleTime) {
-            $(this).css('border-color', 'red');
+            $(this).css("border-color", "red");
         } else {
-            $(this).css('border-color', '');
+            $(this).css("border-color", "");
         }
     });
 });

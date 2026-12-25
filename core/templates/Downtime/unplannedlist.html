@@ -2,8 +2,7 @@
 {% load static %}
 
 {% block page_css %}
-<link rel="stylesheet" href="{% static 'internal/css/Downtime/unplannedlist.css' %}?v=2" />
-<link rel="stylesheet" href="{% static 'internal/css/Report/pdf_report_template.css' %}" />
+<link rel="stylesheet" href="{% static 'internal/css/Downtime/unplannedlist.css' %}?v=4" />
 {% endblock %}
 
 {% block body %}
@@ -28,18 +27,18 @@
         <div class="row mt-1">
             <div class="col-md-3">
                 <label class="fw-bold">Start Date</label>
-                <input type="date" id="start_date" class="form-control form-control-sm">
+                <input type="date" id="start_date" class="form-control form-control-sm" value="{{ start_date }}">
             </div>
             <div class="col-md-3">
                 <label class="fw-bold">End Date</label>
-                <input type="date" id="end_date" class="form-control form-control-sm">
+                <input type="date" id="end_date" class="form-control form-control-sm" value="{{ end_date }}">
             </div>
             <div class="col-md-3">
                 <label class="fw-bold">Machine Name</label>
                 <select id="machine_name" class="form-control form-control-sm">
                     <option value="">All Machines</option>
                     {% for name in machine_names %}
-                    <option value="{{ name }}">{{ name }}</option>
+                    <option value="{{ name }}" ' {% if name == selected_machine %}' selected{% endif %}>{{ name }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -51,7 +50,7 @@
     </form>
 
     <!-- REPORT -->
-    <div id="report-section">
+    <div id="report-section" data-default-start="{{ start_date }}" data-default-end="{{ end_date }}" data-selected-machine="{{ selected_machine }}" data-selected-shift="{{ selected_shift }}" data-selected-project="{{ selected_project }}">
         <div class="d-flex justify-content-between align-items-center mb-3">
             <img src="{% static 'assets/images/LGB_Logo.png' %}" alt="" class="report-print-logo-h-30">
             <h3 class="mb-0">Downtime Per Day Report</h3>
@@ -96,10 +95,10 @@
 
 <!-- SCRIPTS -->
 <script src="{% static 'assets/js/plugins/jquery-3.7.1.min.js' %}"></script>
-<script src="{% static 'internal/js/filedownload/html2pdf.bundle.min.js' %}"></script>
-<script src="{% static 'internal/js/Report/pdf_report_template.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/jspdf-umd.min.js' %}"></script>
+<script src="{% static 'assets/plugin/tabulator/pdf-tabulator/pdf-autotable.min.js' %}"></script>
 <script src="{% static 'internal/js/filedownload/xlsx.full.min.js' %}"></script>
 <div id="unplanned-list-meta" hidden data-url-filter="{% url 'get_unplanned_downtime_data' %}"></div>
-<script src="{% static 'internal/js/Downtime/unplannedlist.js' %}"></script>
+<script src="{% static 'internal/js/Downtime/unplannedlist.js' %}?v=4"></script>
 
 {% endblock %}

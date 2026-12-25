@@ -12,7 +12,6 @@ from django.views.decorators.http import require_POST
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
-from core.utils import log_event
 
 
 def Dailyplanproduction(request):  # pylint: disable=too-many-nested-blocks
@@ -165,11 +164,7 @@ def Dailyplanproduction(request):  # pylint: disable=too-many-nested-blocks
             return redirect("daily_planlist")
 
         except Exception:
-            log_event(
-                request,
-                3,
-                f"An error occurred while updating plan status:\n{traceback.format_exc()}",
-            )
+
             messages.error(request, f"An error occurred: {traceback.format_exc()}")
             return render(request, "Dailyplan/add_todayplan.html", {"parts": parts})
 
@@ -461,11 +456,7 @@ def update_plan_status(request):  # pylint: disable=too-many-nested-blocks
             created_at = data.get("created_at")
 
             if not plan_id or status not in ["accepted", "rejected"]:
-                log_event(
-                    request,
-                    level=3,
-                    message="Invalid data provided for plan status update.",
-                )
+
                 return JsonResponse({"error": "Invalid data"}, status=400)
 
             # Add new document
@@ -506,19 +497,12 @@ def update_plan_status(request):  # pylint: disable=too-many-nested-blocks
                                 {"error": "No matching plan found for deletion"},
                                 status=404,
                             )
-            log_event(request, level=1, message="Plan status updated successfully.")
             return JsonResponse(
                 {"message": "Status added and plan removed successfully"}
             )
 
         except Exception:
-            log_event(
-                request,
-                level=3,
-                message=f"Error updating plan status: {traceback.format_exc()}",
-            )
+
             return JsonResponse({"error": str(traceback.format_exc())}, status=500)
-    log_event(
-        request, level=3, message="Invalid request method for update_plan_status."
-    )
+
     return JsonResponse({"error": "Invalid method"}, status=405)

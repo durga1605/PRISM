@@ -12,7 +12,6 @@ from django.contrib.auth import logout
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
-from core.utils import log_event
 from core.views.mainviews import mongo_login_required
 
 
@@ -125,7 +124,6 @@ def DeviceList(request):
             },
         )
 
-    log_event(request, 1, "Unauthorized Role")
     logout(request)
     return redirect("signin")
 
@@ -166,7 +164,6 @@ def add_device(request):
 
         devices_col.insert_one(data)
 
-        log_event(request, 1, f"Device added: {hostname}")
         messages.success(request, "Device added successfully.")
 
     return redirect("devicelist")

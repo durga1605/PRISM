@@ -1,7 +1,9 @@
-/* Report table scroll handling */
+/* =====================================================
+   REPORT TABLE SCROLL HANDLING
+===================================================== */
+
 .report-scroll {
     max-height: 65vh;
-    /* Adjust as needed */
     overflow-y: auto;
     overflow-x: auto;
 }
@@ -11,7 +13,6 @@
     position: sticky;
     top: 0;
     z-index: 2;
-    /* same as table-primary */
 }
 
 /* Smooth scrolling */
@@ -24,98 +25,42 @@
     border-radius: 4px;
 }
 
-table {
-    font-size: 9px !important;
+/* =====================================================
+   PREPACKING REPORT TABLE FONT SIZE & SPACING
+===================================================== */
+
+/* Table font size */
+#prepackingTable {
+    font-size: 14px !important;
 }
 
-td,
-th {
-    font-size: 9px !important;
+/* Table header */
+#prepackingTable thead th {
+    font-size: 15px !important;
+    font-weight: 600;
 }
 
-.btn-download {
-    border: solid 1px #e6e6e6;
-    border-radius: 2px;
-    display: inline-block;
-    height: 60px;
-    line-height: 60px;
-    margin-left: 10px;
-    position: relative;
-    text-align: center;
+/* Table body data */
+#prepackingTable tbody td {
+    font-size: 14px !important;
+}
+
+/* Table cell spacing */
+#prepackingTable th,
+#prepackingTable td {
+    padding: 10px 12px !important;
     vertical-align: middle;
-    width: 80px;
-    text-decoration: none;
 }
 
-.btn-download span {
-    background: #27376f;
-    border-radius: 4px;
-    color: #ffffff;
-    display: inline-block;
-    font-size: 10px;
-    font-weight: 700;
-    line-height: normal;
-    padding: 3px 8px;
-    position: relative;
-    text-transform: uppercase;
-    z-index: 1;
-}
-
-.btn-download span:last-child {
-    margin-left: -15px;
-}
-
-.btn-download::before,
-.btn-download::after {
-    background: #ffffff;
-    border: solid 2px #9fb4cc;
-    border-radius: 4px;
-    content: '';
-    display: block;
-    height: 20px;
-    left: 50%;
-    margin: -10px 0 0 -10px;
-    position: absolute;
-    top: 50%;
-    width: 20px;
-}
-
-.btn-download:hover::before,
-.btn-download:hover::after {
-    background: #e2e8f0;
-}
-
-.btn-download::before {
-    margin: -16px 0 0 -4px;
-}
-
-.btn-download:hover {
-    background: #e2e8f0;
-    border-color: #9fb4cc;
-}
-
-.btn-download:active {
-    background: #dae0e8;
-    box-shadow: inset 0 2px 2px rgba(0, 0, 0, .25);
-}
-
-.btn-download span:first-child {
-    display: none;
-}
-
-.btn-download:hover span:first-child {
-    display: inline-block;
-}
-
-.btn-download:hover span:last-child {
-    display: none;
-}
+/* =====================================================
+   DOWNLOAD LOADING
+===================================================== */
 
 .download-loading {
     display: none;
     align-items: center;
     gap: 6px;
-    margin-left: 12px;
+    margin-left: 0;
     color: #27376f;
     font-size: 11px;
     font-weight: 600;
@@ -125,7 +70,7 @@ th {
     display: inline-flex;
 }
 
-/* CSP-safe show/hide helper (toggled from prepacking_partial.js) */
+/* CSP-safe show/hide helper */
 .prepacking-hide {
     display: none;
 }
@@ -141,47 +86,84 @@ th {
     animation: prepack-spin 0.6s linear infinite;
 }
 
-/* ============ Page shell ============ */
+/* =====================================================
+   PAGE SHELL
+===================================================== */
+
 .prepacking-page {
     padding-bottom: 24px;
 }
 
-/* ============ Toolbar (range info + exports) ============ */
+/* =====================================================
+   TOOLBAR (RANGE INFO)
+===================================================== */
+
 .prepacking-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 14px;
-    padding: 10px 14px;
+    gap: 10px;
+    margin-bottom: 10px;
+    padding: 6px 12px;
     background: #ffffff;
     border: 1px solid #e6e9f2;
-    border-radius: 10px;
+    border-radius: 8px;
     box-shadow: 0 1px 3px rgba(23, 43, 77, 0.06);
 }
 
 .prepacking-range-info {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    font-size: 13px;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.2;
     font-weight: 600;
     color: #27376f;
 }
 
 .prepacking-range-info .bi {
-    font-size: 16px;
+    font-size: 15px;
     color: #3a57a7;
 }
 
 .prepacking-exports {
-    display: inline-flex;
+    display: flex;
+    flex-shrink: 0;
     align-items: center;
-    gap: 10px;
+    gap: 0.5rem;
+    margin-left: auto;
+    padding-top: 0.125rem;
 }
 
-/* ============ Aggregation stat cards ============ */
+.prepacking-filter-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.75rem;
+}
+
+.prepacking-filter-form {
+    flex: 1 1 520px;
+    min-width: 0;
+    margin-bottom: 0 !important;
+}
+
+@media (max-width: 991px) {
+    .prepacking-filter-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .prepacking-exports {
+        justify-content: flex-end;
+    }
+}
+
+/* =====================================================
+   AGGREGATION STAT CARDS
+===================================================== */
+
 .prepacking-stats {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
@@ -276,7 +258,10 @@ th {
     text-transform: none;
 }
 
-/* ============ Filter card ============ */
+/* =====================================================
+   FILTER CARD
+===================================================== */
+
 .prepacking-filter-card {
     background: #ffffff;
     border: 1px solid #e6e9f2;
@@ -346,6 +331,7 @@ th {
 
 .prepacking-filter-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     justify-content: flex-end;
     margin-top: 4px;
@@ -366,7 +352,10 @@ th {
     color: #1c2a4a;
 }
 
-/* ============ Table interactions ============ */
+/* =====================================================
+   TABLE INTERACTIONS
+===================================================== */
+
 #prepackingTable tbody tr {
     transition: background-color 0.15s ease;
 }
@@ -391,7 +380,10 @@ th {
     }
 }
 
-/* ============ Loading overlay with backdrop blur ============ */
+/* =====================================================
+   LOADING OVERLAY WITH BACKDROP BLUR
+===================================================== */
+
 .prepacking-overlay {
     position: fixed;
     top: 0;

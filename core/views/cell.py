@@ -10,7 +10,6 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
-from core.utils import log_event
 from core.views.logs import PMS_logs
 from core.views.mainviews import mongo_login_required
 
@@ -102,7 +101,6 @@ def add_process(request, partno_id):
                 "process_count": len(processes),
             },
         )
-        log_event(request, 1, "Create Master Process added")
         return JsonResponse(
             {
                 "success": True,
@@ -118,11 +116,7 @@ def add_process(request, partno_id):
             request=request,
             extra_data={"partno_id": partno_id},
         )
-        log_event(
-            request,
-            3,
-            "Error adding process:\n" + traceback.format_exc(),
-        )
+
         return JsonResponse(
             {
                 "success": False,
@@ -189,7 +183,6 @@ def get_process_machine_data(request):
                 request=request,
                 extra_data={"material": material, "sap_plant_code": plantCode},
             )
-            log_event(request, 1, traceback.format_exc())
             return JsonResponse({"error": "Something Went Wrong"}, status=500)
 
     return JsonResponse({"error": "Invalid request method"}, status=400)
@@ -214,7 +207,6 @@ def Station(request, partno_id):
     project = project_collection.find_one({"_id": ObjectId(partno_id)})
     part_number = project.get("part_number")
     sap_plant_code = project.get("sap_plant_code")
-    log_event(request, 1, "Create Master Process accessed")
 
     return render(
         request,
@@ -303,7 +295,6 @@ def machine_status(request, machine_name):
             request=request,
             extra_data={"machine_name": machine_name},
         )
-        log_event(request, 3, traceback.format_exc())
         return JsonResponse({"error": str(traceback.format_exc())}, status=400)
 
 
@@ -331,7 +322,6 @@ def editstation(request, partno_id):
         return JsonResponse({"error": "Part number not found."}, status=404)
     station_data = process_collection.find_one({"partno_id": str(partno_id)})
     print(station_data, "station_data")
-    log_event(request, 1, "Master Process edit page accessed")
     context = {
         "partno_id": str(partno_id),
         "project": {
@@ -438,11 +428,6 @@ def update_process(request, partno_id):
                     "process_count": len(processes),
                 },
             )
-            log_event(
-                request,
-                1,
-                "Master Process editpage updated",
-            )
 
             return JsonResponse(
                 {"success": True, "message": "Process data updated successfully!"},
@@ -457,11 +442,7 @@ def update_process(request, partno_id):
                 request=request,
                 extra_data={"partno_id": partno_id},
             )
-            log_event(
-                request,
-                3,
-                "Error updating process:\n" + traceback.format_exc(),
-            )
+
             return JsonResponse(
                 {"success": False, "message": traceback.format_exc()},
                 status=500,

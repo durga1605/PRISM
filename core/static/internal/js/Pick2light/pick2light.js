@@ -22,27 +22,46 @@ document.addEventListener("DOMContentLoaded", function () {
     let shiftDropdownLoaded = false;
 
     // ---------------------------------
-    // TODAY DATE (LOCAL)
+    // DEFAULT DATE RANGE (LAST 7 DAYS TO TODAY)
     // ---------------------------------
-    function getTodayDate() {
-        const today = new Date();
-
-        const year = today.getFullYear();
-        const month = String(today.getMonth() + 1).padStart(2, "0");
-        const day = String(today.getDate()).padStart(2, "0");
+    function getLocalDate(date) {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, "0");
+        const day = String(date.getDate()).padStart(2, "0");
 
         return `${year}-${month}-${day}`;
     }
 
-    const today = getTodayDate();
+    const today = new Date();
 
-    if (startDate) startDate.value = today;
-    if (endDate) endDate.value = today;
+    const endDateValue = getLocalDate(today);
+
+    const sevenDaysAgo = new Date(today);
+    sevenDaysAgo.setDate(today.getDate() - 6);
+
+    const startDateValue = getLocalDate(sevenDaysAgo);
+
+    if (startDate) startDate.value = startDateValue;
+    if (endDate) endDate.value = endDateValue;
 
     // ---------------------------------
     // STATUS FORMATTER
     // ONLY OK / NOT OK
     // ---------------------------------
+
+    function showInspectionImage(imageUrl, camera) {
+        const image = document.getElementById("inspectionPreviewImage");
+
+        image.src = imageUrl;
+
+        document.getElementById("inspectionImageTitle").textContent =
+            `${camera} Inspection Image`;
+
+        bootstrap.Modal.getOrCreateInstance(
+            document.getElementById("inspectionImageModal"),
+        ).show();
+    }
+
     function statusFormatter(cell) {
         const value = String(cell.getValue() || "")
             .trim()
@@ -153,8 +172,54 @@ document.addEventListener("DOMContentLoaded", function () {
                 field: "cam1_status",
                 hozAlign: "center",
                 headerHozAlign: "center",
-                formatter: statusFormatter,
-                minWidth: 120,
+                minWidth: 150,
+
+                formatter: function (cell) {
+                    console.log("cell", cell);
+                    const row = cell.getRow().getData();
+                    console.log("row", row);
+                    const value = String(cell.getValue() || "")
+                        .trim()
+                        .toUpperCase();
+
+                    let status = "";
+                    if (["OK", "PASS"].includes(value)) {
+                        status = '<span class="badge bg-success">OK</span>';
+                    } else if (["NOT OK", "FAIL", "NG"].includes(value)) {
+                        status = '<span class="badge bg-danger">NOT OK</span>';
+                    }
+
+                    return `
+            <div class="d-flex align-items-center justify-content-center"
+                 style="gap:20px;">
+                ${status}
+
+                <button type="button"
+                        class="btn btn-sm btn-outline-primary"
+                        data-camera="CAM1"
+                        title="View Camera 1 Image"
+                        ${!row.cam1_image_filename ? "disabled" : ""}>
+                    <i class="fa fa-eye"></i>
+                </button>
+            </div>
+        `;
+                },
+
+                cellClick: function (e, cell) {
+                    const button = e.target.closest("button[data-camera]");
+                    if (!button) return;
+
+                    const row = cell.getRow().getData();
+
+                    if (!row.cycle_id || !row.business_date) return;
+
+                    const imageUrl =
+                        `/pic2light/camera-image/?camera=CAM1` +
+                        `&cycle_id=${encodeURIComponent(row.cycle_id)}` +
+                        `&business_date=${encodeURIComponent(row.business_date)}`;
+
+                    showInspectionImage(imageUrl, "CAM1");
+                },
             },
 
             {
@@ -162,8 +227,52 @@ document.addEventListener("DOMContentLoaded", function () {
                 field: "cam2_status",
                 hozAlign: "center",
                 headerHozAlign: "center",
-                formatter: statusFormatter,
-                minWidth: 120,
+                minWidth: 150,
+
+                formatter: function (cell) {
+                    const row = cell.getRow().getData();
+                    const value = String(cell.getValue() || "")
+                        .trim()
+                        .toUpperCase();
+
+                    let status = "";
+                    if (["OK", "PASS"].includes(value)) {
+                        status = '<span class="badge bg-success">OK</span>';
+                    } else if (["NOT OK", "FAIL", "NG"].includes(value)) {
+                        status = '<span class="badge bg-danger">NOT OK</span>';
+                    }
+
+                    return `
+            <div class="d-flex align-items-center justify-content-center"
+                 style="gap:20px;">
+                ${status}
+
+                <button type="button"
+                        class="btn btn-sm btn-outline-success"
+                        data-camera="CAM2"
+                        title="View Camera 2 Image"
+                        ${!row.cam2_image_filename ? "disabled" : ""}>
+                    <i class="fa fa-eye"></i>
+                </button>
+            </div>
+        `;
+                },
+
+                cellClick: function (e, cell) {
+                    const button = e.target.closest("button[data-camera]");
+                    if (!button) return;
+
+                    const row = cell.getRow().getData();
+
+                    if (!row.cycle_id || !row.business_date) return;
+
+                    const imageUrl =
+                        `/pic2light/camera-image/?camera=CAM2` +
+                        `&cycle_id=${encodeURIComponent(row.cycle_id)}` +
+                        `&business_date=${encodeURIComponent(row.business_date)}`;
+
+                    showInspectionImage(imageUrl, "CAM2");
+                },
             },
 
             {
@@ -291,8 +400,8 @@ document.addEventListener("DOMContentLoaded", function () {
     clearBtn?.addEventListener("click", function (event) {
         event.preventDefault();
 
-        if (startDate) startDate.value = today;
-        if (endDate) endDate.value = today;
+        if (startDate) startDate.value = startDateValue;
+        if (endDate) endDate.value = endDateValue;
 
         if (statusFilter) {
             statusFilter.value = "ALL";

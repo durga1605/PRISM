@@ -11,7 +11,6 @@ from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.shift_utils import get_shift_dropdown_options
-from core.utils import log_event
 from core.views.logs import PMS_logs
 
 
@@ -203,11 +202,7 @@ def add_planned_downtime(request):
                 request=request,
                 extra_data={"process_name": process_name},
             )
-            log_event(
-                request,
-                2,
-                f"Invalid input while adding downtime for process '{process_name}': {e}",
-            )
+
             return JsonResponse(
                 {"success": False, "error": f"Invalid input: {e}"}, status=400
             )
@@ -219,7 +214,6 @@ def add_planned_downtime(request):
                 request=request,
                 extra_data={"process_name": process_name},
             )
-            log_event(request, 3, traceback.format_exc())
             return JsonResponse(
                 {"success": False, "error": str(traceback.format_exc())}, status=400
             )
@@ -390,11 +384,7 @@ def add_unplanned_downtime(request):
                         "entry_count": len(unplanned_downtime_entries),
                     },
                 )
-                log_event(
-                    request,
-                    1,
-                    f"Updated unplanned downtime for process '{process_name}' on {date}",
-                )
+
             else:
                 new_record = {
                     "process_name": process_name,
@@ -414,11 +404,6 @@ def add_unplanned_downtime(request):
                         "entry_count": len(unplanned_downtime_entries),
                     },
                 )
-                log_event(
-                    request,
-                    1,
-                    f"Created unplanned downtime for process '{process_name}' on {date}",
-                )
 
             return JsonResponse(
                 {
@@ -437,9 +422,7 @@ def add_unplanned_downtime(request):
                 request=request,
                 extra_data={"process_name": process_name, "date": date},
             )
-            log_event(
-                request, 2, f"Invalid input error for unplanned downtime: {str(e)}"
-            )
+
             return JsonResponse(
                 {"success": False, "error": f"Invalid input: {e}"}, status=500
             )
@@ -451,7 +434,6 @@ def add_unplanned_downtime(request):
                 request=request,
                 extra_data={"process_name": process_name, "date": date},
             )
-            log_event(request, 3, traceback.format_exc())
             return JsonResponse(
                 {"success": False, "error": str(traceback.format_exc())}, status=500
             )

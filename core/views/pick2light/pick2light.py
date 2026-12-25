@@ -1,8 +1,11 @@
 import traceback
 from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
+from urllib.parse import quote
 
-from django.http import JsonResponse
+import requests
+from django.contrib.auth.decorators import login_required
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.http import require_GET
@@ -215,6 +218,7 @@ def pic2light_report_api(request):
                     "cam2_completed_at": 1,
                     "created_at": 1,
                     "updated_at": 1,
+                    "cycle_id": 1,
                 },
             ).sort("created_at", -1)
         )
@@ -324,7 +328,7 @@ def pic2light_report_api(request):
             # --------------------------------
             # APPEND REPORT ROW
             # --------------------------------
-            report_rows.ppend(
+            report_rows.append(
                 {
                     "sno": len(report_rows) + 1,
                     "station_code": doc.get("station_code", "N/A"),
@@ -337,6 +341,7 @@ def pic2light_report_api(request):
                     "end_time": end_time_display,
                     "inspection_duration": inspection_duration,
                     "business_date": doc.get("business_date", ""),
+                    "cycle_id": str(doc.get("cycle_id") or ""),
                 }
             )
 
@@ -363,3 +368,57 @@ def pic2light_report_api(request):
         )
 
         return JsonResponse({"status": "error", "message": str(exc)}, status=500)
+
+
+import re
+import uuid
+from urllib.parse import quote
+
+import requests
+from django.contrib.auth.decorators import login_required
+from django.http import HttpResponse, JsonResponse
+from django.views.decorators.http import require_GET
+
+PICK2LIGHT_URL = "http://10.100.6.142:8080"
+
+
+@login_required
+@require_GET
+def pic2light_camera_image(request):
+
+    camera = request.GET.get("camera", "").upper()
+    cycle_id = request.GET.get("cycle_id", "")
+    business_date = request.GET.get("business_date", "")
+
+    if camera not in ("CAM1", "CAM2"):
+        return JsonResponse({"error": "Invalid camera"}, status=400)
+
+    try:
+        cycle_id = str(uuid.UUID(cycle_id))
+    except (ValueError, AttributeError):
+        return JsonResponse({"error": "Invalid cycle ID"}, status=400)
+
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", business_date):
+        return JsonResponse({"error": "Invalid business date"}, status=400)
+
+    camera_number = "cam1" if camera == "CAM1" else "cam2"
+
+    filename = f"{cycle_id}_{camera_number}.jpg"
+
+    image_path = f"OTInspectionImages/{business_date}/{filename}"
+
+    image_url = f"{PICK2LIGHT_URL}/{quote(image_path, safe='/')}"
+
+    try:
+        response = requests.get(image_url, timeout=15)
+        response.raise_for_status()
+
+        content_type = response.headers.get("Content-Type", "")
+
+        if not content_type.startswith("image/"):
+            return JsonResponse({"error": "Invalid image"}, status=404)
+
+        return HttpResponse(response.content, content_type=content_type)
+
+    except requests.RequestException:
+        return JsonResponse({"error": "Inspection image not found"}, status=404)

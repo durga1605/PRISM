@@ -11,7 +11,6 @@ from core.customer_selection import (
     set_selected_customer_for_user,
 )
 from core.mongo_connection import get_db_connection_machine
-from core.utils import log_event
 from core.views.logs import PMS_logs
 from core.views.mainviews import mongo_login_required
 
@@ -126,9 +125,7 @@ def ProjectCreation(request):
                 )
 
                 if not plant:
-                    log_event(
-                        request, 2, f"Plant with code {sap_plant_code} does not exist."
-                    )
+
                     messages.error(
                         request, "Plant does not exist. Please check the provided code."
                     )
@@ -180,14 +177,7 @@ def ProjectCreation(request):
                                 "sap_plant_code": sap_plant_code,
                             },
                         )
-                        log_event(
-                            request,
-                            2,
-                            (
-                                f"Duplicate project: project_name={project_name}, "
-                                f"sap_plant_code={sap_plant_code}"
-                            ),
-                        )
+
                         messages.error(
                             request,
                             "Project with this name already exists for the selected plant.",
@@ -213,12 +203,7 @@ def ProjectCreation(request):
                                 "cell_name": cell_doc["cell_name"],
                             },
                         )
-                        log_event(
-                            request,
-                            1,
-                            f"Project created: project_name={project_name}, "
-                            f"sap_plant_code={sap_plant_code}, cell_id={cell_doc['cell_id']}",
-                        )
+
                         messages.success(
                             request,
                             f'Project "{project_name}" saved successfully '
@@ -236,7 +221,6 @@ def ProjectCreation(request):
                         "sap_plant_code": sap_plant_code,
                     },
                 )
-                log_event(request, 3, traceback.format_exc())
                 messages.error(
                     request,
                     "An error occurred while creating the project. Please try again.",
@@ -253,11 +237,7 @@ def ProjectCreation(request):
                     "cell_id": cell_id_raw,
                 },
             )
-            log_event(
-                request,
-                2,
-                "Invalid input: missing project_name, sap_plant_code, or cell.",
-            )
+
             messages.error(
                 request,
                 "Invalid input. Please select plant, project name, and cell.",

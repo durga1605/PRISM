@@ -1,0 +1,18 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en-GB">
+
+<head>
+    {% include "layouts/head.html" %}
+    <link href="{% static 'assets/bootstrap-icons.css' %}?v=3" rel="stylesheet">
+    {% block page_css %}{% endblock %}
+</head>
+
+<body class="prism-no-sidebar">
+    <main class="main-content background-curve main-content--full">
+        {% block body %}{% endblock %}
+    </main>
+    {% block page_scripts %}{% endblock %}
+</body>
+
+</html>

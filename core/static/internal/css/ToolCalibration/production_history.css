@@ -1,0 +1,420 @@
+.production-history-page {
+    padding: 18px 24px 28px;
+}
+
+.production-history-page .production-history-card {
+    width: 100%;
+    max-width: 1680px;
+    margin: 0 auto;
+    overflow: visible;
+    border: 1px solid #e6eaf0;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 3px 14px rgba(31, 45, 61, 0.08);
+}
+
+.production-history-page .production-history-header {
+    min-height: 72px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 15px 24px;
+    border-bottom: 1px solid #e8edf3;
+}
+
+.production-history-page .production-history-title {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin: 0;
+    color: #263b63;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.production-history-page .production-history-title-icon {
+    color: #3478c8;
+    font-size: 19px;
+}
+
+.production-history-page .production-history-exports {
+    display: flex;
+    flex-shrink: 0;
+    gap: 9px;
+}
+
+.production-history-page .production-history-export {
+    min-width: 82px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 0 12px;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    background: #fff;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 1;
+}
+
+.production-history-page .production-history-export--pdf {
+    color: #d34b50;
+}
+
+.production-history-page .production-history-export--excel {
+    color: #278457;
+}
+
+.production-history-page .production-history-content {
+    padding: 20px 24px 24px;
+}
+
+.production-history-page .production-history-filter-panel {
+    display: grid;
+    grid-template-columns: minmax(155px, 0.9fr) minmax(155px, 0.9fr) minmax(230px, 1.25fr) auto;
+    align-items: end;
+    gap: 16px;
+    padding: 16px 18px;
+    border: 1px solid #e2eaf2;
+    border-radius: 8px;
+    background: #f4f8fc;
+}
+
+.production-history-page .production-history-filter {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.production-history-page .production-history-filter label {
+    margin: 0;
+    color: #44546a;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.production-history-page .production-history-filter input,
+.production-history-page .production-history-filter select,
+.production-history-page .production-history-filter .ss-main {
+    width: 100%;
+    height: 36px;
+    min-height: 36px;
+    border: 1px solid #d5dde7;
+    border-radius: 6px;
+    background-color: #fff;
+    color: #344054;
+    font: inherit;
+    font-size: 13px;
+}
+
+.production-history-page .production-history-filter input {
+    padding: 0 11px;
+}
+
+.production-history-page .production-history-filter input::placeholder {
+    color: #98a2b3;
+}
+
+.production-history-page .production-history-filter .ss-main {
+    padding: 0 10px;
+}
+
+.production-history-page .production-history-filter .ss-main .ss-values,
+.production-history-page .production-history-filter .ss-main .ss-value {
+    min-height: 34px;
+}
+
+.production-history-page .production-history-filter .ss-main .ss-single {
+    padding: 0;
+    color: #344054;
+    font-size: 13px;
+}
+
+.production-history-page .production-history-filter .ss-main:focus {
+    border-color: #80aee0;
+    box-shadow: 0 0 0 2px rgba(52, 120, 200, 0.12);
+}
+
+.production-history-page .production-history-filter-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.production-history-page .production-history-action {
+    height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 0 13px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.production-history-page .production-history-action--search {
+    border-color: #3478c8;
+    background: #3478c8;
+    color: #fff;
+}
+
+.production-history-page .production-history-action--reset {
+    border-color: #d5dde7;
+    background: #fff;
+    color: #475467;
+}
+
+.production-history-page .production-history-table-wrap {
+    position: relative;
+    margin-top: 30px !important;
+    overflow: hidden;
+    border: 1px solid #dfe5ec;
+    border-radius: 7px;
+}
+
+.production-history-page .production-history-table-loading {
+    position: absolute;
+    z-index: 2;
+    inset: 42px 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #52657e;
+    font-size: 14px;
+}
+
+.production-history-page .production-history-table-loading[hidden] {
+    display: none;
+}
+
+.production-history-page .production-history-table-loading .production-history-loading-spinner {
+    width: 20px;
+    height: 20px;
+    border: 2px solid #d5e3f3;
+    border-top-color: #3478c8;
+    border-radius: 50%;
+    animation: production-history-spin 0.8s linear infinite;
+}
+
+.production-history-page #production-history-table_wrapper {
+    padding: 12px;
+}
+
+.production-history-page #production-history-table_wrapper .dataTables_filter {
+    margin-bottom: 10px;
+    color: #44546a;
+    font-size: 13px;
+}
+
+.production-history-page #production-history-table_wrapper .dataTables_filter input {
+    height: 32px;
+    margin-left: 7px;
+    padding: 4px 8px;
+    border: 1px solid #d5dde7;
+    border-radius: 5px;
+}
+
+.production-history-page #production-history-table_wrapper .dataTables_info,
+.production-history-page #production-history-table_wrapper .dataTables_paginate {
+    margin-top: 10px;
+    color: #667085;
+    font-size: 12px;
+}
+
+.production-history-page #production-history-table_wrapper .paginate_button {
+    padding: 4px 9px;
+}
+
+.production-history-page .production-history-error {
+    margin-bottom: 14px;
+    padding: 10px 12px;
+    border: 1px solid #f1b6bb;
+    border-radius: 6px;
+    background: #fff3f4;
+    color: #a52c35;
+    font-size: 13px;
+}
+
+.production-history-page .production-history-error[hidden] {
+    display: none;
+}
+
+.production-history-page .production-history-loading {
+    min-height: 275px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: #52657e;
+    font-size: 14px;
+}
+
+.production-history-page .production-history-loading-spinner {
+    width: 20px;
+    height: 20px;
+    border: 2px solid #d5e3f3;
+    border-top-color: #3478c8;
+    border-radius: 50%;
+    animation: production-history-spin 0.8s linear infinite;
+}
+
+@keyframes production-history-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.production-history-page .production-history-table {
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+
+.production-history-page .production-history-table th {
+    height: 42px;
+    padding: 0 16px;
+    background: #f1f5f9;
+    color: #344054;
+    font-size: 13px;
+    font-weight: 700;
+    text-align: left;
+    vertical-align: middle;
+}
+
+.production-history-page .production-history-table th+th {
+    border-left: 1px solid #dfe5ec;
+}
+
+.production-history-page .production-history-table tbody td {
+    padding: 12px 16px;
+    border-top: 1px solid #e7ebf0;
+    color: #344054;
+    font-size: 13px;
+}
+
+.production-history-page .production-history-table tbody td+td {
+    border-left: 1px solid #e7ebf0;
+    text-align: right;
+}
+
+.production-history-page .production-history-table tbody td[colspan="2"] {
+    padding: 0;
+}
+
+.production-history-page .production-history-empty {
+    min-height: 275px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 30px 18px;
+    color: #3478c8;
+    text-align: center;
+}
+
+.production-history-page .production-history-empty-icon {
+    width: 54px;
+    height: 54px;
+    margin-bottom: 13px;
+    color: #4386d1;
+}
+
+.production-history-page .production-history-empty-title {
+    margin: 0 0 6px;
+    color: #344563;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.production-history-page .production-history-empty-description {
+    margin: 0;
+    color: #8491a3;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.production-history-page #production-history-table_wrapper .production-history-empty {
+    min-height: 235px;
+}
+
+.production-history-page #production-history-table_wrapper .production-history-empty-icon {
+    width: 48px;
+    height: 48px;
+}
+
+@media (max-width: 900px) {
+    .production-history-page .production-history-filter-panel {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .production-history-page .production-history-filter-actions {
+        align-self: end;
+    }
+}
+
+@media (max-width: 575px) {
+    .production-history-page {
+        padding: 12px 12px 20px;
+    }
+
+    .production-history-page .production-history-header {
+        min-height: 0;
+        align-items: flex-start;
+        flex-direction: column;
+        padding: 15px 16px;
+    }
+
+    .production-history-page .production-history-title {
+        font-size: 18px;
+    }
+
+    .production-history-page .production-history-content {
+        padding: 14px 12px 16px;
+    }
+
+    .production-history-page .production-history-filter-panel {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+        padding: 13px;
+    }
+
+    .production-history-page .production-history-filter-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .production-history-page .production-history-table th {
+        padding: 0 10px;
+        font-size: 12px;
+    }
+
+    .production-history-page .production-history-empty {
+        min-height: 235px;
+        padding: 24px 12px;
+    }
+
+    .production-history-page .production-history-loading {
+        min-height: 235px;
+    }
+
+    .production-history-page #production-history-table_wrapper {
+        padding: 8px;
+    }
+
+    .production-history-page #production-history-table_wrapper .dataTables_filter input {
+        max-width: 62%;
+    }
+}
