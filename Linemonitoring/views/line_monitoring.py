@@ -824,17 +824,33 @@ def _cycle_activity_summary(cycles, start_ist, end_ist, now, setup_grace_seconds
 
 
 def _machine_activity_status(
-    actual, last_activity, now, live_status_window, source_info, setup_grace_seconds
+    actual,
+    last_activity,
+    now,
+    live_status_window,
+    source_info,
+    setup_grace_seconds,
+    cycle_seconds,
 ):
     if (actual or 0) <= 0:
         return "Idle"
     cycle_status = source_info.get("cycle_status")
-    if live_status_window and cycle_status in {"Running", "Idle"}:
+    if live_status_window and cycle_status == "Running":
         return cycle_status
     if not live_status_window or not last_activity:
         return "Idle"
-    idle_seconds = (now - last_activity).total_seconds() - (
-        setup_grace_seconds if setup_grace_seconds is not None else 0
+    try:
+        setup_seconds = int(setup_grace_seconds or 0)
+    except (TypeError, ValueError):
+        setup_seconds = 0
+    try:
+        configured_cycle_seconds = int(cycle_seconds or 0)
+    except (TypeError, ValueError):
+        configured_cycle_seconds = 0
+    idle_seconds = (
+        (now - last_activity).total_seconds()
+        - setup_seconds
+        - configured_cycle_seconds
     )
     return "Idle" if idle_seconds >= 0 else "Running"
 
@@ -1788,6 +1804,55 @@ def _format_duration_hms(seconds):
     return f"{hours:02d} h {minutes:02d} m {second_count:02d} s"
 
 
+def _window_runtime_idle_seconds(
+    start_ist,
+    end_ist,
+    now,
+    actual_count,
+    cycle_seconds,
+    break_count=1,
+):
+    """Calculate runtime and idle from elapsed configured-shift time."""
+    cutoff = min(end_ist, now)
+    elapsed_seconds = max(0, int((cutoff - start_ist).total_seconds()))
+
+    # The existing line-monitoring plan convention reserves 30 minutes per
+    # shift. Subtract break time only after that break window has begun.
+    break_count = max(1, int(break_count))
+    break_duration_seconds = 30 * 60
+    elapsed_break_seconds = 0
+    gross_seconds = max(1, int((end_ist - start_ist).total_seconds()))
+    segment_seconds = gross_seconds // break_count
+    for break_index in range(break_count):
+        break_start = start_ist + timedelta(
+            seconds=(break_index * segment_seconds)
+            + max(0, segment_seconds - break_duration_seconds) // 2
+        )
+        elapsed_break_seconds += min(
+            break_duration_seconds,
+            max(0, int((cutoff - break_start).total_seconds())),
+        )
+
+    available_seconds = max(
+        0,
+        elapsed_seconds - elapsed_break_seconds,
+    )
+
+    try:
+        count = int(actual_count or 0)
+    except (TypeError, ValueError):
+        count = 0
+    try:
+        cycle = int(cycle_seconds or 0)
+    except (TypeError, ValueError):
+        cycle = 0
+
+    runtime_seconds = max(0, count * cycle) if cycle > 0 else 0
+    runtime_seconds = min(runtime_seconds, available_seconds)
+    idle_seconds = max(0, available_seconds - runtime_seconds)
+    return runtime_seconds, idle_seconds
+
+
 @mongo_login_required
 def line_monitoring_project_select(request):
     """Project/line picker page: choose a saved production line to monitor."""
@@ -2317,22 +2382,28 @@ def _build_production_dashboard_payload(
         info = machine_targets.get(machine_name, {"cycle_seconds": 0, "target": None})
         source_info = source_metrics.get(machine_name, {})
         cycle_seconds = configured_cycle_for_card(machine_name, production)
+        if cycle_seconds <= 0:
+            cycle_seconds = (
+                info.get("cycle_seconds") or source_info.get("cycle_seconds") or 0
+            )
         target = info["target"]
         produced = production.get("produced", 0)
         category = _normalize_machine_category(machine.get("category"))
         card_actual = machine_card_actuals[machine_name]
-        runtime_seconds = source_info.get("runtime_seconds")
+        runtime_seconds, idle_seconds = _window_runtime_idle_seconds(
+            start_ist,
+            end_ist,
+            now,
+            card_actual,
+            cycle_seconds,
+            len(shifts) if shift_filter in ("all", "fullday") else 1,
+        )
         category_has_metrics = category in ("fanuc", "mbd", "fanuc_focas")
         card_part_count = (
             source_info.get("part_count") if category_has_metrics else None
         )
         displayed_actual = card_actual
-        if runtime_seconds is None:
-            runtime_display = "—"
-        elif category == "mbd":
-            runtime_display = f"{runtime_seconds / 60:.1f} min"
-        else:
-            runtime_display = f"{runtime_seconds / 3600:.1f} h"
+        runtime_display = _format_duration_hms(runtime_seconds)
 
         machine_is_disabled = not machine.get("enabled", True) or (
             machine.get("status") or ""
@@ -2347,21 +2418,6 @@ def _build_production_dashboard_payload(
             status = "Idle"
             status_class = "idle"
 
-        last_activity = machine_last_activity.get(machine_name)
-        if live_status_window and source_info.get("idle_seconds") is not None:
-            idle_seconds = source_info["idle_seconds"]
-        elif status == "Idle" and live_status_window and last_activity:
-            idle_seconds = max(
-                0,
-                (now - last_activity).total_seconds()
-                - (
-                    setup_grace_seconds_by_machine.get(machine_name)
-                    if setup_grace_seconds_by_machine.get(machine_name) is not None
-                    else 0
-                ),
-            )
-        else:
-            idle_seconds = None
         unplanned_minutes = unplanned_downtime_minutes.get(machine_name)
 
         card_achievement = None
@@ -2918,7 +2974,7 @@ def _production_dashboard_cache_key(
         )
     )
     digest = hashlib.sha256(cache_identity.encode("utf-8")).hexdigest()
-    return f"line-production-dashboard-v2:{digest}"
+    return f"line-production-dashboard-v4:{digest}"
 
 
 def _production_dashboard_cycle_cache_key(plant_code, line_name, part_number):
