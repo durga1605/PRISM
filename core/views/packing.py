@@ -16,6 +16,7 @@ from django.urls import reverse
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
+from core.views.logs import PMS_logs
 from PMS import settings
 
 from .mainviews import mongo_login_required
@@ -38,7 +39,17 @@ def packing(request):
     data = [
         {"$project": {"_id": 0, "process_id": {"$toString": "$_id"}, "project_name": 1}}
     ]
-    process = list(collection.aggregate(data))
+    try:
+        process = list(collection.aggregate(data))
+
+    except Exception as e:
+        PMS_logs(
+            module="Packing",
+            level="ERROR",
+            message=f"Failed to load packing page: {e}",
+            request=request,
+        )
+        process = []
     return render(request, "packing/packing_inspection.html", {"process": process})
 
 
@@ -64,6 +75,13 @@ def add_packing(request):
             inspection_type = data.get("inspection_type")
             existing_process = collection.find_one({"process_name": process_name})
             if existing_process:
+                PMS_logs(
+                    module="Packing",
+                    level="WARNING",
+                    message=f"Duplicate packing process attempted: {process_name}",
+                    request=request,
+                    extra_data={"process_name": process_name},
+                )
                 log_traceability(
                     request,
                     0,
@@ -78,6 +96,16 @@ def add_packing(request):
                 )
 
             if not process_name or not packings:
+                PMS_logs(
+                    module="Packing",
+                    level="WARNING",
+                    message="Add packing failed: missing required fields",
+                    request=request,
+                    extra_data={
+                        "process_name": process_name,
+                        "has_packings": bool(packings),
+                    },
+                )
                 return JsonResponse(
                     {
                         "status": "error",
@@ -89,6 +117,13 @@ def add_packing(request):
             if not isinstance(packings, list) or any(
                 "type" not in p or "count" not in p for p in packings
             ):
+                PMS_logs(
+                    module="Packing",
+                    level="WARNING",
+                    message="Add packing failed: invalid packing data format",
+                    request=request,
+                    extra_data={"process_name": process_name, "packings": packings},
+                )
                 return JsonResponse(
                     {
                         "status": "error",
@@ -114,6 +149,17 @@ def add_packing(request):
                     "packing_details": packing_details,
                 }
             )
+            PMS_logs(
+                module="Packing",
+                level="INFO",
+                message=f"Packing details saved for {process_name}",
+                request=request,
+                extra_data={
+                    "process_name": process_name,
+                    "inspection_type": inspection_type,
+                    "packing_count": len(packing_details),
+                },
+            )
             log_traceability(
                 request,
                 1,
@@ -126,7 +172,18 @@ def add_packing(request):
                     "redirect_url": reverse("packing_list"),
                 }
             )
-        except Exception:
+        except Exception as e:
+            PMS_logs(
+                module="Packing",
+                level="ERROR",
+                message=f"Error adding packing details: {e}",
+                request=request,
+                extra_data={
+                    "process_name": (
+                        data.get("process_name") if "data" in locals() else "unknown"
+                    )
+                },
+            )
             log_traceability(
                 request,
                 2,
@@ -154,9 +211,19 @@ def packing_list(request):
     collection = db["packing"]
 
     # Fetch all documents and add 'id' (string version of ObjectId)
-    raw_processes = list(collection.find())
-    for p in raw_processes:
-        p["id"] = str(p["_id"])  # required for reverse URL to work
+    try:
+        raw_processes = list(collection.find())
+        for p in raw_processes:
+            p["id"] = str(p["_id"])  # required for reverse URL to work
+
+    except Exception as e:
+        PMS_logs(
+            module="Packing",
+            level="ERROR",
+            message=f"Failed to load packing list: {e}",
+            request=request,
+        )
+        raw_processes = []
 
     return render(request, "packing/packing_list.html", {"processes": raw_processes})
 
@@ -182,7 +249,14 @@ def view_packing_process(request, project_id):
         object_id = ObjectId(project_id)
 
         process = collection.find_one({"_id": object_id})
-    except Exception:
+    except Exception as e:
+        PMS_logs(
+            module="Packing",
+            level="ERROR",
+            message=f"Error viewing packing process {project_id}: {e}",
+            request=request,
+            extra_data={"project_id": project_id},
+        )
         log_traceability(
             request,
             2,
@@ -350,11 +424,34 @@ def reprint_for_packing(request):
 
             send_to_zebra_printer(zpl_data, printer_ip)
 
+            PMS_logs(
+                module="Packing",
+                level="INFO",
+                message=f"Label reprinted for {process_name}",
+                request=request,
+                extra_data={
+                    "label_code": data.get("label_code"),
+                    "process_name": process_name,
+                    "printer_ip": printer_ip,
+                },
+            )
+
             return JsonResponse(
                 {"success": f"Label {doc} sent to printer ({printer_ip})."}
             )
 
         except Exception as e:
+            PMS_logs(
+                module="Packing",
+                level="ERROR",
+                message=f"Error reprinting label: {e}",
+                request=request,
+                extra_data={
+                    "label_code": (
+                        data.get("label_code") if "data" in locals() else "unknown"
+                    )
+                },
+            )
             logging.critical("Unexpected error: %s\n%s", str(e), traceback.format_exc())
 
             return JsonResponse(

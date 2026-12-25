@@ -12,6 +12,7 @@ from core.customer_selection import (
 )
 from core.mongo_connection import get_db_connection_machine
 from core.utils import log_event
+from core.views.logs import PMS_logs
 from core.views.mainviews import mongo_login_required
 
 
@@ -32,7 +33,7 @@ def Project_list(request):
     db = get_db_connection_machine(plant_code)
     project_collection = db["PMS_project"]
     selected_customer = get_selected_customer_for_user(request)
-    print(f"Selected customer for user: {selected_customer}")  # Debugging line
+
     query = {"cell_name": selected_customer} if selected_customer else {}
     projects = project_collection.find(query)
 
@@ -80,12 +81,12 @@ def set_selected_customer(request):
         return JsonResponse({"error": "Invalid request method"}, status=405)
 
     customer_name = (request.POST.get("customer_name") or "").strip()
-    print(f"Received customer_name: {customer_name}")  # Debugging line
     if not customer_name:
         return JsonResponse({"error": "No customer selected"}, status=400)
 
     if not set_selected_customer_for_user(request, customer_name):
         return JsonResponse({"error": "Could not save selected customer"}, status=400)
+
     request.session.pop("selected_project", None)
     return JsonResponse({"success": True})
 
@@ -143,6 +144,17 @@ def ProjectCreation(request):
                         else None
                     )
                     if not cell_doc:
+                        PMS_logs(
+                            module="Project",
+                            level="WARNING",
+                            message="Project creation failed: selected cell does not exist",
+                            request=request,
+                            extra_data={
+                                "project_name": project_name,
+                                "sap_plant_code": sap_plant_code,
+                                "cell_id": cell_id_raw,
+                            },
+                        )
                         messages.error(
                             request,
                             "Selected cell does not exist. Refresh the page or pick another cell.",
@@ -158,6 +170,16 @@ def ProjectCreation(request):
                     )
 
                     if existing_project:
+                        PMS_logs(
+                            module="Project",
+                            level="WARNING",
+                            message=f"Duplicate project: {project_name} / {sap_plant_code}",
+                            request=request,
+                            extra_data={
+                                "project_name": project_name,
+                                "sap_plant_code": sap_plant_code,
+                            },
+                        )
                         log_event(
                             request,
                             2,
@@ -179,6 +201,18 @@ def ProjectCreation(request):
                                 "cell_name": cell_doc["cell_name"],
                             }
                         )
+                        PMS_logs(
+                            module="Project",
+                            level="INFO",
+                            message=f"Project created: {project_name}",
+                            request=request,
+                            extra_data={
+                                "project_name": project_name,
+                                "sap_plant_code": sap_plant_code,
+                                "cell_id": cell_doc["cell_id"],
+                                "cell_name": cell_doc["cell_name"],
+                            },
+                        )
                         log_event(
                             request,
                             1,
@@ -192,12 +226,33 @@ def ProjectCreation(request):
                         )
                         return redirect("projectlist")
             except Exception:
+                PMS_logs(
+                    module="Project",
+                    level="ERROR",
+                    message=f"Error creating project: {traceback.format_exc()}",
+                    request=request,
+                    extra_data={
+                        "project_name": project_name,
+                        "sap_plant_code": sap_plant_code,
+                    },
+                )
                 log_event(request, 3, traceback.format_exc())
                 messages.error(
                     request,
                     "An error occurred while creating the project. Please try again.",
                 )
         else:
+            PMS_logs(
+                module="Project",
+                level="WARNING",
+                message="Project creation failed: missing required fields",
+                request=request,
+                extra_data={
+                    "project_name": project_name,
+                    "sap_plant_code": sap_plant_code,
+                    "cell_id": cell_id_raw,
+                },
+            )
             log_event(
                 request,
                 2,

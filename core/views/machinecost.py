@@ -2,14 +2,17 @@
 
 # pylint: disable=R0801
 
-from datetime import datetime
 import json
+from datetime import datetime
+
+from django.contrib import messages
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
-from django.contrib import messages
 from django.utils.dateparse import parse_date
+
 from core.mongo_connection import get_db_connection_machine
 from core.utils import log_event
+from core.views.logs import PMS_logs
 
 
 def calculate_hours_from_db(request, machine_name, start_date=None, end_date=None):
@@ -135,6 +138,17 @@ def calculate_running_hours(request):
             }
             return JsonResponse(context)
         except Exception as e:
+            PMS_logs(
+                module="Machine Cost",
+                level="ERROR",
+                message=f"Error calculating running hours: {e}",
+                request=request,
+                extra_data={
+                    "machine_name": machine_name,
+                    "start_date": start_date,
+                    "end_date": end_date,
+                },
+            )
             return JsonResponse({"error": str(e)}, status=400)
 
     return render(request, "MachineCost/machinecost.html")
@@ -170,19 +184,51 @@ def add_cost(request):
                     2,
                     f"Duplicate cost entry attempt for machine: {machine_name}",
                 )
+                PMS_logs(
+                    module="Machine Cost",
+                    level="WARNING",
+                    message=f"Duplicate cost entry attempt for machine: {machine_name}",
+                    request=request,
+                    extra_data={"machine_name": machine_name, "cost": cost},
+                )
                 messages.error(request, "Cost for this machine has already been added.")
             else:
-                costing.insert_one(
-                    {
-                        "machine_name": machine_name,
-                        "cost": float(cost),
-                        "updated_date": datetime.now(),
-                    }
-                )
-                log_event(request, 1, f"Added cost ₹{cost} for machine: {machine_name}")
-                messages.success(request, "Cost added successfully!")
-                return redirect("add_cost")
+                try:
+                    costing.insert_one(
+                        {
+                            "machine_name": machine_name,
+                            "cost": float(cost),
+                            "updated_date": datetime.now(),
+                        }
+                    )
+                    log_event(
+                        request, 1, f"Added cost ₹{cost} for machine: {machine_name}"
+                    )
+                    PMS_logs(
+                        module="Machine Cost",
+                        level="INFO",
+                        message=f"Added cost ₹{cost} for machine: {machine_name}",
+                        request=request,
+                        extra_data={"machine_name": machine_name, "cost": cost},
+                    )
+                    messages.success(request, "Cost added successfully!")
+                    return redirect("add_cost")
+                except Exception as e:
+                    PMS_logs(
+                        module="Machine Cost",
+                        level="ERROR",
+                        message=f"Failed to add cost for machine {machine_name}: {e}",
+                        request=request,
+                        extra_data={"machine_name": machine_name, "cost": cost},
+                    )
+                    messages.error(request, f"Failed to add cost: {e}")
         else:
+            PMS_logs(
+                module="Machine Cost",
+                level="WARNING",
+                message="Add cost failed: missing required fields",
+                request=request,
+            )
             messages.error(request, "all fields are required")
     return render(request, "MachineCost/add_cost.html", {"machines": machines})
 
@@ -227,11 +273,35 @@ def machinecost_report(request):
             }
 
     # Fetch filtered or all documents
-    machines = list(
-        costing_collection.find(
-            query, {"_id": 0, "machine_name": 1, "cost": 1, "updated_date": 1}
+    try:
+        machines = list(
+            costing_collection.find(
+                query, {"_id": 0, "machine_name": 1, "cost": 1, "updated_date": 1}
+            )
         )
-    )
+        PMS_logs(
+            module="Machine Cost",
+            level="INFO",
+            message="Machine cost report generated",
+            request=request,
+            extra_data={
+                "start_date": start_date_str if start_date else "",
+                "end_date": end_date_str if end_date else "",
+                "record_count": len(machines),
+            },
+        )
+    except Exception as e:
+        PMS_logs(
+            module="Machine Cost",
+            level="ERROR",
+            message=f"Failed to generate machine cost report: {e}",
+            request=request,
+            extra_data={
+                "start_date": start_date_str if start_date else "",
+                "end_date": end_date_str if end_date else "",
+            },
+        )
+        machines = []
 
     return render(
         request,

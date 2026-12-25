@@ -12,6 +12,7 @@ from django.shortcuts import redirect, render
 from core.mongo_connection import get_db_connection_machine
 from core.utility.shift_utils import get_shift_dropdown_options
 from core.utils import log_event
+from core.views.logs import PMS_logs
 
 
 def _planned_minutes_int(raw):
@@ -165,16 +166,43 @@ def add_planned_downtime(request):
                     {"process_name": process_name},
                     {"$push": {"planned_downtime": {"$each": downtime_entries}}},
                 )
+                PMS_logs(
+                    module="Downtime",
+                    level="INFO",
+                    message=f"Planned downtime updated for process '{process_name}'",
+                    request=request,
+                    extra_data={
+                        "process_name": process_name,
+                        "entry_count": len(downtime_entries),
+                    },
+                )
             else:
                 new_record = {
                     "process_name": process_name,
                     "planned_downtime": downtime_entries,
                 }
                 collection.insert_one(new_record)
+                PMS_logs(
+                    module="Downtime",
+                    level="INFO",
+                    message=f"Planned downtime created for process '{process_name}'",
+                    request=request,
+                    extra_data={
+                        "process_name": process_name,
+                        "entry_count": len(downtime_entries),
+                    },
+                )
 
             return JsonResponse({"success": True, "redirect_url": "/plannedlist/"})
 
         except (json.JSONDecodeError, TypeError, ValueError) as e:
+            PMS_logs(
+                module="Downtime",
+                level="ERROR",
+                message=f"Invalid input while adding planned downtime for process '{process_name}': {e}",
+                request=request,
+                extra_data={"process_name": process_name},
+            )
             log_event(
                 request,
                 2,
@@ -184,6 +212,13 @@ def add_planned_downtime(request):
                 {"success": False, "error": f"Invalid input: {e}"}, status=400
             )
         except Exception:
+            PMS_logs(
+                module="Downtime",
+                level="ERROR",
+                message=f"Error adding planned downtime for process '{process_name}': {traceback.format_exc()}",
+                request=request,
+                extra_data={"process_name": process_name},
+            )
             log_event(request, 3, traceback.format_exc())
             return JsonResponse(
                 {"success": False, "error": str(traceback.format_exc())}, status=400
@@ -242,6 +277,7 @@ def get_short_text(request):
     db = get_db_connection_machine(plant_code)
     collection = db["PMS_unplannedreason"]
     if request.method == "POST":
+        code_group = None
         try:
             code_group = request.POST.get("code_group")
             results = collection.find(
@@ -251,7 +287,14 @@ def get_short_text(request):
                 {"short_text": doc.get("Text_for_Code", "")} for doc in results
             ]
             return JsonResponse(short_texts, safe=False)
-        except Exception:
+        except Exception as e:
+            PMS_logs(
+                module="Downtime",
+                level="ERROR",
+                message=f"Failed to fetch short text for code group '{code_group}': {e}",
+                request=request,
+                extra_data={"code_group": code_group},
+            )
             return JsonResponse({"error": str(traceback.format_exc())}, status=500)
     return JsonResponse({"error": "Invalid request"}, status=400)
 
@@ -275,6 +318,8 @@ def add_unplanned_downtime(request):
     downtime_collection = db["PMS_unplanneddowntime"]
 
     if request.method == "POST":
+        process_name = None
+        date = None
         try:
             data = json.loads(request.body)
 
@@ -334,6 +379,17 @@ def add_unplanned_downtime(request):
                         }
                     },
                 )
+                PMS_logs(
+                    module="Downtime",
+                    level="INFO",
+                    message=f"Updated unplanned downtime for process '{process_name}' on {date}",
+                    request=request,
+                    extra_data={
+                        "process_name": process_name,
+                        "date": date,
+                        "entry_count": len(unplanned_downtime_entries),
+                    },
+                )
                 log_event(
                     request,
                     1,
@@ -347,6 +403,17 @@ def add_unplanned_downtime(request):
                     "createdat": datetime.now(),
                 }
                 downtime_collection.insert_one(new_record)
+                PMS_logs(
+                    module="Downtime",
+                    level="INFO",
+                    message=f"Created unplanned downtime for process '{process_name}' on {date}",
+                    request=request,
+                    extra_data={
+                        "process_name": process_name,
+                        "date": date,
+                        "entry_count": len(unplanned_downtime_entries),
+                    },
+                )
                 log_event(
                     request,
                     1,
@@ -363,6 +430,13 @@ def add_unplanned_downtime(request):
             )
 
         except (json.JSONDecodeError, TypeError, ValueError) as e:
+            PMS_logs(
+                module="Downtime",
+                level="ERROR",
+                message=f"Invalid input error for unplanned downtime: {e}",
+                request=request,
+                extra_data={"process_name": process_name, "date": date},
+            )
             log_event(
                 request, 2, f"Invalid input error for unplanned downtime: {str(e)}"
             )
@@ -370,6 +444,13 @@ def add_unplanned_downtime(request):
                 {"success": False, "error": f"Invalid input: {e}"}, status=500
             )
         except Exception:
+            PMS_logs(
+                module="Downtime",
+                level="ERROR",
+                message=f"Failed to save unplanned downtime: {traceback.format_exc()}",
+                request=request,
+                extra_data={"process_name": process_name, "date": date},
+            )
             log_event(request, 3, traceback.format_exc())
             return JsonResponse(
                 {"success": False, "error": str(traceback.format_exc())}, status=500

@@ -1,8 +1,38 @@
 (function () {
   var listRequestId = 0;
+  var dataCache = new Map();
+  var loadingOverlay = null;
 
   function getRoot() {
     return document.querySelector(".page-settings-page");
+  }
+
+  function createLoadingOverlay() {
+    if (loadingOverlay) return loadingOverlay;
+    loadingOverlay = document.createElement("div");
+    loadingOverlay.className = "page-settings-loading-overlay";
+    loadingOverlay.innerHTML = '<div class="page-settings-spinner"></div>';
+    document.body.appendChild(loadingOverlay);
+    return loadingOverlay;
+  }
+
+  function showLoading() {
+    var overlay = createLoadingOverlay();
+    requestAnimationFrame(function () {
+      overlay.classList.add("visible");
+    });
+    document.body.style.overflow = "hidden";
+  }
+
+  function hideLoading() {
+    if (loadingOverlay) {
+      loadingOverlay.classList.remove("visible");
+      setTimeout(function () {
+        if (loadingOverlay && !loadingOverlay.classList.contains("visible")) {
+          document.body.style.overflow = "";
+        }
+      }, 150);
+    }
   }
 
   function getSelectedRole() {
@@ -20,6 +50,8 @@
     return select ? select.value : "";
   }
 
+  var filterDebounceTimer = null;
+
   function filterPages() {
     var grid = document.getElementById("pageSettingsGrid");
     var category = getSelectedCategory();
@@ -27,12 +59,16 @@
       return;
     }
 
-    Array.prototype.forEach.call(grid.children, function (column) {
-      if (column.classList.contains("page-settings-column")) {
-        column.hidden =
-          category !== "" && column.getAttribute("data-category") !== category;
-      }
-    });
+    clearTimeout(filterDebounceTimer);
+    filterDebounceTimer = setTimeout(function () {
+      Array.prototype.forEach.call(grid.children, function (column) {
+        if (column.classList.contains("page-settings-column")) {
+          column.hidden =
+            category !== "" &&
+            column.getAttribute("data-category") !== category;
+        }
+      });
+    }, 50);
   }
 
   function renderModuleOptions(modules, preferredKey) {
@@ -212,10 +248,18 @@
   function loadSettings(preferredModule, preferredCategory) {
     var root = getRoot();
     var roleId = getSelectedRole();
+    var version = root ? root.getAttribute("data-version") : "1";
     if (!root || !roleId) {
       renderModuleOptions([], "");
       renderCategories([], "");
       renderPages([]);
+      return;
+    }
+
+    var cacheKey = roleId + "|" + version + "|" + (preferredModule || "");
+    var cached = dataCache.get(cacheKey);
+    if (cached) {
+      applyCachedData(cached, preferredModule, preferredCategory);
       return;
     }
 
@@ -225,6 +269,12 @@
     if (preferredModule) {
       query += "&module_key=" + encodeURIComponent(preferredModule);
     }
+
+    var grid = document.getElementById("pageSettingsGrid");
+    if (grid) {
+      showSkeletonLoaders(grid, 12);
+    }
+    showLoading();
 
     fetch(listUrl + query, {
       method: "GET",
@@ -238,6 +288,11 @@
         });
       })
       .then(function (result) {
+        hideLoading();
+        var grid = document.getElementById("pageSettingsGrid");
+        if (grid) {
+          removeSkeletonLoaders(grid);
+        }
         if (requestId !== listRequestId) {
           return;
         }
@@ -245,6 +300,8 @@
           alert(result.data.error || "Could not load page settings");
           return;
         }
+
+        dataCache.set(cacheKey, result.data);
 
         var moduleKey = renderModuleOptions(
           result.data.modules || [],
@@ -259,20 +316,82 @@
         }
       })
       .catch(function () {
+        hideLoading();
+        var grid = document.getElementById("pageSettingsGrid");
+        if (grid) {
+          removeSkeletonLoaders(grid);
+        }
         if (requestId === listRequestId) {
           alert("Network error while loading page settings");
         }
       });
   }
 
+  function showSkeletonLoaders(grid, count) {
+    grid.classList.add("skeleton-loading");
+    grid.innerHTML = "";
+    var skeletonCount = count || 12;
+    for (var i = 0; i < skeletonCount; i++) {
+      var column = document.createElement("div");
+      column.className = "col-sm-6 col-lg-4 col-xl-3 page-settings-column";
+      var skeleton = document.createElement("div");
+      skeleton.className = "page-settings-skeleton";
+      skeleton.innerHTML =
+        '<div class="skeleton-line medium"></div>' +
+        '<div class="skeleton-line short"></div>' +
+        '<div class="skeleton-switch"></div>';
+      column.appendChild(skeleton);
+      grid.appendChild(column);
+    }
+  }
+
+  function removeSkeletonLoaders(grid) {
+    grid.classList.remove("skeleton-loading");
+  }
+
+  function applyCachedData(data, preferredModule, preferredCategory) {
+    var grid = document.getElementById("pageSettingsGrid");
+    if (grid) {
+      showSkeletonLoaders(grid, 12);
+      showLoading();
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          hideLoading();
+          removeSkeletonLoaders(grid);
+          renderCachedContent(data, preferredModule, preferredCategory);
+        });
+      });
+    } else {
+      renderCachedContent(data, preferredModule, preferredCategory);
+    }
+  }
+
+  function renderCachedContent(data, preferredModule, preferredCategory) {
+    var moduleKey = renderModuleOptions(
+      data.modules || [],
+      preferredModule || getSelectedModule(),
+    );
+    renderCategories(data.categories || [], preferredCategory);
+    renderPages(data.pages || []);
+    updateRoleName(data.role_name);
+
+    if (moduleKey && !preferredModule) {
+      loadSettings(moduleKey, preferredCategory);
+    }
+  }
+
   function updatePage(input) {
     var root = getRoot();
     var toggleUrl = root ? root.getAttribute("data-api-toggle") : "";
     var column = input.closest(".page-settings-column");
+    var card = column ? column.querySelector(".page-settings-card") : null;
     var status = column ? column.querySelector(".page-settings-status") : null;
     var enabled = input.checked;
 
     input.disabled = true;
+    if (card) {
+      card.classList.add("page-settings-updating");
+    }
     fetch(toggleUrl, {
       method: "POST",
       headers: {
@@ -312,6 +431,9 @@
       })
       .finally(function () {
         input.disabled = false;
+        if (card) {
+          card.classList.remove("page-settings-updating");
+        }
       });
   }
 
@@ -323,6 +445,7 @@
 
     if (roleSelect) {
       roleSelect.addEventListener("change", function () {
+        dataCache.clear();
         loadSettings(getSelectedModule(), "");
       });
     }

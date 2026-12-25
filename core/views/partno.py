@@ -10,6 +10,7 @@ from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
 from core.utils import log_event
+from core.views.logs import PMS_logs
 from core.views.mainviews import mongo_login_required
 
 
@@ -63,6 +64,13 @@ def partno_list(request, project_id):
             {"project": project, "partnos": partnos, "plant_name": plant_name},
         )
     except Exception:
+        PMS_logs(
+            module="Part Number",
+            level="ERROR",
+            message=f"Failed to load part number list for project {project_id}: {traceback.format_exc()}",
+            request=request,
+            extra_data={"project_id": project_id},
+        )
         log_event(request, 3, traceback.format_exc())
         return JsonResponse({"error": "Internal server error"}, status=500)
 
@@ -115,6 +123,18 @@ def add_partno(request, project_id):
             cell_name = project.get("cell_name")
 
             if existing_part:
+                PMS_logs(
+                    module="Part Number",
+                    level="WARNING",
+                    message=f"Duplicate part '{part_number} - {part_name}' in project '{project_name}'",
+                    request=request,
+                    extra_data={
+                        "project_id": project_id,
+                        "part_number": part_number,
+                        "part_name": part_name,
+                        "project_name": project_name,
+                    },
+                )
                 log_event(
                     request,
                     2,
@@ -135,6 +155,19 @@ def add_partno(request, project_id):
                     "cell_name": cell_name,
                 }
             )
+            PMS_logs(
+                module="Part Number",
+                level="INFO",
+                message=f"Added part '{part_number} - {part_name}' to project '{project_name}'",
+                request=request,
+                extra_data={
+                    "project_id": project_id,
+                    "part_number": part_number,
+                    "part_name": part_name,
+                    "project_name": project_name,
+                    "cell_name": cell_name,
+                },
+            )
             log_event(
                 request,
                 1,
@@ -148,5 +181,12 @@ def add_partno(request, project_id):
         return JsonResponse({"success": False, "message": "Invalid request method."})
 
     except Exception as e:
+        PMS_logs(
+            module="Part Number",
+            level="ERROR",
+            message=f"Failed to add part number for project {project_id}: {e}",
+            request=request,
+            extra_data={"project_id": project_id},
+        )
         log_event(request, 3, traceback.format_exc())
         return JsonResponse({"success": False, "message": str(e)}, status=500)

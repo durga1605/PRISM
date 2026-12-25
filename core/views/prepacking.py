@@ -16,6 +16,7 @@ from django.urls import reverse
 
 from core.mongo_connection import get_db_connection_machine
 from core.utility.log import log_traceability
+from core.views.logs import PMS_logs
 
 from ..Callbapi import call_bapi
 from .mainviews import mongo_login_required
@@ -35,9 +36,19 @@ def prepacking_list(request):
     collection = db["prepacking_sequence"]
 
     # Fetch all documents and add 'id' (string version of ObjectId)
-    raw_processes = list(collection.find())
-    for p in raw_processes:
-        p["id"] = str(p["_id"])  # required for reverse URL to work
+    try:
+        raw_processes = list(collection.find())
+        for p in raw_processes:
+            p["id"] = str(p["_id"])  # required for reverse URL to work
+
+    except Exception as e:
+        PMS_logs(
+            module="Prepacking",
+            level="ERROR",
+            message=f"Failed to load prepacking sequence list: {e}",
+            request=request,
+        )
+        raw_processes = []
 
     return render(
         request, "Prepacking/pre_packing_list.html", {"processes": raw_processes}
@@ -61,7 +72,15 @@ def view_prepacking_process(request, project_id):
 
     try:
         process = collection.find_one({"_id": ObjectId(project_id)})
-    except Exception:
+
+    except Exception as e:
+        PMS_logs(
+            module="Prepacking",
+            level="ERROR",
+            message=f"Error viewing prepacking process {project_id}: {e}",
+            request=request,
+            extra_data={"project_id": project_id},
+        )
         log_traceability(
             request,
             2,
@@ -110,8 +129,13 @@ def pre_packing(request):
             {"processes": processes, "all_sequences": all_sequences},
         )
 
-    except Exception:
-        logging.critical(traceback.format_exc())
+    except Exception as e:
+        PMS_logs(
+            module="Prepacking",
+            level="ERROR",
+            message=f"Failed to load pre-packing page: {e}",
+            request=request,
+        )
         return render(
             request,
             "Prepacking/prepacking_master.html",
@@ -137,7 +161,17 @@ def pre_packing_list(request):
         raise ValueError("Plant code is required for logging traceability")
     db = get_db_connection_machine(plant_code)
     collection = db["prepacking_sequence"]
-    all_process = list(collection.find({}))
+    try:
+        all_process = list(collection.find({}))
+
+    except Exception as e:
+        PMS_logs(
+            module="Prepacking",
+            level="ERROR",
+            message=f"Failed to load pre-packing sequence list: {e}",
+            request=request,
+        )
+        all_process = []
     return render(
         request, "Prepacking/pre_packing_view.html", {"processes": all_process}
     )
@@ -204,12 +238,28 @@ def get_prepacking_processes(request):
             material_code, sap_plant_code
         )
         if error:
+            PMS_logs(
+                module="Prepacking",
+                level="ERROR",
+                message=f"Error fetching prepacking processes from SAP: {error}",
+                request=request,
+                extra_data={
+                    "material_code": material_code,
+                    "process_name": project_name,
+                },
+            )
             return JsonResponse({"error": error}, status=500)
 
         return JsonResponse({"source": "SAP", "bapi_result": process_result})
 
-    except Exception:
-        logging.critical(traceback.format_exc())
+    except Exception as e:
+        PMS_logs(
+            module="Prepacking",
+            level="ERROR",
+            message=f"Error fetching prepacking processes: {e}",
+            request=request,
+            extra_data={"material_code": material_code, "process_name": project_name},
+        )
         return JsonResponse({"error": "Server error"}, status=500)
 
 
@@ -252,6 +302,16 @@ def add_prepacking_sequence(request):
             processseq = data.get("processseq", [])
 
             if not process_name or not processseq:
+                PMS_logs(
+                    module="Prepacking",
+                    level="WARNING",
+                    message="Add prepacking sequence failed: missing data",
+                    request=request,
+                    extra_data={
+                        "process_name": process_name,
+                        "processseq_count": len(processseq) if processseq else 0,
+                    },
+                )
                 return JsonResponse(
                     {"success": False, "error": "Missing data"}, status=400
                 )
@@ -261,16 +321,46 @@ def add_prepacking_sequence(request):
                 prepacking_col.update_one(
                     {"process_name": process_name}, {"$set": {"processseq": processseq}}
                 )
+                PMS_logs(
+                    module="Prepacking",
+                    level="INFO",
+                    message=f"Updated prepacking sequence for {process_name}",
+                    request=request,
+                    extra_data={
+                        "process_name": process_name,
+                        "processseq_count": len(processseq),
+                    },
+                )
             else:
                 prepacking_col.insert_one(
                     {"process_name": process_name, "processseq": processseq}
+                )
+                PMS_logs(
+                    module="Prepacking",
+                    level="INFO",
+                    message=f"Created prepacking sequence for {process_name}",
+                    request=request,
+                    extra_data={
+                        "process_name": process_name,
+                        "processseq_count": len(processseq),
+                    },
                 )
 
             redirect_url = reverse("pre_packing")
             return JsonResponse({"success": True, "redirect_url": redirect_url})
 
-        except Exception:
-            logging.critical(traceback.format_exc())
+        except Exception as e:
+            PMS_logs(
+                module="Prepacking",
+                level="ERROR",
+                message=f"Error saving prepacking sequence: {e}",
+                request=request,
+                extra_data={
+                    "process_name": (
+                        data.get("process_name") if "data" in locals() else "unknown"
+                    )
+                },
+            )
             return JsonResponse({"success": False, "error": "Server error"}, status=500)
 
     return JsonResponse({"error": "Invalid method"}, status=405)

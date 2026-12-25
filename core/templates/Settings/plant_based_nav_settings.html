@@ -9,7 +9,7 @@
 {% block body %}
 <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
 
-<div class="container-fluid content-inner mt-2 py-0 page-settings-page" data-api-list="{% url 'page_settings_list' %}" data-api-toggle="{% url 'page_settings_toggle' %}" data-plant-code="{{ plant_code }}" data-current-role-id="{{ role_id }}">
+<div class="container-fluid content-inner mt-2 py-0 page-settings-page" data-api-list="{% url 'page_settings_list' %}" data-api-toggle="{% url 'page_settings_toggle' %}" data-plant-code="{{ plant_code }}" data-current-role-id="{{ role_id }}" data-version="{{ settings_version|default:'1' }}">
     <div class="page-settings-heading">
         <h4 class="mb-0 fw-semibold">Page Settings</h4>
         {% if plant_code %}

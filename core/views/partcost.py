@@ -5,8 +5,9 @@ from datetime import datetime  # standard library
 from django.contrib import messages  # third-party
 from django.shortcuts import redirect, render
 
-from core.views.mainviews import mongo_login_required  # first-party
 from core.mongo_connection import get_db_connection_machine
+from core.views.logs import PMS_logs
+from core.views.mainviews import mongo_login_required  # first-party
 
 
 @mongo_login_required
@@ -35,20 +36,50 @@ def add_part_cost(request):
 
         if part_name and partcost:
             if partcost_collection.find_one({"part_name": part_name}):
+                PMS_logs(
+                    module="Part Cost",
+                    level="WARNING",
+                    message=f"Duplicate part cost entry attempt for part: {part_name}",
+                    request=request,
+                    extra_data={"part_name": part_name, "partcost": partcost},
+                )
                 messages.error(
                     request, "Part cost for this part has already been added."
                 )
             else:
-                partcost_collection.insert_one(
-                    {
-                        "part_name": part_name,
-                        "partcost": float(partcost),
-                        "timestamp": datetime.now(),
-                    }
-                )
-                messages.success(request, "Part cost added successfully!")
-                return redirect("partcostreport")
+                try:
+                    partcost_collection.insert_one(
+                        {
+                            "part_name": part_name,
+                            "partcost": float(partcost),
+                            "timestamp": datetime.now(),
+                        }
+                    )
+                    PMS_logs(
+                        module="Part Cost",
+                        level="INFO",
+                        message=f"Added part cost ₹{partcost} for part: {part_name}",
+                        request=request,
+                        extra_data={"part_name": part_name, "partcost": partcost},
+                    )
+                    messages.success(request, "Part cost added successfully!")
+                    return redirect("partcostreport")
+                except Exception as e:
+                    PMS_logs(
+                        module="Part Cost",
+                        level="ERROR",
+                        message=f"Failed to add part cost for {part_name}: {e}",
+                        request=request,
+                        extra_data={"part_name": part_name, "partcost": partcost},
+                    )
+                    messages.error(request, f"Failed to add part cost: {e}")
         else:
+            PMS_logs(
+                module="Part Cost",
+                level="WARNING",
+                message="Add part cost failed: missing required fields",
+                request=request,
+            )
             messages.error(request, "All fields are required.")
 
     return render(request, "PartCost/addpartcost.html", {"parts": parts})
@@ -99,9 +130,51 @@ def partcost_report(request):
         if selected_part:
             query["part_name"] = selected_part
 
-        partcosts = list(partcost_collection.find(query))
+        try:
+            partcosts = list(partcost_collection.find(query))
+            PMS_logs(
+                module="Part Cost",
+                level="INFO",
+                message="Part cost report generated",
+                request=request,
+                extra_data={
+                    "selected_part": selected_part,
+                    "start_date": start_date_str,
+                    "end_date": end_date_str,
+                    "record_count": len(partcosts),
+                },
+            )
+        except Exception as e:
+            PMS_logs(
+                module="Part Cost",
+                level="ERROR",
+                message=f"Failed to generate part cost report: {e}",
+                request=request,
+                extra_data={
+                    "selected_part": selected_part,
+                    "start_date": start_date_str,
+                    "end_date": end_date_str,
+                },
+            )
+            partcosts = []
     else:
-        partcosts = list(partcost_collection.find({}))
+        try:
+            partcosts = list(partcost_collection.find({}))
+            PMS_logs(
+                module="Part Cost",
+                level="INFO",
+                message="Part cost report generated (all records)",
+                request=request,
+                extra_data={"record_count": len(partcosts)},
+            )
+        except Exception as e:
+            PMS_logs(
+                module="Part Cost",
+                level="ERROR",
+                message=f"Failed to generate part cost report: {e}",
+                request=request,
+            )
+            partcosts = []
 
     return render(
         request,

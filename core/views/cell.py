@@ -11,6 +11,7 @@ from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
 from core.utils import log_event
+from core.views.logs import PMS_logs
 from core.views.mainviews import mongo_login_required
 
 from ..Callbapi import call_bapi
@@ -89,6 +90,18 @@ def add_process(request, partno_id):
 
         collection.insert_one(doc)
 
+        PMS_logs(
+            module="Cell/Process",
+            level="INFO",
+            message=f"Process data saved for part '{part_name}'",
+            request=request,
+            extra_data={
+                "partno_id": partno_id,
+                "part_name": part_name,
+                "controlplanno": controlplanno,
+                "process_count": len(processes),
+            },
+        )
         log_event(request, 1, "Create Master Process added")
         return JsonResponse(
             {
@@ -98,6 +111,13 @@ def add_process(request, partno_id):
             }
         )
     except Exception:
+        PMS_logs(
+            module="Cell/Process",
+            level="ERROR",
+            message=f"Error adding process for partno {partno_id}: {traceback.format_exc()}",
+            request=request,
+            extra_data={"partno_id": partno_id},
+        )
         log_event(
             request,
             3,
@@ -162,6 +182,13 @@ def get_process_machine_data(request):
             return JsonResponse({"machine_data": machine_data})
 
         except Exception:
+            PMS_logs(
+                module="Cell/Process",
+                level="ERROR",
+                message=f"Error fetching process/machine data: {traceback.format_exc()}",
+                request=request,
+                extra_data={"material": material, "sap_plant_code": plantCode},
+            )
             log_event(request, 1, traceback.format_exc())
             return JsonResponse({"error": "Something Went Wrong"}, status=500)
 
@@ -260,8 +287,22 @@ def machine_status(request, machine_name):
             return JsonResponse({"machine_status": machine.get("status", "Unknown")})
         return JsonResponse({"machine_status": "Not Found"})
     except (TypeError, ValueError) as e:
+        PMS_logs(
+            module="Cell/Process",
+            level="ERROR",
+            message=f"Invalid input for machine status '{machine_name}': {e}",
+            request=request,
+            extra_data={"machine_name": machine_name},
+        )
         return JsonResponse({"error": f"Invalid input: {e}"}, status=400)
     except Exception:
+        PMS_logs(
+            module="Cell/Process",
+            level="ERROR",
+            message=f"Error fetching machine status for '{machine_name}': {traceback.format_exc()}",
+            request=request,
+            extra_data={"machine_name": machine_name},
+        )
         log_event(request, 3, traceback.format_exc())
         return JsonResponse({"error": str(traceback.format_exc())}, status=400)
 
@@ -385,6 +426,18 @@ def update_process(request, partno_id):
                 },
                 upsert=True,
             )
+            PMS_logs(
+                module="Cell/Process",
+                level="INFO",
+                message=f"Process data updated for part '{part_name}'",
+                request=request,
+                extra_data={
+                    "partno_id": partno_id,
+                    "part_name": part_name,
+                    "controlplanno": controlplanno,
+                    "process_count": len(processes),
+                },
+            )
             log_event(
                 request,
                 1,
@@ -397,6 +450,13 @@ def update_process(request, partno_id):
             )
 
         except Exception:
+            PMS_logs(
+                module="Cell/Process",
+                level="ERROR",
+                message=f"Error updating process for partno {partno_id}: {traceback.format_exc()}",
+                request=request,
+                extra_data={"partno_id": partno_id},
+            )
             log_event(
                 request,
                 3,

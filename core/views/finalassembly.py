@@ -21,7 +21,7 @@ from django.urls import reverse
 from pymongo.errors import PyMongoError
 
 from core.mongo_connection import get_db_connection_machine
-from core.utility.log import log_traceability
+from core.views.logs import PMS_logs
 
 from .mainviews import mongo_login_required
 from .prepacking import fetch_bapi_workcenter_details, handle_json_exceptions
@@ -134,6 +134,13 @@ def processseq(request, project_id):
     try:
         project_obj_id = ObjectId(project_id)
     except InvalidId:
+        PMS_logs(
+            module="Final Assembly",
+            level="ERROR",
+            message=f"Invalid project_id in processseq: {project_id}",
+            request=request,
+            extra_data={"project_id": project_id},
+        )
         # Invalid ObjectId format
         return render(
             request,
@@ -201,6 +208,13 @@ def get_sap_data_subprocess(request, object_id):
         try:
             doc = collection.find_one({"_id": ObjectId(object_id)})
         except InvalidId:
+            PMS_logs(
+                module="Final Assembly",
+                level="ERROR",
+                message=f"Invalid ObjectId in get_sap_data_subprocess: {object_id}",
+                request=request,
+                extra_data={"object_id": object_id, "material_code": material_code},
+            )
             logger.exception("Invalid ObjectId provided: %s", object_id)
             return JsonResponse({"error": "Invalid Object ID format."}, status=400)
 
@@ -222,6 +236,13 @@ def get_sap_data_subprocess(request, object_id):
         return _build_bapi_response(sub_process_name, process_result, bapi_status)
 
     except PyMongoError:
+        PMS_logs(
+            module="Final Assembly",
+            level="ERROR",
+            message="MongoDB error in get_sap_data_subprocess",
+            request=request,
+            extra_data={"object_id": object_id, "material_code": material_code},
+        )
         logger.exception("MongoDB error occurred.")
         return JsonResponse({"error": "Database error occurred."}, status=500)
 
@@ -229,6 +250,13 @@ def get_sap_data_subprocess(request, object_id):
         raise
 
     except Exception as e:  # pylint: disable=broad-exception-caught
+        PMS_logs(
+            module="Final Assembly",
+            level="ERROR",
+            message=f"Unexpected error in get_sap_data_subprocess: {e}",
+            request=request,
+            extra_data={"object_id": object_id, "material_code": material_code},
+        )
         return _handle_unexpected_exception(e)
 
 
@@ -279,15 +307,10 @@ def add_process(request):
             if project:
                 sap_plant_code = project.get("sap_plant_code")
             else:
-                log_traceability(request, 2, f"Plant code not found...: {project}")
                 messages.error(request, "Plant code not found...")
 
             if not project:
-                log_traceability(
-                    request,
-                    2,
-                    f"Project name does not exist. Please check the provided name.: {project}",
-                )
+
                 messages.error(
                     request,
                     "Project name does not exist. Please check the provided name.",
@@ -303,14 +326,17 @@ def add_process(request):
             )
 
             if existing_project:
-                log_traceability(
-                    request,
-                    2,
-                    (
-                        "Project with this name already exists for the "
-                        "selected plant.: {existing_project}"
-                    ),
+                PMS_logs(
+                    module="Final Assembly",
+                    level="WARNING",
+                    message=f"Duplicate sub-process '{process_name}' for plant '{plant_name_input}'",
+                    request=request,
+                    extra_data={
+                        "plant_name": plant_name_input,
+                        "sub_process_name": process_name,
+                    },
                 )
+
                 messages.error(
                     request,
                     "Project with this name already exists for the selected plant.",
@@ -330,10 +356,16 @@ def add_process(request):
                     }
                 )
                 messages.success(request, "Process created successfully!")
-                log_traceability(
-                    request,
-                    1,
-                    f"Project '{process_name}' created for plant {sap_plant_code}",
+                PMS_logs(
+                    module="Final Assembly",
+                    level="INFO",
+                    message=f"Sub-process created: {process_name}",
+                    request=request,
+                    extra_data={
+                        "plant_name": plant_name_input,
+                        "sub_process_name": process_name,
+                        "sap_plant_code": sap_plant_code,
+                    },
                 )
 
                 # After inserting the new process, fetch the updated list of subprocesses
@@ -405,7 +437,6 @@ def add_process_sequence(request):
     if request.method == "GET":
         process_name = request.GET.get("process_name")
         if not process_name:
-            log_traceability(request, 2, f"Missing process_name {process_name}")
             return JsonResponse(
                 {"success": False, "error": "Missing process_name"}, status=400
             )
@@ -413,11 +444,7 @@ def add_process_sequence(request):
             {"process_name": process_name}, {"_id": 0, "processseq": 1}
         )
         if existing_entry:
-            log_traceability(
-                request,
-                1,
-                f"Existing entry {existing_entry}",
-            )
+
             return JsonResponse(
                 {"success": True, "machines": existing_entry.get("processseq", [])}
             )
@@ -443,21 +470,33 @@ def add_process_sequence(request):
             existing_entry = seq_collection.find_one({"sub_process_name": process_name})
 
             if existing_entry:
-                log_traceability(
-                    request,
-                    1,
-                    f"updating the process sequence for sub_process {existing_entry}",
+                PMS_logs(
+                    module="Final Assembly",
+                    level="INFO",
+                    message=f"Updated subprocess sequence for '{process_name}'",
+                    request=request,
+                    extra_data={
+                        "process_name": process_name,
+                        "step_count": len(processseq_inner),
+                    },
                 )
+
                 seq_collection.update_one(
                     {"process_name": process_name},
                     {"$set": {"processseq": processseq_inner}},
                 )
             else:
-                log_traceability(
-                    request,
-                    1,
-                    f"Inserting into the subprocess_sequence {process_name},{processseq_inner}",
+                PMS_logs(
+                    module="Final Assembly",
+                    level="INFO",
+                    message=f"Created subprocess sequence for '{process_name}'",
+                    request=request,
+                    extra_data={
+                        "process_name": process_name,
+                        "step_count": len(processseq_inner),
+                    },
                 )
+
                 seq_collection.insert_one(
                     {"process_name": process_name, "processseq": processseq_inner}
                 )
@@ -537,18 +576,46 @@ def delete_process(request, project_id):
         result = collection.delete_one({"_id": ObjectId(project_id)})
 
         if result.deleted_count == 0:
+            PMS_logs(
+                module="Final Assembly",
+                level="WARNING",
+                message=f"Delete process failed: not found {project_id}",
+                request=request,
+                extra_data={"project_id": project_id},
+            )
             messages.error(request, "Process not found.")
         else:
+            PMS_logs(
+                module="Final Assembly",
+                level="INFO",
+                message=f"Sub-process deleted: {project_id}",
+                request=request,
+                extra_data={"project_id": project_id},
+            )
             messages.success(request, "Process deleted successfully.")
 
         return redirect("add_process")
 
     except InvalidId:
+        PMS_logs(
+            module="Final Assembly",
+            level="ERROR",
+            message=f"Invalid process ID for delete: {project_id}",
+            request=request,
+            extra_data={"project_id": project_id},
+        )
         return render(
             request, "process/error.html", {"error": "Invalid process ID provided."}
         )
 
-    except pymongo.errors.PyMongoError:
+    except pymongo.errors.PyMongoError as e:
+        PMS_logs(
+            module="Final Assembly",
+            level="ERROR",
+            message=f"Database error deleting process {project_id}: {e}",
+            request=request,
+            extra_data={"project_id": project_id},
+        )
         return render(
             request,
             "process/error.html",
@@ -588,14 +655,7 @@ def view_logs(request):
                 filter_query["timestamp"] = {"$gte": start_dt, "$lte": end_dt}
             except ValueError:
                 # Invalid date format - ignore filter or handle error
-                log_traceability(
-                    request,
-                    2,
-                    (
-                        "Invalid date format for logs filter: "
-                        f"start_date={start_date}, end_date={end_date}"
-                    ),
-                )
+                pass
 
     logs = list(logs_collection.find(filter_query).sort("timestamp", -1))
 

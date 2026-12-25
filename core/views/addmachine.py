@@ -10,6 +10,7 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.mongo_connection import get_db_connection_machine
+from core.views.logs import PMS_logs
 from core.views.mainviews import mongo_login_required
 
 from ..Callbapi import call_bapi
@@ -84,6 +85,16 @@ def add_machine(request):
             if serial_number and machine_collection.find_one(
                 {"serial_number": serial_number}
             ):
+                PMS_logs(
+                    module="Master - Machine",
+                    level="WARNING",
+                    message=f"Duplicate machine ID attempted: '{serial_number}'",
+                    request=request,
+                    extra_data={
+                        "serial_number": serial_number,
+                        "machine_name": machine_name,
+                    },
+                )
                 messages.error(request, f"Machine ID '{serial_number}' already exists!")
                 continue
             try:
@@ -93,6 +104,12 @@ def add_machine(request):
                 if interlock_seconds_value is not None and interlock_seconds_value < 0:
                     raise ValueError
             except ValueError:
+                PMS_logs(
+                    module="Master - Machine",
+                    level="ERROR",
+                    message=f"Invalid interlock seconds for machine '{machine_name or line}'",
+                    request=request,
+                )
                 messages.error(
                     request,
                     f"Seconds (Interlock) must be a non-negative whole number for "
@@ -122,7 +139,29 @@ def add_machine(request):
                     "enabled": True,
                 }
                 machine_collection.insert_one(machine_document)
+                PMS_logs(
+                    module="Master - Machine",
+                    level="INFO",
+                    message=f"Machine '{machine_name}' added successfully",
+                    request=request,
+                    extra_data={
+                        "serial_number": serial_number,
+                        "line": line,
+                        "machine_type": machine_type,
+                    },
+                )
             except Exception as exc:
+                PMS_logs(
+                    module="Master - Machine",
+                    level="ERROR",
+                    message=f"Error adding machine '{machine_name or line}': {exc}",
+                    request=request,
+                    extra_data={
+                        "serial_number": serial_number,
+                        "line": line,
+                        "error": str(exc),
+                    },
+                )
                 messages.error(
                     request, f"Error adding machine '{machine_name or line}': {exc}"
                 )
@@ -146,18 +185,14 @@ def Machinelist(request):
 
     db = get_db_connection_machine(plant_code)
     machine_collection = db["PMS_machine_info"]
-    machines = list(machine_collection.find({}))
-    cells = {
-        str(cell_name).strip()
-        for cell_name in db["PMS_cellmaster"].distinct("cell_name")
-        if cell_name is not None and str(cell_name).strip()
-    }
-    cells.update(
-        str(cell_id).strip()
-        for cell_id in machine_collection.distinct("cell_id")
-        if cell_id is not None and str(cell_id).strip()
+    machines = list(machine_collection.find({}).sort("_id", -1))
+    cells = sorted(
+        {
+            str(cell_name).strip()
+            for cell_name in db["PMS_cellmaster"].distinct("cell_name")
+            if cell_name is not None and str(cell_name).strip()
+        }
     )
-    cells = sorted(cells)
     for machine in machines:
         machine["id"] = str(machine.get("_id", ""))
         machine["enabled"] = _coerce_bool(machine.get("enabled", True))
@@ -244,6 +279,12 @@ def edit_machine_category(request):
         )
 
     if result is None or result.matched_count == 0:
+        PMS_logs(
+            module="Master - Machine",
+            level="WARNING",
+            message=f"Machine not found for category update: {serial_number or machine_oid}",
+            request=request,
+        )
         return JsonResponse(
             {
                 "status": "error",
@@ -286,11 +327,6 @@ def update_machine_line(request):
         return JsonResponse(
             {"status": "error", "message": "Machine ID is missing"}, status=400
         )
-    if not line:
-        return JsonResponse(
-            {"status": "error", "message": "Line is required"}, status=400
-        )
-
     db = get_db_connection_machine(plant_code)
     machine_collection = db["PMS_machine_info"]
 
@@ -315,6 +351,12 @@ def update_machine_line(request):
             {"_id": 1, "serial_number": 1},
         )
     if target is None:
+        PMS_logs(
+            module="Master - Machine",
+            level="WARNING",
+            message=f"Machine not found for line update: {serial_number or machine_oid}",
+            request=request,
+        )
         return JsonResponse(
             {
                 "status": "error",
@@ -329,7 +371,14 @@ def update_machine_line(request):
         for doc in db["PMS_line_master"].find({}, {"line_name": 1, "_id": 0})
     }
     valid_lines.discard("")
-    if line not in valid_lines:
+    if line and line not in valid_lines:
+        PMS_logs(
+            module="Master - Machine",
+            level="WARNING",
+            message=f"Invalid line '{line}' for machine update",
+            request=request,
+            extra_data={"machine_id": target["_id"], "line": line},
+        )
         return JsonResponse(
             {"status": "error", "message": f"Invalid line '{line}'"}, status=400
         )
@@ -341,9 +390,24 @@ def update_machine_line(request):
         {"$set": {"line": line}, "$unset": {"serial_number": ""}},
     )
     if result.matched_count == 0:
+        PMS_logs(
+            module="Master - Machine",
+            level="ERROR",
+            message=f"Machine not found during line update",
+            request=request,
+            extra_data={"machine_id": target["_id"], "line": line},
+        )
         return JsonResponse(
             {"status": "error", "message": "Machine not found"}, status=404
         )
+
+    PMS_logs(
+        module="Master - Machine",
+        level="INFO",
+        message=f"Machine line updated to '{line}'",
+        request=request,
+        extra_data={"machine_id": str(target["_id"]), "line": line},
+    )
 
     return JsonResponse(
         {
@@ -401,6 +465,12 @@ def toggle_machine_status(request):
         )
 
     if result is None or result.matched_count == 0:
+        PMS_logs(
+            module="Master - Machine",
+            level="WARNING",
+            message=f"Machine not found for status toggle: {serial_number or machine_oid}",
+            request=request,
+        )
         return JsonResponse(
             {
                 "status": "error",
@@ -408,6 +478,18 @@ def toggle_machine_status(request):
             },
             status=404,
         )
+
+    PMS_logs(
+        module="Master - Machine",
+        level="INFO",
+        message=f"Machine status toggled to {'enabled' if enabled else 'disabled'}",
+        request=request,
+        extra_data={
+            "machine_id": machine_oid,
+            "serial_number": serial_number,
+            "enabled": enabled,
+        },
+    )
 
     return JsonResponse(
         {
@@ -527,9 +609,27 @@ def edit_machine(request):
         )
 
     if result.matched_count == 0:
+        PMS_logs(
+            module="Master - Machine",
+            level="WARNING",
+            message=f"Machine not found for update: {serial_number or machine_oid}",
+            request=request,
+        )
         return JsonResponse(
             {"status": "error", "message": "Machine not found"}, status=404
         )
+
+    PMS_logs(
+        module="Master - Machine",
+        level="INFO",
+        message=f"Machine updated successfully",
+        request=request,
+        extra_data={
+            "machine_id": machine_oid,
+            "serial_number": serial_number,
+            "updated_fields": list(updates.keys()),
+        },
+    )
 
     return JsonResponse(
         {
@@ -558,14 +658,18 @@ def get_sap_workcenters(request):
         plant_data = plant_collection.find_one({})
 
         if not plant_data:
+            PMS_logs(
+                module="Master - Machine",
+                level="ERROR",
+                message="sapplant not found for workcenter fetch",
+                request=request,
+            )
             return JsonResponse(
                 {"status": "error", "message": "sapplant not found"}, status=404
             )
 
         sap_plant_code = plant_data.get("sap_plant_code")
-        print("===================================")
-        print("Session plant_code:", plant_code)
-        print("SAP plant code:", sap_plant_code)
+
         current_date = datetime.now().strftime("%Y%m%d")
         bapi_response = call_bapi("ZBAPI_WORKCTR_DISP", {"LV_DATE": current_date})
         if not isinstance(bapi_response, dict) or not bapi_response.get("status"):
@@ -578,6 +682,13 @@ def get_sap_workcenters(request):
                 "SAP workcenter BAPI failed for plant %s: %s",
                 sap_plant_code,
                 detail,
+            )
+            PMS_logs(
+                module="Master - Machine",
+                level="ERROR",
+                message=f"SAP workcenter BAPI failed for plant {sap_plant_code}: {detail}",
+                request=request,
+                extra_data={"plant": sap_plant_code, "bapi_response": str(detail)},
             )
             return JsonResponse(
                 {
@@ -636,6 +747,13 @@ def get_sap_workcenters(request):
         )
 
     except Exception as e:
+        PMS_logs(
+            module="Master - Machine",
+            level="ERROR",
+            message=f"Failed to fetch SAP workcenters: {str(e)}",
+            request=request,
+            extra_data={"error": str(e)},
+        )
         return JsonResponse(
             {
                 "status": "error",
